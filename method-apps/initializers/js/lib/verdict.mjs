@@ -7,7 +7,10 @@
  * is presentation: 0 for `created` and `copied`, 1 otherwise.
  *
  *   created <dir>            the copy, the git outcome, and a green npm run create
- *   copied <dir>             --no-create or --dry-run: the copy and the git outcome only
+ *   copied <dir>             --no-create or --dry-run: the copy and the git outcome only; after
+ *                            --dry-run it names what stands (the files, the installed
+ *                            dependencies, the commit) and the commands that discard it, leaving
+ *                            the destination as it stood before the run
  *   refused: <why>           the preflight stopped, and nothing was written
  *   failed: write            the copy failed or was interrupted, and what it created was removed
  *   failed: commit           git refused the pristine commit; the copy stands

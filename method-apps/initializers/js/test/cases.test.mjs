@@ -4,6 +4,7 @@
 // the file says what each field sets up and what each expectation means.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -22,6 +23,13 @@ import {
 } from "./support.mjs";
 
 const TABLE = JSON.parse(fs.readFileSync(new URL("../../cases.json", import.meta.url), "utf8"));
+
+/** What a dry run's `copied` verdict says for each thing `expect.stands` may list. */
+const STANDS = {
+  files: "with its files",
+  dependencies: "the dependencies npm install wrote into node_modules",
+  commit: "the pristine commit",
+};
 
 /** A template the other ecosystem's initializer serves. */
 const OTHER_ECOSYSTEM = "cli-python";
@@ -251,6 +259,49 @@ describe("initializers/cases.json", () => {
           break;
         default:
           throw new Error(`cases.json: unknown git expectation ${expect.git}`);
+      }
+
+      if (expect.stands !== undefined) {
+        const line = output.trimEnd().split("\n").at(-1);
+        for (const [word, said] of Object.entries(STANDS)) {
+          assert.equal(line.includes(said), expect.stands.includes(word), `${word}: ${line}`);
+        }
+        // The commands between backquotes from "to discard it" to the end of the parentheses.
+        const how = /to discard it[^`]*(`.*)\); next: /.exec(line)?.[1] ?? "";
+        const discard = [...how.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+        assert.ok(discard.length > 0, `no discard command in: ${line}`);
+        // The template's husky sets this when npm install runs; the suite's npm is a stand-in.
+        if (c.destination === "git-without-commit") {
+          git(dest, ["config", "core.hooksPath", ".husky/_"], env);
+        }
+        for (const command of discard) {
+          const ran = spawnSync(command, { cwd: parent, shell: true, encoding: "utf8" });
+          assert.equal(ran.status, 0, `${command}: ${ran.stderr}`);
+        }
+        const shown = discard.join(", then ");
+        switch (c.destination) {
+          case "missing":
+            assert.equal(fs.existsSync(dest), false, `${dest} still stands after ${shown}`);
+            break;
+          case "empty":
+            assert.deepEqual(fs.readdirSync(dest), [], `${dest} is not empty after ${shown}`);
+            break;
+          case "git-without-commit":
+            assert.deepEqual(fs.readdirSync(dest), [".git"], `${dest} holds more than .git`);
+            assert.equal(git(dest, ["rev-list", "--all"], env), "", "a commit is left");
+            assert.equal(git(dest, ["ls-files"], env), "", "the index holds files");
+            assert.equal(
+              spawnSync("git", ["-C", dest, "config", "core.hooksPath"], { env }).status,
+              1,
+              "husky's hooks path is left in the repository's config",
+            );
+            break;
+          default:
+            throw new Error(`cases.json: no discard expectation for ${c.destination}`);
+        }
+        if (repo !== null) {
+          assert.equal(headOf(repo, env), enclosingHead, "the enclosing repository did not move");
+        }
       }
     });
   }

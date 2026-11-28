@@ -5,9 +5,10 @@
  * `~/.pipelex/.env`, or in the `.env` of `PIPELEX_HOME` when that is set, and
  * the Pipelex plugin's tools read that file on every call. The initializer's
  * preflight reads it too, after the environment, so one login serves the tools
- * and the method app. The copy's `npm run create` reads the same file under
- * the same rules, which the template's `scripts/lib/create.mts` restates
- * because a template may import nothing from outside its directory; both
+ * and the method app. The copy's `npm run create`, and its local dev server,
+ * read the same file under the same rules, which the template's
+ * `scripts/lib/login.mts` restates because a template may import nothing from
+ * outside its directory; both
  * suites execute the family's `initializers/login-key.json` to keep the two
  * readings identical, and both follow `pipelex-mcp`'s `src/credentials.ts`,
  * which owns the file.

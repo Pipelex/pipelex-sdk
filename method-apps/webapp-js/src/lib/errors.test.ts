@@ -149,6 +149,9 @@ describe("classifyPipelineError — a credential the API refused", () => {
     expect(result.kind).toBe("auth_invalid");
     expect(result.message).toContain(API_URL);
     expect(result.code).toBe("auth.invalid_credential");
+    // The key may be the shell's or the login's, so no one file is blamed for it.
+    expect(result.message).toContain("the PIPELEX_API_KEY this server runs with");
+    expect(result.hint?.summary).toContain("the key the Pipelex login saved");
   });
 
   it("reads an expired key as a refused one, keeping the API's words", () => {

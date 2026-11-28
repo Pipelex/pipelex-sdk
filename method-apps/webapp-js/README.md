@@ -67,6 +67,12 @@ The page wears the branding of the organization the API key belongs to, when an 
 
 A variable already exported in your shell wins over `.env.local`.
 
+### Where the running app finds its key
+
+**In local development**, `npm run dev` and `npm run serve` (`make dev`, `make serve`) take `PIPELEX_API_KEY` from your shell first, then from the env files `next dev` loads (`.env.development.local`, `.env.local`, `.env.development`, `.env`), and last from the key the Pipelex login saved, `npx -y @pipelex/mcp@latest login` (`npx.cmd` on Windows), in `~/.pipelex/.env` or in the `.env` of the directory your shell's `PIPELEX_HOME` names. An empty `PIPELEX_API_KEY=` line counts as no key, and so does a blank value in your shell, which the dev server is started without. The login's key is handed to the dev server in its own environment when it starts and is never written into the project, so restart the dev server after putting a key of your own in `.env.local`; the `PIPELEX_BASE_URL` saved beside it comes with it only when neither your shell nor an env file sets a base URL. The dev server prints a line saying when it runs on the login's key. So one login serves the Pipelex plugin and this app on your machine, including in an app such as Claude's desktop app, where a variable set in a terminal window never reaches the agent.
+
+**In production**, `npm run build`, `npm run start` and any deployment read the server's own environment and env files alone, never the login's file: a home directory's credentials have no business in a production server, so give it a `PIPELEX_API_KEY` of its own.
+
 ## Where the app listens
 
 `npm run dev` and `npm run start`, or `make dev` and `make start`, listen on `127.0.0.1:4300`, which only this machine can reach. That is deliberate. The app's Server Actions run methods with the `PIPELEX_API_KEY` in the server's environment, and nothing authenticates the browser that calls them, so anyone who can reach the server runs methods billed to your key. Two variables change it, on the command line or from the shell:
