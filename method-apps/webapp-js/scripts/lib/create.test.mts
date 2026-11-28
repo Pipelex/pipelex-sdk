@@ -461,10 +461,13 @@ describe("resolveCreateDeps", () => {
     if (plan.action !== "write") throw new Error("expected a write");
     expect(plan.content).not.toContain("sk-login");
     expect(plan.content).toContain("\nPIPELEX_API_KEY=\n");
+    // No base URL is pinned beside the login's key: a later login's key keeps its own.
+    expect(plan.content).not.toMatch(/^\s*PIPELEX_BASE_URL=/m);
+    expect(plan.content).toContain("# PIPELEX_BASE_URL is left out");
     expect(plan.keyNeeded).toBe(true);
     const said = plan.notes.join("\n");
     expect(said).toContain(
-      `PIPELEX_BASE_URL=https://api-dev.example.com (from ${resolved.login?.file}, beside the key the login saved)`,
+      `with no PIPELEX_BASE_URL line, so the dev server takes the one the login saves beside its key, else the default (this run: https://api-dev.example.com, from ${resolved.login?.file}, beside the key the login saved)`,
     );
     expect(said).toContain(
       `The key the login saved in ${resolved.login?.file} serves this run and is never copied; ` +
@@ -569,6 +572,19 @@ describe("resolveCreateDeps", () => {
     const resolved = resolveCreateDeps(root, { homedir: home() });
     expect(resolved.shell.key).toBeUndefined();
     expect(resolved.login).toBeDefined();
+  });
+
+  it("writes the base URL beside the login's key only when the shell set it", async () => {
+    const login = { file: "~/.pipelex/.env", baseUrl: false };
+    const plan = await planEnvFile(
+      root,
+      { baseUrl: "https://api.example" },
+      "https://api.example",
+      {},
+      login,
+    );
+    if (plan.action !== "write") throw new Error("expected a write");
+    expect(plan.content).toMatch(/^PIPELEX_BASE_URL=https:\/\/api\.example$/m);
   });
 
   it("says the login's key served the run when .env.local exists", async () => {

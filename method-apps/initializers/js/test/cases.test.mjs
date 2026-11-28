@@ -270,6 +270,10 @@ describe("initializers/cases.json", () => {
         const how = /to discard it[^`]*(`.*)\); next: /.exec(line)?.[1] ?? "";
         const discard = [...how.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
         assert.ok(discard.length > 0, `no discard command in: ${line}`);
+        // The template's husky sets this when npm install runs; the suite's npm is a stand-in.
+        if (c.destination === "git-without-commit") {
+          git(dest, ["config", "core.hooksPath", ".husky/_"], env);
+        }
         for (const command of discard) {
           const ran = spawnSync(command, { cwd: parent, shell: true, encoding: "utf8" });
           assert.equal(ran.status, 0, `${command}: ${ran.stderr}`);
@@ -286,6 +290,11 @@ describe("initializers/cases.json", () => {
             assert.deepEqual(fs.readdirSync(dest), [".git"], `${dest} holds more than .git`);
             assert.equal(git(dest, ["rev-list", "--all"], env), "", "a commit is left");
             assert.equal(git(dest, ["ls-files"], env), "", "the index holds files");
+            assert.equal(
+              spawnSync("git", ["-C", dest, "config", "core.hooksPath"], { env }).status,
+              1,
+              "husky's hooks path is left in the repository's config",
+            );
             break;
           default:
             throw new Error(`cases.json: no discard expectation for ${c.destination}`);

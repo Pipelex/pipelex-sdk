@@ -744,6 +744,7 @@ describe("what a dry run's verdict says stands", () => {
         empties("entry === '.git' || "),
         "git -C '/work/my app' update-ref -d HEAD",
         "git -C '/work/my app' read-tree --empty",
+        "git -C '/work/my app' config --unset core.hooksPath .husky/_",
       ],
     );
     assert.deepEqual(
@@ -753,7 +754,10 @@ describe("what a dry run's verdict says stands", () => {
         committed: false,
         platform: "darwin",
       }),
-      [empties("entry === '.git' || ")],
+      [
+        empties("entry === '.git' || "),
+        "git -C '/work/my app' config --unset core.hooksPath .husky/_",
+      ],
     );
     const said = dryRunStands({
       dest: "/work/my app",
@@ -768,6 +772,17 @@ describe("what a dry run's verdict says stands", () => {
     assert.ok(
       said.includes("to discard it and leave '/work/my app' as it was before, run `"),
       said,
+    );
+    // A destination whose parents the run made too is deleted from the highest of them.
+    assert.deepEqual(
+      discardCommands({
+        dest: "/work/new/nested/app",
+        made: "/work/new",
+        existed: "missing",
+        committed: true,
+        platform: "darwin",
+      }),
+      [`node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" /work/new`],
     );
     for (const command of discardCommands({
       dest: "/work/my app",

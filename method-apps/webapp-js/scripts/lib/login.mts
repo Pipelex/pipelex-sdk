@@ -212,7 +212,9 @@ export function readEnvFiles(
   const loaded = spawnSync(
     process.execPath,
     ["-e", LOAD_ENV_FILES, nextEnvLoader(dir), dir, mode, API_KEY_KEY, BASE_URL_KEY],
-    { env: childEnv, encoding: "utf-8" },
+    // Hidden on Windows: a server `npm run serve` started has no console, and
+    // a child that asked for none would open a window of its own.
+    { env: childEnv, encoding: "utf-8", windowsHide: true },
   );
   if (loaded.error !== undefined || loaded.status !== 0) {
     const reason = loaded.error?.message ?? loaded.stderr.trim();

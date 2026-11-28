@@ -339,6 +339,13 @@ export interface EnvFiles {
 export interface EnvValues {
   /** The base URL the gesture ran against, whatever set it. */
   baseUrl: string;
+  /**
+   * Leave the base URL out: the run's key is the login's and the shell set no
+   * base URL, so the dev server takes the one the login saves beside its key
+   * each time it starts, and a line here would pair a later login's key with
+   * this run's URL.
+   */
+  baseUrlFromLogin?: boolean;
   /** The env file that supplies the key, when one does. */
   keyFile?: string;
 }
@@ -453,7 +460,14 @@ const DEV_KEY_HINT = `put it in .env or .env.development.local before \`${npmCom
  *   own key.
  */
 export function renderEnvFile(example: string | null, values: EnvValues): string {
-  let text = setEnvLine(example ?? MINIMAL_ENV, BASE_URL_KEY, values.baseUrl);
+  let text = values.baseUrlFromLogin
+    ? dropEnvLine(
+        example ?? MINIMAL_ENV,
+        BASE_URL_KEY,
+        `${BASE_URL_KEY} is left out so that \`npm run dev\` pairs the login's key with the base ` +
+          "URL saved beside it, else the default; a line here would override it.",
+      )
+    : setEnvLine(example ?? MINIMAL_ENV, BASE_URL_KEY, values.baseUrl);
   if (values.keyFile === undefined) {
     text = setEnvLine(text, API_KEY_KEY, "");
   } else {
@@ -504,7 +518,10 @@ export async function planEnvFile(
   const examplePath = path.join(repoRoot, ENV_EXAMPLE);
   const example = existsSync(examplePath) ? await readFile(examplePath, "utf-8") : null;
   const keyFile = files.key;
-  const content = renderEnvFile(example, { baseUrl: effectiveBaseUrl, keyFile });
+  // The login's key keeps its own base URL at every start, so none is pinned beside it.
+  const baseUrlFromLogin =
+    login !== undefined && shell.baseUrl === undefined && files.baseUrl === undefined;
+  const content = renderEnvFile(example, { baseUrl: effectiveBaseUrl, keyFile, baseUrlFromLogin });
   const baseOrigin =
     shell.baseUrl !== undefined
       ? "from your shell"
@@ -528,7 +545,10 @@ export async function planEnvFile(
           `build reads — ${DEV_KEY_HINT}.` +
           (loginNote !== undefined ? ` ${loginNote}` : "");
   const notes = [
-    `${ENV_FILE} is written with ${BASE_URL_KEY}=${effectiveBaseUrl} (${baseOrigin})${keyNote}`,
+    baseUrlFromLogin
+      ? `${ENV_FILE} is written with no ${BASE_URL_KEY} line, so the dev server takes the one the ` +
+        `login saves beside its key, else the default (this run: ${effectiveBaseUrl}, ${baseOrigin})${keyNote}`
+      : `${ENV_FILE} is written with ${BASE_URL_KEY}=${effectiveBaseUrl} (${baseOrigin})${keyNote}`,
   ];
   return { action: "write", content, notes, keyNeeded: keyFile === undefined };
 }
