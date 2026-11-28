@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.74.2] - 2026-11-28
+
+### Changed
+
+- **The starter runs on `@pipelex/mthds-form` 0.44.0 and `@pipelex/sdk` 0.74.0, with one copy of `mthds`**: moved from 0.42.2 and 0.69.5, so the kernel, the SDK and `@pipelex/mthds-ui` share `mthds` 0.38, the client of MTHDS `9.2.0`, and the descriptor the form derives reaches the SDK without a second, older copy of the protocol types. A method that states its meaning gets controls drawn from it: a bounded number is a slider, a rating a row of steps, an amount carries its currency or unit, a text's `format` picks the browser's email, web address, time or date-and-time input, a length limit draws a counter, `examples` are chips that fill the field, and options with descriptions are cards in their tone. A value that breaks its method's bounds, lengths or format keeps the Run button off as a missing one does, and one that breaks its `pattern` is refused by the run's own gate. The result reads a number in its unit and against its bounds, a toned choice as a badge, a record's verdict first with its title, summary and figures after it, a list of titled records as cards counted by verdict with their totals, every unitless number grouped and rounded, and an option by its authored label. A run whose largest results the platform hands back by reference reads as its content, where such a result could read as missing.
+- **The run timeline runs on `@pipelex/mthds-ui` 0.61.0**: moved from 0.58.0. It depends on the same `@pipelex/mthds-form` 0.44 as the starter, so `npm ls mthds` lists one copy of `mthds`. The timeline keeps its detailed style and draws what it drew before: one row per invocation under its pipe code, a condition's chosen outcome and a branch's outcome named by their keys in a row's tooltip. A method's `activity` titles, its outcome labels and hidden plumbing steps belong to the simple style, which needs the starter to pass `timelineStyle` and a pipe registry, which it does not yet.
+
 ## [v0.71.0] - 2026-11-26
 
 ### Fixed

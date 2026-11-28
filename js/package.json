@@ -1,6 +1,6 @@
 {
   "name": "@pipelex/sdk",
-  "version": "0.74.0",
+  "version": "0.74.2",
   "description": "TypeScript SDK for the Pipelex hosted API — execute methods, manage runs, and call the product surface.",
   "license": "MIT",
   "repository": {
@@ -67,7 +67,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
-    "@pipelex/tools-wasm": "0.6.3",
+    "@pipelex/tools-wasm": "0.7.0",
     "@types/node": "^22.12.0",
     "@vitest/coverage-v8": "^4.1.9",
     "dependency-cruiser": "^17.4.3",

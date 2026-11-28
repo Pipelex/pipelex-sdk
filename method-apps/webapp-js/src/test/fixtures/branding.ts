@@ -34,8 +34,8 @@ export const SQUARE_LOGO: LogoDescriptor = {
 };
 
 /**
- * A team that set nothing: every colour and logo `null`, no app style or
- * typeface, and no white-label entitlement.
+ * A team that set nothing: every colour and logo `null`, no preset, shell,
+ * design system or typeface, and no white-label entitlement.
  */
 export const UNBRANDED: OrganizationBranding = {
   org_id: "org_acme",
@@ -44,8 +44,12 @@ export const UNBRANDED: OrganizationBranding = {
   dark_colors: { action: null, accent: null, header: null },
   square_logo: null,
   wide_logo: null,
-  style: null,
+  dark_square_logo: null,
+  dark_wide_logo: null,
+  preset: null,
+  shell: null,
   typeface: null,
+  design_system: null,
   white_label: false,
 };
 

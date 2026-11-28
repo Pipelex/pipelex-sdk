@@ -1,11 +1,11 @@
-import { deriveBrandRoles, type BrandSeeds } from "@pipelex/mthds-form/brand";
+import { deriveBrandRoles, type BrandSeeds } from "@/lib/brandRoles";
 import type { AppBranding } from "@/lib/branding";
 
 /**
  * The organization's colours as CSS custom properties — the stylesheet the
  * page renders on a branded app, one rule per theme.
  *
- * `deriveBrandRoles` (`@pipelex/mthds-form/brand`) turns a theme's three seeds
+ * `deriveBrandRoles` (`@/lib/brandRoles`) turns a theme's three seeds
  * and the colour of that theme's page into the roles a page paints with, and
  * this module maps each role onto the token this app's controls read. The
  * fills are the admin's own colours, exactly; every colour used as text is
