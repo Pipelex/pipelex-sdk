@@ -266,11 +266,30 @@ describe("initializers/cases.json", () => {
         for (const [word, said] of Object.entries(STANDS)) {
           assert.equal(line.includes(said), expect.stands.includes(word), `${word}: ${line}`);
         }
-        const discard = /to discard it, run `([^`]+)`/.exec(line)?.[1];
-        assert.ok(discard !== undefined, `no discard command in: ${line}`);
-        const ran = spawnSync(discard, { cwd: parent, shell: true, encoding: "utf8" });
-        assert.equal(ran.status, 0, `${discard}: ${ran.stderr}`);
-        assert.equal(fs.existsSync(dest), false, `${dest} still stands after ${discard}`);
+        // The commands between backquotes from "to discard it" to the end of the parentheses.
+        const how = /to discard it[^`]*(`.*)\); next: /.exec(line)?.[1] ?? "";
+        const discard = [...how.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+        assert.ok(discard.length > 0, `no discard command in: ${line}`);
+        for (const command of discard) {
+          const ran = spawnSync(command, { cwd: parent, shell: true, encoding: "utf8" });
+          assert.equal(ran.status, 0, `${command}: ${ran.stderr}`);
+        }
+        const shown = discard.join(", then ");
+        switch (c.destination) {
+          case "missing":
+            assert.equal(fs.existsSync(dest), false, `${dest} still stands after ${shown}`);
+            break;
+          case "empty":
+            assert.deepEqual(fs.readdirSync(dest), [], `${dest} is not empty after ${shown}`);
+            break;
+          case "git-without-commit":
+            assert.deepEqual(fs.readdirSync(dest), [".git"], `${dest} holds more than .git`);
+            assert.equal(git(dest, ["rev-list", "--all"], env), "", "a commit is left");
+            assert.equal(git(dest, ["ls-files"], env), "", "the index holds files");
+            break;
+          default:
+            throw new Error(`cases.json: no discard expectation for ${c.destination}`);
+        }
         if (repo !== null) {
           assert.equal(headOf(repo, env), enclosingHead, "the enclosing repository did not move");
         }

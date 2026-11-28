@@ -280,30 +280,61 @@ export function nextCreate(
   ]);
 }
 
+/** Node's recursive removal of `process.argv[1]`, or of one entry in it, as a script for `node -e`. */
+const REMOVE = (target) => `fs.rmSync(${target}, { recursive: true, force: true })`;
+const IN_DEST = "path.join(process.argv[1], entry)";
+
 /**
- * The command that deletes the copy and everything in it, the same on every
- * system: Node, which every run of the initializer has, and no `rm -rf`, which
- * is no PowerShell command. It is run from outside the copy, since Windows
- * refuses to delete the directory a process stands in.
+ * The commands that discard what a dry run left and put the destination back
+ * as it stood before, the same on every system: Node, which every run of the
+ * initializer has, and no `rm -rf`, which is no PowerShell command, and git
+ * for the one repository that was there before. What was there decides them
+ * (`existed`, `readDestination`'s kind):
+ *
+ * - `missing`: the directory, deleted whole, from outside it, since Windows
+ *   refuses to delete the directory a process stands in;
+ * - `empty`: everything in it, a repository the run made included, the
+ *   directory itself kept;
+ * - `lone-git`: everything in it but `.git`, and, when the pristine commit
+ *   went into that repository, the commit and the index it recorded, which
+ *   leaves the repository with no commit and nothing staged, as it was.
+ *
+ * No script holds a `!`, which an interactive bash would expand, nor a `$` or
+ * a backtick, which PowerShell would.
  */
-export function discardCommand(dest, platform = process.platform) {
-  return `node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" ${shellQuote(dest, platform)}`;
+export function discardCommands({ dest, existed, committed, platform = process.platform }) {
+  const quoted = shellQuote(dest, platform);
+  if (existed === "missing") return [`node -e "${REMOVE("process.argv[1]")}" ${quoted}`];
+  const keep = existed === "lone-git" ? "entry === '.git' || " : "";
+  const commands = [
+    `node -e "for (const entry of fs.readdirSync(process.argv[1])) ${keep}${REMOVE(IN_DEST)}" ${quoted}`,
+  ];
+  if (existed === "lone-git" && committed) {
+    commands.push(`git -C ${quoted} update-ref -d HEAD`, `git -C ${quoted} read-tree --empty`);
+  }
+  return commands;
 }
 
 /**
  * What a dry run's `copied` verdict says between its parentheses: that only
  * `npm run create` was dry, what stands (the files, the dependencies npm
- * install wrote, and the pristine commit when one was made), and the command
- * that discards it all.
+ * install wrote, and the pristine commit when one was made), and the commands
+ * that discard it all and leave the destination as it was (`discardCommands`).
  */
-export function dryRunStands({ dest, committed, platform = process.platform }) {
+export function dryRunStands({ dest, existed, committed, platform = process.platform }) {
+  const commit =
+    existed === "lone-git"
+      ? `, and the pristine commit, the first in the repository ${shellQuote(dest, platform)} held`
+      : ", and the pristine commit";
   const stands = committed
-    ? "its files, the dependencies npm install wrote into node_modules, and the pristine commit"
+    ? `its files, the dependencies npm install wrote into node_modules${commit}`
     : "its files and the dependencies npm install wrote into node_modules";
-  return (
-    `only npm run create was dry and changed nothing; the copy stands, with ${stands}; ` +
-    `to discard it, run ${inTurn([discardCommand(dest, platform)])} from outside ${shellQuote(dest, platform)}`
-  );
+  const commands = inTurn(discardCommands({ dest, existed, committed, platform }));
+  const how =
+    existed === "missing"
+      ? `to discard it, run ${commands} from outside ${shellQuote(dest, platform)}`
+      : `to discard it and leave ${shellQuote(dest, platform)} as it was before, run ${commands}`;
+  return `only npm run create was dry and changed nothing; the copy stands, with ${stands}; ${how}`;
 }
 
 /** The commands to run once the app is created: `cd` into it, then `npm run serve`. */
@@ -520,7 +551,7 @@ async function create(argv, d, say, state) {
   }
   if (values.DRY_RUN) {
     return {
-      line: `copied ${dest} (${dryRunStands({ dest, committed: git.commit })}); next: ${nextCreate(dest, table, template, values, { installed: true })}`,
+      line: `copied ${dest} (${dryRunStands({ dest, existed: found.kind, committed: git.commit })}); next: ${nextCreate(dest, table, template, values, { installed: true })}`,
     };
   }
   stampInstall(dest);

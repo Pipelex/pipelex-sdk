@@ -38,8 +38,6 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-// `@next/env` is CommonJS — see the note in `generate.mts`.
-import nextEnv from "@next/env";
 import { DEFAULT_API_BASE_URL } from "@pipelex/sdk";
 
 import {
@@ -61,17 +59,15 @@ import {
   API_KEY_KEY,
   BASE_URL_KEY,
   DEV_ENV_FILES,
+  devCredentials,
   displayPath,
   loginCommand,
-  readDevEnvFiles,
-  readLoginKey,
+  readEnvFiles,
   type Homedir,
   type LoginKeyRead,
 } from "./login.mts";
 import { npmCommand, npmInvocation, type NpmInvocation } from "./npm.mts";
 import { REPO_ROOT } from "./shared.mts";
-
-const { loadEnvConfig } = nextEnv;
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -307,7 +303,7 @@ export function loginKeyWarning(login: LoginUse): string {
   return (
     `the key the login saved in ${login.file} served this run, and \`${npm} run dev\` and ` +
     `\`${npm} run serve\` read it again when they start, as long as neither your shell nor an env ` +
-    `file holds a key. It is never copied into the project, so a production build ` +
+    `file they load holds a key. It is never copied into the project, so a production build ` +
     `(\`${npm} run build\`, then \`${npm} run start\`) and a deployment need a ${API_KEY_KEY} of ` +
     "their own in their environment."
   );
@@ -419,9 +415,9 @@ export function dropEnvLine(text: string, key: string, comment: string): string 
 const DEV_SERVER_ENV_FILES: ReadonlySet<string> = new Set(DEV_ENV_FILES);
 
 /**
- * Whether `npm run dev` reads this env file. The gesture loads the files a
- * production build reads, as every script here does, so a value can come from
- * `.env.production` or `.env.production.local`, which the dev server never opens.
+ * Whether `npm run dev` reads this env file. The file recorded as holding a key
+ * can be `.env.production` or `.env.production.local`, which only a production
+ * build reads and the dev server never opens.
  */
 export function devServerReads(file: string): boolean {
   return DEV_SERVER_ENV_FILES.has(path.basename(file));
@@ -529,7 +525,8 @@ export async function planEnvFile(
       : devServerReads(keyFile)
         ? `, and no ${API_KEY_KEY} line: the key stays in ${keyFile}, which a line here would hide.`
         : `, and no ${API_KEY_KEY} line: the key stays in ${keyFile}, which only a production ` +
-          `build reads — ${DEV_KEY_HINT}.`;
+          `build reads — ${DEV_KEY_HINT}.` +
+          (loginNote !== undefined ? ` ${loginNote}` : "");
   const notes = [
     `${ENV_FILE} is written with ${BASE_URL_KEY}=${effectiveBaseUrl} (${baseOrigin})${keyNote}`,
   ];
@@ -657,74 +654,43 @@ export interface CreateDepsOptions {
 }
 
 /**
- * The deps a real run uses. The shell's own values are read first, because the
- * env files loaded next would otherwise be indistinguishable from them. For a
- * base URL the shell did not set, and for any key a file holds, the file it
- * came from is recorded, so `.env.local` does not hide it.
+ * The deps a real run uses. The run's key and base URL are the ones the app
+ * will run on in local development, sought as `npm run dev` seeks them
+ * (`devCredentials`): the shell's, else the env files `next dev` loads, read
+ * by Next's own loader, else the login's, its base URL only with its key and
+ * only when nothing else sets one. The key itself is only ever used for the
+ * run, never written, and where it and the base URL came from is handed to
+ * every message that names them (`sources`).
  *
- * The run's key is the one the app will run on in local development, sought
- * as `npm run dev` seeks it: the shell's, else an env file's, else the one the
- * login saved. The env files loaded are the ones a production build reads, as
- * every script here loads them, so a key only the dev server's own files hold,
- * `.env.development` or `.env.development.local`, is read from them for the
- * run, with the base URL the dev server would pair it with: the run then uses
- * the key and base URL the app will, and never the login's base URL beside
- * the project's key. The login's key is the last source, with the login file's
- * base URL only when nothing else sets one. The key itself is only ever used
- * for the run, never written, and where it and the base URL came from is
- * handed to every message that names them (`sources`).
+ * The file holding a key is recorded whether or not the shell's key serves
+ * the run, so the `.env.local` written does not hide it: a key the dev
+ * server's files hold, else one only a production build's files hold, which
+ * `.env.local` would hide from that build.
  */
 export function resolveCreateDeps(
   repoRoot: string = REPO_ROOT,
   { homedir = os.homedir, platform = process.platform }: CreateDepsOptions = {},
 ): CreateDeps {
+  const env = process.env;
   const shell: ShellEnv = {
-    baseUrl: process.env.PIPELEX_BASE_URL || undefined,
-    // A blank key is no key, as the initializer's preflight reads it.
-    key: process.env.PIPELEX_API_KEY?.trim() || undefined,
+    // A blank value is no value, as the initializer's preflight and the dev server read it.
+    baseUrl: env.PIPELEX_BASE_URL?.trim() ? env.PIPELEX_BASE_URL : undefined,
+    key: env.PIPELEX_API_KEY?.trim() || undefined,
   };
-  // The shell's alone: an env file the project ships never says where the login is.
-  const pipelexHome = process.env.PIPELEX_HOME || undefined;
-  const { loadedEnvFiles } = loadEnvConfig(repoRoot, false, {
-    info: () => {},
-    error: console.error,
-  });
-  // The files come in precedence order, and the first one assigning a
-  // variable is the one that set it — even to an empty value.
-  const fileOf = (variable: string): string | undefined => {
-    const file = loadedEnvFiles.find((loaded) => loaded.env[variable] !== undefined);
-    return file?.env[variable] ? file.path : undefined;
-  };
-  const devFiles = readDevEnvFiles(repoRoot);
-  const keyFile = fileOf(API_KEY_KEY);
+  const dev = devCredentials(env, repoRoot, homedir);
+  if (dev.key === undefined) throw new CreateError(noKeyMessage(dev.loginRead!, homedir, platform));
   const envFiles: EnvFiles = {
-    baseUrl: shell.baseUrl === undefined ? fileOf(BASE_URL_KEY) : undefined,
-    key: keyFile ?? devFiles.key?.file,
+    key: dev.files.key?.file ?? readEnvFiles(repoRoot, env, "production").key?.file,
+    baseUrl: dev.baseUrl?.source === "env-file" ? dev.baseUrl.file : undefined,
   };
-  let login: LoginUse | undefined;
-  let credentials: ExplicitCredentials | undefined;
-  // What the shell and the production build's files set, which `loadEnvConfig` loaded.
-  const loadedBaseUrl = process.env.PIPELEX_BASE_URL || undefined;
-  if (!process.env.PIPELEX_API_KEY?.trim() && devFiles.key !== undefined) {
-    const baseUrl = shell.baseUrl ?? devFiles.baseUrl?.value;
-    envFiles.baseUrl = shell.baseUrl === undefined ? devFiles.baseUrl?.file : undefined;
-    credentials = { apiKey: devFiles.key.value, baseUrl: baseUrl ?? DEFAULT_API_BASE_URL };
-  } else if (!process.env.PIPELEX_API_KEY?.trim()) {
-    const read = readLoginKey(pipelexHome, homedir);
-    if (read.status !== "key") throw new CreateError(noKeyMessage(read, homedir, platform));
-    const setBaseUrl = loadedBaseUrl ?? devFiles.baseUrl?.value;
-    if (envFiles.baseUrl === undefined && shell.baseUrl === undefined) {
-      envFiles.baseUrl = devFiles.baseUrl?.file;
-    }
-    login = {
-      file: displayPath(read.file, homedir),
-      baseUrl: !setBaseUrl && Boolean(read.baseUrl),
-    };
-    credentials = {
-      apiKey: read.key,
-      baseUrl: setBaseUrl ?? read.baseUrl ?? DEFAULT_API_BASE_URL,
-    };
-  }
+  const login: LoginUse | undefined =
+    dev.key.source === "login"
+      ? { file: dev.key.file, baseUrl: dev.baseUrl?.source === "login" }
+      : undefined;
+  const credentials: ExplicitCredentials = {
+    apiKey: dev.key.value,
+    baseUrl: dev.baseUrl?.value ?? DEFAULT_API_BASE_URL,
+  };
   const sources = credentialSources(shell, envFiles, login);
   return {
     repoRoot,
@@ -798,7 +764,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
   console.log(`  description: ${identity.description}`);
   printPlan(plan);
   for (const warning of plan.warnings) console.log(`\n! ${warning}`);
-  if (deps.login !== undefined && deps.envFiles?.key === undefined) {
+  if (deps.login !== undefined) {
     // A warning, so the initializer repeats it after npm run all fills the tail.
     console.log(`\n! ${loginKeyWarning(deps.login)}`);
   }
@@ -905,7 +871,6 @@ export function closingKeyLines(
   login: LoginUse | undefined,
   envFiles: EnvFiles | undefined,
 ): string[] {
-  if (envFiles?.key !== undefined) return [];
   const npm = npmCommand();
   if (login !== undefined) {
     return [
@@ -916,7 +881,7 @@ export function closingKeyLines(
         `them a ${API_KEY_KEY} of their own in their environment.`,
     ];
   }
-  if (envPlan.action !== "write" || !envPlan.keyNeeded) return [];
+  if (envFiles?.key !== undefined || envPlan.action !== "write" || !envPlan.keyNeeded) return [];
   return [
     "",
     `Put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npm} run dev\`, or run ` +

@@ -21,7 +21,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { exitCodeOf, nextArgs, nextBin, nextEnv, runNext } from "./run-next.mts";
+import { childEnv, exitCodeOf, nextArgs, nextBin, nextEnv, runNext } from "./run-next.mts";
 import { REPO_ROOT } from "./shared.mts";
 
 const SPAWNS = { timeout: 60_000 };
@@ -141,19 +141,44 @@ describe("the key next is started with", () => {
     });
     expect(extra.note).toContain("the dev server runs on the key the login saved in");
     expect(extra.note).toContain("with the PIPELEX_BASE_URL saved beside it");
+    expect(extra.note).toContain("restart it once a key of your own is in .env.local");
     expect(extra.note).not.toContain("sk-login");
+  });
+
+  it("drops the blank values the shell sets from next dev's environment, never from next start's", () => {
+    const blank = { PIPELEX_API_KEY: " ", PIPELEX_BASE_URL: "" };
+    const dev = nextEnv("dev", blank, project, homedir);
+    expect(dev.dropped).toEqual(["PIPELEX_API_KEY", "PIPELEX_BASE_URL"]);
+    expect(childEnv(blank, dev)).toEqual({
+      PIPELEX_API_KEY: "sk-login",
+      PIPELEX_BASE_URL: "https://api-dev.example.com",
+    });
+    writeFileSync(path.join(project, ".env.local"), "PIPELEX_API_KEY=sk-file\n");
+    const filed = nextEnv("dev", { PIPELEX_API_KEY: "" }, project, homedir);
+    expect(childEnv({ PIPELEX_API_KEY: "", OTHER: "kept" }, filed)).toEqual({ OTHER: "kept" });
+    expect(nextEnv("start", blank, project, homedir)).toEqual({ added: {}, dropped: [] });
+  });
+
+  it("says why the dev server starts without a key when the login's file cannot be read", () => {
+    rmSync(path.join(root, "home", ".pipelex", ".env"));
+    mkdirSync(path.join(root, "home", ".pipelex", ".env"));
+    expect(nextEnv("dev", {}, project, homedir).note).toContain("cannot be read");
+    const relative = nextEnv("dev", { PIPELEX_HOME: "relative/home" }, project, homedir);
+    expect(relative.note).toContain("PIPELEX_HOME is neither absolute nor ~-prefixed");
+    expect(relative.added).toEqual({});
   });
 
   it("gives next dev nothing when the shell or an env file holds a key", () => {
     expect(nextEnv("dev", { PIPELEX_API_KEY: "sk-shell" }, project, homedir)).toEqual({
       added: {},
+      dropped: [],
     });
     writeFileSync(path.join(project, ".env.local"), "PIPELEX_API_KEY=sk-file\n");
-    expect(nextEnv("dev", {}, project, homedir)).toEqual({ added: {} });
+    expect(nextEnv("dev", {}, project, homedir)).toEqual({ added: {}, dropped: [] });
   });
 
   it("never gives next start the login's key, whatever else is missing", () => {
-    expect(nextEnv("start", {}, project, homedir)).toEqual({ added: {} });
+    expect(nextEnv("start", {}, project, homedir)).toEqual({ added: {}, dropped: [] });
   });
 
   it.each([

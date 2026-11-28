@@ -108,4 +108,4 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -notmatch '\\Git\\(usr\\)?bin' }) -join ';'
-          npx vitest run scripts/lib/serve scripts/lib/run-next scripts/lib/npm scripts/lib/create
+          npx vitest run scripts/lib/serve scripts/lib/run-next scripts/lib/npm scripts/lib/create scripts/lib/login

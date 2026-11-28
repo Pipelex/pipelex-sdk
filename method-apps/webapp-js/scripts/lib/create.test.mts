@@ -500,6 +500,47 @@ describe("resolveCreateDeps", () => {
     expect(bare.addMethod.baseUrl).not.toBe("https://api-login.example.com");
   });
 
+  it("seeks the key and base URL in the dev server's order, never a production build's", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\n");
+    await writeFile(path.join(root, ".env"), "PIPELEX_API_KEY=sk-dotenv\n");
+    await writeFile(path.join(root, ".env.development"), "PIPELEX_API_KEY=sk-dev\n");
+    await writeFile(
+      path.join(root, ".env.production"),
+      "PIPELEX_BASE_URL=https://api-prod.example.com\n",
+    );
+    const both = resolveCreateDeps(root, { homedir: home() });
+    // `next dev` reads .env.development before .env, and never .env.production.
+    expect(both.envFiles?.key).toBe(".env.development");
+    expect(both.addMethod.sources?.key).toBe(".env.development");
+    expect(both.addMethod.baseUrl).not.toBe("https://api-prod.example.com");
+
+    // A key only a production build reads leaves the dev server on the login's key, and so the run.
+    await rm(path.join(root, ".env"));
+    await rm(path.join(root, ".env.development"));
+    await writeFile(path.join(root, ".env.production"), "PIPELEX_API_KEY=sk-prod\n");
+    const production = resolveCreateDeps(root, { homedir: home() });
+    expect(production.login).toBeDefined();
+    expect(production.addMethod.sources?.key).toBe(
+      `${production.login?.file}, where the login saved it`,
+    );
+    // Still recorded, so the .env.local written does not hide it from a production build.
+    expect(production.envFiles?.key).toBe(".env.production");
+  });
+
+  it("expands a reference in an env file as the dev server does", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    vi.stubEnv("MY_PIPELEX_KEY", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\n");
+    await writeFile(path.join(root, ".env.development"), "PIPELEX_API_KEY=${MY_PIPELEX_KEY}\n");
+    // The reference ends up empty, which is no key, so the dev server and the run use the login's.
+    expect(resolveCreateDeps(root, { homedir: home() }).login).toBeDefined();
+  });
+
   it("names the login's file when the base URL saved there is refused", async () => {
     vi.stubEnv("PIPELEX_API_KEY", "");
     vi.stubEnv("PIPELEX_BASE_URL", "");

@@ -40,10 +40,10 @@ scripts/                      # native-Node TypeScript (node --experimental-stri
     serve.mts                 # serve + stop — the dev server in the background, proven; needs Node and lsof, or netstat on Windows
     run-next.mts              # nextArgs + nextEnv + runNext — next dev/start bound to APP_HOST and APP_PORT, with no shell expansion; next dev given the login's key when nothing else holds one
     npm.mts                   # npmInvocation — how the scripts run npm on every system, Windows included
-    login.mts                 # readLoginKey + devServerKey — the key the Pipelex login saved, which only the local dev server reads
+    login.mts                 # readLoginKey + devCredentials — the key the Pipelex login saved, which only the local dev server reads, and the env files read by Next's own loader
     *.test.mts                # vitest over the lib (vitest's glob matches .mts)
     scaffold-tree.test.mts    # the scaffold's proof: a slice per source kind, compiled and checked in a copy
-    fixtures/                 # recorded API responses, the bundle the scaffold tests copy in, and the family's table of the login's key (login-key.json)
+    fixtures/                 # recorded API responses, the bundle the scaffold tests copy in, and the cases of the login's key (login-key.json)
 src/
   site.ts                     # SITE — the app's title and description, as string literals
   methods.ts                  # METHODS — the registry, with the two add-method anchors

@@ -480,7 +480,7 @@ function classifyUnreachable(err: ProblemError, env: ClassifyEnv): PipelineError
       message: `Tried to reach ${url}${codeSuffix}, but ${noAnswer}. PIPELEX_BASE_URL is set, so start there: make sure it targets a Pipelex API environment.`,
       hint: {
         summary:
-          "Verify PIPELEX_BASE_URL in .env.local targets a Pipelex API environment, or remove the override to fall back to the default:",
+          "Verify that PIPELEX_BASE_URL, wherever it is set (your shell, an env file such as .env.local, or beside the key the Pipelex login saved), targets a Pipelex API environment, or remove the override to fall back to the default:",
         code: "PIPELEX_BASE_URL=https://api.pipelex.com",
         codeLanguage: "env",
       },
@@ -531,10 +531,11 @@ function classifyCredentials(err: ProblemError, env: ClassifyEnv): PipelineError
   return {
     kind: "auth_invalid",
     title: "Pipelex API key rejected",
-    message: `${url} refused the credentials you provided. The PIPELEX_API_KEY in .env.local is not valid for this API.`,
+    message: `${url} refused the credentials you provided: the PIPELEX_API_KEY this server runs with is not valid for this API.`,
     apiMessage: apiAnsweredProblem(err) ? nonEmpty(err.problem.detail) : undefined,
     hint: {
-      summary: "Double-check the key and the API URL it's intended for.",
+      summary:
+        "Double-check the key and the API URL it's intended for. In local development the key comes from your shell, else an env file such as .env.local, else the key the Pipelex login saved, which `npm run dev` says when it starts:",
       code: "PIPELEX_API_KEY=your-key-here",
       codeLanguage: "env",
     },
@@ -588,7 +589,7 @@ function classifyConfigRefusal(err: ProblemError, env: ClassifyEnv): PipelineErr
       "The SDK refused PIPELEX_BASE_URL before sending any request: it must name only the API's host, with no path such as /v1, no query and no credentials.",
     hint: {
       summary:
-        "Set PIPELEX_BASE_URL in .env.local to the API's host alone, or remove it to use the hosted API, then restart the dev server:",
+        "Set PIPELEX_BASE_URL to the API's host alone wherever it is set (your shell, an env file such as .env.local, or beside the key the Pipelex login saved), or remove it to use the hosted API, then restart the dev server:",
       code: "PIPELEX_BASE_URL=https://api.pipelex.com",
       codeLanguage: "env",
     },

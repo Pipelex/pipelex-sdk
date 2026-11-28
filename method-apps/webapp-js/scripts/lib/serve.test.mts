@@ -13,6 +13,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -294,6 +295,12 @@ function checkoutWithRunNext(): string {
     JSON.stringify({ name: "next", version: "0.0.0" }),
   );
   writeFileSync(path.join(next, "dist", "bin", "next"), FAKE_NEXT);
+  // The real env loader, which run-next runs to see whether the dev server has a key.
+  cpSync(
+    path.join(import.meta.dirname, "..", "..", "node_modules", "@next", "env"),
+    path.join(dir, "node_modules", "@next", "env"),
+    { recursive: true },
+  );
   return dir;
 }
 

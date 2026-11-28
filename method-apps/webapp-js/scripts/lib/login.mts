@@ -8,11 +8,9 @@
  * so one login serves the tools and this app during local development. The key
  * is handed to the process that uses it and never copied into the project.
  *
- * This is the one reader of that file in this directory. The family's
- * initializer reads the same file with a reader of its own, and both suites
- * execute the family's table of cases, whose copy here is
- * `fixtures/login-key.json`; both follow `pipelex-mcp`'s `src/credentials.ts`,
- * which owns the file:
+ * This is the one reader of that file here, tested against the cases in
+ * `fixtures/login-key.json`. It reads the file as `@pipelex/mcp`, which writes
+ * it, reads it:
  *
  * - **Where it is**: `PIPELEX_HOME`, read from the shell alone (never from an
  *   env file, which a cloned repository can ship), `~` or a leading `~/` (`~\`
@@ -30,13 +28,15 @@
  *   production.
  *
  * **The dev server reads it, and nothing else that serves the app does**
- * (`devServerKey`): `npm run dev` and `npm run serve` start `next dev` with the
+ * (`devCredentials`): `npm run dev` and `npm run serve` start `next dev` with the
  * login's key in its environment when neither the shell nor an env file the dev
  * server loads holds one. `npm run start`, `next build` and a deployment read
  * their own environment alone, because a home directory's credentials have no
  * business in a production server.
  */
+import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -111,7 +111,7 @@ export function readLoginKey(
   }
   let values: NodeJS.Dict<string>;
   try {
-    values = parseEnv(text.replace(/^﻿/, ""));
+    values = parseEnv(text.replace(/^\uFEFF/, ""));
   } catch {
     return { status: "unreadable", file };
   }
@@ -146,95 +146,162 @@ export const DEV_ENV_FILES: readonly string[] = [
   ".env",
 ];
 
-/** A value an env file sets, and the file, as its name in the project. */
+/** A value the env files set, and the file that sets it, as its name in the project. */
 export interface EnvFileValue {
   file: string;
   value: string;
 }
 
-/** What the dev server's env files set: for each variable, the file that decides it, when it sets a value. */
-export interface DevEnvFiles {
+/** What the env files set: for each variable, the file that decides it, when it decides a value. */
+export interface EnvFilesRead {
   key?: EnvFileValue;
   baseUrl?: EnvFileValue;
 }
 
 /**
- * Read the key and the base URL the dev server's env files give it, as `next
- * dev` reads them: the files in `DEV_ENV_FILES`' order, the first one assigning
- * a variable deciding it, and an empty value deciding it as no value. Read with
- * Node's `.env` parser and without loading anything into the environment, so a
- * later `next dev` loads the files itself; a file that cannot be read is
- * skipped, as `next dev` skips it.
+ * Run in a child process: Next's own loader, `@next/env`, loads the files of
+ * the mode it is given, and the result says, for each variable named, the
+ * first file assigning it and the value it ends with, references expanded.
  */
-export function readDevEnvFiles(dir: string): DevEnvFiles {
-  const decided = new Map<string, EnvFileValue | null>();
-  for (const file of DEV_ENV_FILES) {
-    let values: NodeJS.Dict<string>;
+const LOAD_ENV_FILES = `
+const [loader, dir, mode, ...names] = process.argv.slice(1);
+const quiet = { info() {}, error() {} };
+const { combinedEnv, loadedEnvFiles } = require(loader).loadEnvConfig(dir, mode === "development", quiet);
+const read = {};
+for (const name of names) {
+  const set = loadedEnvFiles.find((loaded) => Object.prototype.hasOwnProperty.call(loaded.env, name));
+  if (set !== undefined) read[name] = { file: set.path, value: combinedEnv[name] ?? "" };
+}
+process.stdout.write(JSON.stringify(read));
+`;
+
+/** Where `@next/env` is: the project's own, else the one beside these scripts. */
+function nextEnvLoader(dir: string): string {
+  for (const from of [path.join(dir, "package.json"), import.meta.url]) {
     try {
-      // Spaces ending a line are dropped first: Node's parser reads `KEY= `
-      // followed by a line as that next line's text, where `next dev` reads it
-      // as an empty value.
-      const text = readFileSync(path.join(dir, file), "utf-8");
-      values = parseEnv(text.replace(/^\uFEFF/, "").replace(/[ \t]+(?=\r?$)/gm, ""));
+      return createRequire(from).resolve("@next/env");
     } catch {
-      continue;
-    }
-    for (const variable of [API_KEY_KEY, BASE_URL_KEY]) {
-      const value = values[variable];
-      if (decided.has(variable) || value === undefined) continue;
-      decided.set(variable, value.trim() === "" ? null : { file, value });
+      // Not installed there: try the next place.
     }
   }
-  return {
-    key: decided.get(API_KEY_KEY) ?? undefined,
-    baseUrl: decided.get(BASE_URL_KEY) ?? undefined,
+  throw new Error(`cannot find @next/env from ${dir}: run npm install first`);
+}
+
+/**
+ * Read the key and the base URL the env files in `dir` set, exactly as Next
+ * reads them in `mode`: Next's own loader runs on them, in a child process
+ * because it writes what it loads into its process's environment and
+ * remembers having done so, which would stop a `next dev` started later from
+ * loading the files itself. The first file assigning a variable decides it,
+ * a reference to another variable is expanded as Next expands it, against
+ * `env` and the files, and a value that ends up empty decides it as no value.
+ * What `env` itself sets for these two variables is left out, so the answer
+ * is what the files say; the shell's precedence over them is the caller's.
+ */
+export function readEnvFiles(
+  dir: string,
+  env: NodeJS.ProcessEnv,
+  mode: "development" | "production",
+): EnvFilesRead {
+  const childEnv: NodeJS.ProcessEnv = { ...env };
+  // `NODE_ENV=test` would make the loader read the test files instead, and the
+  // marker a loader leaves would make it read nothing.
+  for (const name of [API_KEY_KEY, BASE_URL_KEY, "NODE_ENV", "__NEXT_PROCESSED_ENV"]) {
+    delete childEnv[name];
+  }
+  const loaded = spawnSync(
+    process.execPath,
+    ["-e", LOAD_ENV_FILES, nextEnvLoader(dir), dir, mode, API_KEY_KEY, BASE_URL_KEY],
+    { env: childEnv, encoding: "utf-8" },
+  );
+  if (loaded.error !== undefined || loaded.status !== 0) {
+    const reason = loaded.error?.message ?? loaded.stderr.trim();
+    throw new Error(`cannot read the env files in ${dir}: ${reason}`);
+  }
+  const read = JSON.parse(loaded.stdout) as Partial<Record<string, EnvFileValue>>;
+  const decided = (name: string): EnvFileValue | undefined => {
+    const value = read[name];
+    return value === undefined || value.value.trim() === "" ? undefined : value;
   };
+  return { key: decided(API_KEY_KEY), baseUrl: decided(BASE_URL_KEY) };
 }
 
 // ── The dev server's key ────────────────────────────────────────────────────
 
-/** Where `next dev`'s key comes from, and what its environment is given. */
-export type DevServerKey =
+/** A value the dev server runs with, and where it comes from. */
+export type DevValue = { value: string } & (
   | { source: "shell" }
   | { source: "env-file"; file: string }
-  | {
-      source: "login";
-      /** The login's file, as a message shows it. */
-      file: string;
-      /** Whether the login file's base URL is given too: nothing else sets one. */
-      baseUrl: boolean;
-      /** What `next dev`'s environment is given, on top of this process's. */
-      env: Record<string, string>;
-    }
-  | { source: "none"; read: Exclude<LoginKeyRead, { status: "key" }> };
+  /** `file` is the login's file, as a message shows it. */
+  | { source: "login"; file: string }
+);
+
+/** The key and base URL `next dev` runs with, and what its environment needs for them. */
+export interface DevCredentials {
+  /** The key, when anything holds one. */
+  key?: DevValue;
+  /** The base URL, when anything sets one; otherwise the client's default. */
+  baseUrl?: DevValue;
+  /** What the dev server's env files set, whatever the shell sets. */
+  files: EnvFilesRead;
+  /** Why the login gave no key, when nothing else holds one either. */
+  loginRead?: Exclude<LoginKeyRead, { status: "key" }>;
+  /** What `next dev`'s environment is given on top of this process's: the login's values, when they serve. */
+  added: Record<string, string>;
+  /**
+   * The variables the shell sets blank, which `next dev`'s environment goes
+   * without: a blank value is no value here, and Next would otherwise keep it
+   * over every env file.
+   */
+  dropped: string[];
+}
 
 /**
- * Where the dev server's key comes from: the shell, then the env files `next
- * dev` loads from `dir`, then the key the login saved, under the rules at the
- * top of this file. A blank value in the shell is no value. Only the login's
- * key has to be handed over, in the dev server's environment; the shell's and
- * the env files' reach it on their own.
+ * The key and base URL the local dev server runs with: the shell's, then the
+ * env files `next dev` loads from `dir`, then the login's, under the rules at
+ * the top of this file. A blank value in the shell is no value, and the dev
+ * server's environment drops it so that Next reads it the same way. Only the
+ * login's values have to be handed over, in the dev server's environment; the
+ * shell's and the env files' reach it on their own.
  */
-export function devServerKey(
+export function devCredentials(
   env: NodeJS.ProcessEnv,
   dir: string,
   homedir: Homedir = os.homedir,
-): DevServerKey {
-  if (env.PIPELEX_API_KEY?.trim()) return { source: "shell" };
-  const files = readDevEnvFiles(dir);
-  if (files.key !== undefined) return { source: "env-file", file: files.key.file };
+): DevCredentials {
+  const dropped = [API_KEY_KEY, BASE_URL_KEY].filter(
+    (name) => env[name] !== undefined && env[name]!.trim() === "",
+  );
+  const files = readEnvFiles(dir, env, "development");
+  const shellBaseUrl = env.PIPELEX_BASE_URL?.trim() ? env.PIPELEX_BASE_URL : undefined;
+  const baseUrl: DevValue | undefined =
+    shellBaseUrl !== undefined
+      ? { source: "shell", value: shellBaseUrl }
+      : files.baseUrl !== undefined
+        ? { source: "env-file", ...files.baseUrl }
+        : undefined;
+  const settled = { files, added: {}, dropped };
+  if (env.PIPELEX_API_KEY?.trim()) {
+    return { ...settled, key: { source: "shell", value: env.PIPELEX_API_KEY }, baseUrl };
+  }
+  if (files.key !== undefined) {
+    return { ...settled, key: { source: "env-file", ...files.key }, baseUrl };
+  }
   // The shell's alone: an env file the project ships never says where the login is.
   const read = readLoginKey(env.PIPELEX_HOME || undefined, homedir);
-  if (read.status !== "key") return { source: "none", read };
-  const baseUrlSet = Boolean(env.PIPELEX_BASE_URL?.trim()) || files.baseUrl !== undefined;
-  const withBaseUrl = !baseUrlSet && read.baseUrl !== undefined;
+  if (read.status !== "key") return { ...settled, baseUrl, loginRead: read };
+  const file = displayPath(read.file, homedir);
+  const loginBaseUrl: DevValue | undefined =
+    baseUrl === undefined && read.baseUrl !== undefined
+      ? { source: "login", file, value: read.baseUrl }
+      : undefined;
   return {
-    source: "login",
-    file: displayPath(read.file, homedir),
-    baseUrl: withBaseUrl,
-    env: {
+    ...settled,
+    key: { source: "login", file, value: read.key },
+    baseUrl: baseUrl ?? loginBaseUrl,
+    added: {
       [API_KEY_KEY]: read.key,
-      ...(withBaseUrl ? { [BASE_URL_KEY]: read.baseUrl! } : {}),
+      ...(loginBaseUrl !== undefined ? { [BASE_URL_KEY]: loginBaseUrl.value } : {}),
     },
   };
 }

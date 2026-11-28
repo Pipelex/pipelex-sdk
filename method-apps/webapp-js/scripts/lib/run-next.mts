@@ -17,7 +17,7 @@
  *
  * `next dev`, and `next dev` alone, is also given the key the Pipelex login
  * saved when neither the shell nor an env file it loads holds one
- * (`devServerKey` in `login.mts`). It is handed over in the environment of the
+ * (`devCredentials` in `login.mts`). It is handed over in the environment of the
  * `next` process this script starts, never written into a file, and `next
  * start` is never given it: a production server reads its own environment.
  */
@@ -27,7 +27,7 @@ import { constants } from "node:os";
 import os from "node:os";
 import process from "node:process";
 
-import { devServerKey, type Homedir } from "./login.mts";
+import { devCredentials, displayPath, type Homedir } from "./login.mts";
 
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = "4300";
@@ -68,14 +68,17 @@ export function nextArgs(
 export interface NextEnv {
   /** Added to this process's environment for `next` alone. */
   added: Record<string, string>;
-  /** The line printed before `next` starts, when something is added. */
+  /** Left out of this process's environment for `next`: the blank values the dev server reads as none. */
+  dropped: string[];
+  /** The line printed before `next` starts, when the key needs saying. */
   note?: string;
 }
 
 /**
  * What `next` is given for `mode` on top of this process's environment: for
  * `dev`, the login's key when nothing else holds one, read from `dir`'s env
- * files and the login under `devServerKey`'s rules; for `start`, nothing.
+ * files and the login under `devCredentials`' rules, without the blank values
+ * the shell sets; for `start`, nothing, and nothing taken away.
  */
 export function nextEnv(
   mode: NextMode,
@@ -83,17 +86,51 @@ export function nextEnv(
   dir: string,
   homedir: Homedir = os.homedir,
 ): NextEnv {
-  if (mode !== "dev") return { added: {} };
-  const key = devServerKey(env, dir, homedir);
-  if (key.source !== "login") return { added: {} };
-  return {
-    added: key.env,
-    note:
-      `run-next: no PIPELEX_API_KEY in the shell or the env files, so the dev server runs on the ` +
-      `key the login saved in ${key.file}` +
-      (key.baseUrl ? ", with the PIPELEX_BASE_URL saved beside it" : "") +
-      "; a production server needs a key of its own.",
-  };
+  if (mode !== "dev") return { added: {}, dropped: [] };
+  const credentials = devCredentials(env, dir, homedir);
+  const { added, dropped } = credentials;
+  const key = credentials.key;
+  if (key?.source === "login") {
+    return {
+      added,
+      dropped,
+      note:
+        "run-next: no PIPELEX_API_KEY in the shell or the env files, so the dev server runs on " +
+        `the key the login saved in ${key.file}` +
+        (credentials.baseUrl?.source === "login"
+          ? ", with the PIPELEX_BASE_URL saved beside it"
+          : "") +
+        ". It is read when the dev server starts: restart it once a key of your own is in " +
+        ".env.local. A production server needs a key of its own.",
+    };
+  }
+  const read = credentials.loginRead;
+  if (key === undefined && read?.status === "relative-home") {
+    return {
+      added,
+      dropped,
+      note:
+        "run-next: no PIPELEX_API_KEY in the shell or the env files, and PIPELEX_HOME is neither " +
+        "absolute nor ~-prefixed, so the login's key is not read: the dev server starts without a key.",
+    };
+  }
+  if (key === undefined && read?.status === "unreadable") {
+    return {
+      added,
+      dropped,
+      note:
+        "run-next: no PIPELEX_API_KEY in the shell or the env files, and the login's file, " +
+        `${displayPath(read.file, homedir)}, cannot be read: the dev server starts without a key.`,
+    };
+  }
+  return { added, dropped };
+}
+
+/** `next`'s environment: this process's, with `extra`'s values dropped and added. */
+export function childEnv(env: NodeJS.ProcessEnv, extra: NextEnv): NodeJS.ProcessEnv {
+  const child: NodeJS.ProcessEnv = { ...env };
+  for (const name of extra.dropped) delete child[name];
+  return { ...child, ...extra.added };
 }
 
 /** Where `next`'s own command lives, in this project's `node_modules`. */
@@ -129,7 +166,7 @@ export async function runNext(
   const child = spawn(process.execPath, [bin ?? nextBin(), ...args], {
     stdio: "inherit",
     windowsHide: true,
-    env: { ...process.env, ...extra.added },
+    env: childEnv(process.env, extra),
   });
   const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
   const forward = (signal: NodeJS.Signals) => {
