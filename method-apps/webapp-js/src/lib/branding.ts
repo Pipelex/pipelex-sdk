@@ -1,4 +1,4 @@
-import { resolveDarkSeeds, type BrandSeeds } from "@pipelex/mthds-form/brand";
+import { resolveDarkSeeds, type BrandSeeds } from "@/lib/brandRoles";
 import { SITE } from "@/site";
 
 /**

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The web app template runs on `@pipelex/mthds-form` 0.44.0 and `@pipelex/sdk` 0.74.0, with one copy of `mthds`**: moved from 0.42.2 and 0.69.5, so the kernel and the SDK share `mthds` 0.38, the client of MTHDS `9.2.0`, and a scaffolded action hands the SDK the descriptor the kernel derived without a second, older copy of the protocol types. A method that states its meaning gets controls drawn from it: a bounded number is a slider, a rating a row of steps, an amount carries its currency or unit, a text's `format` picks the browser's email, web address, time or date-and-time input, a length limit draws a counter, `examples` are chips that fill the field, and options with descriptions are cards in their tone. A value that breaks its method's bounds, lengths or format keeps the Run button off as a missing one does, and one that breaks its `pattern` is refused by the run's own gate. The result reads a number in its unit and against its bounds, a toned choice as a badge, a record's verdict first with its title, summary and figures after it, a list of titled records as cards counted by verdict with their totals, every unitless number grouped and rounded, and an option by its authored label. A run whose largest results the platform hands back by reference reads as its content, where such a result could read as missing.
+- **The organization's colours go through the app's own derivation**: `src/lib/brandRoles.ts` derives the roles a branded page paints with, the derivation the form kernel exported from its `./brand` entry until 0.43.0 dropped it, so a branded app paints the same colours as before. `docs/branding.md` says where it lives.
+
 ## [v0.74.1] - 2026-11-28
 
 ### Added
