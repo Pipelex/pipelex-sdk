@@ -7,12 +7,21 @@
 // runs a script with `cmd.exe` and a shell's `${APP_HOST:-…}` is not expanded.
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { exitCodeOf, nextArgs, nextBin } from "./run-next.mts";
+import { exitCodeOf, nextArgs, nextBin, nextEnv, runNext } from "./run-next.mts";
 import { REPO_ROOT } from "./shared.mts";
 
 const SPAWNS = { timeout: 60_000 };
@@ -98,4 +107,87 @@ describe("where npm run dev and npm run start listen", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("usage: run-next.mts dev|start");
   });
+});
+
+// The dev server, and the dev server alone, runs on the key the Pipelex login
+// saved when nothing else holds one. The precedence itself is `login.test.mts`'s;
+// what is pinned here is that `next dev` gets that key in its environment, that
+// `next start` never does, and that the script says which key the server runs on.
+describe("the key next is started with", () => {
+  let root: string;
+  let project: string;
+  const homedir = (): string => path.join(root, "home");
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), "run-next-key-")));
+    project = path.join(root, "project");
+    mkdirSync(project);
+    mkdirSync(path.join(root, "home", ".pipelex"), { recursive: true });
+    writeFileSync(
+      path.join(root, "home", ".pipelex", ".env"),
+      "PIPELEX_API_KEY=sk-login\nPIPELEX_BASE_URL=https://api-dev.example.com\n",
+    );
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("gives next dev the login's key when neither the shell nor an env file holds one", () => {
+    const extra = nextEnv("dev", {}, project, homedir);
+    expect(extra.added).toEqual({
+      PIPELEX_API_KEY: "sk-login",
+      PIPELEX_BASE_URL: "https://api-dev.example.com",
+    });
+    expect(extra.note).toContain("the dev server runs on the key the login saved in");
+    expect(extra.note).toContain("with the PIPELEX_BASE_URL saved beside it");
+    expect(extra.note).not.toContain("sk-login");
+  });
+
+  it("gives next dev nothing when the shell or an env file holds a key", () => {
+    expect(nextEnv("dev", { PIPELEX_API_KEY: "sk-shell" }, project, homedir)).toEqual({
+      added: {},
+    });
+    writeFileSync(path.join(project, ".env.local"), "PIPELEX_API_KEY=sk-file\n");
+    expect(nextEnv("dev", {}, project, homedir)).toEqual({ added: {} });
+  });
+
+  it("never gives next start the login's key, whatever else is missing", () => {
+    expect(nextEnv("start", {}, project, homedir)).toEqual({ added: {} });
+  });
+
+  it.each([
+    ["dev", "sk-login https://api-dev.example.com"],
+    ["start", "none none"],
+  ])(
+    "starts next %s with that environment, and nothing written in the project",
+    SPAWNS,
+    async (mode, seen) => {
+      // A fake next that records the key and base URL it was started with.
+      const fake = path.join(root, "fake-next.mjs");
+      const record = path.join(root, "seen.txt");
+      writeFileSync(
+        fake,
+        `import { writeFileSync } from "node:fs";\n` +
+          `const env = process.env;\n` +
+          `writeFileSync(${JSON.stringify(record)}, ` +
+          `(env.PIPELEX_API_KEY ?? "none") + " " + (env.PIPELEX_BASE_URL ?? "none"));\n`,
+      );
+      vi.stubEnv("PIPELEX_API_KEY", undefined);
+      vi.stubEnv("PIPELEX_BASE_URL", undefined);
+      vi.stubEnv("PIPELEX_HOME", undefined);
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        expect(await runNext([mode], { homedir, bin: fake })).toBe(0);
+      } finally {
+        cwd.mockRestore();
+        log.mockRestore();
+        vi.unstubAllEnvs();
+      }
+      expect(readFileSync(record, "utf-8")).toBe(seen);
+      expect(process.env.PIPELEX_API_KEY).not.toBe("sk-login");
+      expect(readdirSync(project)).toEqual([]);
+    },
+  );
 });

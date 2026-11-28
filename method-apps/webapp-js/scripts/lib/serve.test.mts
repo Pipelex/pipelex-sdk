@@ -275,19 +275,18 @@ if (args[0] === "server") {
 `;
 
 /**
- * A checkout that holds the template's own `scripts/run-next.mts`, and a fake
- * `next` where it looks for the real one, so serve starts it as it starts a
- * project's server.
+ * A checkout that holds the template's own `scripts/run-next.mts`, with the
+ * modules it imports, and a fake `next` where it looks for the real one, so
+ * serve starts it as it starts a project's server.
  */
 function checkoutWithRunNext(): string {
   const dir = checkoutWith();
   mkdirSync(path.join(dir, "scripts", "lib"), { recursive: true });
   const scripts = path.resolve(import.meta.dirname, "..");
   copyFileSync(path.join(scripts, "run-next.mts"), path.join(dir, "scripts", "run-next.mts"));
-  copyFileSync(
-    path.join(scripts, "lib", "run-next.mts"),
-    path.join(dir, "scripts", "lib", "run-next.mts"),
-  );
+  for (const file of ["run-next.mts", "login.mts"]) {
+    copyFileSync(path.join(scripts, "lib", file), path.join(dir, "scripts", "lib", file));
+  }
   const next = path.join(dir, "node_modules", "next");
   mkdirSync(path.join(next, "dist", "bin"), { recursive: true });
   writeFileSync(

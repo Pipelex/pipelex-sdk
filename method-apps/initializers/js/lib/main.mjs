@@ -280,6 +280,32 @@ export function nextCreate(
   ]);
 }
 
+/**
+ * The command that deletes the copy and everything in it, the same on every
+ * system: Node, which every run of the initializer has, and no `rm -rf`, which
+ * is no PowerShell command. It is run from outside the copy, since Windows
+ * refuses to delete the directory a process stands in.
+ */
+export function discardCommand(dest, platform = process.platform) {
+  return `node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" ${shellQuote(dest, platform)}`;
+}
+
+/**
+ * What a dry run's `copied` verdict says between its parentheses: that only
+ * `npm run create` was dry, what stands (the files, the dependencies npm
+ * install wrote, and the pristine commit when one was made), and the command
+ * that discards it all.
+ */
+export function dryRunStands({ dest, committed, platform = process.platform }) {
+  const stands = committed
+    ? "its files, the dependencies npm install wrote into node_modules, and the pristine commit"
+    : "its files and the dependencies npm install wrote into node_modules";
+  return (
+    `only npm run create was dry and changed nothing; the copy stands, with ${stands}; ` +
+    `to discard it, run ${inTurn([discardCommand(dest, platform)])} from outside ${shellQuote(dest, platform)}`
+  );
+}
+
 /** The commands to run once the app is created: `cd` into it, then `npm run serve`. */
 export function nextServe(dest, platform = process.platform) {
   return inTurn([`cd ${shellQuote(dest, platform)}`, `${npmCommand(platform)} run serve`]);
@@ -494,7 +520,7 @@ async function create(argv, d, say, state) {
   }
   if (values.DRY_RUN) {
     return {
-      line: `copied ${dest} (npm run create --dry-run changed nothing); next: ${nextCreate(dest, table, template, values, { installed: true })}`,
+      line: `copied ${dest} (${dryRunStands({ dest, committed: git.commit })}); next: ${nextCreate(dest, table, template, values, { installed: true })}`,
     };
   }
   stampInstall(dest);

@@ -32,12 +32,11 @@
  * with the rest of what only the template needs, from the project it creates.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { parseEnv } from "node:util";
 
 // `@next/env` is CommonJS — see the note in `generate.mts`.
 import nextEnv from "@next/env";
@@ -56,7 +55,19 @@ import {
   type AddMethodPlan,
   type ExplicitCredentials,
 } from "./add-method.mts";
+import type { CredentialSources } from "./api.mts";
 import { methodVocabulary } from "./generate.mts";
+import {
+  API_KEY_KEY,
+  BASE_URL_KEY,
+  DEV_ENV_FILES,
+  displayPath,
+  loginCommand,
+  readDevEnvFiles,
+  readLoginKey,
+  type Homedir,
+  type LoginKeyRead,
+} from "./login.mts";
 import { npmCommand, npmInvocation, type NpmInvocation } from "./npm.mts";
 import { REPO_ROOT } from "./shared.mts";
 
@@ -251,121 +262,12 @@ function present(value: string | null | undefined): string | undefined {
 
 // ── The login's key ─────────────────────────────────────────────────────────
 //
-// `npx -y @pipelex/mcp@latest login` saves its key as `PIPELEX_API_KEY` in
-// `~/.pipelex/.env`, or in the `.env` of `PIPELEX_HOME` when that is set, and
-// the Pipelex plugin's tools read that file on every call. The gesture reads it
-// as the last source of the key, after the shell and the env files, so one login
-// serves the tools and the method app. The key is used for the gesture's own
-// requests and never copied into the project; the app itself does not read
-// this file.
-//
-// The family's initializer reads the same file before it runs this gesture, in
-// `initializers/js/lib/login.mjs`, which this section restates because a
-// template imports nothing from outside its directory. Both suites execute the
-// family's table of cases, whose copy here is `fixtures/login-key.json`, and
-// both follow `pipelex-mcp`'s `src/credentials.ts`, which owns the file:
-//
-// - **Where it is**: `PIPELEX_HOME`, read from the shell alone (never from an
-//   env file, which a cloned repository can ship), `~` or a leading `~/` (`~\`
-//   on Windows) expanded against the user's home directory; else `.pipelex`
-//   under the user's home directory. A `PIPELEX_HOME` that is neither absolute
-//   nor `~`-prefixed, `~user/…` included, is refused rather than resolved.
-// - **What counts as the file**: a regular file of at most
-//   `MAX_LOGIN_FILE_BYTES`, a symlink followed to its target, parsed with
-//   Node's own `.env` parser, a leading byte-order mark dropped.
-// - **An empty value is no value**, for `PIPELEX_API_KEY`, `PIPELEX_BASE_URL`
-//   and `PIPELEX_HOME` alike.
-// - **The file's `PIPELEX_BASE_URL` comes with the file's key, and with it
-//   alone**, and only when neither the shell nor an env file sets one, so a
-//   development key saved beside a development base URL is not sent to
-//   production.
-
-/** The home directory's name under the user's home, when `PIPELEX_HOME` is not set. */
-export const LOGIN_HOME_DIR = ".pipelex";
-
-/** The file in the home directory that holds the saved key. */
-export const LOGIN_FILENAME = ".env";
-
-/** A file past this is not the credentials file, and counts as unreadable. */
-export const MAX_LOGIN_FILE_BYTES = 1024 * 1024;
-
-/** What reading the login's file found. */
-export type LoginKeyRead =
-  | { status: "key"; file: string; key: string; baseUrl?: string }
-  | { status: "no-key" | "missing" | "unreadable"; file: string }
-  | { status: "relative-home" };
-
-/** Where the user's home directory is, injected so a test never reads the machine's login. */
-export type Homedir = () => string;
-
-/**
- * The command that saves a key, as the person types it on this system: on
- * Windows, `npx.cmd`, which runs in Windows PowerShell 5.1 whatever its
- * execution policy, where a typed `npx` may be refused.
- */
-export function loginCommand(platform: NodeJS.Platform = process.platform): string {
-  return `${platform === "win32" ? "npx.cmd" : "npx"} -y @pipelex/mcp@latest login`;
-}
-
-/** The directory that holds the login's file, or `null` for a `PIPELEX_HOME` this reader refuses. */
-export function loginHome(
-  pipelexHome: string | undefined,
-  homedir: Homedir = os.homedir,
-): string | null {
-  if (!pipelexHome) return path.join(homedir(), LOGIN_HOME_DIR);
-  if (pipelexHome === "~") return path.normalize(homedir());
-  if (pipelexHome.startsWith("~/") || (path.sep === "\\" && pipelexHome.startsWith("~\\"))) {
-    return path.join(homedir(), pipelexHome.slice(2));
-  }
-  if (path.isAbsolute(pipelexHome)) return path.normalize(pipelexHome);
-  return null;
-}
-
-/** Read the login's file. Never throws: every failure is a status. */
-export function readLoginKey(
-  pipelexHome: string | undefined,
-  homedir: Homedir = os.homedir,
-): LoginKeyRead {
-  let home: string | null;
-  try {
-    home = loginHome(pipelexHome, homedir);
-  } catch {
-    // `os.homedir()` throws only when the user has no home directory at all.
-    return { status: "unreadable", file: path.join("~", LOGIN_HOME_DIR, LOGIN_FILENAME) };
-  }
-  if (home === null) return { status: "relative-home" };
-  const file = path.join(home, LOGIN_FILENAME);
-  let text: string;
-  try {
-    const stats = statSync(file);
-    if (!stats.isFile() || stats.size > MAX_LOGIN_FILE_BYTES) return { status: "unreadable", file };
-    text = readFileSync(file, "utf-8");
-  } catch (error) {
-    const missing = (error as { code?: unknown } | null)?.code === "ENOENT";
-    return { status: missing ? "missing" : "unreadable", file };
-  }
-  let values: NodeJS.Dict<string>;
-  try {
-    values = parseEnv(text.replace(/^\uFEFF/, ""));
-  } catch {
-    return { status: "unreadable", file };
-  }
-  const key = values.PIPELEX_API_KEY || undefined;
-  if (key === undefined) return { status: "no-key", file };
-  return { status: "key", file, key, baseUrl: values.PIPELEX_BASE_URL || undefined };
-}
-
-/** A path as a message shows it: `~/…` under the user's home directory, absolute otherwise. */
-export function displayPath(file: string, homedir: Homedir = os.homedir): string {
-  try {
-    const relative = path.relative(homedir(), file);
-    const outside = relative === ".." || relative.startsWith(`..${path.sep}`);
-    if (relative !== "" && !outside && !path.isAbsolute(relative)) return `~${path.sep}${relative}`;
-  } catch {
-    // No home directory to abbreviate against.
-  }
-  return file;
-}
+// The key `npx -y @pipelex/mcp@latest login` saved, in `~/.pipelex/.env` or
+// `PIPELEX_HOME`'s, is the last source of the key, after the shell and the env
+// files, read by `login.mts` under the rules written there, which the dev
+// server follows too. The gesture uses it for its own requests and never
+// copies it into the project: `npm run dev` and `npm run serve` read it again
+// when they start, and a production build never does.
 
 /** The refusal when no source holds a key: the login first, then the env files and the shell. */
 export function noKeyMessage(
@@ -397,14 +299,17 @@ export function noKeyMessage(
 }
 
 /**
- * The warning a run on the login's key prints: the app it leaves reads its key
- * from its environment and env files only, so it starts with none.
+ * The warning a run on the login's key prints: the local dev server runs on
+ * that key too, but nothing that serves the app in production ever reads it.
  */
 export function loginKeyWarning(login: LoginUse): string {
+  const npm = npmCommand();
   return (
-    `the key the login saved in ${login.file} served this run only: the app does not read ` +
-    `that file, so put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npmCommand()} run dev\` ` +
-    `or \`${npmCommand()} run serve\`, or start them from a shell that exports it.`
+    `the key the login saved in ${login.file} served this run, and \`${npm} run dev\` and ` +
+    `\`${npm} run serve\` read it again when they start, as long as neither your shell nor an env ` +
+    `file holds a key. It is never copied into the project, so a production build ` +
+    `(\`${npm} run build\`, then \`${npm} run start\`) and a deployment need a ${API_KEY_KEY} of ` +
+    "their own in their environment."
   );
 }
 
@@ -449,9 +354,6 @@ export interface EnvValues {
 export type EnvPlan =
   | { action: "keep"; notes: string[] }
   | { action: "write"; content: string; notes: string[]; keyNeeded: boolean };
-
-const BASE_URL_KEY = "PIPELEX_BASE_URL";
-const API_KEY_KEY = "PIPELEX_API_KEY";
 
 /** Used when the template's `.env.example` is missing. */
 const MINIMAL_ENV = `${BASE_URL_KEY}=${DEFAULT_API_BASE_URL}\n${API_KEY_KEY}=\n`;
@@ -514,12 +416,7 @@ export function dropEnvLine(text: string, key: string, comment: string): string 
 }
 
 /** The env files `next dev` reads, `.env.local` among them. */
-const DEV_SERVER_ENV_FILES: ReadonlySet<string> = new Set([
-  ".env.development.local",
-  ".env.local",
-  ".env.development",
-  ".env",
-]);
+const DEV_SERVER_ENV_FILES: ReadonlySet<string> = new Set(DEV_ENV_FILES);
 
 /**
  * Whether `npm run dev` reads this env file. The gesture loads the files a
@@ -577,8 +474,9 @@ export function renderEnvFile(example: string | null, values: EnvValues): string
  * Decide what happens to `.env.local`. An existing file is the person's and is
  * never touched — only a disagreement with the shell is worth saying, because
  * the app started without that shell variable will read the file instead.
- * `login` is set when the run's key is the one the login saved, which the app
- * itself never reads, so the file still gets an empty key line.
+ * `login` is set when the run's key is the one the login saved, which only the
+ * local dev server reads again, so the file still gets an empty key line, for
+ * the person's own key.
  */
 export async function planEnvFile(
   repoRoot: string,
@@ -591,8 +489,9 @@ export async function planEnvFile(
   const loginNote =
     login === undefined
       ? undefined
-      : `The key the login saved in ${login.file} is used for this run only, and never copied; ` +
-        "the app does not read that file.";
+      : `The key the login saved in ${login.file} serves this run and is never copied; ` +
+        `\`${npmCommand()} run dev\` and \`${npmCommand()} run serve\` read it again while no ` +
+        "env file or shell holds a key, and a production build never does.";
   if (existsSync(envPath)) {
     const notes = [`${ENV_FILE} exists and is left as it is.`];
     if (loginNote !== undefined) notes.push(loginNote);
@@ -625,7 +524,7 @@ export async function planEnvFile(
           ? ". The key your shell exports is used for this run only, and never copied; while " +
             "a shell exports one, it wins over the file, so start the app from one that does not."
           : loginNote !== undefined
-            ? `. ${loginNote}`
+            ? `, or leave it empty to run on the login's key. ${loginNote}`
             : ".")
       : devServerReads(keyFile)
         ? `, and no ${API_KEY_KEY} line: the key stays in ${keyFile}, which a line here would hide.`
@@ -634,9 +533,6 @@ export async function planEnvFile(
   const notes = [
     `${ENV_FILE} is written with ${BASE_URL_KEY}=${effectiveBaseUrl} (${baseOrigin})${keyNote}`,
   ];
-  // A key held only in a file the gesture does not load, such as `.env.development`:
-  // the run used the login's, which may be another organization's.
-  if (keyFile !== undefined && loginNote !== undefined) notes.push(loginNote);
   return { action: "write", content, notes, keyNeeded: keyFile === undefined };
 }
 
@@ -754,18 +650,6 @@ export const runInherited: RunCommand = (command, args, cwd) => {
   return result.status ?? EXIT_FAILED;
 };
 
-/**
- * `.env.development`, when it assigns a key: the dev server reads it after
- * `.env.local`, so an empty key line there would hide it, and the production
- * build's files the gesture loads do not include it.
- */
-export function devOnlyKeyFile(repoRoot: string): string | undefined {
-  const file = ".env.development";
-  const filePath = path.join(repoRoot, file);
-  if (!existsSync(filePath)) return undefined;
-  return envAssignment(readFileSync(filePath, "utf-8"), API_KEY_KEY) ? file : undefined;
-}
-
 /** What a real run reads from outside the project, so a test can substitute each. */
 export interface CreateDepsOptions {
   homedir?: Homedir;
@@ -776,10 +660,19 @@ export interface CreateDepsOptions {
  * The deps a real run uses. The shell's own values are read first, because the
  * env files loaded next would otherwise be indistinguishable from them. For a
  * base URL the shell did not set, and for any key a file holds, the file it
- * came from is recorded, so `.env.local` does not hide it. When neither the
- * shell nor an env file holds a key, the one the login saved is the last
- * source, with the login file's base URL when nothing else sets one. The key
- * itself is only ever used for the run, never written.
+ * came from is recorded, so `.env.local` does not hide it.
+ *
+ * The run's key is the one the app will run on in local development, sought
+ * as `npm run dev` seeks it: the shell's, else an env file's, else the one the
+ * login saved. The env files loaded are the ones a production build reads, as
+ * every script here loads them, so a key only the dev server's own files hold,
+ * `.env.development` or `.env.development.local`, is read from them for the
+ * run, with the base URL the dev server would pair it with: the run then uses
+ * the key and base URL the app will, and never the login's base URL beside
+ * the project's key. The login's key is the last source, with the login file's
+ * base URL only when nothing else sets one. The key itself is only ever used
+ * for the run, never written, and where it and the base URL came from is
+ * handed to every message that names them (`sources`).
  */
 export function resolveCreateDeps(
   repoRoot: string = REPO_ROOT,
@@ -802,16 +695,27 @@ export function resolveCreateDeps(
     const file = loadedEnvFiles.find((loaded) => loaded.env[variable] !== undefined);
     return file?.env[variable] ? file.path : undefined;
   };
+  const devFiles = readDevEnvFiles(repoRoot);
+  const keyFile = fileOf(API_KEY_KEY);
   const envFiles: EnvFiles = {
     baseUrl: shell.baseUrl === undefined ? fileOf(BASE_URL_KEY) : undefined,
-    key: fileOf(API_KEY_KEY) ?? devOnlyKeyFile(repoRoot),
+    key: keyFile ?? devFiles.key?.file,
   };
   let login: LoginUse | undefined;
   let credentials: ExplicitCredentials | undefined;
-  if (!process.env.PIPELEX_API_KEY?.trim()) {
+  // What the shell and the production build's files set, which `loadEnvConfig` loaded.
+  const loadedBaseUrl = process.env.PIPELEX_BASE_URL || undefined;
+  if (!process.env.PIPELEX_API_KEY?.trim() && devFiles.key !== undefined) {
+    const baseUrl = shell.baseUrl ?? devFiles.baseUrl?.value;
+    envFiles.baseUrl = shell.baseUrl === undefined ? devFiles.baseUrl?.file : undefined;
+    credentials = { apiKey: devFiles.key.value, baseUrl: baseUrl ?? DEFAULT_API_BASE_URL };
+  } else if (!process.env.PIPELEX_API_KEY?.trim()) {
     const read = readLoginKey(pipelexHome, homedir);
     if (read.status !== "key") throw new CreateError(noKeyMessage(read, homedir, platform));
-    const setBaseUrl = process.env.PIPELEX_BASE_URL || undefined;
+    const setBaseUrl = loadedBaseUrl ?? devFiles.baseUrl?.value;
+    if (envFiles.baseUrl === undefined && shell.baseUrl === undefined) {
+      envFiles.baseUrl = devFiles.baseUrl?.file;
+    }
     login = {
       file: displayPath(read.file, homedir),
       baseUrl: !setBaseUrl && Boolean(read.baseUrl),
@@ -821,15 +725,43 @@ export function resolveCreateDeps(
       baseUrl: setBaseUrl ?? read.baseUrl ?? DEFAULT_API_BASE_URL,
     };
   }
+  const sources = credentialSources(shell, envFiles, login);
   return {
     repoRoot,
     shell,
     envFiles,
     login,
-    addMethod: resolveDeps(repoRoot, credentials),
+    addMethod: resolveDeps(repoRoot, credentials, sources),
     run: runInherited,
     npm: npmInvocation(),
   };
+}
+
+/**
+ * Where the run's key and base URL came from, as the messages that name them
+ * say it: the shell, an env file or the login's file. A base URL nothing set
+ * is the default, which has no place to name.
+ */
+export function credentialSources(
+  shell: ShellEnv,
+  envFiles: EnvFiles,
+  login: LoginUse | undefined,
+): CredentialSources {
+  const key =
+    shell.key !== undefined
+      ? "your shell"
+      : login !== undefined
+        ? `${login.file}, where the login saved it`
+        : (envFiles.key ?? ENV_FILE);
+  const baseUrl =
+    shell.baseUrl !== undefined
+      ? "your shell"
+      : envFiles.baseUrl !== undefined
+        ? envFiles.baseUrl
+        : login?.baseUrl
+          ? `${login.file}, beside the login's key`
+          : undefined;
+  return { key, baseUrl };
 }
 
 async function runCreateInner(argv: readonly string[], given?: CreateDeps): Promise<number> {
@@ -953,20 +885,44 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
       `create: done — ${identity.title} (${identity.name}) runs ${plan.describe}.`,
       "",
       "Nothing is committed: review with `git status` and `git diff`, then commit.",
-      ...(envPlan.action === "write" && envPlan.keyNeeded
-        ? [
-            "",
-            `Put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npmCommand()} run dev\`: create never copies ` +
-              "a key into the project, whether your shell exports it or the login saved it, and " +
-              "while a shell exports one it wins over the file.",
-          ]
-        : []),
+      ...closingKeyLines(envPlan, deps.login, deps.envFiles),
       "",
       "Next:",
       ...nextCommands(appUrl(process.env)),
     ].join("\n"),
   );
   return EXIT_OK;
+}
+
+/**
+ * What create's last lines say about the key the app will run on, when no env
+ * file holds one: on the login's, in local development only, or on a key the
+ * person puts in `.env.local`. A key is never copied into the project, so a
+ * production build always needs one of its own.
+ */
+export function closingKeyLines(
+  envPlan: EnvPlan,
+  login: LoginUse | undefined,
+  envFiles: EnvFiles | undefined,
+): string[] {
+  if (envFiles?.key !== undefined) return [];
+  const npm = npmCommand();
+  if (login !== undefined) {
+    return [
+      "",
+      `\`${npm} run dev\` and \`${npm} run serve\` run on the key the login saved in ${login.file}, ` +
+        `read when they start and never copied into the project. A production build ` +
+        `(\`${npm} run build\`, then \`${npm} run start\`) and a deployment never read it: give ` +
+        `them a ${API_KEY_KEY} of their own in their environment.`,
+    ];
+  }
+  if (envPlan.action !== "write" || !envPlan.keyNeeded) return [];
+  return [
+    "",
+    `Put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npm} run dev\`, or run ` +
+      `\`${loginCommand()}\` once and the dev server reads the key it saves: create never ` +
+      "copies a key into the project, and while a shell exports one it wins over the file.",
+  ];
 }
 
 /**

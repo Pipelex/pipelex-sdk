@@ -73,8 +73,8 @@ export const SETS = [
   },
   {
     // How the method-app family reads the key the Pipelex login saved: the initializer's
-    // preflight and the webapp-js template's npm run create (method-apps/initializers/js/README.md,
-    // method-apps/webapp-js/docs/create.md).
+    // preflight, and the webapp-js template's npm run create and local dev server
+    // (method-apps/initializers/js/README.md, method-apps/webapp-js/docs/create.md).
     source: "method-apps/initializers/login-key.json",
     copies: ["method-apps/webapp-js/scripts/lib/fixtures/login-key.json"],
   },

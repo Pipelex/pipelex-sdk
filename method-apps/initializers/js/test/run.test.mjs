@@ -8,6 +8,7 @@ import process from "node:process";
 import { describe, it } from "node:test";
 
 import { displayPath } from "../lib/login.mjs";
+import { dryRunStands } from "../lib/main.mjs";
 import { decodePack } from "../lib/pack.mjs";
 import { loadTable, TABLE_FILE } from "../lib/templates.mjs";
 import { shellQuote } from "../lib/verdict.mjs";
@@ -101,7 +102,7 @@ describe("a run", () => {
     const next = words.filter((word) => word !== "--dry-run").map((word) => shellQuote(word));
     assert.equal(
       output.trimEnd().split("\n").at(-1),
-      `copied ${dest} (npm run create --dry-run changed nothing); next: \`cd ${shellQuote(dest)}\`, then \`npm run create -- ${next.join(" ")}\``,
+      `copied ${dest} (${dryRunStands({ dest, committed: true })}); next: \`cd ${shellQuote(dest)}\`, then \`npm run create -- ${next.join(" ")}\``,
       "the next command drops --dry-run, and needs no install again",
     );
   });
@@ -687,6 +688,25 @@ describe("a run", () => {
     assert.equal(
       version.output.trim(),
       JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version,
+    );
+  });
+});
+
+describe("what a dry run's verdict says stands", () => {
+  it("names the files, the dependencies and the commit, and a command that discards them, in every shell", () => {
+    assert.equal(
+      dryRunStands({ dest: "/work/my app", committed: true, platform: "darwin" }),
+      "only npm run create was dry and changed nothing; the copy stands, with its files, the " +
+        "dependencies npm install wrote into node_modules, and the pristine commit; to discard " +
+        `it, run \`node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" ` +
+        "'/work/my app'` from outside '/work/my app'",
+    );
+    assert.equal(
+      dryRunStands({ dest: "C:\\work\\my app", committed: false, platform: "win32" }),
+      "only npm run create was dry and changed nothing; the copy stands, with its files and the " +
+        "dependencies npm install wrote into node_modules; to discard it, run " +
+        '`node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" "C:\\work\\my app"` ' +
+        'from outside "C:\\work\\my app"',
     );
   });
 });

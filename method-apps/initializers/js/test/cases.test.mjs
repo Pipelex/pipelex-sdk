@@ -4,6 +4,7 @@
 // the file says what each field sets up and what each expectation means.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -22,6 +23,13 @@ import {
 } from "./support.mjs";
 
 const TABLE = JSON.parse(fs.readFileSync(new URL("../../cases.json", import.meta.url), "utf8"));
+
+/** What a dry run's `copied` verdict says for each thing `expect.stands` may list. */
+const STANDS = {
+  files: "with its files",
+  dependencies: "the dependencies npm install wrote into node_modules",
+  commit: "the pristine commit",
+};
 
 /** A template the other ecosystem's initializer serves. */
 const OTHER_ECOSYSTEM = "cli-python";
@@ -251,6 +259,21 @@ describe("initializers/cases.json", () => {
           break;
         default:
           throw new Error(`cases.json: unknown git expectation ${expect.git}`);
+      }
+
+      if (expect.stands !== undefined) {
+        const line = output.trimEnd().split("\n").at(-1);
+        for (const [word, said] of Object.entries(STANDS)) {
+          assert.equal(line.includes(said), expect.stands.includes(word), `${word}: ${line}`);
+        }
+        const discard = /to discard it, run `([^`]+)`/.exec(line)?.[1];
+        assert.ok(discard !== undefined, `no discard command in: ${line}`);
+        const ran = spawnSync(discard, { cwd: parent, shell: true, encoding: "utf8" });
+        assert.equal(ran.status, 0, `${discard}: ${ran.stderr}`);
+        assert.equal(fs.existsSync(dest), false, `${dest} still stands after ${discard}`);
+        if (repo !== null) {
+          assert.equal(headOf(repo, env), enclosingHead, "the enclosing repository did not move");
+        }
       }
     });
   }
