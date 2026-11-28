@@ -265,13 +265,37 @@ function present(value: string | null | undefined): string | undefined {
 // copies it into the project: `npm run dev` and `npm run serve` read it again
 // when they start, and a production build never does.
 
-/** The refusal when no source holds a key: the login first, then the env files and the shell. */
+/**
+ * The refusal when no source holds a key: the login first, then the env files
+ * and the shell. When a file only a production build reads holds a key
+ * (`productionKeyFile`), the refusal says so first, since moving that key is
+ * what the person most likely wants: create seeks the key as `npm run dev`
+ * does, and the dev server never opens that file.
+ */
 export function noKeyMessage(
   read: Exclude<LoginKeyRead, { status: "key" }>,
   homedir: Homedir = os.homedir,
   platform: NodeJS.Platform = process.platform,
+  productionKeyFile?: string,
 ): string {
   const login = `\`${loginCommand(platform)}\``;
+  if (productionKeyFile !== undefined) {
+    const npm = npmCommand(platform);
+    const tail =
+      read.status === "relative-home"
+        ? "The login's saved key is not read either, because PIPELEX_HOME is neither an absolute " +
+          "path nor one starting with ~/."
+        : read.status === "unreadable"
+          ? `${displayPath(read.file, homedir)}, where the login saves a key, cannot be read either.`
+          : `Or run ${login} to save a key in ${displayPath(read.file, homedir)}, which the dev ` +
+            "server reads while no env file or shell holds one.";
+    return (
+      `${API_KEY_KEY} is set only in ${productionKeyFile}, which a production build reads but ` +
+      `\`${npm} run dev\` never does, and create seeks the key as the dev server does. Move it to ` +
+      ".env or .env.development.local, or export it in your shell for this run: create never " +
+      `copies the key into a file. ${tail}`
+    );
+  }
   const rest =
     `put your own key in ${ENV_FILE} or .env, or export it in your shell for this run: create ` +
     "reads each of them, and never copies the key into a file.";
@@ -298,15 +322,35 @@ export function noKeyMessage(
  * The warning a run on the login's key prints: the local dev server runs on
  * that key too, but nothing that serves the app in production ever reads it.
  */
-export function loginKeyWarning(login: LoginUse): string {
+export function loginKeyWarning(login: LoginUse, productionKeyFile?: string): string {
   const npm = npmCommand();
-  return (
+  const opening =
     `the key the login saved in ${login.file} served this run, and \`${npm} run dev\` and ` +
     `\`${npm} run serve\` read it again when they start, as long as neither your shell nor an env ` +
-    `file they load holds a key. It is never copied into the project, so a production build ` +
-    `(\`${npm} run build\`, then \`${npm} run start\`) and a deployment need a ${API_KEY_KEY} of ` +
-    "their own in their environment."
+    "file they load holds a key. It is never copied into the project, so ";
+  if (productionKeyFile !== undefined) {
+    return (
+      opening +
+      `a production build (\`${npm} run build\`, then \`${npm} run start\`) runs on the key ` +
+      `${productionKeyFile} holds instead, and a deployment that does not ship ${productionKeyFile} ` +
+      `needs a ${API_KEY_KEY} of its own in its environment.`
+    );
+  }
+  return (
+    opening +
+    `a production build (\`${npm} run build\`, then \`${npm} run start\`) and a deployment need a ` +
+    `${API_KEY_KEY} of their own in their environment.`
   );
+}
+
+/**
+ * The file holding the key when only a production build reads it, else
+ * `undefined`: the one case where the dev server and a production build run
+ * on different keys, which the messages must say.
+ */
+export function productionOnlyKeyFile(envFiles: EnvFiles | undefined): string | undefined {
+  const file = envFiles?.key;
+  return file !== undefined && !devServerReads(file) ? file : undefined;
 }
 
 /** Where the key a run uses came from, when it is the login's. */
@@ -348,6 +392,11 @@ export interface EnvValues {
   baseUrlFromLogin?: boolean;
   /** The env file that supplies the key, when one does. */
   keyFile?: string;
+  /**
+   * The run's key is the login's: with a key only a production build reads,
+   * the dev server runs on the login's key until that key is moved.
+   */
+  keyFromLogin?: boolean;
 }
 
 /**
@@ -473,8 +522,12 @@ export function renderEnvFile(example: string | null, values: EnvValues): string
   } else {
     const comment = devServerReads(values.keyFile)
       ? `${API_KEY_KEY} is read from ${values.keyFile}; a line here would override it.`
-      : `${API_KEY_KEY} is read from ${values.keyFile} by a production build only — ` +
-        `${DEV_KEY_HINT}. A line here would override it.`;
+      : values.keyFromLogin
+        ? `${API_KEY_KEY} is read from ${values.keyFile} by a production build only; ` +
+          `\`${npmCommand()} run dev\` runs on the login's key until you move it to .env or ` +
+          ".env.development.local. A line here would override it."
+        : `${API_KEY_KEY} is read from ${values.keyFile} by a production build only — ` +
+          `${DEV_KEY_HINT}. A line here would override it.`;
     text = dropEnvLine(text, API_KEY_KEY, comment);
   }
   return text;
@@ -521,7 +574,12 @@ export async function planEnvFile(
   // The login's key keeps its own base URL at every start, so none is pinned beside it.
   const baseUrlFromLogin =
     login !== undefined && shell.baseUrl === undefined && files.baseUrl === undefined;
-  const content = renderEnvFile(example, { baseUrl: effectiveBaseUrl, keyFile, baseUrlFromLogin });
+  const content = renderEnvFile(example, {
+    baseUrl: effectiveBaseUrl,
+    keyFile,
+    baseUrlFromLogin,
+    keyFromLogin: login !== undefined,
+  });
   const baseOrigin =
     shell.baseUrl !== undefined
       ? "from your shell"
@@ -541,9 +599,13 @@ export async function planEnvFile(
             : ".")
       : devServerReads(keyFile)
         ? `, and no ${API_KEY_KEY} line: the key stays in ${keyFile}, which a line here would hide.`
-        : `, and no ${API_KEY_KEY} line: the key stays in ${keyFile}, which only a production ` +
-          `build reads — ${DEV_KEY_HINT}.` +
-          (loginNote !== undefined ? ` ${loginNote}` : "");
+        : loginNote !== undefined
+          ? `, and no ${API_KEY_KEY} line: the key in ${keyFile} stays there for a production ` +
+            `build, from which a line here would hide it. \`${npmCommand()} run dev\` never reads ` +
+            `${keyFile} and runs on the login's key; move the key to .env or ` +
+            `.env.development.local to run the dev server on it instead. ${loginNote}`
+          : `, and no ${API_KEY_KEY} line: the key stays in ${keyFile}, which only a production ` +
+            `build reads — ${DEV_KEY_HINT}.`;
   const notes = [
     baseUrlFromLogin
       ? `${ENV_FILE} is written with no ${BASE_URL_KEY} line, so the dev server takes the one the ` +
@@ -698,9 +760,14 @@ export function resolveCreateDeps(
     key: env.PIPELEX_API_KEY?.trim() || undefined,
   };
   const dev = devCredentials(env, repoRoot, homedir);
-  if (dev.key === undefined) throw new CreateError(noKeyMessage(dev.loginRead!, homedir, platform));
+  // The dev server's files hold no key, so any production file holding one holds it alone.
+  const productionKeyFile =
+    dev.files.key === undefined ? readEnvFiles(repoRoot, env, "production").key?.file : undefined;
+  if (dev.key === undefined) {
+    throw new CreateError(noKeyMessage(dev.loginRead!, homedir, platform, productionKeyFile));
+  }
   const envFiles: EnvFiles = {
-    key: dev.files.key?.file ?? readEnvFiles(repoRoot, env, "production").key?.file,
+    key: dev.files.key?.file ?? productionKeyFile,
     baseUrl: dev.baseUrl?.source === "env-file" ? dev.baseUrl.file : undefined,
   };
   const login: LoginUse | undefined =
@@ -786,7 +853,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
   for (const warning of plan.warnings) console.log(`\n! ${warning}`);
   if (deps.login !== undefined) {
     // A warning, so the initializer repeats it after npm run all fills the tail.
-    console.log(`\n! ${loginKeyWarning(deps.login)}`);
+    console.log(`\n! ${loginKeyWarning(deps.login, productionOnlyKeyFile(deps.envFiles))}`);
   }
   for (const note of envPlan.notes) console.log(`  env:    ${note}`);
 
@@ -882,9 +949,10 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
 
 /**
  * What create's last lines say about the key the app will run on, when no env
- * file holds one: on the login's, in local development only, or on a key the
- * person puts in `.env.local`. A key is never copied into the project, so a
- * production build always needs one of its own.
+ * file the dev server reads holds one: on the login's, in local development
+ * only, or on a key the person puts in `.env.local`. A key is never copied into
+ * the project, so a production build needs one of its own, unless a file only
+ * it reads holds one, which the dev server then never sees.
  */
 export function closingKeyLines(
   envPlan: EnvPlan,
@@ -892,6 +960,18 @@ export function closingKeyLines(
   envFiles: EnvFiles | undefined,
 ): string[] {
   const npm = npmCommand();
+  const productionKeyFile = productionOnlyKeyFile(envFiles);
+  if (login !== undefined && productionKeyFile !== undefined) {
+    return [
+      "",
+      `\`${npm} run dev\` and \`${npm} run serve\` run on the key the login saved in ${login.file}, ` +
+        `read when they start and never copied into the project; they never read ` +
+        `${productionKeyFile}. A production build (\`${npm} run build\`, then \`${npm} run start\`) ` +
+        `runs on the key ${productionKeyFile} holds, and a deployment that does not ship that file ` +
+        `needs a ${API_KEY_KEY} of its own. To run the dev server on that key too, move it to .env ` +
+        "or .env.development.local.",
+    ];
+  }
   if (login !== undefined) {
     return [
       "",

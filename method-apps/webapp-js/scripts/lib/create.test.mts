@@ -38,6 +38,7 @@ import {
   parseCreateArgs,
   devServerReads,
   planEnvFile,
+  productionOnlyKeyFile,
   renderEnvFile,
   resolveCreateDeps,
   runCreate,
@@ -441,6 +442,29 @@ describe("resolveCreateDeps", () => {
     );
   });
 
+  it("says a key only a production build's file holds is out of the dev server's reach, when it refuses", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await writeFile(path.join(root, ".env.production"), "PIPELEX_API_KEY=sk-prod\n");
+    const shown = displayPath(path.join(root, "home", ".pipelex", ".env"), home());
+    let message = "";
+    try {
+      resolveCreateDeps(root, { homedir: home(), platform: "linux" });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe(
+      "PIPELEX_API_KEY is set only in .env.production, which a production build reads but " +
+        "`npm run dev` never does, and create seeks the key as the dev server does. Move it to " +
+        ".env or .env.development.local, or export it in your shell for this run: create never " +
+        "copies the key into a file. Or run `npx -y @pipelex/mcp@latest login` to save a key in " +
+        `${shown}, which the dev server reads while no env file or shell holds one.`,
+    );
+    expect(message).not.toContain("sk-prod");
+    expect(message).not.toContain("is not set");
+  });
+
   it("runs with the key the login saved, last, and its base URL with it, copying neither", async () => {
     vi.stubEnv("PIPELEX_API_KEY", "");
     vi.stubEnv("PIPELEX_BASE_URL", "");
@@ -603,6 +627,52 @@ describe("resolveCreateDeps", () => {
     );
     expect(warning).toContain("a deployment need a PIPELEX_API_KEY of their own");
     expect(warning).not.toContain("the app does not read");
+  });
+
+  it("says one thing when the login's key serves the dev server and a production file holds another", async () => {
+    const login = { file: "~/.pipelex/.env", baseUrl: false };
+    const npm = npmCommand();
+    expect(productionOnlyKeyFile({ key: ".env.production" })).toBe(".env.production");
+    expect(productionOnlyKeyFile({ key: ".env" })).toBeUndefined();
+    expect(productionOnlyKeyFile(undefined)).toBeUndefined();
+
+    // The warning: production runs on the file's key, not on one still to give it.
+    const warning = loginKeyWarning(login, ".env.production");
+    expect(warning).toContain(
+      `a production build (\`${npm} run build\`, then \`${npm} run start\`) runs on the key ` +
+        ".env.production holds instead",
+    );
+    expect(warning).not.toContain("need a PIPELEX_API_KEY of their own");
+
+    // The plan: the key stays for production, the dev server runs on the login's, moving it is a choice.
+    const plan = await planEnvFile(
+      root,
+      {},
+      "https://api.example",
+      { key: ".env.production" },
+      login,
+    );
+    if (plan.action !== "write") throw new Error("expected a write");
+    const notes = plan.notes.join("\n");
+    expect(notes).toContain(
+      "the key in .env.production stays there for a production build, from which a line here " +
+        `would hide it. \`${npm} run dev\` never reads .env.production and runs on the login's key; ` +
+        "move the key to .env or .env.development.local to run the dev server on it instead.",
+    );
+    expect(notes).not.toContain(`before \`${npm} run dev\``);
+    expect(plan.content).not.toMatch(/^\s*(export\s+)?PIPELEX_API_KEY\s*=/m);
+    expect(plan.content).toContain(
+      "# PIPELEX_API_KEY is read from .env.production by a production build only; " +
+        `\`${npm} run dev\` runs on the login's key until you move it to .env or ` +
+        ".env.development.local. A line here would override it.",
+    );
+
+    // The closing lines: the same account, never asking production for a key it has.
+    const [, line] = closingKeyLines(plan, login, { key: ".env.production" });
+    expect(line).toContain("they never read .env.production");
+    expect(line).toContain("runs on the key .env.production holds");
+    expect(line).toContain("move it to .env or .env.development.local");
+    expect(line).not.toContain("give them a PIPELEX_API_KEY of their own");
   });
 
   it("names where the key and the base URL came from, for every failure that names them", () => {
