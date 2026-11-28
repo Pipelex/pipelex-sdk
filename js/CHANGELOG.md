@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.7.0**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.7.0, whose MTHDS schema follows pipelex v0.122.0 and the MTHDS 9.2.0 keys, so the hook no longer blocks with a schema error a field's or an expanded input slot's contract facts (`minimum`, `maximum`, `exclusive_minimum`, `exclusive_maximum`, `min_length`, `max_length`, `pattern`, `format`, `unit`, `aggregate`, `examples`), a concept's `unit`, an input slot's `description` and `choices`, `choices` options written as `{ value, label, description, tone }` tables, a pipe's `activity`, an operator's `output_filename`, or `PipeCondition` outcomes written as `{ pipe, label, description, tone }` tables. It now blocks with a schema error a structure field whose `item_type` or `value_type` is not one of `text`, `list`, `dict`, `integer`, `boolean`, `number`, `date`, `datetime`, `time`, `concept` or `Any`, such as a bare concept name, which is written `item_type = "concept"` with `item_concept_ref`. The published package is unchanged, since the engine is a development dependency.
+
 ## [v0.74.0] - 2026-11-28
 
 ### Added
