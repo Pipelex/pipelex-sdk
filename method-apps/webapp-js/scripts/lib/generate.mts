@@ -40,11 +40,14 @@ import { parse as parseToml } from "smol-toml";
 
 import {
   assertSelectorSupport,
+  baseUrlFix,
   describeItems,
   describeRequestFailure,
   explainSelectorFailure,
   isRouteMissing,
   selectorKindsOf,
+  ENV_FILE_SOURCES,
+  type CredentialSources,
 } from "./api.mts";
 import {
   assertSecureBaseUrl,
@@ -202,13 +205,15 @@ export async function writeTree(
  * names the route, while a not-found the API answered with a problem of its
  * own means the route answered and the *method* is missing — two failures
  * with nothing in common but their status code. Anything else is printed from
- * its problem: its detail, code and next step.
+ * its problem: its detail, code and next step. `sources` says where the key
+ * and the base URL came from, for the line that says where to check them.
  */
 function explain(
   error: unknown,
   baseUrl: string,
-  route = "POST /v1/codegen",
-  source?: MethodSource,
+  route: string,
+  source: MethodSource | undefined,
+  sources: CredentialSources,
 ): string {
   if (source?.kind === "selector") {
     const selectorFailure = explainSelectorFailure(error, source.selector);
@@ -218,11 +223,11 @@ function explain(
     return [
       `this base URL does not serve ${route} (request.not_found).`,
       `  Base URL: ${baseUrl}`,
-      "  The hosted Pipelex API serves this route — check PIPELEX_BASE_URL in",
-      "  .env.local, or drop it to use the default.",
+      "  The hosted Pipelex API serves this route:",
+      `  ${baseUrlFix(sources)}`,
     ].join("\n");
   }
-  return describeRequestFailure(error, route, baseUrl);
+  return describeRequestFailure(error, route, baseUrl, sources);
 }
 
 /** The files `writeTree` writes itself, which no server artifact may land on. */
@@ -359,6 +364,7 @@ export async function fetchPipeIoArtifacts(
   client: Pick<PipelexApiClient, "pipeIo">,
   source: MethodSource,
   baseUrl: string,
+  sources: CredentialSources = ENV_FILE_SOURCES,
 ): Promise<PipeIoArtifacts | null> {
   try {
     const response = await client.pipeIo(pipeIoRequest(source));
@@ -385,7 +391,9 @@ export async function fetchPipeIoArtifacts(
     // than the route, and `explain` names the route. A not-found the API
     // answered with a problem of its own is still its answer about the method,
     // so that one keeps the selector reading.
-    console.error(`\n✗ ${source.name} — ` + explain(error, baseUrl, "POST /v1/pipe-io", source));
+    console.error(
+      `\n✗ ${source.name} — ` + explain(error, baseUrl, "POST /v1/pipe-io", source, sources),
+    );
     return null;
   }
 }
@@ -407,6 +415,7 @@ async function requestCodegen(
   client: Pick<PipelexApiClient, "codegen">,
   source: MethodSource,
   baseUrl: string,
+  sources: CredentialSources,
 ): Promise<CodegenValidReport | null> {
   // No `pipe_ref`: `kind: "types"` is concept-set-wide and rejects it with a 422.
   const request: CodegenRequest =
@@ -422,7 +431,9 @@ async function requestCodegen(
     }
     return response;
   } catch (error) {
-    console.error(`\n✗ ${source.name} — ${explain(error, baseUrl, "POST /v1/codegen", source)}`);
+    console.error(
+      `\n✗ ${source.name} — ${explain(error, baseUrl, "POST /v1/codegen", source, sources)}`,
+    );
     return null;
   }
 }
@@ -448,8 +459,9 @@ export async function fetchGenerated(
   source: MethodSource,
   outDir: string,
   baseUrl: string,
+  sources: CredentialSources = ENV_FILE_SOURCES,
 ): Promise<FetchedMethod | null> {
-  const report = await requestCodegen(client, source, baseUrl);
+  const report = await requestCodegen(client, source, baseUrl, sources);
   if (report === null) return null;
 
   // Self-verify BEFORE writing: `GeneratedArtifact` and `CodegenTreeFile` are
@@ -519,12 +531,12 @@ export async function fetchGenerated(
 
   // The form's half of the tree: by here every codegen guard has passed, so a
   // failure now leaves the whole tree untouched rather than half-updated.
-  const contracts = await fetchPipeIoArtifacts(client, source, baseUrl);
+  const contracts = await fetchPipeIoArtifacts(client, source, baseUrl, sources);
   if (contracts === null) return null;
 
   // The last thing that can fail this method: the revision both answers
   // describe, confirmed by asking `/v1/codegen` again after `/v1/pipe-io`.
-  const again = await requestCodegen(client, source, baseUrl);
+  const again = await requestCodegen(client, source, baseUrl, sources);
   if (again === null) return null;
   if (again.crate_fingerprint !== report.crate_fingerprint) {
     console.error(

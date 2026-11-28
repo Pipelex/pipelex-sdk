@@ -16,7 +16,8 @@
     "expect.written": "Whether the template was written. When false, the destination holds exactly what it held before the run.",
     "expect.git": "initialized: the destination is a repository on main with one commit, the pristine one, and an enclosing repository's HEAD did not move and its git status --porcelain --untracked-files=all prints nothing; first-commit: the repository that was there has one commit, the pristine one; none: the destination holds no .git, and the enclosing repository's HEAD did not move; untouched: the repository that was there did not change.",
     "expect.create": "Whether npm run create ran.",
-    "expect.forwarded": "Arguments npm run create must receive after its --, consecutively and in this order."
+    "expect.forwarded": "Arguments npm run create must receive after its --, consecutively and in this order.",
+    "expect.stands": "For a copied verdict after --dry-run, what it says stands, among files (its files), dependencies (the dependencies npm install wrote into node_modules) and commit (the pristine commit), each said exactly when listed. The verdict also names, between backquotes after 'to discard it', the commands that the suite then runs in turn through the system's shell from the destination's parent, after which the destination stands as it did before the run: nothing for missing, an empty directory for empty, and for git-without-commit a directory holding only a repository with no commit and nothing staged."
   },
   "cases": [
     {
@@ -232,7 +233,58 @@
         "written": true,
         "git": "initialized",
         "create": true,
-        "forwarded": ["--dry-run"]
+        "forwarded": ["--dry-run"],
+        "stands": ["files", "dependencies", "commit"]
+      }
+    },
+    {
+      "name": "--dry-run with --no-git says no commit stands, and how to discard the copy",
+      "destination": "missing",
+      "spelled": "space",
+      "args": ["--dry-run", "--no-git"],
+      "expect": {
+        "verdict": "copied",
+        "written": true,
+        "git": "none",
+        "create": true,
+        "stands": ["files", "dependencies"]
+      }
+    },
+    {
+      "name": "--dry-run inside another repository's work tree makes no commit, and its copy is discarded alone",
+      "destination": "missing",
+      "within": "work-tree",
+      "args": ["--dry-run"],
+      "expect": {
+        "verdict": "copied",
+        "written": true,
+        "git": "none",
+        "create": true,
+        "stands": ["files", "dependencies"]
+      }
+    },
+    {
+      "name": "--dry-run into an empty directory discards the copy and keeps the directory",
+      "destination": "empty",
+      "args": ["--dry-run"],
+      "expect": {
+        "verdict": "copied",
+        "written": true,
+        "git": "initialized",
+        "create": true,
+        "stands": ["files", "dependencies", "commit"]
+      }
+    },
+    {
+      "name": "--dry-run into a lone .git discards the copy and the pristine commit, and keeps the repository",
+      "destination": "git-without-commit",
+      "args": ["--dry-run"],
+      "expect": {
+        "verdict": "copied",
+        "written": true,
+        "git": "first-commit",
+        "create": true,
+        "stands": ["files", "dependencies", "commit"]
       }
     },
     {

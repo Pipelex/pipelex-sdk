@@ -226,13 +226,15 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     const root = makeTempRepo();
     const res = runScript([...baseArgs(root), "--clean"]);
     expect(res.status).toBe(0);
-    // Windows PowerShell 5.1 has no `&&`, so a person runs each line on its own.
-    expect(res.stdout).toContain("\n  npm install --package-lock-only\n  npm run all\n");
+    // Windows PowerShell 5.1 has no `&&`, so a person runs each line on its own,
+    // and runs npm as npm.cmd there.
+    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+    expect(res.stdout).toContain(`\n  ${npm} install --package-lock-only\n  ${npm} run all\n`);
     expect(res.stdout).not.toContain("&&");
     expect(res.stdout).not.toMatch(/\bmake /);
   });
 
-  it("names the create gesture, the mono-repo and every removed file only in what a project does not keep", () => {
+  it("names the create gesture, the mono-repo, its shared files and every removed file only in what a project does not keep", () => {
     // Every other mention would describe, in a project, a gesture that is gone,
     // a repository the project was never part of, or a file that is not there.
     // A removed file is looked for by its path and, since a relative link names
@@ -250,7 +252,7 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
       // The charter paragraph goes too: `make create` always passes --clean.
       if (rel === "CLAUDE.md") kept = stripTemplateParagraph(kept);
       return (
-        /make create|npm run create|scripts\/create\.mts|lib\/create\.mts|pipelex-method-apps|method-apps\/|mono-repo/.test(
+        /make create|npm run create|scripts\/create\.mts|lib\/create\.mts|pipelex-method-apps|method-apps\/|mono-repo|shared-files|the family's (?:initializer|table)/.test(
           kept,
         ) || removedPattern.test(kept)
       );
@@ -466,7 +468,9 @@ describe("bootstrap.mjs helpers", () => {
       ),
     );
     const named = [...readme.matchAll(/\bnpm run ([\w:-]+)/g)].map((match) => match[1]);
-    expect(new Set(named)).toEqual(new Set(["dev", "serve", "add-method", "codegen", "all"]));
+    expect(new Set(named)).toEqual(
+      new Set(["dev", "serve", "build", "start", "add-method", "codegen", "all"]),
+    );
     for (const script of named) expect(scripts[script]).toBeDefined();
     for (const [, target] of readme.matchAll(/\bmake ([\w-]+)/g)) expect(targets).toContain(target);
     // A make target is the shorthand for whoever has make, never the only way.

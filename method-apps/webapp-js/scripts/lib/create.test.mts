@@ -13,7 +13,7 @@
 // as it does elsewhere.
 
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,33 +26,34 @@ import {
   appUrl,
   BOOTSTRAP_DIR,
   bootstrapArgs,
-  devOnlyKeyFile,
-  displayPath,
+  closingKeyLines,
+  credentialSources,
   envAssignment,
   deriveIdentity,
   dropEnvLine,
   ENV_FILE,
-  loginCommand,
   loginKeyWarning,
-  MAX_LOGIN_FILE_BYTES,
+  nextCommands,
   oneLine,
   parseCreateArgs,
   devServerReads,
   planEnvFile,
-  readLoginKey,
+  productionOnlyKeyFile,
   renderEnvFile,
   resolveCreateDeps,
   runCreate,
   setEnvLine,
   titleFromName,
   type CreateDeps,
+  type EnvPlan,
 } from "./create.mts";
+import { displayPath, loginCommand } from "./login.mts";
+import { npmCommand } from "./npm.mts";
 import { REPO_ROOT } from "./shared.mts";
 import RECEIPT_REVIEW_CODEGEN from "./fixtures/recorded/receipt-review.codegen.json" with { type: "json" };
 import RECEIPT_REVIEW_PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
 import TEXT_STATS_CODEGEN from "./fixtures/recorded/text-stats.codegen.json" with { type: "json" };
 import TEXT_STATS_PIPE_IO from "./fixtures/recorded/text-stats.pipe-io.json" with { type: "json" };
-import LOGIN_KEY_CASES from "./fixtures/login-key.json" with { type: "json" };
 
 const RECEIPTS_DIR = path.join(
   REPO_ROOT,
@@ -291,7 +292,7 @@ describe("the env file", () => {
     expect(written).not.toMatch(/^\s*(export\s+)?PIPELEX_API_KEY\s*=/m);
     expect(written).toContain(
       "# PIPELEX_API_KEY is read from .env.production.local by a production build only — " +
-        "put it in .env or .env.development.local before `npm run dev`.",
+        `put it in .env or .env.development.local before \`${npmCommand()} run dev\`.`,
     );
 
     const root = await mkdtemp(path.join(tmpdir(), "create-env-"));
@@ -330,7 +331,7 @@ describe("the env file", () => {
       const fromShell = await planEnvFile(root, { baseUrl: DEV, key: "sk-1" }, DEV, {});
       const said = fromShell.notes.join("\n");
       expect(said).toContain("(from your shell), and an empty PIPELEX_API_KEY line");
-      expect(said).toContain("put your own key there before `npm run dev`");
+      expect(said).toContain(`put your own key there before \`${npmCommand()} run dev\``);
       expect(said).toContain(
         "The key your shell exports is used for this run only, and never copied;",
       );
@@ -403,15 +404,6 @@ describe("resolveCreateDeps", () => {
   });
 
   it("does not hide a key only .env.development holds, which the dev server reads after .env.local", async () => {
-    expect(devOnlyKeyFile(root)).toBeUndefined();
-    await writeFile(
-      path.join(root, ".env.development"),
-      "PIPELEX_API_KEY=\n\nNEXT_PUBLIC_EXECUTION_MODE=durable\n",
-    );
-    expect(devOnlyKeyFile(root)).toBeUndefined();
-    await writeFile(path.join(root, ".env.development"), 'export PIPELEX_API_KEY="sk-dev"\n');
-    expect(devOnlyKeyFile(root)).toBe(".env.development");
-
     const plan = await planEnvFile(root, { key: "sk-shell" }, "https://api.example", {
       key: ".env.development",
     });
@@ -450,6 +442,29 @@ describe("resolveCreateDeps", () => {
     );
   });
 
+  it("says a key only a production build's file holds is out of the dev server's reach, when it refuses", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await writeFile(path.join(root, ".env.production"), "PIPELEX_API_KEY=sk-prod\n");
+    const shown = displayPath(path.join(root, "home", ".pipelex", ".env"), home());
+    let message = "";
+    try {
+      resolveCreateDeps(root, { homedir: home(), platform: "linux" });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe(
+      "PIPELEX_API_KEY is set only in .env.production, which a production build reads but " +
+        "`npm run dev` never does, and create seeks the key as the dev server does. Move it to " +
+        ".env or .env.development.local, or export it in your shell for this run: create never " +
+        "copies the key into a file. Or run `npx -y @pipelex/mcp@latest login` to save a key in " +
+        `${shown}, which the dev server reads while no env file or shell holds one.`,
+    );
+    expect(message).not.toContain("sk-prod");
+    expect(message).not.toContain("is not set");
+  });
+
   it("runs with the key the login saved, last, and its base URL with it, copying neither", async () => {
     vi.stubEnv("PIPELEX_API_KEY", "");
     vi.stubEnv("PIPELEX_BASE_URL", "");
@@ -470,13 +485,97 @@ describe("resolveCreateDeps", () => {
     if (plan.action !== "write") throw new Error("expected a write");
     expect(plan.content).not.toContain("sk-login");
     expect(plan.content).toContain("\nPIPELEX_API_KEY=\n");
+    // No base URL is pinned beside the login's key: a later login's key keeps its own.
+    expect(plan.content).not.toMatch(/^\s*PIPELEX_BASE_URL=/m);
+    expect(plan.content).toContain("# PIPELEX_BASE_URL is left out");
     expect(plan.keyNeeded).toBe(true);
     const said = plan.notes.join("\n");
     expect(said).toContain(
-      `PIPELEX_BASE_URL=https://api-dev.example.com (from ${resolved.login?.file}, beside the key the login saved)`,
+      `with no PIPELEX_BASE_URL line, so the dev server takes the one the login saves beside its key, else the default (this run: https://api-dev.example.com, from ${resolved.login?.file}, beside the key the login saved)`,
     );
     expect(said).toContain(
-      `The key the login saved in ${resolved.login?.file} is used for this run only, and never copied`,
+      `The key the login saved in ${resolved.login?.file} serves this run and is never copied; ` +
+        `\`${npmCommand()} run dev\` and \`${npmCommand()} run serve\` read it again`,
+    );
+    // A failure names the login's file as where the key and the base URL came from.
+    expect(resolved.addMethod.sources).toEqual({
+      key: `${resolved.login?.file}, where the login saved it`,
+      baseUrl: `${resolved.login?.file}, beside the login's key`,
+    });
+  });
+
+  it("runs on a key only the dev server's own files hold, with their base URL, never the login's", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\nPIPELEX_BASE_URL=https://api-login.example.com\n");
+    await writeFile(
+      path.join(root, ".env.development"),
+      "PIPELEX_API_KEY=sk-dev\nPIPELEX_BASE_URL=https://api-dev.example.com\n",
+    );
+    const resolved = resolveCreateDeps(root, { homedir: home() });
+    expect(resolved.login).toBeUndefined();
+    expect(resolved.addMethod.baseUrl).toBe("https://api-dev.example.com");
+    expect(resolved.envFiles?.baseUrl).toBe(".env.development");
+    expect(resolved.addMethod.sources?.baseUrl).toBe(".env.development");
+    expect(process.env.PIPELEX_API_KEY).toBe("");
+
+    // With no base URL of its own, the default, which the dev server pairs it with too.
+    await writeFile(path.join(root, ".env.development"), "PIPELEX_API_KEY=sk-dev\n");
+    const bare = resolveCreateDeps(root, { homedir: home() });
+    expect(bare.login).toBeUndefined();
+    expect(bare.addMethod.baseUrl).not.toBe("https://api-login.example.com");
+  });
+
+  it("seeks the key and base URL in the dev server's order, never a production build's", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\n");
+    await writeFile(path.join(root, ".env"), "PIPELEX_API_KEY=sk-dotenv\n");
+    await writeFile(path.join(root, ".env.development"), "PIPELEX_API_KEY=sk-dev\n");
+    await writeFile(
+      path.join(root, ".env.production"),
+      "PIPELEX_BASE_URL=https://api-prod.example.com\n",
+    );
+    const both = resolveCreateDeps(root, { homedir: home() });
+    // `next dev` reads .env.development before .env, and never .env.production.
+    expect(both.envFiles?.key).toBe(".env.development");
+    expect(both.addMethod.sources?.key).toBe(".env.development");
+    expect(both.addMethod.baseUrl).not.toBe("https://api-prod.example.com");
+
+    // A key only a production build reads leaves the dev server on the login's key, and so the run.
+    await rm(path.join(root, ".env"));
+    await rm(path.join(root, ".env.development"));
+    await writeFile(path.join(root, ".env.production"), "PIPELEX_API_KEY=sk-prod\n");
+    const production = resolveCreateDeps(root, { homedir: home() });
+    expect(production.login).toBeDefined();
+    expect(production.addMethod.sources?.key).toBe(
+      `${production.login?.file}, where the login saved it`,
+    );
+    // Still recorded, so the .env.local written does not hide it from a production build.
+    expect(production.envFiles?.key).toBe(".env.production");
+  });
+
+  it("expands a reference in an env file as the dev server does", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    vi.stubEnv("MY_PIPELEX_KEY", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\n");
+    await writeFile(path.join(root, ".env.development"), "PIPELEX_API_KEY=${MY_PIPELEX_KEY}\n");
+    // The reference ends up empty, which is no key, so the dev server and the run use the login's.
+    expect(resolveCreateDeps(root, { homedir: home() }).login).toBeDefined();
+  });
+
+  it("names the login's file when the base URL saved there is refused", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\nPIPELEX_BASE_URL=http://api.example.com\n");
+    const shown = displayPath(path.join(root, "home", ".pipelex", ".env"), home());
+    expect(() => resolveCreateDeps(root, { homedir: home() })).toThrow(
+      `PIPELEX_BASE_URL comes from ${shown}, beside the login's key.`,
     );
   });
 
@@ -499,29 +598,96 @@ describe("resolveCreateDeps", () => {
     expect(resolved.login).toBeDefined();
   });
 
-  it("says the login's key served the run when .env.local exists, or a key only .env.development holds", async () => {
+  it("writes the base URL beside the login's key only when the shell set it", async () => {
     const login = { file: "~/.pipelex/.env", baseUrl: false };
-    const said = "The key the login saved in ~/.pipelex/.env is used for this run only";
-    await writeFile(path.join(root, ".env.development"), "PIPELEX_API_KEY=sk-dev\n");
-    const devOnly = await planEnvFile(
+    const plan = await planEnvFile(
       root,
-      {},
+      { baseUrl: "https://api.example" },
       "https://api.example",
-      { key: ".env.development" },
+      {},
       login,
     );
-    expect(devOnly.notes.join("\n")).toContain(said);
+    if (plan.action !== "write") throw new Error("expected a write");
+    expect(plan.content).toMatch(/^PIPELEX_BASE_URL=https:\/\/api\.example$/m);
+  });
 
+  it("says the login's key served the run when .env.local exists", async () => {
+    const login = { file: "~/.pipelex/.env", baseUrl: false };
+    const said = "The key the login saved in ~/.pipelex/.env serves this run and is never copied";
     await writeFile(path.join(root, ".env.local"), "PIPELEX_API_KEY=\n");
     const kept = await planEnvFile(root, {}, "https://api.example", {}, login);
     expect(kept.action).toBe("keep");
     expect(kept.notes.join("\n")).toContain(said);
   });
 
-  it("warns that the app does not read the login's file, in a line the initializer repeats", () => {
+  it("warns that only the local dev server reads the login's key, in a line the initializer repeats", () => {
     const warning = loginKeyWarning({ file: "~/.pipelex/.env", baseUrl: false });
-    expect(warning).toContain("the app does not read that file");
-    expect(warning).toContain("put your own PIPELEX_API_KEY in .env.local");
+    expect(warning).toContain(
+      `\`${npmCommand()} run dev\` and \`${npmCommand()} run serve\` read it again when they start`,
+    );
+    expect(warning).toContain("a deployment need a PIPELEX_API_KEY of their own");
+    expect(warning).not.toContain("the app does not read");
+  });
+
+  it("says one thing when the login's key serves the dev server and a production file holds another", async () => {
+    const login = { file: "~/.pipelex/.env", baseUrl: false };
+    const npm = npmCommand();
+    expect(productionOnlyKeyFile({ key: ".env.production" })).toBe(".env.production");
+    expect(productionOnlyKeyFile({ key: ".env" })).toBeUndefined();
+    expect(productionOnlyKeyFile(undefined)).toBeUndefined();
+
+    // The warning: production runs on the file's key, not on one still to give it.
+    const warning = loginKeyWarning(login, ".env.production");
+    expect(warning).toContain(
+      `a production build (\`${npm} run build\`, then \`${npm} run start\`) runs on the key ` +
+        ".env.production holds instead",
+    );
+    expect(warning).not.toContain("need a PIPELEX_API_KEY of their own");
+
+    // The plan: the key stays for production, the dev server runs on the login's, moving it is a choice.
+    const plan = await planEnvFile(
+      root,
+      {},
+      "https://api.example",
+      { key: ".env.production" },
+      login,
+    );
+    if (plan.action !== "write") throw new Error("expected a write");
+    const notes = plan.notes.join("\n");
+    expect(notes).toContain(
+      "the key in .env.production stays there for a production build, from which a line here " +
+        `would hide it. \`${npm} run dev\` never reads .env.production and runs on the login's key; ` +
+        "move the key to .env or .env.development.local to run the dev server on it instead.",
+    );
+    expect(notes).not.toContain(`before \`${npm} run dev\``);
+    expect(plan.content).not.toMatch(/^\s*(export\s+)?PIPELEX_API_KEY\s*=/m);
+    expect(plan.content).toContain(
+      "# PIPELEX_API_KEY is read from .env.production by a production build only; " +
+        `\`${npm} run dev\` runs on the login's key until you move it to .env or ` +
+        ".env.development.local. A line here would override it.",
+    );
+
+    // The closing lines: the same account, never asking production for a key it has.
+    const [, line] = closingKeyLines(plan, login, { key: ".env.production" });
+    expect(line).toContain("they never read .env.production");
+    expect(line).toContain("runs on the key .env.production holds");
+    expect(line).toContain("move it to .env or .env.development.local");
+    expect(line).not.toContain("give them a PIPELEX_API_KEY of their own");
+  });
+
+  it("names where the key and the base URL came from, for every failure that names them", () => {
+    expect(credentialSources({ key: "k", baseUrl: "u" }, { key: ".env" }, undefined)).toEqual({
+      key: "your shell",
+      baseUrl: "your shell",
+    });
+    expect(credentialSources({}, { key: ".env", baseUrl: ".env.local" }, undefined)).toEqual({
+      key: ".env",
+      baseUrl: ".env.local",
+    });
+    expect(credentialSources({}, {}, { file: "~/.pipelex/.env", baseUrl: false })).toEqual({
+      key: "~/.pipelex/.env, where the login saved it",
+      baseUrl: undefined,
+    });
   });
 
   it("reads no login when the shell exports a key", async () => {
@@ -533,60 +699,6 @@ describe("resolveCreateDeps", () => {
     expect(resolved.addMethod.baseUrl).not.toBe("https://api-dev.example.com");
   });
 });
-
-// ── The login's key: the family's table of cases ────────────────────────────
-
-describe("fixtures/login-key.json", () => {
-  /** A path of the table, `<root>` and `/` made this run's. */
-  const local = (text: string, root: string): string =>
-    text.replace("<root>", root).replaceAll("/", path.sep);
-
-  for (const c of LOGIN_KEY_CASES.cases as LoginKeyCase[]) {
-    it(c.name, async () => {
-      const root = realpathSync(await mkdtemp(path.join(tmpdir(), "create-login-")));
-      try {
-        await mkdir(path.join(root, "home"));
-        if (c.file !== undefined) {
-          const file = path.join(root, local(c.file, ""));
-          await mkdir(path.dirname(file), { recursive: true });
-          if (c.kind === "directory") await mkdir(file);
-          else if (c.kind === "over-limit") {
-            const line = "PIPELEX_API_KEY=plx_sk_case_large\n";
-            await writeFile(file, line.padEnd(MAX_LOGIN_FILE_BYTES + 1, "#"));
-          } else await writeFile(file, c.content ?? "");
-        }
-        const homedir = (): string => path.join(root, "home");
-        const pipelexHome = c.pipelex_home === undefined ? undefined : local(c.pipelex_home, root);
-        const read = readLoginKey(pipelexHome, homedir);
-
-        expect(read.status).toBe(c.expect.status);
-        if (c.expect.file !== undefined && "file" in read) {
-          expect(displayPath(read.file, homedir)).toBe(local(c.expect.file, root));
-        }
-        if (read.status === "key") {
-          expect(read.key).toBe(c.expect.key);
-          expect(read.baseUrl ?? null).toBe(c.expect.base_url);
-        }
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    });
-  }
-
-  it("spells the login with npx.cmd on Windows and npx elsewhere", () => {
-    expect(loginCommand("win32")).toBe("npx.cmd -y @pipelex/mcp@latest login");
-    expect(loginCommand("darwin")).toBe("npx -y @pipelex/mcp@latest login");
-  });
-});
-
-interface LoginKeyCase {
-  name: string;
-  pipelex_home?: string;
-  file?: string;
-  content?: string;
-  kind?: string;
-  expect: { status: string; key?: string; base_url?: string | null; file?: string };
-}
 
 // ── Where the app listens ───────────────────────────────────────────────────
 
@@ -771,9 +883,9 @@ describe("runCreate", () => {
     expect(env).not.toContain("sk-test");
     expect(env.match(/PIPELEX_BASE_URL=/g)).toHaveLength(1);
     expect(output.join("\n")).toContain(
-      "Put your own PIPELEX_API_KEY in .env.local before `npm run dev`: create never copies a " +
-        "key into the project, whether your shell exports it or the login saved it, and while a " +
-        "shell exports one it wins over the file.",
+      `Put your own PIPELEX_API_KEY in .env.local before \`${npmCommand()} run dev\`, or run ` +
+        `\`${loginCommand()}\` once and the dev server reads the key it saves: create never ` +
+        "copies a key into the project, and while a shell exports one it wins over the file.",
     );
 
     expect(existsSync(path.join(root, BOOTSTRAP_DIR))).toBe(false);
@@ -870,6 +982,13 @@ describe("runCreate", () => {
     const env = await readFile(path.join(root, ENV_FILE), "utf-8");
     expect(env).toContain("PIPELEX_API_KEY=\n");
     expect(output).toContain(`\n! ${loginKeyWarning(d.login)}`);
+    // The closing lines say the dev server runs on it, and production never does.
+    const said = output.join("\n");
+    expect(said).toContain(
+      `\`${npmCommand()} run dev\` and \`${npmCommand()} run serve\` run on the key the login saved in ~/.pipelex/.env`,
+    );
+    expect(said).toContain("A production build");
+    expect(said).not.toContain("Put your own PIPELEX_API_KEY");
   });
 
   it("keeps the bootstrap and names what is left when npm run all is red", async () => {
@@ -879,7 +998,53 @@ describe("runCreate", () => {
     expect(existsSync(path.join(root, BOOTSTRAP_DIR))).toBe(true);
     const printed = output.join("\n");
     expect(printed).toContain("npm run all is red");
-    expect(printed).toContain(`then remove ${BOOTSTRAP_DIR}/, once npm run all is green`);
-    expect(printed).not.toContain("npm install --package-lock-only\n  npm run all");
+    expect(printed).toContain(
+      `then remove ${BOOTSTRAP_DIR}/, once ${npmCommand()} run all is green`,
+    );
+    expect(printed).not.toContain(
+      `${npmCommand()} install --package-lock-only\n  ${npmCommand()} run all`,
+    );
+  });
+});
+
+describe("what create's last lines say about the key", () => {
+  const write: EnvPlan = { action: "write", content: "", notes: [], keyNeeded: true };
+  const login = { file: "~/.pipelex/.env", baseUrl: false };
+
+  it("says nothing when an env file holds the key", () => {
+    expect(closingKeyLines(write, undefined, { key: ".env" })).toEqual([]);
+  });
+
+  it("says the dev server runs on the login's key, and production never reads it", () => {
+    const [, line] = closingKeyLines(write, login, {});
+    expect(line).toContain("run on the key the login saved in ~/.pipelex/.env");
+    expect(line).toContain("never copied into the project");
+    expect(line).toContain("A production build");
+  });
+
+  it("asks for a key in .env.local, or the login, when the run used the shell's", () => {
+    const [, line] = closingKeyLines(write, undefined, {});
+    expect(line).toMatch(/^Put your own PIPELEX_API_KEY in \.env\.local/);
+    expect(closingKeyLines({ action: "keep", notes: [] }, undefined, {})).toEqual([]);
+  });
+});
+
+describe("the commands create names last", () => {
+  it("spells npm as Windows PowerShell 5.1 runs it there, npm.cmd, and as npm elsewhere", () => {
+    const url = "http://127.0.0.1:4300";
+    expect(nextCommands(url, "win32")).toEqual([
+      `  npm.cmd run dev                     # ${url}`,
+      "  npm.cmd run serve                   # the same server in the background, proven; npm.cmd run serve -- stop stops it",
+      "  npm.cmd run add-method -- <method>  # a second method, as a tab beside the first",
+      "  npm.cmd run codegen                 # after editing the method, or bumping its tag",
+    ]);
+    for (const platform of ["darwin", "linux"] as const) {
+      expect(nextCommands(url, platform)).toEqual([
+        `  npm run dev                     # ${url}`,
+        "  npm run serve                   # the same server in the background, proven; npm run serve -- stop stops it",
+        "  npm run add-method -- <method>  # a second method, as a tab beside the first",
+        "  npm run codegen                 # after editing the method, or bumping its tag",
+      ]);
+    }
   });
 });

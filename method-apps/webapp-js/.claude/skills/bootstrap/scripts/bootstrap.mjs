@@ -88,7 +88,6 @@ export const REMOVALS = [
   "scripts/create.mts",
   "scripts/lib/create.mts",
   "scripts/lib/create.test.mts",
-  "scripts/lib/fixtures/login-key.json",
   "docs/create.md",
   "e2e/resultTile.spec.ts",
   "e2e/fixtures/generate-image",
@@ -338,11 +337,15 @@ npm install     # once
 npm run dev     # http://127.0.0.1:4300, in this terminal
 \`\`\`
 
-\`npm run serve\` starts the same server in the background instead, prints its URL once the page answers, and \`npm run serve -- stop\` stops it. These commands run on every system, Windows included; with \`make\`, they are also \`make install\`, \`make dev\`, \`make serve\` and \`make stop\`.
+\`npm run serve\` starts the same server in the background instead, prints its URL once the page answers, and \`npm run serve -- stop\` stops it. These commands run on every system, Windows included; with \`make\`, they are also \`make install\`, \`make dev\`, \`make serve\` and \`make stop\`. In Windows PowerShell 5.1, whose default execution policy refuses a typed \`npm\`, type \`npm.cmd\` in its place, as in \`npm.cmd run serve\`.
 
-The app reads \`PIPELEX_API_KEY\` and \`PIPELEX_BASE_URL\` from \`.env.local\`; \`.env.example\` lists both.
+The server listens on loopback only, because anyone who can reach it runs methods billed to the server's key. \`APP_HOST=0.0.0.0\` in the environment opens it to your network — do that only on a network you trust — and \`APP_PORT=4301\` moves it off port 4300. \`npm run dev\` reads both from the environment, and \`make dev\` also takes them on its command line, as in \`make dev APP_HOST=0.0.0.0\`.
 
-The server listens on loopback only, because anyone who can reach it runs methods billed to that key. \`APP_HOST=0.0.0.0\` in the environment opens it to your network — do that only on a network you trust — and \`APP_PORT=4301\` moves it off port 4300. \`npm run dev\` reads both from the environment, and \`make dev\` also takes them on its command line, as in \`make dev APP_HOST=0.0.0.0\`.
+### Where the app finds its key
+
+**In local development**, \`npm run dev\` and \`npm run serve\` take \`PIPELEX_API_KEY\` and \`PIPELEX_BASE_URL\` from your shell first, then from the env files \`next dev\` loads (\`.env.local\` among them; \`.env.example\` lists both variables), and last from the key the Pipelex login saved, \`npx -y @pipelex/mcp@latest login\`, in \`~/.pipelex/.env\` or the \`.env\` of your shell's \`PIPELEX_HOME\`. An empty value counts as none. The login's key is handed to the dev server when it starts and never written into the project, its base URL only when nothing else sets one, and the dev server says when it runs on it; restart it after putting a key of your own in \`.env.local\`.
+
+**In production**, \`npm run build\`, \`npm run start\` and any deployment read the server's own environment and env files alone, never the login's file, so give them a \`PIPELEX_API_KEY\` of their own.
 
 ## Work on it
 
@@ -631,12 +634,14 @@ export async function run(root, names, opts) {
   );
   if (!opts.dryRun) {
     // One command per line, run one after the other: Windows PowerShell 5.1 has
-    // no `&&` to chain them.
+    // no `&&` to chain them, and refuses a typed `npm` under its default
+    // execution policy, where `npm.cmd` runs in every Windows shell.
+    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
     console.log(
       "\nNext: sync the lock file (npm ci in CI validates its name/version), then run the gates:",
     );
-    console.log("  npm install --package-lock-only");
-    console.log("  npm run all");
+    console.log(`  ${npm} install --package-lock-only`);
+    console.log(`  ${npm} run all`);
     console.log("Then review with `git status` and `git diff` before committing.");
   }
 }

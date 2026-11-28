@@ -60,7 +60,7 @@ import {
 } from "./npm.mjs";
 import { decodePack, PackError } from "./pack.mjs";
 import { loadTable, PACKAGE_ROOT } from "./templates.mjs";
-import { EXIT_OK, inTurn, shellQuote, Verdict } from "./verdict.mjs";
+import { EXIT_OK, inTurn, npmCommand, shellQuote, Verdict } from "./verdict.mjs";
 import { DestinationChanged, Interrupted, writeTree } from "./write.mjs";
 
 export const PACKS_DIR = path.join(PACKAGE_ROOT, "templates");
@@ -252,9 +252,16 @@ function planGit(args, dest, found, env) {
 /**
  * The commands to run next, without --dry-run, quoted for this system's shell
  * and in order: `cd` into the copy, then `npm run create`, after the
- * `npm install` it needs unless `installed`.
+ * `npm install` it needs unless `installed`, npm spelled as a person types it
+ * there (`npmCommand`).
  */
-function nextCreate(dest, table, template, values, { installed = false } = {}) {
+export function nextCreate(
+  dest,
+  table,
+  template,
+  values,
+  { installed = false, platform = process.platform } = {},
+) {
   const forwarded = { ...values };
   delete forwarded.DRY_RUN;
   const words = createWords(
@@ -262,10 +269,106 @@ function nextCreate(dest, table, template, values, { installed = false } = {}) {
     forwarded,
     table.switches,
     table.required,
-  ).map((word) => shellQuote(word));
+  ).map((word) => shellQuote(word, platform));
   if (values[table.required] === undefined) words.unshift("<method>");
-  const create = `npm run create -- ${words.join(" ")}`;
-  return inTurn([`cd ${shellQuote(dest)}`, ...(installed ? [] : ["npm install"]), create]);
+  const npm = npmCommand(platform);
+  const create = `${npm} run create -- ${words.join(" ")}`;
+  return inTurn([
+    `cd ${shellQuote(dest, platform)}`,
+    ...(installed ? [] : [`${npm} install`]),
+    create,
+  ]);
+}
+
+/** The highest of `dest` and its ancestors that does not exist yet. */
+function highestMissing(dest) {
+  const existing = nearestExisting(dest);
+  return path.join(existing, path.relative(existing, dest).split(path.sep)[0]);
+}
+
+/** Node's recursive removal of `process.argv[1]`, or of one entry in it, as a script for `node -e`. */
+const REMOVE = (target) => `fs.rmSync(${target}, { recursive: true, force: true })`;
+const IN_DEST = "path.join(process.argv[1], entry)";
+
+/**
+ * The commands that discard what a dry run left and put the destination back
+ * as it stood before, the same on every system: Node, which every run of the
+ * initializer has, and no `rm -rf`, which is no PowerShell command, and git
+ * for the one repository that was there before. What was there decides them
+ * (`existed`, `readDestination`'s kind):
+ *
+ * - `missing`: the directory, deleted whole from outside it, since Windows
+ *   refuses to delete the directory a process stands in; `made`, the
+ *   highest directory the run created on the way to it, is the one deleted,
+ *   so no empty parent stays behind;
+ * - `empty`: everything in it, a repository the run made included, the
+ *   directory itself kept;
+ * - `lone-git`: everything in it but `.git`, and, when the pristine commit
+ *   went into that repository, the commit and the index it recorded, which
+ *   leaves the repository with no commit and nothing staged, as it was; and
+ *   the hooks path the template's husky set in that repository's config when
+ *   npm install ran, which would otherwise disable its own hooks.
+ *
+ * No script holds a `!`, which an interactive bash would expand, nor a `$` or
+ * a backtick, which PowerShell would.
+ */
+export function discardCommands({
+  dest,
+  made = dest,
+  existed,
+  committed,
+  platform = process.platform,
+}) {
+  const quoted = shellQuote(dest, platform);
+  if (existed === "missing") {
+    return [`node -e "${REMOVE("process.argv[1]")}" ${shellQuote(made, platform)}`];
+  }
+  const keep = existed === "lone-git" ? "entry === '.git' || " : "";
+  const commands = [
+    `node -e "for (const entry of fs.readdirSync(process.argv[1])) ${keep}${REMOVE(IN_DEST)}" ${quoted}`,
+  ];
+  if (existed === "lone-git" && committed) {
+    commands.push(`git -C ${quoted} update-ref -d HEAD`, `git -C ${quoted} read-tree --empty`);
+  }
+  if (existed === "lone-git") {
+    commands.push(
+      `git -C ${quoted} config --unset core.hooksPath ${shellQuote(".husky/_", platform)}`,
+    );
+  }
+  return commands;
+}
+
+/**
+ * What a dry run's `copied` verdict says between its parentheses: that only
+ * `npm run create` was dry, what stands (the files, the dependencies npm
+ * install wrote, and the pristine commit when one was made), and the commands
+ * that discard it all and leave the destination as it was (`discardCommands`).
+ */
+export function dryRunStands({
+  dest,
+  made = dest,
+  existed,
+  committed,
+  platform = process.platform,
+}) {
+  const commit =
+    existed === "lone-git"
+      ? `, and the pristine commit, the first in the repository ${shellQuote(dest, platform)} held`
+      : ", and the pristine commit";
+  const stands = committed
+    ? `its files, the dependencies npm install wrote into node_modules${commit}`
+    : "its files and the dependencies npm install wrote into node_modules";
+  const commands = inTurn(discardCommands({ dest, made, existed, committed, platform }));
+  const how =
+    existed === "missing"
+      ? `to discard it, run ${commands} from outside ${shellQuote(made, platform)}`
+      : `to discard it and leave ${shellQuote(dest, platform)} as it was before, run ${commands}`;
+  return `only npm run create was dry and changed nothing; the copy stands, with ${stands}; ${how}`;
+}
+
+/** The commands to run once the app is created: `cd` into it, then `npm run serve`. */
+export function nextServe(dest, platform = process.platform) {
+  return inTurn([`cd ${shellQuote(dest, platform)}`, `${npmCommand(platform)} run serve`]);
 }
 
 async function create(argv, d, say, state) {
@@ -332,6 +435,8 @@ async function create(argv, d, say, state) {
   const problem = destinationProblem(dest, found);
   if (problem !== null) throw Verdict.refused("not-empty", problem);
   const git = planGit(args, dest, found, d.env);
+  // The highest directory the write will create, which a dry run's discard deletes.
+  const made = found.kind === "missing" ? highestMissing(dest) : dest;
 
   const values = { ...args.values };
   if (values[table.required] !== undefined) {
@@ -477,11 +582,11 @@ async function create(argv, d, say, state) {
   }
   if (values.DRY_RUN) {
     return {
-      line: `copied ${dest} (npm run create --dry-run changed nothing); next: ${nextCreate(dest, table, template, values, { installed: true })}`,
+      line: `copied ${dest} (${dryRunStands({ dest, made, existed: found.kind, committed: git.commit })}); next: ${nextCreate(dest, table, template, values, { installed: true })}`,
     };
   }
   stampInstall(dest);
-  return { line: `created ${dest}; next: ${inTurn([`cd ${shellQuote(dest)}`, "npm run serve"])}` };
+  return { line: `created ${dest}; next: ${nextServe(dest)}` };
 }
 
 /**

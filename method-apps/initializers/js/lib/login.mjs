@@ -5,9 +5,10 @@
  * `~/.pipelex/.env`, or in the `.env` of `PIPELEX_HOME` when that is set, and
  * the Pipelex plugin's tools read that file on every call. The initializer's
  * preflight reads it too, after the environment, so one login serves the tools
- * and the method app. The copy's `npm run create` reads the same file under
- * the same rules, which the template's `scripts/lib/create.mts` restates
- * because a template may import nothing from outside its directory; both
+ * and the method app. The copy's `npm run create`, and its local dev server,
+ * read the same file under the same rules, which the template's
+ * `scripts/lib/login.mts` restates because a template may import nothing from
+ * outside its directory; both
  * suites execute the family's `initializers/login-key.json` to keep the two
  * readings identical, and both follow `pipelex-mcp`'s `src/credentials.ts`,
  * which owns the file.
@@ -41,6 +42,8 @@ import process from "node:process";
 // named import of it would fail to link on an older Node before the
 // initializer could print its `refused: node-too-old`.
 import util from "node:util";
+
+import { npmCommand } from "./verdict.mjs";
 
 /** The home directory's name under the user's home, when `PIPELEX_HOME` is not set. */
 export const HOME_DIR_NAME = ".pipelex";
@@ -131,8 +134,7 @@ export function displayPath(file, homedir = os.homedir) {
  */
 export function noKeyDetail(read, { homedir = os.homedir, platform = process.platform } = {}) {
   const login = loginCommand(platform);
-  const rest =
-    "export PIPELEX_API_KEY in this shell, or pass --no-create and write .env.local yourself before running npm run create; npm run create never copies the key into the project";
+  const rest = `export PIPELEX_API_KEY in this shell, or pass --no-create and write .env.local yourself before running ${npmCommand(platform)} run create; npm run create never copies the key into the project`;
   if (read.status === "relative-home") {
     return `PIPELEX_API_KEY is not set, and the login's saved key is not read because PIPELEX_HOME is neither an absolute path nor one starting with ~/: fix PIPELEX_HOME and run ${login}, ${rest}`;
   }

@@ -64,7 +64,13 @@ import {
 } from "@pipelex/sdk";
 import { DOCUMENT_FORMATS } from "@pipelex/mthds-form";
 
-import { assertSelectorSupport, describeRequestFailure, explainSelectorFailure } from "./api.mts";
+import {
+  assertSelectorSupport,
+  describeRequestFailure,
+  ENV_FILE_SOURCES,
+  explainSelectorFailure,
+  type CredentialSources,
+} from "./api.mts";
 import {
   fetchGenerated,
   methodVocabulary,
@@ -1659,6 +1665,11 @@ export interface AddMethodDeps {
   baseUrl: string;
   /** Where a relative bundle path is resolved from. Defaults to `repoRoot`. */
   cwd?: string;
+  /**
+   * Where the key and the base URL came from, for a failure to name the place
+   * to check them. Defaults to `.env.local`, where a person puts them.
+   */
+  sources?: CredentialSources;
 }
 
 /** The parsed command line. */
@@ -1818,6 +1829,7 @@ export async function planAddMethod(
 ): Promise<AddMethodPlan> {
   const nameFlag = options.nameFlag ?? "--name";
   const { repoRoot, client, baseUrl } = deps;
+  const sources = deps.sources ?? ENV_FILE_SOURCES;
   const inRepo = (relative: string): string => path.join(repoRoot, relative);
 
   // Refused before anything is fetched: a name that cannot be a directory and
@@ -1864,6 +1876,7 @@ export async function planAddMethod(
       client,
       baseUrl,
       new Set([selectorKind(selector)]),
+      sources,
     );
     if (unsupported !== null) throw new AddMethodError(unsupported);
 
@@ -1883,7 +1896,7 @@ export async function planAddMethod(
         const explained =
           explainSelectorFailure(error, selector) ??
           (isProblemError(error)
-            ? describeRequestFailure(error, `GET /v1/methods/${methodId}`, baseUrl)
+            ? describeRequestFailure(error, `GET /v1/methods/${methodId}`, baseUrl, sources)
             : null);
         if (explained !== null) throw new AddMethodError(explained);
         throw error;
@@ -1918,7 +1931,13 @@ export async function planAddMethod(
     // tree is the tree a regeneration would write — and every codegen refusal
     // (an unresolvable selector, an escaping artifact path, an unrunnable method)
     // happens here, having written nothing.
-    fetched = await fetchGenerated(client, methodSource, inRepo(paths.generatedDir), baseUrl);
+    fetched = await fetchGenerated(
+      client,
+      methodSource,
+      inRepo(paths.generatedDir),
+      baseUrl,
+      sources,
+    );
   } else {
     const bundle = await readBundle(arg.path, deps.cwd ?? repoRoot, repoRoot);
     if (bundle.inPlace !== null) {
@@ -1951,7 +1970,7 @@ export async function planAddMethod(
     // The tree's directory is not known until the pipe is, and only the
     // containment test reads it — which asks the same question of any directory.
     const provisionalOut = inRepo(`src/generated/${bundle.inPlace ?? "_"}`);
-    fetched = await fetchGenerated(client, pending, provisionalOut, baseUrl);
+    fetched = await fetchGenerated(client, pending, provisionalOut, baseUrl, sources);
     if (fetched === null) throw new ReportedFailure();
 
     // A bundle's slug is the domain of the pipe it runs, so the pipe comes first.
@@ -2331,17 +2350,25 @@ export interface ExplicitCredentials {
  * `credentials` are given when the key was found outside the environment,
  * such as the one the Pipelex login saved: the client is handed them, so the
  * key reaches no environment, and no command run afterwards inherits it.
+ * `sources` says where the key and the base URL came from, when the caller
+ * knows, and every failure that names them names that place.
  */
 export function resolveDeps(
   repoRoot: string = REPO_ROOT,
   credentials?: ExplicitCredentials,
+  sources?: CredentialSources,
 ): AddMethodDeps {
   loadEnvConfig(repoRoot, false, { info: () => {}, error: console.error });
   const baseUrl = credentials?.baseUrl ?? process.env.PIPELEX_BASE_URL ?? DEFAULT_API_BASE_URL;
   try {
     assertSecureBaseUrl(baseUrl);
   } catch (error) {
-    throw new AddMethodError(error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    throw new AddMethodError(
+      sources?.baseUrl === undefined
+        ? message
+        : `${message}\n  PIPELEX_BASE_URL comes from ${sources.baseUrl}.`,
+    );
   }
   if (credentials === undefined && !process.env.PIPELEX_API_KEY) {
     throw new AddMethodError("PIPELEX_API_KEY is not set — add it to .env.local.");
@@ -2357,6 +2384,7 @@ export function resolveDeps(
         : new PipelexApiClient({ apiKey: credentials.apiKey, baseUrl }),
     baseUrl,
     cwd: process.env.INIT_CWD ?? process.cwd(),
+    ...(sources === undefined ? {} : { sources }),
   };
 }
 

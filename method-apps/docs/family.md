@@ -17,7 +17,7 @@ scripts/                         the family's own tooling (the create contract, 
 docs/                            the family's documentation: this page, and the CLI template's lineage
 initializers/js/                 @pipelex/create-method-app, the npm initializer that writes the Node templates
 initializers/cases.json          the cases every initializer's suite executes
-initializers/login-key.json      how an initializer and npm run create read the login's key
+initializers/login-key.json      how an initializer and a template's scripts read the login's key
 webapp-js/                       the Next.js web app template — a complete project on its own
 cli-python/                      the Python command-line template — a complete project on its own
 ```
@@ -84,7 +84,7 @@ npm run serve
 
 **`initializers/cases.json` is the table of cases every initializer executes**: destinations (missing, empty, a lone `.git` with and without history, a lone `.git` with a staged file and no commit, a `.DS_Store`, a file of the user's, spelled `.`, a name with a space), git states (none, inside another work tree, under a path that work tree ignores or re-includes, in one that ignores every file but no directory, inside a template's checkout, an identity only the enclosing repository holds, `--no-git`), flags, and the verdict each must print. The npm initializer's suite runs it now, and the Python one will, so the two print the same verdicts for the same situations.
 
-**`initializers/login-key.json` is the table of how the family reads the key the Pipelex login saved**, `~/.pipelex/.env` or the `.env` of `PIPELEX_HOME`, which an initializer's preflight and a template's `npm run create` read as the last source of the key. The npm initializer's suite runs it, and so does the web app template's, from the copy the repository's `make shared-files` writes into its `scripts/lib/fixtures/`, since a template reaches nothing above its directory; the two readers are restated in each and held identical by the table.
+**`initializers/login-key.json` is the table of how the family reads the key the Pipelex login saved**, `~/.pipelex/.env` or the `.env` of `PIPELEX_HOME`, which an initializer's preflight, a template's `npm run create` and the web app template's local dev server read as the last source of the key. The npm initializer's suite runs it, and so does the web app template's, from the copy the repository's `make shared-files` writes into its `scripts/lib/fixtures/`, since a template reaches nothing above its directory; the two readers, the initializer's `lib/login.mjs` and the template's `scripts/lib/login.mts`, are restated in each and held identical by the table, and a project keeps the template's reader, its test and the copy.
 
 ## The version and the release
 
