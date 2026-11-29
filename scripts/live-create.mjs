@@ -49,13 +49,23 @@ export const API_KEY_ENV = "PIPELEX_API_KEY";
 const PUBLISHED_ADDRESS = "github.com/Pipelex/methods/text_stats@v0.2.0";
 
 /**
+ * A method of domain `demo`, the one the plugin's install page has a person write as
+ * `hello.mthds`: a created app registers it under the id `demo`, the id the template's own
+ * registry tests once used as their fixture, so a test that reads the project's registry raw
+ * fails the created app's `npm run all`. It lives at the root, since it serves only this proof,
+ * and is named by its absolute path, which the gesture reads from outside the copy.
+ */
+export const DEMO_DOMAIN_METHOD = path.join(ROOT, "scripts", "fixtures", "demo-domain", "hello.mthds");
+
+/**
  * Each template's proof: what the gesture must leave behind, from its own `docs/create.md`.
  *
  * - `identity` is the template's package name, which the gesture replaces with the method's.
  * - `removed` are the paths only the template needs, which the gesture deletes; `kept`, the ones
  *   a project keeps.
  * - `install` runs in the copy before the gesture, as a person runs it.
- * - `methods` are the proofs taken when no --method is given, each read from the copy's directory.
+ * - `methods` are the proofs taken when no --method is given, each read from the copy's directory
+ *   unless it is an absolute path.
  */
 export const TEMPLATES = {
   "method-apps/webapp-js": {
@@ -66,7 +76,7 @@ export const TEMPLATES = {
     install: null,
     removed: [".claude/skills/bootstrap", "scripts/create.mts", "docs/create.md"],
     kept: [],
-    methods: ["scripts/lib/fixtures/bundles/receipt-review", PUBLISHED_ADDRESS],
+    methods: ["scripts/lib/fixtures/bundles/receipt-review", PUBLISHED_ADDRESS, DEMO_DOMAIN_METHOD],
   },
   "method-apps/cli-python": {
     kind: "cli",
