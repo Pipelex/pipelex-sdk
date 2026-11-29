@@ -42,6 +42,8 @@ const DESIGN_SYSTEM: BrandingDesignSystem = {
  */
 const BRANDED: OrganizationBranding = {
   org_id: ORG_ID,
+  kit_id: "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+  kit_name: "Acme Corp",
   org_name: "Acme Corp",
   colors: { action: "#14213d", accent: "#fca311", header: null },
   dark_colors: { action: null, accent: null, header: "#e5e5e5" },
@@ -75,6 +77,8 @@ const BRANDED: OrganizationBranding = {
  */
 const UNBRANDED: OrganizationBranding = {
   org_id: ORG_ID,
+  kit_id: null,
+  kit_name: null,
   org_name: "Ada's workspace",
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },
@@ -261,6 +265,22 @@ describe("getBranding", () => {
     const branding = await client.getBranding();
 
     expect(branding.white_label).toBe(true);
+  });
+
+  it("names the default kit it answers, and reads a kit id or name of another type as none", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+    spy.mockResolvedValueOnce(jsonResponse(200, BRANDED));
+    spy.mockResolvedValueOnce(jsonResponse(200, { ...BRANDED, kit_id: 7, kit_name: ["Acme"] }));
+
+    const named = await client.getBranding();
+    const odd = await client.getBranding();
+
+    expect(named.kit_id).toBe(BRANDED.kit_id);
+    expect(named.kit_name).toBe("Acme Corp");
+    expect(odd).toStrictEqual({ ...BRANDED, kit_id: null, kit_name: null });
+    expectTypeOf<OrganizationBranding["kit_id"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<OrganizationBranding["kit_name"]>().toEqualTypeOf<string | null>();
   });
 
   it.each([
@@ -647,21 +667,15 @@ describe("updateOrganizationBranding", () => {
   it.each<[string, string, string, LogoRefusalCode]>([
     ["an SVG carrying active content", "wide_logo", WIDE_UPLOAD_URI, "logo_active_content"],
     [
-      "a branding copy no slot holds",
+      "a branding copy no kit names any more, which may be erased already",
       "wide_logo",
       `pipelex-storage://${ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.svg`,
-      "logo_not_an_upload",
+      "logo_not_found",
     ],
     [
-      "the other slot's logo, which cannot move by its URI",
-      "wide_logo",
-      SQUARE_LOGO_URI,
-      "logo_not_an_upload",
-    ],
-    [
-      "the light logo in its dark slot, a dark logo being held to its slot's rules",
+      "a run's file in a dark slot, which is neither an upload nor a kit's logo",
       "dark_square_logo",
-      SQUARE_LOGO_URI,
+      `pipelex-storage://${ORG_ID}/runs/run_7d1f/outputs/logo.png`,
       "logo_not_an_upload",
     ],
     ["an upload that is not there", "square_logo", SQUARE_UPLOAD_URI, "logo_not_found"],

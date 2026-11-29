@@ -444,11 +444,10 @@ class TestClientBranding:
         ("field", "uri", "reason"),
         [
             pytest.param("wide_logo", BrandingBodies.WIDE_UPLOAD_URI, LogoRefusalCode.ACTIVE_CONTENT, id="svg-active-content"),
-            pytest.param("wide_logo", BrandingBodies.STRAY_BRANDING_URI, LogoRefusalCode.NOT_AN_UPLOAD, id="stray-branding-copy"),
-            # A logo cannot move between slots by its URI: the square logo's copy is refused in the wide slot.
-            pytest.param("wide_logo", BrandingBodies.SQUARE_LOGO_URI, LogoRefusalCode.NOT_AN_UPLOAD, id="other-slot-logo"),
-            # A dark logo is held to its slot's rules and its refusal names its own key.
-            pytest.param("dark_square_logo", BrandingBodies.SQUARE_LOGO_URI, LogoRefusalCode.NOT_AN_UPLOAD, id="dark-slot-light-logo"),
+            # A branding object no kit names any more may be erased already, so it reads as not found.
+            pytest.param("wide_logo", BrandingBodies.STRAY_BRANDING_URI, LogoRefusalCode.NOT_FOUND, id="stray-branding-copy"),
+            # A logo is an upload or a kit's logo, never a run's file; a dark logo's refusal names its own key.
+            pytest.param("dark_square_logo", BrandingBodies.RUN_FILE_URI, LogoRefusalCode.NOT_AN_UPLOAD, id="run-file"),
             pytest.param("square_logo", BrandingBodies.SQUARE_UPLOAD_URI, LogoRefusalCode.NOT_FOUND, id="missing-upload"),
             pytest.param("square_logo", BrandingBodies.SQUARE_UPLOAD_URI, LogoRefusalCode.TOO_LARGE, id="too-large"),
             pytest.param("square_logo", BrandingBodies.SQUARE_UPLOAD_URI, LogoRefusalCode.UNREADABLE, id="raster-unreadable"),

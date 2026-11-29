@@ -1273,17 +1273,18 @@ export type IdempotencyErrorCode =
   "request.idempotency_key_in_use" | "request.idempotency_conflict";
 
 /**
- * The reason the platform gives a refused logo when `updateOrganizationBranding` refuses one, in
+ * The reason the platform gives a refused logo when a branding write (`updateOrganizationBranding`,
+ * `createBrandingKit` or `updateBrandingKit`) refuses one, in
  * `params.reason`. The refusal is one `422` `request.unsupported` problem for every logo of the
  * body, which writes nothing: the problem names the first broken rule in its `params.field`, the
  * slot's key, and its `params.reason`, and when several rules are broken its `errors` hold one
  * item per rule, each with its own `params.field` and `params.reason`. The item's `code` is
  * `request.unsupported`, never one of these:
  *
- * - `logo_not_an_upload`: the URI is neither a new upload of the organization nor the `uri` the
- *   slot already holds: a run's or a method's file, a stale `branding/` copy, or another slot's
- *   logo, since a logo cannot move between slots by its URI.
- * - `logo_not_found`: no such upload in the organization.
+ * - `logo_not_an_upload`: the URI is neither an upload of the organization, a logo of one of its
+ *   kits, nor the `uri` the slot already holds: a run's or a method's file, for one.
+ * - `logo_not_found`: no such upload in the organization, or a `branding/` object no kit names any
+ *   more, which may be erased already.
  * - `logo_too_large`: the file is over 1 MiB.
  * - `logo_type_not_accepted`: its bytes are not a PNG, JPEG, WebP or SVG image, whatever type
  *   the upload declared, or they are an animated PNG (an APNG) or an animated WebP, since a logo
@@ -1318,6 +1319,28 @@ export type LogoRefusalCode =
   | "logo_too_small"
   | "logo_not_wide"
   | "logo_too_short";
+
+/**
+ * The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409`
+ * `pipelex.org.not_manageable`:
+ *
+ * - `default_branding_kit`: `deleteBrandingKit` named the default kit, which is never deleted;
+ *   make another kit the default first (`setDefaultBrandingKit`).
+ * - `branding_kit_name_taken`: `createBrandingKit` or `updateBrandingKit` named the kit after
+ *   another kit of the organization, the two names compared without case or width.
+ * - `branding_kit_limit`: `createBrandingKit` would give the organization more kits than it may
+ *   keep.
+ * - `personal_organization`: the organization is a personal workspace, which never has a kit, so
+ *   every kit write is refused there, as `updateOrganizationBranding` is.
+ *
+ * A kit the organization does not have, another organization's included, is no `409` but a `422`
+ * `request.invalid` naming `kit_id` in `location.field`.
+ */
+export type BrandingKitRefusalReason =
+  | "default_branding_kit"
+  | "branding_kit_name_taken"
+  | "branding_kit_limit"
+  | "personal_organization";
 
 /** What an `ApiResponseError` is built from beside its message and the answer's facts. */
 export interface ApiResponseErrorOptions {
