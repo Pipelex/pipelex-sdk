@@ -1150,8 +1150,12 @@ class BrandingBodies:
     WIDE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/8c7b6a5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d.svg"
     DARK_SQUARE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716.png"
 
-    #: A branding copy that no slot of the organization holds, which a write may not attach.
+    #: A branding copy that no kit of the organization names any more, which may be erased already, so a write that
+    #: attaches it is refused as `logo_not_found`.
     STRAY_BRANDING_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.svg"
+
+    #: A run's file, which is neither an upload nor a kit's logo, so a write may not attach it as a logo.
+    RUN_FILE_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/runs/run_7d1f/outputs/logo.png"
 
     SQUARE_LOGO: ClassVar[dict[str, Any]] = {
         "uri": SQUARE_LOGO_URI,
@@ -1189,6 +1193,8 @@ class BrandingBodies:
     #: a shell, a typeface and a design system.
     BRANDED: ClassVar[dict[str, Any]] = {
         "org_id": ORG_ID,
+        "kit_id": "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "kit_name": "Acme Corp",
         "org_name": "Acme Corp",
         "colors": {"action": "#14213d", "accent": "#fca311", "header": None},
         "dark_colors": {"action": None, "accent": None, "header": "#e5e5e5"},
@@ -1207,6 +1213,8 @@ class BrandingBodies:
     #: existed included: every colour, logo and choice `None`, and no design system.
     UNBRANDED: ClassVar[dict[str, Any]] = {
         "org_id": ORG_ID,
+        "kit_id": None,
+        "kit_name": None,
         "org_name": "Ada's workspace",
         "colors": {"action": None, "accent": None, "header": None},
         "dark_colors": {"action": None, "accent": None, "header": None},
@@ -1221,12 +1229,12 @@ class BrandingBodies:
         "white_label": False,
     }
 
-    #: `UNBRANDED` as a platform that predates the dark logos, the choices, the design system and the entitlement
-    #: answers it.
+    #: `UNBRANDED` as a platform that predates several kits, the dark logos, the choices, the design system and the
+    #: entitlement answers it.
     BEFORE_CHOICES: ClassVar[dict[str, Any]] = {
         key: value
         for key, value in UNBRANDED.items()
-        if key not in {"dark_square_logo", "dark_wide_logo", "preset", "shell", "typeface", "design_system", "white_label"}
+        if key not in {"kit_id", "kit_name", "dark_square_logo", "dark_wide_logo", "preset", "shell", "typeface", "design_system", "white_label"}
     }
 
     #: Logos refused for several broken rules, across both slots: one `422 request.unsupported` naming the first
@@ -1343,3 +1351,70 @@ class WebhookData:
         ("a list holding a number", ["https://hooks.example.com/pipelex", 42], "not_a_string"),
         ("a list holding None", [None], "not_a_string"),
     ]
+
+
+class BrandingKitBodies:
+    """An organization's branding kits, as the platform serializes them.
+
+    `DEFAULT_KIT` and `EVENT_KIT` are its `BrandingKitResponse`, which every kit route answers; `summary_of` turns
+    one into the entry `BrandingKitListResponse` lists, the kit without its design system and the organization's
+    fields; `DELETION` is its `DeleteBrandingKitResponse`.
+    """
+
+    ORG_ID: ClassVar[str] = BrandingBodies.ORG_ID
+    METHOD_ID: ClassVar[str] = "mt_3f2c9a"
+    DEFAULT_KIT_ID: ClassVar[str] = "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    EVENT_KIT_ID: ClassVar[str] = "kit_9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+    #: The new kit's own copy of a logo it was created with from another kit.
+    COPIED_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"
+
+    DEFAULT_KIT: ClassVar[dict[str, Any]] = {
+        "org_id": ORG_ID,
+        "org_name": "Acme Corp",
+        "kit_id": DEFAULT_KIT_ID,
+        "kit_name": "Acme Corp",
+        "is_default": True,
+        "colors": {"action": "#14213d", "accent": "#fca311", "header": None},
+        "dark_colors": {"action": None, "accent": None, "header": "#e5e5e5"},
+        "square_logo": BrandingBodies.SQUARE_LOGO,
+        "wide_logo": None,
+        "dark_square_logo": None,
+        "dark_wide_logo": None,
+        "preset": "corporate",
+        "shell": "masthead",
+        "typeface": None,
+        "design_system": {"color": {"$type": "color"}},
+        "white_label": False,
+        "created_at": "2026-11-29T09:12:03.000000+00:00",
+        "updated_at": "2026-11-29T09:40:11.000000+00:00",
+    }
+
+    #: A second kit, not the default, with nothing set but its name.
+    EVENT_KIT: ClassVar[dict[str, Any]] = {
+        **DEFAULT_KIT,
+        "kit_id": EVENT_KIT_ID,
+        "kit_name": "Summit 2027",
+        "is_default": False,
+        "colors": {"action": None, "accent": None, "header": None},
+        "dark_colors": {"action": None, "accent": None, "header": None},
+        "square_logo": None,
+        "preset": None,
+        "shell": None,
+        "design_system": None,
+        "created_at": "2026-11-29T10:02:44.000000+00:00",
+        "updated_at": "2026-11-29T10:02:44.000000+00:00",
+    }
+
+    @staticmethod
+    def summary_of(kit: dict[str, Any]) -> dict[str, Any]:
+        """`kit` as the list answers it: no design system, none of the organization's fields, and `name` for its name."""
+        summary = {key: value for key, value in kit.items() if key not in {"org_id", "org_name", "kit_name", "design_system", "white_label"}}
+        summary["name"] = kit["kit_name"]
+        return summary
+
+    DELETION: ClassVar[dict[str, Any]] = {
+        "org_id": ORG_ID,
+        "deleted_kit_id": EVENT_KIT_ID,
+        "default_kit_id": DEFAULT_KIT_ID,
+        "moved_method_ids": [METHOD_ID],
+    }

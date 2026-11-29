@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.75.0] - 2026-11-29
+
+### Added
+
+- **Branding kits: `listBrandingKits`, `getBrandingKit`, `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`**: an organization keeps several branding kits, one of them the default, and the client now reads them (`GET /v1/branding/kits[/{kit_id}]`, answering `BrandingKitList` of `BrandingKitSummary` and `BrandingKit`) and writes them under `/v1/organizations/{org_id}/branding/kits` (`BrandingKitCreate`, the branding write plus a required `name`; `BrandingKitUpdate`, plus an optional one; `BrandingKitDeletion`, naming the methods moved to the default). `createBrandingKit` and `deleteBrandingKit` take an `idempotencyKey` (`BrandingKitWriteOptions`), and `BrandingKitRefusalReason` names the `params.reason` of a `409` `pipelex.org.not_manageable` refusal: `default_branding_kit`, `branding_kit_name_taken`, `branding_kit_limit` and `personal_organization` (`docs/organization-branding.md`, "Several kits").
+- **The kit a method's app wears: `getMethodBrandingKit` and `setMethodBrandingKit`**: `GET` and `PUT /v1/methods/{id}/branding/kit` answer a `MethodBrandingKit`, the `kit_id` the method names and the `kit` it wears, the named one or the default; `setMethodBrandingKit(methodId, null)` makes the app follow the default.
+
+### Changed
+
+- **`OrganizationBranding` names the default kit it answers (Breaking)**: `getBranding` and `updateOrganizationBranding` now answer `kit_id` and `kit_name`, both `null` for an organization with no kit and read as `null` from a platform that predates several kits, so a literal built as an `OrganizationBranding` must now carry them. Its branding members are the new exported `BrandingFields`, which `BrandingKit` shares. The logo keys of a branding write also take the URI of a logo of one of the organization's kits, which the platform copies, and the documentation of `logo_not_an_upload` and `logo_not_found` says so.
+
 ## [v0.74.2] - 2026-11-28
 
 ### Changed

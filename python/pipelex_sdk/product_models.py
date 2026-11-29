@@ -44,6 +44,7 @@ from pydantic import (
     TypeAdapter,
     ValidationInfo,
     WrapValidator,
+    field_validator,
     model_validator,
 )
 
@@ -1083,13 +1084,16 @@ class MembershipsResponse(BaseModel):
     active_org_feature_flags: list[str]
 
 
-# ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`) ──
+# ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`, `/v1/methods/{id}/branding/kit`) ──
 #
-# An organization may set its branding kit: a square and a wide logo, each with an optional dark-mode
-# variant, two colour sets of three colours, a preset, a page shell, a typeface and a design system, which
-# its shared method apps and the apps scaffolded from the method-app template wear.
-# Every member and every API key reads it with `get_branding`; a caller with the `admin` or the
-# `member` role, never a `runner`, writes it with `update_organization_branding`. Both answer the same `OrganizationBranding`, which also says whether
+# An organization may keep several branding kits, one of them the default: each a name, a square and a wide
+# logo, each with an optional dark-mode variant, two colour sets of three colours, a preset, a page shell, a
+# typeface and a design system, which its shared method apps and the apps scaffolded from the method-app
+# template wear. Its apps wear the default unless a method names another kit. Every member and every API key
+# reads the default with `get_branding` and the kits with `list_branding_kits` and `get_branding_kit`; a caller
+# with the `admin` or the `member` role, never a `runner`, writes the default with `update_organization_branding`
+# and the kits with `create_branding_kit`, `update_branding_kit`, `set_default_branding_kit` and
+# `delete_branding_kit`, and names a method's kit with `set_method_branding_kit`. Every answer also says whether
 # the organization holds the white-label entitlement. See `docs/organization-branding.md`.
 
 
@@ -1150,8 +1154,8 @@ strings and `$extensions` an object wherever they appear.
 """
 
 
-class OrganizationBranding(BaseModel):
-    """An organization's branding — what `get_branding` and `update_organization_branding` answer.
+class BrandingFields(BaseModel):
+    """What every branding answer holds, the default kit's (`OrganizationBranding`) and each kit's (`BrandingKit`) alike.
 
     `colors` is the light set and `dark_colors` the dark one, used in dark mode only: a dark colour that
     is `None` falls back to the light colour of the same role, and a light one that is `None` to
@@ -1202,8 +1206,132 @@ class OrganizationBranding(BaseModel):
 
     white_label: Annotated[StrictBool, WrapValidator(false_when_it_does_not_fit)] = False
     """Whether the organization holds the white-label entitlement: its method apps show no Pipelex mark anywhere
-    a runner looks, branded or not. `False` for every other organization, a personal workspace included.
-    Pipelex staff grant it; no branding write changes it, and `OrganizationBrandingUpdate` has no such field."""
+    a runner looks, branded or not. `False` for every other organization, a personal workspace included. It
+    belongs to the organization, never to a kit, so every kit answers the same. Pipelex staff grant it; no
+    branding write changes it, and `OrganizationBrandingUpdate` has no such field."""
+
+
+class OrganizationBranding(BrandingFields):
+    """An organization's branding — what `get_branding` and `update_organization_branding` answer.
+
+    It is the organization's default kit, which its apps wear unless a method names another
+    (`set_method_branding_kit`). `kit_id` and `kit_name` name the kit answered, both `None` for an
+    organization with no kit yet, which answers as no branding at all; either reads as `None` when the answer
+    leaves it out, as a platform that predates several kits does, or sends a value that is not a string.
+    """
+
+    kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The default kit's id, `kit_<uuid4>`, or `None` when the organization has no kit."""
+
+    kit_name: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The default kit's name, or `None` when the organization has no kit."""
+
+
+class BrandingKit(BrandingFields):
+    """One of an organization's branding kits, with its design system.
+
+    What `get_branding_kit`, `create_branding_kit`, `update_branding_kit` and `set_default_branding_kit`
+    answer, and the `kit` of a `MethodBrandingKit`. Its branding fields are read as `OrganizationBranding`'s are.
+    """
+
+    kit_id: str
+    """The kit's id, `kit_<uuid4>`."""
+
+    kit_name: str
+    """The kit's name, one to 60 characters, unique in the organization without case or width."""
+
+    is_default: bool
+    """Whether the kit is the organization's default, which its apps wear unless a method names another."""
+
+    created_at: str
+    """When the kit was created, ISO 8601 UTC."""
+
+    updated_at: str
+    """When the kit was last written, ISO 8601 UTC."""
+
+
+class BrandingKitSummary(BaseModel):
+    """One kit in a `BrandingKitList`: everything but its design system, which `get_branding_kit` answers.
+
+    It carries none of the organization's fields, which the list carries once, and names its kit `name`, where a
+    `BrandingKit` says `kit_name`, as the platform sends it. Its dark logos, preset, shell and typeface are read
+    as `OrganizationBranding`'s are.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    kit_id: str
+    """The kit's id, `kit_<uuid4>`."""
+
+    name: str
+    """The kit's name."""
+
+    is_default: bool
+    """Whether the kit is the organization's default."""
+
+    colors: BrandingColors
+    dark_colors: BrandingColors
+    square_logo: LogoDescriptor | None
+    wide_logo: LogoDescriptor | None
+    dark_square_logo: LogoDescriptor | None = None
+    dark_wide_logo: LogoDescriptor | None = None
+    preset: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    shell: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    typeface: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    created_at: str
+    """When the kit was created, ISO 8601 UTC."""
+
+    updated_at: str
+    """When the kit was last written, ISO 8601 UTC."""
+
+
+class BrandingKitList(BaseModel):
+    """Every kit of the caller's active organization — what `list_branding_kits` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the kits belong to."""
+
+    default_kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The default kit's id, or `None` when the organization has no kit."""
+
+    kits: list[BrandingKitSummary]
+    """Every kit, oldest first; empty when the organization has none."""
+
+
+class BrandingKitDeletion(BaseModel):
+    """What `delete_branding_kit` answers: the kit deleted, and the methods moved to the default."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the kit belonged to."""
+
+    deleted_kit_id: str
+    """The id of the kit deleted."""
+
+    default_kit_id: str | None
+    """The organization's default kit, which the moved methods' apps now wear."""
+
+    moved_method_ids: list[str]
+    """The methods whose app wore the kit and now wears the default, by id. A move that a failure interrupted lists
+    the methods moved before it; a method still naming the deleted kit wears the default all the same."""
+
+
+class MethodBrandingKit(BaseModel):
+    """The kit a method's app wears — what `get_method_branding_kit` and `set_method_branding_kit` answer."""
+
+    model_config = ConfigDict(extra="allow")
+
+    method_id: str
+    """The method."""
+
+    kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit the method names, or `None` when it names none, or names one deleted since, and so wears the default."""
+
+    kit: BrandingKit | None
+    """The kit the app wears: the one the method names, or the default; `None` when the organization has no kit."""
 
 
 class BrandingColorsUpdate(BaseModel):
@@ -1232,12 +1360,13 @@ class OrganizationBrandingUpdate(BaseModel):
     - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `None` to clear all three colours of
       that set.
     - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the `pipelex-storage://` URI
-      of a file the organization uploaded on its own (`upload`) to set a new logo, the `uri` the branding
-      answers for that slot to keep it, or `None` to remove it; a dark logo is held to its slot's rules, as
-      the light one is. Any other URI, a run's or a method's file, a stale `branding/` copy or another slot's
-      logo, is refused as `logo_not_an_upload`, so a logo cannot move between slots by its URI. The platform
-      reads and measures an upload before it accepts it, keeps its own copy under `branding/`, whose URI it
-      answers, and erases the copy a write replaces or clears; the upload is left as it is.
+      of a file the organization uploaded on its own (`upload`) or of a logo of one of its kits, such as the
+      other slot's or another kit's, to set a new logo, the `uri` the branding answers for that slot to keep
+      it, or `None` to remove it; a dark logo is held to its slot's rules, as the light one is. Any other URI,
+      a run's or a method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any
+      more as `logo_not_found`. The platform reads and measures a new logo before it accepts it, keeps its own
+      copy under `branding/`, whose URI it answers, and erases the copy a write replaces or clears; the file
+      copied from is left as it is.
     - `preset`, `shell` and `typeface` take an id of one to 32 lower-case letters, digits and hyphens
       (`^[a-z0-9-]{1,32}$`), stored as it is whether or not such a preset, shell or typeface exists, or
       `None` to clear it. Writing one leaves the colours, the logos and the others as they are.
@@ -1264,6 +1393,42 @@ class OrganizationBrandingUpdate(BaseModel):
     shell: str | None = None
     typeface: str | None = None
     design_system: BrandingDesignSystem | None = None
+
+
+class BrandingKitCreate(OrganizationBrandingUpdate):
+    """The write of `create_branding_kit` — `POST /v1/organizations/{org_id}/branding/kits`.
+
+    An `OrganizationBrandingUpdate` plus the kit's required `name`; a branding field left unset starts unset.
+    `name` is one to 60 characters once its surrounding blanks are trimmed, none of them a control or invisible
+    formatting character, or the platform refuses it `422` `request.invalid` naming `name`. Another kit of the
+    organization carrying the same name, compared without case or width, is refused `409`
+    `pipelex.org.not_manageable` with the reason `branding_kit_name_taken`.
+
+    A logo field also takes the `uri` of a logo of another of the organization's kits, which the platform copies
+    into an object of the new kit's own: a kit is duplicated by creating one with another kit's values, and
+    deleting either never takes the other's logo.
+    """
+
+    name: str
+
+
+class BrandingKitUpdate(OrganizationBrandingUpdate):
+    """The write of `update_branding_kit` — `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}`.
+
+    An `OrganizationBrandingUpdate` plus an optional `name`, held to `BrandingKitCreate.name`'s rules; a rename
+    is an update setting `name` alone. A kit always has a name, so an explicit `None` is refused at construction:
+    leave `name` unset to keep it.
+    """
+
+    name: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _refuse_a_null_name(cls, value: str | None) -> str | None:
+        if value is None:
+            msg = "A kit always has a name: set a new one, or leave `name` unset to keep it."
+            raise ValueError(msg)
+        return value
 
 
 # ── Billing (`/v1/billing/*`) ────────────────────────────────────────────

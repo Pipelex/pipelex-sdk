@@ -107,6 +107,13 @@ import type {
   MembershipsResponse,
   OrganizationBranding,
   OrganizationBrandingUpdate,
+  BrandingKit,
+  BrandingKitCreate,
+  BrandingKitDeletion,
+  BrandingKitList,
+  BrandingKitSummary,
+  BrandingKitUpdate,
+  MethodBrandingKit,
   ListFilesQuery,
   ListMethodExamplesQuery,
   ListMethodsQuery,
@@ -544,6 +551,23 @@ export interface MethodShowcaseWriteOptions {
   idempotencyKey?: string | null;
 }
 
+/** Options for `createBrandingKit` and `deleteBrandingKit`. */
+export interface BrandingKitWriteOptions {
+  /**
+   * The write's idempotency key, sent as the `Idempotency-Key` header, and not sent at all when
+   * absent or `null`. Generate one per write the caller means to make (a `crypto.randomUUID()` is a
+   * good key), and keep it, with the arguments unchanged, across that write's retries.
+   *
+   * A creation sent again without a key is refused `409` `pipelex.org.not_manageable`
+   * (`branding_kit_name_taken`) when the first landed, and a deletion sent again without one `422`
+   * `request.invalid` naming `kit_id`, so a write whose answer was lost, as on a client timeout,
+   * reads as a failure: under the same key the hosted API answers the retry with the first write's
+   * stored answer and runs nothing. The rest of the rule, a key's form and its `409`s included, is
+   * `MethodLayoutWriteOptions.idempotencyKey`'s.
+   */
+  idempotencyKey?: string | null;
+}
+
 /** Options for `setMethodLayoutsOff`. */
 export interface MethodLayoutsOffOptions {
   /**
@@ -893,6 +917,15 @@ const ARCHIVE_ID_ARGUMENT: CallArgument = {
 const DELIVERY_ID_ARGUMENT: CallArgument = {
   name: "delivery_id",
   what: "a delivery id, the delivery's non-empty `delivery_id`",
+};
+const KIT_ID_ARGUMENT: CallArgument = {
+  name: "kit_id",
+  what: "a branding kit id, the kit's non-empty `kit_id`",
+};
+/** What the kit a method's app wears is, as `setMethodBrandingKit` refuses one. */
+const METHOD_KIT_ID_ARGUMENT: CallArgument = {
+  name: "kit_id",
+  what: "a branding kit id, the kit's non-empty `kit_id`, or null for the organization's default",
 };
 
 /** What the run id of each example write is, as a refusal of it names it. */
@@ -1369,8 +1402,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * whose errors then say whether it may have (see `RunCreation`).
    * `idempotencyKey`, already checked by `idempotencyKeyOf`, is sent as the
    * `Idempotency-Key` header; only `start`, `copyMethod`, `storeMethodLayout`,
-   * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`
-   * and `replayRunWebhookDelivery` pass one.
+   * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`,
+   * `replayRunWebhookDelivery`, `createBrandingKit` and `deleteBrandingKit` pass one.
    */
   private async requestRaw(
     method: HttpMethod,
@@ -4924,7 +4957,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * The branding of the caller's active organization — `GET /v1/branding`: its name, its light
+   * The branding of the caller's active organization — `GET /v1/branding`: its default kit, named
+   * by its `kit_id` and `kit_name`, both `null` for an organization with no kit. Its name, its light
    * and dark colour sets, its square and wide logos with their dark variants, its preset, shell
    * and typeface, its design system, and whether it holds the white-label entitlement. Any role
    * reads it, `runner` included, by web session or API key, so an app scaffolded from the
@@ -4946,11 +4980,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Set or clear an organization's branding — `PATCH /v1/organizations/{org_id}/branding`, a
-   * write to the active organization by the `admin` or the `member` role, never a `runner`. Every
+   * write into its default kit by the `admin` or the `member` role, never a `runner`; an
+   * organization with no kit gets its first, the default, named after the organization. Every
    * key of `input` is optional: a value sets it, `null` clears it, and a key left out keeps its
    * value (`OrganizationBrandingUpdate`), so `{}` writes nothing. A new logo is the
-   * `pipelex-storage://` URI of a file the organization uploaded on its own, which the platform
-   * reads and measures, then copies under `branding/`: the answer's `uri` is that copy, and sending
+   * `pipelex-storage://` URI of a file the organization uploaded on its own or of a logo of one of
+   * its kits, which the platform reads and measures, then copies under `branding/`: the answer's
+   * `uri` is that copy, and sending
    * it back unchanged keeps the logo. The logo a write replaces or clears is erased. A preset, a
    * shell or a typeface is an id of the shape `^[a-z0-9-]{1,32}$`, stored whether or not it names
    * one that exists. A design system replaces the stored one whole, and `null` removes it. Answers
@@ -4986,6 +5022,235 @@ export class PipelexApiClient implements HostedProtocolSurface {
       input,
     );
     return withCheckedBrandingChoices(answer);
+  }
+
+  /**
+   * Every branding kit of the caller's active organization — `GET /v1/branding/kits`: the kits
+   * oldest first, each without its design system (`BrandingKitSummary`), and which is the default.
+   * Any role reads it, `runner` included, by web session or API key. An organization with no kit,
+   * a personal workspace among them, answers no kit and a `null` default. Each kit's dark logos,
+   * preset, shell and typeface are read as `getBranding` reads them.
+   *
+   * Throws `ApiResponseError`: `403` `pipelex.org.required` when the caller has no active
+   * organization, `404` `pipelex.org.not_found` when its row is missing, and an answer that is not
+   * a JSON object or whose `kits` is not an array of objects.
+   */
+  async listBrandingKits(): Promise<BrandingKitList> {
+    const endpoint = "branding/kits";
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
+    const kits: unknown = answer.kits;
+    if (!Array.isArray(kits) || !kits.every(isPlainObject)) {
+      const what = "a kit list whose `kits` is not an array of objects";
+      throw this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return {
+      ...answer,
+      default_kit_id: typeof answer.default_kit_id === "string" ? answer.default_kit_id : null,
+      kits: kits.map(withCheckedKitSummaryChoices),
+    } as BrandingKitList;
+  }
+
+  /**
+   * One branding kit of the caller's active organization, with its design system — `GET
+   * /v1/branding/kits/{kit_id}`. Any role reads it, `runner` included, by web session or API key.
+   * Read as `getBranding` reads the default kit.
+   *
+   * Throws `RequestArgumentError` for a kit id that is empty, `.` or `..`, before any request.
+   * Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in `location.field` for a
+   * kit the organization does not have, another organization's included; `403`
+   * `pipelex.org.required` and `404` `pipelex.org.not_found` as `getBranding` answers them; and an
+   * answer that is not a JSON object.
+   */
+  async getBrandingKit(kitId: string): Promise<BrandingKit> {
+    const segment = idPathSegment(kitId, "getBrandingKit", KIT_ID_ARGUMENT);
+    const answer = await this.requestProductObject<Record<string, unknown>>(
+      "GET",
+      `branding/kits/${segment}`,
+    );
+    return withCheckedKitChoices(answer);
+  }
+
+  /**
+   * Create a branding kit — `POST /v1/organizations/{org_id}/branding/kits`, answered `201` with
+   * the kit. A write to the active organization by the `admin` or the `member` role, never a
+   * `runner`, by web session. The body is `updateOrganizationBranding`'s plus the kit's required
+   * `name` (`BrandingKitCreate`); a key left out starts unset. The organization's first kit
+   * becomes its default; any other does not, until `setDefaultBrandingKit` makes it so. A kit is
+   * duplicated by creating one with another kit's values: its logos' URIs are copied into objects
+   * of the new kit's own. `options.idempotencyKey` is sent as the `Idempotency-Key` header
+   * (`BrandingKitWriteOptions`).
+   *
+   * Throws `RequestArgumentError` for an organization id that is empty, `.` or `..`, and for a
+   * malformed idempotency key, before any request. Throws `ApiResponseError` with
+   * `updateOrganizationBranding`'s refusals, and `409` `pipelex.org.not_manageable` whose
+   * `params.reason` (`BrandingKitRefusalReason`) is `branding_kit_name_taken` for a name another
+   * kit carries or `branding_kit_limit` past the most kits an organization keeps, and
+   * `personal_organization` for a personal workspace; a `422` `request.invalid` naming `name`
+   * for a name that is empty once trimmed, too long or holds a control character.
+   */
+  async createBrandingKit(
+    orgId: string,
+    input: BrandingKitCreate,
+    options: BrandingKitWriteOptions = {},
+  ): Promise<BrandingKit> {
+    const endpoint = brandingKitsPath(orgId, "createBrandingKit");
+    const idempotencyKey = idempotencyKeyOf(options, "create the kit");
+    const res = await this.requestProductAnswer("POST", endpoint, input, { idempotencyKey });
+    return withCheckedKitChoices(
+      this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res),
+    );
+  }
+
+  /**
+   * Write into a branding kit, its name included — `PATCH
+   * /v1/organizations/{org_id}/branding/kits/{kit_id}`. The body is `updateOrganizationBranding`'s
+   * plus an optional `name` (`BrandingKitUpdate`), so a rename is `{ name }` alone, and every key
+   * left out keeps its value. Answers the kit as the write left it. Who may call it is
+   * `createBrandingKit`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, before
+   * any request. Throws `ApiResponseError` with `updateOrganizationBranding`'s refusals, `409`
+   * `pipelex.org.not_manageable` with the reason `branding_kit_name_taken` for a name another kit
+   * carries, and `422` `request.invalid` naming `kit_id` for a kit the organization does not have,
+   * one deleted while the write ran included, which then writes nothing.
+   */
+  async updateBrandingKit(
+    orgId: string,
+    kitId: string,
+    input: BrandingKitUpdate,
+  ): Promise<BrandingKit> {
+    const call = "updateBrandingKit";
+    const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}`;
+    const answer = await this.requestProductObject<Record<string, unknown>>(
+      "PATCH",
+      endpoint,
+      input,
+    );
+    return withCheckedKitChoices(answer);
+  }
+
+  /**
+   * Make a branding kit the organization's default — `POST
+   * /v1/organizations/{org_id}/branding/kits/{kit_id}/default`: `getBranding` then answers it, and
+   * every method that names no kit wears it. Setting the default again answers the same. Answers
+   * the kit, now `is_default`. Who may call it is `createBrandingKit`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, before
+   * any request. Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` for a kit the
+   * organization does not have, and the guards' refusals `updateOrganizationBranding` names (`403`
+   * `pipelex.org.mismatch`, `403` `auth.forbidden`, `404` `pipelex.org.not_found`, `409`
+   * `pipelex.org.not_manageable` for a personal workspace).
+   */
+  async setDefaultBrandingKit(orgId: string, kitId: string): Promise<BrandingKit> {
+    const call = "setDefaultBrandingKit";
+    const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}/default`;
+    const answer = await this.requestProductObject<Record<string, unknown>>("POST", endpoint);
+    return withCheckedKitChoices(answer);
+  }
+
+  /**
+   * Delete a branding kit — `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}`. Its logos
+   * are erased, and every method whose app wore it moves to the default, each listed in the
+   * answer's `moved_method_ids` (`BrandingKitDeletion`). The default kit is never deleted: make
+   * another kit the default first. `options.idempotencyKey` is sent as the `Idempotency-Key`
+   * header (`BrandingKitWriteOptions`). Who may call it is `createBrandingKit`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, and for
+   * a malformed idempotency key, before any request. Throws `ApiResponseError`: `409`
+   * `pipelex.org.not_manageable` with the reason `default_branding_kit` for the default kit, `422`
+   * `request.invalid` naming `kit_id` for a kit the organization does not have, one already
+   * deleted included, the guards' refusals `setDefaultBrandingKit` names, and an answer that is not
+   * a JSON object holding a `deleted_kit_id`, a `default_kit_id` (a string or `null`) and
+   * `moved_method_ids` as a list of method ids.
+   */
+  async deleteBrandingKit(
+    orgId: string,
+    kitId: string,
+    options: BrandingKitWriteOptions = {},
+  ): Promise<BrandingKitDeletion> {
+    const call = "deleteBrandingKit";
+    const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}`;
+    const idempotencyKey = idempotencyKeyOf(options, "delete the kit");
+    const res = await this.requestProductAnswer("DELETE", endpoint, undefined, { idempotencyKey });
+    const deletion = this.readObjectAnswer<Record<string, unknown>>("DELETE", endpoint, res);
+    const moved: unknown = deletion.moved_method_ids;
+    if (
+      typeof deletion.deleted_kit_id !== "string" ||
+      (deletion.default_kit_id !== null && typeof deletion.default_kit_id !== "string") ||
+      !Array.isArray(moved) ||
+      !moved.every((methodId) => typeof methodId === "string")
+    ) {
+      const what =
+        "a kit deletion without its `deleted_kit_id`, `default_kit_id` or `moved_method_ids`";
+      throw this.unreadableAnswer("DELETE", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return deletion as unknown as BrandingKitDeletion;
+  }
+
+  /**
+   * The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`: the `kit_id` the method
+   * names, `null` when it names none or one deleted since, and the `kit` it wears, the named one or
+   * the default, `null` when the organization has no kit (`MethodBrandingKit`). Any role reads it,
+   * by web session or API key. Takes a bare catalog id, as `getMethod` does.
+   *
+   * Throws `RequestArgumentError` for a method id that is empty, `.` or `..`, or carries a version
+   * suffix, before any request. Throws `ApiResponseError`: `404` `pipelex.catalog.not_found` for a
+   * method the organization does not hold, and an answer that is not a JSON object or whose `kit`
+   * is neither an object nor `null`.
+   */
+  async getMethodBrandingKit(methodId: string): Promise<MethodBrandingKit> {
+    const endpoint = `${methodPath(methodId, "getMethodBrandingKit")}/branding/kit`;
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    return this.readMethodBrandingKit("GET", endpoint, res);
+  }
+
+  /**
+   * Name the kit a method's app wears — `PUT /v1/methods/{id}/branding/kit` with `{ kit_id }`, or
+   * `null` so the app follows the organization's default, whichever kit that is when it is read.
+   * The write changes the method, so it takes an `admin` or a `member` of the method's
+   * organization, by web session or API key, never a `runner`. Answers as `getMethodBrandingKit`
+   * reads it. Takes a bare catalog id, as `getMethod` does.
+   *
+   * Throws `RequestArgumentError` for a method id `getMethodBrandingKit` refuses, and for a `kitId`
+   * that is neither a non-empty string nor `null`, before any request. Throws `ApiResponseError`:
+   * `403` `auth.forbidden` for a `runner`; `404` `pipelex.catalog.not_found` for a method the
+   * organization does not hold; `409` `pipelex.catalog.being_deleted` while its erasure is pending,
+   * under way or stopped; and `422` `request.invalid` naming `kit_id` for a kit the organization
+   * does not have.
+   */
+  async setMethodBrandingKit(methodId: string, kitId: string | null): Promise<MethodBrandingKit> {
+    const call = "setMethodBrandingKit";
+    const endpoint = `${methodPath(methodId, call)}/branding/kit`;
+    const body = {
+      kit_id: kitId === null ? null : requireNonEmptyId(kitId, call, METHOD_KIT_ID_ARGUMENT),
+    };
+    const res = await this.requestProductAnswer("PUT", endpoint, body);
+    return this.readMethodBrandingKit("PUT", endpoint, res);
+  }
+
+  /**
+   * A method's kit answer, read as `readObjectAnswer` reads it, then its `kit` checked: one that is
+   * missing, or neither an object nor `null`, is an answer the SDK cannot read, as the Python twin
+   * reads it; an object is read as
+   * `getBrandingKit` reads a kit, and a `kit_id` that is not a string as `null`.
+   */
+  private readMethodBrandingKit(
+    method: HttpMethod,
+    endpoint: string,
+    res: RawResponse,
+  ): MethodBrandingKit {
+    const answer = this.readObjectAnswer<Record<string, unknown>>(method, endpoint, res);
+    const kit: unknown = answer.kit;
+    if (kit !== null && !isPlainObject(kit)) {
+      const what = "a method's kit whose `kit` is missing, or neither an object nor null";
+      throw this.unreadableAnswer(method, `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return {
+      ...answer,
+      kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
+      kit: kit === null ? null : withCheckedKitChoices(kit),
+    } as MethodBrandingKit;
   }
 
   /**
@@ -6726,7 +6991,7 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
  * protection the caller asked for without a word. `request` says what the request does, as the
  * refusal's last sentence names it ("start the run", "copy the method", "store the layout",
  * "set the layouts off", "freeze the showcase", "withdraw the showcase", "rotate the secret",
- * "replay the delivery"). The message never quotes the key, which a caller may derive from
+ * "replay the delivery", "create the kit", "delete the kit"). The message never quotes the key, which a caller may derive from
  * something private. The Python SDK holds a key to the same rule, in the same words.
  */
 function idempotencyKeyOf(
@@ -7206,15 +7471,48 @@ function withCheckedUse(use: unknown): unknown {
  */
 function withCheckedBrandingChoices(answer: Record<string, unknown>): OrganizationBranding {
   return {
+    ...withCheckedKitFields(answer),
+    kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
+    kit_name: typeof answer.kit_name === "string" ? answer.kit_name : null,
+  } as OrganizationBranding;
+}
+
+/** A kit, read as `withCheckedBrandingChoices` reads the default kit's branding members. */
+function withCheckedKitChoices(answer: Record<string, unknown>): BrandingKit {
+  return withCheckedKitFields(answer) as unknown as BrandingKit;
+}
+
+/**
+ * The branding members every answer of a kit holds, checked as `withCheckedBrandingChoices`
+ * describes; the rest returned as it came.
+ */
+function withCheckedKitFields(answer: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...withCheckedSummaryFields(answer),
+    design_system: isPlainObject(answer.design_system) ? answer.design_system : null,
+    white_label: answer.white_label === true,
+  };
+}
+
+/** One kit of a kit list, its dark logos and its three ids read as a kit's are. */
+function withCheckedKitSummaryChoices(summary: Record<string, unknown>): BrandingKitSummary {
+  return withCheckedSummaryFields(summary) as unknown as BrandingKitSummary;
+}
+
+function withCheckedSummaryFields(answer: Record<string, unknown>): Record<string, unknown> {
+  return {
     ...answer,
     dark_square_logo: answer.dark_square_logo ?? null,
     dark_wide_logo: answer.dark_wide_logo ?? null,
     preset: typeof answer.preset === "string" ? answer.preset : null,
     shell: typeof answer.shell === "string" ? answer.shell : null,
     typeface: typeof answer.typeface === "string" ? answer.typeface : null,
-    design_system: isPlainObject(answer.design_system) ? answer.design_system : null,
-    white_label: answer.white_label === true,
-  } as OrganizationBranding;
+  };
+}
+
+/** The path of an organization's kits, `organizations/{org_id}/branding/kits`, its id checked. */
+function brandingKitsPath(orgId: string, call: string): string {
+  return `organizations/${idPathSegment(orgId, call, ORG_ID_ARGUMENT)}/branding/kits`;
 }
 
 /**
