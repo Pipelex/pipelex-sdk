@@ -44,6 +44,7 @@ const BRANDED: OrganizationBranding = {
   org_id: ORG_ID,
   kit_id: "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
   kit_name: "Acme Corp",
+  revision: "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e",
   org_name: "Acme Corp",
   colors: { action: "#14213d", accent: "#fca311", header: null },
   dark_colors: { action: null, accent: null, header: "#e5e5e5" },
@@ -79,6 +80,7 @@ const UNBRANDED: OrganizationBranding = {
   org_id: ORG_ID,
   kit_id: null,
   kit_name: null,
+  revision: null,
   org_name: "Ada's workspace",
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },
@@ -281,6 +283,20 @@ describe("getBranding", () => {
     expect(odd).toStrictEqual({ ...BRANDED, kit_id: null, kit_name: null });
     expectTypeOf<OrganizationBranding["kit_id"]>().toEqualTypeOf<string | null>();
     expectTypeOf<OrganizationBranding["kit_name"]>().toEqualTypeOf<string | null>();
+  });
+
+  it("hands back the default kit's revision, and reads one of another type as none", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+    spy.mockResolvedValueOnce(jsonResponse(200, BRANDED));
+    spy.mockResolvedValueOnce(jsonResponse(200, { ...BRANDED, revision: 42 }));
+
+    const read = await client.getBranding();
+    const odd = await client.getBranding();
+
+    expect(read.revision).toBe(BRANDED.revision);
+    expect(odd).toStrictEqual({ ...BRANDED, revision: null });
+    expectTypeOf<OrganizationBranding["revision"]>().toEqualTypeOf<string | null>();
   });
 
   it.each([
@@ -566,6 +582,7 @@ describe("updateOrganizationBranding", () => {
       shell?: string | null;
       typeface?: string | null;
       design_system?: Record<string, unknown> | null;
+      expected_revision?: string | null;
     }>();
     // The entitlement is Pipelex staff's to grant: no branding write names it.
     expectTypeOf<OrganizationBrandingUpdate>().not.toHaveProperty("white_label");
@@ -609,6 +626,45 @@ describe("updateOrganizationBranding", () => {
     expect(err.problem.params).toEqual({ field });
     expect(err.problem.location?.field).toBe(field);
     expect(err.problem.errors).toBeUndefined();
+  });
+
+  it.each([
+    ["the revision the branding was read at", "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e"],
+    ["null, for an organization read with no kit", null],
+  ] as const)("sends %s as expected_revision", async (_topic, expected) => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, BRANDED));
+
+    await client.updateOrganizationBranding(ORG_ID, {
+      preset: "warm",
+      expected_revision: expected,
+    });
+
+    expect(lastRequest(spy).body).toEqual({ preset: "warm", expected_revision: expected });
+  });
+
+  it("hands back the refusal of a kit written since it was read, writing nothing", async () => {
+    const client = makeClient();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      problemResponse(409, {
+        ...problem(
+          "pipelex.org.not_manageable",
+          "The organization cannot be managed this way",
+          "The branding kit changed since it was read.",
+        ),
+        params: { reason: "branding_kit_changed" },
+        location: { field: "expected_revision" },
+      }),
+    );
+
+    const err = await caught(
+      client.updateOrganizationBranding(ORG_ID, { preset: "warm", expected_revision: "stale" }),
+    );
+
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("pipelex.org.not_manageable");
+    expect(err.problem.params?.reason).toBe("branding_kit_changed");
+    expect(err.problem.location?.field).toBe("expected_revision");
   });
 
   it("names the logo refusal codes the platform sends", () => {

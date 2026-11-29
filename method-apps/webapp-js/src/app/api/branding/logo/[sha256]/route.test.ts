@@ -11,13 +11,13 @@ import {
 } from "@/test/fixtures/branding";
 
 const fetchArtifact = vi.fn();
-const readOrganizationBranding = vi.fn();
+const readAppBranding = vi.fn();
 
 vi.mock("@/lib/pipelexClient", () => ({
   getPipelexClient: () => ({ fetchArtifact }),
 }));
 vi.mock("@/lib/brandingRead", () => ({
-  readOrganizationBranding: () => readOrganizationBranding(),
+  readAppBranding: () => readAppBranding(),
 }));
 
 type RouteModule = typeof import("./route");
@@ -42,7 +42,7 @@ function get(route: RouteModule, sha256: string, headers?: HeadersInit): Promise
 
 beforeEach(() => {
   fetchArtifact.mockReset();
-  readOrganizationBranding.mockReset();
+  readAppBranding.mockReset();
   vi.stubEnv("PIPELEX_BASE_URL", "https://api.pipelex.com");
 });
 
@@ -51,7 +51,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("GET /api/branding/logo/[sha256]", () => {
   it("serves the logo with this digest, read through the SDK and checked against it", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValueOnce(BRANDED);
+    readAppBranding.mockResolvedValueOnce(BRANDED);
     fetchArtifact.mockResolvedValueOnce(stored(WIDE_LOGO_BYTES));
 
     const response = await get(route, WIDE_LOGO.sha256);
@@ -76,7 +76,7 @@ describe("GET /api/branding/logo/[sha256]", () => {
 
   it("keeps the bytes in memory under their digest, so a second view asks the API nothing", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValue(BRANDED);
+    readAppBranding.mockResolvedValue(BRANDED);
     fetchArtifact.mockResolvedValueOnce(stored(SQUARE_LOGO_BYTES));
 
     await get(route, SQUARE_LOGO.sha256);
@@ -89,7 +89,7 @@ describe("GET /api/branding/logo/[sha256]", () => {
 
   it("shares one read between requests that arrive while it is in flight", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValue(BRANDED);
+    readAppBranding.mockResolvedValue(BRANDED);
     let answer!: (response: Response) => void;
     fetchArtifact.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
 
@@ -105,7 +105,7 @@ describe("GET /api/branding/logo/[sha256]", () => {
 
   it("confirms the browser's copy with a 304, reading nothing", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValueOnce(BRANDED);
+    readAppBranding.mockResolvedValueOnce(BRANDED);
     const response = await get(route, WIDE_LOGO.sha256, {
       "if-none-match": `W/"${WIDE_LOGO.sha256}"`,
     });
@@ -119,7 +119,7 @@ describe("GET /api/branding/logo/[sha256]", () => {
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
     const { sha256Of } = await import("@/test/fixtures/branding");
     const logo = { ...WIDE_LOGO, content_type: "image/svg+xml", sha256: sha256Of(svg) };
-    readOrganizationBranding.mockResolvedValueOnce(branding({ wide_logo: logo }));
+    readAppBranding.mockResolvedValueOnce(branding({ wide_logo: logo }));
     fetchArtifact.mockResolvedValueOnce(stored(svg));
 
     const response = await get(route, logo.sha256);
@@ -133,18 +133,18 @@ describe("GET /api/branding/logo/[sha256]", () => {
     expect(response.status).toBe(400);
     expect((await response.json()).error.code).toBe("invalid_logo_path");
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(readOrganizationBranding).not.toHaveBeenCalled();
+    expect(readAppBranding).not.toHaveBeenCalled();
     expect(fetchArtifact).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a digest that names no current logo, or when the branding is unreadable", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValueOnce(branding({ wide_logo: WIDE_LOGO }));
+    readAppBranding.mockResolvedValueOnce(branding({ wide_logo: WIDE_LOGO }));
     let response = await get(route, SQUARE_LOGO.sha256);
     expect(response.status).toBe(404);
     expect((await response.json()).error.code).toBe("logo_not_found");
 
-    readOrganizationBranding.mockResolvedValueOnce(null);
+    readAppBranding.mockResolvedValueOnce(null);
     response = await get(route, WIDE_LOGO.sha256);
     expect(response.status).toBe(404);
     expect(fetchArtifact).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("GET /api/branding/logo/[sha256]", () => {
 
   it("answers 502 when the bytes do not hash to the digest, and keeps none of them", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValue(BRANDED);
+    readAppBranding.mockResolvedValue(BRANDED);
     fetchArtifact
       .mockResolvedValueOnce(stored(SQUARE_LOGO_BYTES))
       .mockResolvedValueOnce(stored(WIDE_LOGO_BYTES));
@@ -169,7 +169,7 @@ describe("GET /api/branding/logo/[sha256]", () => {
 
   it("answers 502 when the logo cannot be fetched, so the header falls back", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValue(BRANDED);
+    readAppBranding.mockResolvedValue(BRANDED);
     fetchArtifact
       .mockRejectedValueOnce(new ArtifactFetchError("gone", WIDE_LOGO.uri, "not_found", 404))
       .mockRejectedValueOnce(new ApiUnreachableError("down", "https://api.test", "ECONNREFUSED"));
@@ -185,17 +185,17 @@ describe("GET /api/branding/logo/[sha256]", () => {
 
   it("drops a replaced logo's bytes once a current logo is read", async () => {
     const route = await load();
-    readOrganizationBranding.mockResolvedValueOnce(BRANDED);
+    readAppBranding.mockResolvedValueOnce(BRANDED);
     fetchArtifact.mockResolvedValueOnce(stored(WIDE_LOGO_BYTES));
     await get(route, WIDE_LOGO.sha256);
 
     // The wide logo is removed; the square one is read and the wide one's bytes go.
-    readOrganizationBranding.mockResolvedValueOnce(branding({ square_logo: SQUARE_LOGO }));
+    readAppBranding.mockResolvedValueOnce(branding({ square_logo: SQUARE_LOGO }));
     fetchArtifact.mockResolvedValueOnce(stored(SQUARE_LOGO_BYTES));
     await get(route, SQUARE_LOGO.sha256);
 
     // Put back, the wide logo is read again rather than served from memory.
-    readOrganizationBranding.mockResolvedValueOnce(BRANDED);
+    readAppBranding.mockResolvedValueOnce(BRANDED);
     fetchArtifact.mockResolvedValueOnce(stored(WIDE_LOGO_BYTES));
     const response = await get(route, WIDE_LOGO.sha256);
     expect(response.status).toBe(200);

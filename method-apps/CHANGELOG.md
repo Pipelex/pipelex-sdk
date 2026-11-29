@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The web app wears the branding kit its method names**: an app whose first method lives in the organization's catalog reads that method's kit with `getMethodBrandingKit`, which answers the kit the method names or the organization's default, and renders unbranded when the organization has no kit; an app whose first method is a bundle or a published address reads the default with `getBranding`, as before. The scaffold now writes a catalog method's registration with a `catalogId` read from its `method.json`, and the logo route serves the logos of the kit the app wears. The template runs on `@pipelex/sdk` 0.75.1, which carries the method's kit read; a fixture built as an `OrganizationBranding` now carries `kit_id` and `kit_name`.
+
 ## [v0.74.2] - 2026-11-28
 
 ### Changed

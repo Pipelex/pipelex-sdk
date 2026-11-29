@@ -1176,6 +1176,12 @@ class BrandingFields(BaseModel):
     org_name: str
     """The organization's display name, the wordmark a client shows when it has no logo."""
 
+    revision: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit's revision, fresh on every write of it, which a write sends back as `expected_revision` so it lands
+    only over the kit as it was read (`OrganizationBrandingUpdate`, `BrandingKitUpdate`). `None` for an organization
+    with no kit, and read as `None` when the answer leaves it out or sends a value that is not a string, as a
+    platform that predates write preconditions does."""
+
     colors: BrandingColors
     dark_colors: BrandingColors
     square_logo: LogoDescriptor | None
@@ -1266,6 +1272,9 @@ class BrandingKitSummary(BaseModel):
     name: str
     """The kit's name."""
 
+    revision: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit's revision, read as `BrandingFields.revision` is."""
+
     is_default: bool
     """Whether the kit is the organization's default."""
 
@@ -1335,12 +1344,12 @@ class MethodBrandingKit(BaseModel):
 
 
 class BrandingColorsUpdate(BaseModel):
-    """Changes to one colour set — part of an `OrganizationBrandingUpdate`.
+    """Changes to one colour set — part of a branding write (`BrandingFieldsUpdate`).
 
     A field set to a colour sets it, a field set to `None` clears it, and a field left unset keeps its value.
     A colour is `#rrggbb` in either case, stored in lower case; the platform refuses anything else with
     a `422` `request.invalid` naming the field, such as `colors.action`, in `location.field` (see
-    `OrganizationBrandingUpdate`).
+    `BrandingFieldsUpdate`).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1350,11 +1359,11 @@ class BrandingColorsUpdate(BaseModel):
     header: str | None = None
 
 
-class OrganizationBrandingUpdate(BaseModel):
-    """The write of `update_organization_branding` — `PATCH /v1/organizations/{org_id}/branding`.
+class BrandingFieldsUpdate(BaseModel):
+    """The branding fields of every branding write: `OrganizationBrandingUpdate`, `BrandingKitCreate` and `BrandingKitUpdate`.
 
     Every field is optional, and only the fields set are sent: a value sets it, an explicit `None`
-    clears it, and a field left unset keeps its value, so `OrganizationBrandingUpdate()` writes nothing
+    clears it, and a field left unset keeps its value, so an update that sets nothing writes nothing
     and answers the branding as it stands.
 
     - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `None` to clear all three colours of
@@ -1395,10 +1404,32 @@ class OrganizationBrandingUpdate(BaseModel):
     design_system: BrandingDesignSystem | None = None
 
 
-class BrandingKitCreate(OrganizationBrandingUpdate):
+class OrganizationBrandingUpdate(BrandingFieldsUpdate):
+    """The write of `update_organization_branding` — `PATCH /v1/organizations/{org_id}/branding`.
+
+    The branding fields (`BrandingFieldsUpdate`) plus an optional `expected_revision`, the write's precondition, so
+    `OrganizationBrandingUpdate()` writes nothing and answers the branding as it stands.
+
+    `expected_revision` is the `revision` of the default kit the caller read (`get_branding`), at most 64
+    characters. Set, the write lands only while the kit still holds that revision, and a kit written since is refused
+    `409` `pipelex.org.not_manageable` with the reason `branding_kit_changed` (`BrandingKitRefusalReason`) and
+    `expected_revision` in `location.field`, nothing written: read the branding again and send the change anew. An
+    explicit `None` says the caller read no kit, the `revision` an organization with no kit answers: the write then
+    lands only on the first kit it creates, or on a default kit still empty and never written since, and is the
+    `409` when the organization's kit has been written. A revision sent to an organization with no kit is the `409`
+    too, and creates no kit. Left unset, the write lands over whatever the kit holds. The field is part of the body,
+    so an idempotency key's fingerprint covers it.
+    """
+
+    expected_revision: str | None = None
+
+
+class BrandingKitCreate(BrandingFieldsUpdate):
     """The write of `create_branding_kit` — `POST /v1/organizations/{org_id}/branding/kits`.
 
-    An `OrganizationBrandingUpdate` plus the kit's required `name`; a branding field left unset starts unset.
+    The branding fields (`BrandingFieldsUpdate`) plus the kit's required `name`; a branding field left unset starts
+    unset. It has no `expected_revision`, since a creation reads no kit, so the model refuses one at construction, as
+    the platform refuses a body naming it.
     `name` is one to 60 characters once its surrounding blanks are trimmed, none of them a control or invisible
     formatting character, or the platform refuses it `422` `request.invalid` naming `name`. Another kit of the
     organization carrying the same name, compared without case or width, is refused `409`
@@ -1412,21 +1443,36 @@ class BrandingKitCreate(OrganizationBrandingUpdate):
     name: str
 
 
-class BrandingKitUpdate(OrganizationBrandingUpdate):
+class BrandingKitUpdate(BrandingFieldsUpdate):
     """The write of `update_branding_kit` — `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}`.
 
-    An `OrganizationBrandingUpdate` plus an optional `name`, held to `BrandingKitCreate.name`'s rules; a rename
-    is an update setting `name` alone. A kit always has a name, so an explicit `None` is refused at construction:
-    leave `name` unset to keep it.
+    The branding fields (`BrandingFieldsUpdate`) plus an optional `name`, held to `BrandingKitCreate.name`'s rules,
+    and an optional `expected_revision`; a rename is an update setting `name` alone. A kit always has a name, so an
+    explicit `None` is refused at construction: leave `name` unset to keep it.
+
+    `expected_revision` is the `revision` of the kit the caller read (`get_branding_kit`, `list_branding_kits`), and
+    the write lands only while the kit still holds it, as `OrganizationBrandingUpdate.expected_revision` describes, a
+    kit written since being the `409` `branding_kit_changed`. The kit is named, so an explicit `None` is refused at
+    construction, as the platform refuses it `422` `request.invalid`: leave it unset for a write that lands over
+    whatever the kit holds.
     """
 
     name: str | None = None
+    expected_revision: str | None = None
 
     @field_validator("name")
     @classmethod
     def _refuse_a_null_name(cls, value: str | None) -> str | None:
         if value is None:
             msg = "A kit always has a name: set a new one, or leave `name` unset to keep it."
+            raise ValueError(msg)
+        return value
+
+    @field_validator("expected_revision")
+    @classmethod
+    def _refuse_a_null_revision(cls, value: str | None) -> str | None:
+        if value is None:
+            msg = "A kit's write names its kit, so it expects a revision: set the one read, or leave `expected_revision` unset."
             raise ValueError(msg)
         return value
 

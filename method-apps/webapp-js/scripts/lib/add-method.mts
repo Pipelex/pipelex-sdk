@@ -842,16 +842,25 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** One entry of the `METHODS` array, and the import that feeds it. */
+/** One entry of the `METHODS` array, and the imports that feed it. */
 export interface RegistryEntry {
   id: string;
   label: string;
   componentName: string;
+  /**
+   * For a method in the key's organization's catalog, the name its
+   * `methods/<id>/method.json` is imported under, so the entry's `catalogId`
+   * reads the id from the manifest rather than a copy of it; absent for a
+   * bundle or a published address, which has no catalog id.
+   */
+  catalogManifest?: string;
 }
 
 /**
  * Register a scaffolded method in `src/methods.ts` — one import line above the
- * imports anchor, one array entry above the entries anchor.
+ * imports anchor, one array entry above the entries anchor. A method in the
+ * catalog also gets its manifest's import, which its entry's `catalogId` reads:
+ * the app wears the branding kit its first method names.
  *
  * Pure over the source text: the orchestration does this in memory during its
  * read-only half, so a missing anchor or a duplicate id is a refusal before
@@ -880,24 +889,30 @@ export function registerMethod(source: string, entry: RegistryEntry, nameFlag = 
         `Pass ${nameFlag} to scaffold under a different name.`,
     );
   }
-  if (new RegExp(`\\b${escapeRegExp(entry.componentName)}\\b`).test(source)) {
-    throw new AddMethodError(
-      `src/methods.ts already mentions ${entry.componentName}. ` +
-        `Pass ${nameFlag} to scaffold under a different name.`,
-    );
+  for (const binding of [entry.componentName, entry.catalogManifest]) {
+    if (binding !== undefined && new RegExp(`\\b${escapeRegExp(binding)}\\b`).test(source)) {
+      throw new AddMethodError(
+        `src/methods.ts already mentions ${binding}. ` +
+          `Pass ${nameFlag} to scaffold under a different name.`,
+      );
+    }
   }
 
   const indent = /^\s*/.exec(lines[tabsAt]!)?.[0] ?? "  ";
-  const withImport = [
-    ...lines.slice(0, importsAt),
+  const imports = [
     `import { ${entry.componentName} } from "@/components/${entry.componentName}";`,
-    ...lines.slice(importsAt),
+    ...(entry.catalogManifest === undefined
+      ? []
+      : [`import ${entry.catalogManifest} from "@methods/${entry.id}/method.json";`]),
   ];
-  const entryAt = tabsAt + 1; // the import above pushed everything down one line
+  const withImport = [...lines.slice(0, importsAt), ...imports, ...lines.slice(importsAt)];
+  const entryAt = tabsAt + imports.length; // the imports above pushed everything down
+  const catalogId =
+    entry.catalogManifest === undefined ? "" : `, catalogId: ${entry.catalogManifest}.method_id`;
   return [
     ...withImport.slice(0, entryAt),
     `${indent}{ id: ${JSON.stringify(entry.id)}, label: ${JSON.stringify(entry.label)}, ` +
-      `Component: ${entry.componentName} },`,
+      `Component: ${entry.componentName}${catalogId} },`,
     ...withImport.slice(entryAt),
   ].join("\n");
 }
@@ -2038,9 +2053,16 @@ export async function planAddMethod(
   };
 
   const registryBefore = await readFile(inRepo(paths.registry), "utf-8");
+  const inCatalog =
+    scaffoldSource.kind === "selector" && selectorKind(scaffoldSource.selector) === "method_id";
   const registryAfter = registerMethod(
     registryBefore,
-    { id: names.slug, label: names.label, componentName: `${names.pascal}Form` },
+    {
+      id: names.slug,
+      label: names.label,
+      componentName: `${names.pascal}Form`,
+      ...(inCatalog ? { catalogManifest: `${names.camel}Manifest` } : {}),
+    },
     nameFlag,
   );
 

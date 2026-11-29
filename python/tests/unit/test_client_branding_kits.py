@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.errors import ApiResponseError, BrandingKitRefusalReason, RequestArgumentError
 from pipelex_sdk.product_models import (
+    BrandingFieldsUpdate,
     BrandingKit,
     BrandingKitCreate,
     BrandingKitList,
@@ -220,6 +221,7 @@ class TestClientBrandingKits:
 
     def test_names_the_reasons_a_kit_write_is_refused_as_not_manageable(self) -> None:
         assert {str(reason) for reason in BrandingKitRefusalReason} == {
+            "branding_kit_changed",
             "default_branding_kit",
             "branding_kit_name_taken",
             "branding_kit_limit",
@@ -253,11 +255,62 @@ class TestClientBrandingKits:
             BrandingKitUpdate(name=None)
 
     def test_the_kit_writes_take_the_branding_write_fields(self) -> None:
-        branding_fields = set(OrganizationBrandingUpdate.model_fields)
+        branding_fields = set(BrandingFieldsUpdate.model_fields)
+        assert set(OrganizationBrandingUpdate.model_fields) == branding_fields | {"expected_revision"}
         assert set(BrandingKitCreate.model_fields) == branding_fields | {"name"}
-        assert set(BrandingKitUpdate.model_fields) == branding_fields | {"name"}
+        assert set(BrandingKitUpdate.model_fields) == branding_fields | {"name", "expected_revision"}
         assert BrandingKitCreate.model_fields["name"].is_required()
         assert not BrandingKitUpdate.model_fields["name"].is_required()
+
+    def test_a_creation_refuses_an_expected_revision_since_it_reads_no_kit(self) -> None:
+        with pytest.raises(ValidationError):
+            BrandingKitCreate.model_validate({"name": "Summit 2027", "expected_revision": "r1"})
+
+    def test_an_update_sends_the_revision_the_kit_was_read_at(self) -> None:
+        path = f"{_KITS_PATH}/{_EVENT_KIT_ID}"
+        server = _RecordingServer({path: [httpx.Response(200, json=BrandingKitBodies.EVENT_KIT)]})
+        revision = BrandingKitBodies.EVENT_KIT["revision"]
+
+        asyncio.run(server.client().update_branding_kit(_ORG_ID, _EVENT_KIT_ID, BrandingKitUpdate(preset="warm", expected_revision=revision)))
+
+        assert _sent_body(server.requests[0]) == {"preset": "warm", "expected_revision": revision}
+
+    def test_an_update_refuses_a_none_revision_since_the_kit_is_named(self) -> None:
+        with pytest.raises(ValidationError, match="expects a revision"):
+            BrandingKitUpdate(expected_revision=None)
+
+    def test_surfaces_a_kit_written_since_it_was_read_as_not_manageable_naming_expected_revision(self) -> None:
+        path = f"{_KITS_PATH}/{_EVENT_KIT_ID}"
+        refusal = _refusal(409, "pipelex.org.not_manageable", params={"reason": "branding_kit_changed"}, location={"field": "expected_revision"})
+        server = _RecordingServer({path: [refusal]})
+
+        with pytest.raises(ApiResponseError) as caught:
+            asyncio.run(server.client().update_branding_kit(_ORG_ID, _EVENT_KIT_ID, BrandingKitUpdate(preset="warm", expected_revision="stale")))
+
+        assert (caught.value.status, caught.value.problem.code) == (409, "pipelex.org.not_manageable")
+        assert caught.value.problem.params is not None
+        assert BrandingKitRefusalReason(caught.value.problem.params.as_wire()["reason"]) == BrandingKitRefusalReason.KIT_CHANGED
+        assert caught.value.problem.location is not None
+        assert caught.value.problem.location.field == "expected_revision"
+
+    def test_reads_a_kit_revision_left_out_or_of_another_type_as_none(self) -> None:
+        older = {key: value for key, value in BrandingKitBodies.EVENT_KIT.items() if key != "revision"}
+        odd_summary = {**BrandingKitBodies.summary_of(BrandingKitBodies.DEFAULT_KIT), "revision": 7}
+        server = _RecordingServer(
+            {
+                f"/v1/branding/kits/{_EVENT_KIT_ID}": [httpx.Response(200, json=BrandingKitBodies.EVENT_KIT), httpx.Response(200, json=older)],
+                "/v1/branding/kits": [httpx.Response(200, json={**_KIT_LIST, "kits": [odd_summary]})],
+            }
+        )
+        client = server.client()
+
+        kit = asyncio.run(client.get_branding_kit(_EVENT_KIT_ID))
+        older_kit = asyncio.run(client.get_branding_kit(_EVENT_KIT_ID))
+        kit_list = asyncio.run(client.list_branding_kits())
+
+        assert kit.revision == BrandingKitBodies.EVENT_KIT["revision"]
+        assert older_kit.revision is None
+        assert [summary.revision for summary in kit_list.kits] == [None]
 
     # ----- set_default_branding_kit ------------------------------------------------------------
 

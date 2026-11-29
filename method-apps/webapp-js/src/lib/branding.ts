@@ -6,13 +6,13 @@ import { SITE } from "@/site";
  *
  * An organization's admin may give it up to two logos (a square one and a wide
  * one) and two sets of three colours (a light set and an optional dark one),
- * and the app reads them with its own API key (`readOrganizationBranding` in
- * `brandingRead.ts`). This module turns that answer into what the page paints:
- * whether the app is branded at all, the seeds of each theme, and the logos in
- * the order the header tries them. It takes the answer as untrusted JSON and
- * keeps only what it can use — a colour that is not `#rrggbb` is unset, a logo
- * whose description is incomplete is left out — so nothing the API sends can
- * break the page: branding never stops the app.
+ * and the app reads the kit its method names with its own API key
+ * (`readAppBranding` in `brandingRead.ts`). This module turns that answer into
+ * what the page paints: whether the app is branded at all, the seeds of each
+ * theme, and the logos in the order the header tries them. It takes the
+ * answer as untrusted JSON and keeps only what it can use — a colour that is
+ * not `#rrggbb` is unset, a logo whose description is incomplete is left out —
+ * so nothing the API sends can break the page: branding never stops the app.
  *
  * Pure and client-safe at runtime, though only the server calls it: the
  * client half, `BrandBand`, imports its types alone.
@@ -101,7 +101,7 @@ export function logoPath(sha256: string): string {
 }
 
 /**
- * The branding this app wears, from what `getBranding` answered, or `null`
+ * The branding this app wears, from the kit `readAppBranding` answered, or `null`
  * when the app is unbranded: when the answer is missing (the read failed or
  * timed out) or sets no logo and no colour. The organization's name alone does
  * not brand an app, since every organization has one.

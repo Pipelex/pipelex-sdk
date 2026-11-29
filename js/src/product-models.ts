@@ -1058,7 +1058,9 @@ export interface MembershipsResponse {
 // never a `runner`, writes the default with `updateOrganizationBranding` and the kits with
 // `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`, and
 // names a method's kit with `setMethodBrandingKit`. Every answer also says whether the
-// organization holds the white-label entitlement. See `docs/organization-branding.md`.
+// organization holds the white-label entitlement, and carries the kit's `revision`, which a write
+// sends back as `expected_revision` so it lands only over the kit its caller read. See
+// `docs/organization-branding.md`.
 
 /**
  * One colour set: the button, accent and header colours, each `#rrggbb` in lower case, or `null`
@@ -1129,6 +1131,14 @@ export type BrandingDesignSystem = Record<string, unknown>;
  */
 export interface BrandingFields {
   org_id: string;
+  /**
+   * The kit's revision, fresh on every write of it, which a write sends back as
+   * `expected_revision` so it lands only over the kit as it was read (`OrganizationBrandingUpdate`,
+   * `BrandingKitUpdate`). `null` for an organization with no kit, and read as `null` when the
+   * answer leaves it out or sends a value that is not a string, as a platform that predates write
+   * preconditions does.
+   */
+  revision: string | null;
   /** The organization's display name, the wordmark a client shows when it has no logo. */
   org_name: string;
   colors: BrandingColors;
@@ -1209,6 +1219,8 @@ export interface BrandingKitSummary {
   kit_id: string;
   /** The kit's name. */
   name: string;
+  /** The kit's revision, read as `BrandingFields.revision` is. */
+  revision: string | null;
   /** Whether the kit is the organization's default. */
   is_default: boolean;
   colors: BrandingColors;
@@ -1281,9 +1293,11 @@ export interface BrandingColorsUpdate {
 }
 
 /**
- * The body of `updateOrganizationBranding`: every key optional, a value sets it, `null` clears it,
- * and a key left out keeps its value, so `{}` writes nothing and answers the branding as it
- * stands.
+ * The branding keys of every branding write, `updateOrganizationBranding`'s
+ * (`OrganizationBrandingUpdate`), `createBrandingKit`'s (`BrandingKitCreate`) and
+ * `updateBrandingKit`'s (`BrandingKitUpdate`) alike: every key optional, a value sets it, `null`
+ * clears it, and a key left out keeps its value, so `{}` writes nothing and answers the branding
+ * as it stands.
  *
  * - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `null` to clear all three
  *   colours of that set.
@@ -1310,7 +1324,7 @@ export interface BrandingColorsUpdate {
  * staff's to grant, and the platform refuses a body naming it as it refuses any key it does not
  * know, `style`, the retired app style, included.
  */
-export interface OrganizationBrandingUpdate {
+export interface BrandingFieldsUpdate {
   colors?: BrandingColorsUpdate | null;
   dark_colors?: BrandingColorsUpdate | null;
   square_logo?: string | null;
@@ -1324,7 +1338,28 @@ export interface OrganizationBrandingUpdate {
 }
 
 /**
- * The body of `createBrandingKit`: an `OrganizationBrandingUpdate` plus the kit's required `name`.
+ * The body of `updateOrganizationBranding`: the branding keys (`BrandingFieldsUpdate`) plus an
+ * optional `expected_revision`, the write's precondition.
+ *
+ * `expected_revision` is the `revision` of the default kit the caller read (`getBranding`), at
+ * most 64 characters. Sent, the write lands only while the kit still holds that revision, and a
+ * kit written since is refused `409` `pipelex.org.not_manageable` with the reason
+ * `branding_kit_changed` (`BrandingKitRefusalReason`) and `expected_revision` in `location.field`,
+ * nothing written: read the branding again and send the change anew. `null` says the caller read
+ * no kit, the `revision` an organization with no kit answers: the write then lands only on the
+ * first kit it creates, or on a default kit still empty and never written since, and is the `409`
+ * when the organization's kit has been written. A revision sent to an organization with no kit is
+ * the `409` too, and creates no kit. Left out, the write lands over whatever the kit holds. The
+ * field is part of the body, so an idempotency key's fingerprint covers it.
+ */
+export interface OrganizationBrandingUpdate extends BrandingFieldsUpdate {
+  expected_revision?: string | null;
+}
+
+/**
+ * The body of `createBrandingKit`: the branding keys (`BrandingFieldsUpdate`) plus the kit's
+ * required `name`. It takes no `expected_revision`, since a creation reads no kit: the platform
+ * refuses one `422` `request.invalid` naming it.
  * Every branding key is optional and a key left out starts unset.
  *
  * `name` is one to 60 characters once its surrounding blanks are trimmed, none of them a control or
@@ -1336,17 +1371,26 @@ export interface OrganizationBrandingUpdate {
  * platform copies into an object of the new kit's own: a kit is duplicated by creating one with
  * another kit's values, and deleting either never takes the other's logo.
  */
-export interface BrandingKitCreate extends OrganizationBrandingUpdate {
+export interface BrandingKitCreate extends BrandingFieldsUpdate {
   name: string;
 }
 
 /**
- * The body of `updateBrandingKit`: an `OrganizationBrandingUpdate` plus an optional `name`, held to
- * `BrandingKitCreate.name`'s rules. A rename is a body with `name` alone. There is no `null` name,
- * since a kit always has one: leave the key out to keep it.
+ * The body of `updateBrandingKit`: the branding keys (`BrandingFieldsUpdate`) plus an optional
+ * `name`, held to `BrandingKitCreate.name`'s rules, and an optional `expected_revision`. A rename
+ * is a body with `name` alone. There is no `null` name, since a kit always has one: leave the key
+ * out to keep it.
+ *
+ * `expected_revision` is the `revision` of the kit the caller read (`getBrandingKit`,
+ * `listBrandingKits`), and the write lands only while the kit still holds it, as
+ * `OrganizationBrandingUpdate.expected_revision` describes, a kit written since being the `409`
+ * `branding_kit_changed`. The kit is named, so there is no `null` revision: the platform refuses
+ * one `422` `request.invalid` naming `expected_revision`. Leave the key out for a write that lands
+ * over whatever the kit holds.
  */
-export interface BrandingKitUpdate extends OrganizationBrandingUpdate {
+export interface BrandingKitUpdate extends BrandingFieldsUpdate {
   name?: string;
+  expected_revision?: string;
 }
 
 // ── A kit's document templates (`/v1/branding/templates`, `/v1/organizations/{id}/branding/templates`) ──

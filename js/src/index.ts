@@ -319,6 +319,7 @@ export type {
   BrandingColorsUpdate,
   BrandingDesignSystem,
   BrandingFields,
+  BrandingFieldsUpdate,
   BrandingKit,
   BrandingKitCreate,
   BrandingKitDeletion,
