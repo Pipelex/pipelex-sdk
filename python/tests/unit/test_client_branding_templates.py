@@ -320,9 +320,27 @@ class TestClientBrandingTemplates:
         assert _HEADER not in request.headers
         assert deletion.model_dump(mode="json") == DocumentTemplateBodies.DELETION
 
+    def test_sends_the_deletions_idempotency_key(self) -> None:
+        path = f"{_TEMPLATES_PATH}/{_REPORT_ID}"
+        server = _RecordingServer({path: [httpx.Response(200, json=DocumentTemplateBodies.DELETION)]})
+
+        _run(server.client().delete_branding_template(_ORG_ID, _REPORT_ID, idempotency_key="del-1"))
+
+        assert server.requests[0].headers[_HEADER] == "del-1"
+
+    def test_refuses_a_malformed_deletion_key_before_any_request(self) -> None:
+        server = _RecordingServer({})
+
+        with pytest.raises(RequestArgumentError) as caught:
+            _run(server.client().delete_branding_template(_ORG_ID, _REPORT_ID, idempotency_key=""))
+
+        assert str(caught.value).endswith("Leave it out to delete the template without one.")
+        assert server.requests == []
+
     @pytest.mark.parametrize(
         "body",
         [
+            pytest.param({"kit_id": _DEFAULT_KIT_ID, "deleted_template_id": _REPORT_ID}, id="no-org-id"),
             pytest.param({"org_id": _ORG_ID, "deleted_template_id": _REPORT_ID}, id="no-kit-id"),
             pytest.param({"org_id": _ORG_ID, "kit_id": _DEFAULT_KIT_ID}, id="no-deleted-template-id"),
             pytest.param({**DocumentTemplateBodies.DELETION, "kit_id": None}, id="kit-id-not-a-string"),

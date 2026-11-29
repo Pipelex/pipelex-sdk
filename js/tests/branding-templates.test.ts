@@ -459,7 +459,43 @@ describe("deleteBrandingTemplate", { timeout: TEST_TIMEOUT_MS }, () => {
     expect(answer).toStrictEqual(deletion);
   });
 
+  it("sends the idempotency key it is given", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, deletion));
+
+    await client.deleteBrandingTemplate(ORG_ID, REPORT_ID, { idempotencyKey: "del-1" });
+
+    expect(lastRequest(spy).headers.get("Idempotency-Key")).toBe("del-1");
+  });
+
+  it("refuses a malformed idempotency key before any request", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const err = await client.deleteBrandingTemplate(ORG_ID, REPORT_ID, { idempotencyKey: "" }).then(
+      () => expect.fail("expected the call to throw"),
+      (error: unknown) => error,
+    );
+
+    expect(err).toBeInstanceOf(RequestArgumentError);
+    expect((err as Error).message).toContain("Leave it out to delete the template without one.");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("hands back the refusal of a deletion sent again once the first landed, naming template_id", async () => {
+    const client = makeClient();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      problemAnswer("request.invalid", 422, { location: { field: "template_id" } }),
+    );
+
+    const err = await caught(client.deleteBrandingTemplate(ORG_ID, REPORT_ID));
+
+    expect(err.status).toBe(422);
+    expect(err.problem.location?.field).toBe("template_id");
+  });
+
   it.each([
+    ["no org_id", { kit_id: DEFAULT_KIT_ID, deleted_template_id: REPORT_ID }],
     ["no kit_id", { org_id: ORG_ID, deleted_template_id: REPORT_ID }],
     ["no deleted_template_id", { org_id: ORG_ID, kit_id: DEFAULT_KIT_ID }],
     ["a kit_id that is not a string", { ...deletion, kit_id: null }],

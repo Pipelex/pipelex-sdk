@@ -454,10 +454,9 @@ class BrandingKitRefusalReason(StrEnum):
     """The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409` `pipelex.org.not_manageable`.
 
     A kit the organization does not have, another organization's included, is no `409` but a `422`
-    `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each member equals its string, so a
-    reason is compared as it comes (`reason == BrandingKitRefusalReason.DEFAULT_KIT`);
-    `BrandingKitRefusalReason(reason)` raises `ValueError` for a reason the platform adds later, so read one that
-    way only inside a `try`.
+    `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each member equals its string
+    (`BrandingKitRefusalReason(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
     """
 
     DEFAULT_KIT = "default_branding_kit"
@@ -516,8 +515,9 @@ class DocumentTemplateRefusalReason(StrEnum):
     """The reason the platform gives, in `params.reason`, when it refuses a document template's write as `409` `pipelex.org.not_manageable`.
 
     A template the organization does not have is no `409` but a `422` `request.invalid` naming `template_id`, and a
-    kit it does not have one naming `kit_id`. Being a `StrEnum` each member equals its string, so a reason is
-    compared as it comes (`reason == DocumentTemplateRefusalReason.ROLE_TAKEN`).
+    kit it does not have one naming `kit_id`. Being a `StrEnum` each member equals its string
+    (`DocumentTemplateRefusalReason(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
     """
 
     ROLE_TAKEN = "branding_template_role_taken"

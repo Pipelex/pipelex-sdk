@@ -290,7 +290,8 @@ _MAY_START_RUN: ContextVar[bool] = ContextVar("_MAY_START_RUN", default=False)
 
 # The idempotency key of the `start`, the `copy_method`, the `store_method_layout`, the `set_method_layouts_off`, the
 # `freeze_method_showcase`, the `withdraw_method_showcase`, the `rotate_webhook_secret`, the
-# `replay_run_webhook_delivery`, the `create_branding_kit` or the `delete_branding_kit` in flight, which
+# `replay_run_webhook_delivery`, the `create_branding_kit`, the `delete_branding_kit`, the `add_branding_template` or the
+# `delete_branding_template` in flight, which
 # `_send` sends as the `Idempotency-Key` header. The base builds the
 # start's request deep inside its own `start`, so the key travels as a context variable, kept to the task that set it
 # as the time limit above is, and set only around the one request each of those methods sends.
@@ -705,8 +706,9 @@ class PipelexAPIClient(MthdsAPIClient):
         parses, so that an answer that route cannot read is reported as every other route reports it. Inside
         `_creating_run`, the error says whether the run the request may create may have started. While `start`,
         `copy_method`, `store_method_layout`, `set_method_layouts_off`, `freeze_method_showcase`,
-        `withdraw_method_showcase`, `rotate_webhook_secret`, `replay_run_webhook_delivery`, `create_branding_kit` or
-        `delete_branding_kit` holds an idempotency key (`_IDEMPOTENCY_KEY`), the request carries it as the `Idempotency-Key` header.
+        `withdraw_method_showcase`, `rotate_webhook_secret`, `replay_run_webhook_delivery`, `create_branding_kit`,
+        `delete_branding_kit`, `add_branding_template` or `delete_branding_template` holds an idempotency key
+        (`_IDEMPOTENCY_KEY`), the request carries it as the `Idempotency-Key` header.
         """
         timeout = _REQUEST_TIMEOUT_OVERRIDE.get()
         effective_timeout = request_timeout if timeout is None else timeout
@@ -754,7 +756,7 @@ class PipelexAPIClient(MthdsAPIClient):
         (`Accept`, `User-Agent`, and `Content-Type` beside a body), plus the key the requests that carry one send,
         `start`'s, `copy_method`'s, `store_method_layout`'s, `set_method_layouts_off`'s, `freeze_method_showcase`'s,
         `withdraw_method_showcase`'s, `rotate_webhook_secret`'s, `replay_run_webhook_delivery`'s,
-        `create_branding_kit`'s and `delete_branding_kit`'s:
+        `create_branding_kit`'s, `delete_branding_kit`'s, `add_branding_template`'s and `delete_branding_template`'s:
         a unit test holds
         them to the ones the base's `_send` sends, so a header the base adds later fails that test rather than going
         missing here.
@@ -4054,9 +4056,9 @@ class PipelexAPIClient(MthdsAPIClient):
     async def delete_branding_kit(self, org_id: str, kit_id: str, *, idempotency_key: str | None = None) -> BrandingKitDeletion:
         """Delete a branding kit — `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}`.
 
-        Its logos are erased, and every method whose app wore it moves to the default, each listed in the answer's
-        `moved_method_ids` (`BrandingKitDeletion`). The default kit is never deleted: make another kit the default
-        first. Who may call it is `create_branding_kit`'s.
+        Its logos and its document templates, with their files, are erased, and every method whose app wore it moves
+        to the default, each listed in the answer's `moved_method_ids` (`BrandingKitDeletion`). The default kit is
+        never deleted: make another kit the default first. Who may call it is `create_branding_kit`'s.
 
         Args:
             org_id: The active organization's `org_id`.
@@ -4227,28 +4229,38 @@ class PipelexAPIClient(MthdsAPIClient):
         body = update.model_dump(mode="json", exclude_none=True)
         return await self._request_product("PATCH", endpoint, body=body, read=DocumentTemplate.model_validate)
 
-    async def delete_branding_template(self, org_id: str, template_id: str) -> DocumentTemplateDeletion:
+    async def delete_branding_template(self, org_id: str, template_id: str, *, idempotency_key: str | None = None) -> DocumentTemplateDeletion:
         """Delete a document template, then its file — `DELETE /v1/organizations/{org_id}/branding/templates/{template_id}`.
 
-        A template that went between the platform's read and its delete, by another delete or by this one's own retry,
-        answers the same, so sending it again is safe. Who may call it is `add_branding_template`'s.
+        Who may call it is `add_branding_template`'s.
 
         Args:
             org_id: The active organization's `org_id`.
             template_id: The template's `template_id`.
+            idempotency_key: The deletion's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. A deletion sent again without a key once the first landed finds no template and is
+                refused `422` `request.invalid` naming `template_id`, so one whose answer was lost reads as a failure:
+                under the same key the hosted API answers the retry with the first deletion's stored answer. A key is
+                1 to 255 visible ASCII characters, anything else refused before any request.
 
         Returns:
             The organization, the kit and the template deleted.
 
         Raises:
             RequestArgumentError: `org_id` or `template_id` is empty, `.` or `..`, holds a lone surrogate, or is not a
-                `str`; nothing is sent.
+                `str`, or `idempotency_key` is malformed; nothing is sent.
             ApiResponseError: `422` `request.invalid` naming `template_id` for a template the organization does not have,
-                the guards' refusals `add_branding_template` names, and an answer that is not a template deletion.
+                one already deleted included, the guards' refusals `add_branding_template` names, and an answer that is
+                not a template deletion.
         """
         call = "delete_branding_template"
         endpoint = f"{_branding_templates_path(org_id, call=call)}/{_id_path_segment(template_id, call=call, what=_TEMPLATE_ID_ARGUMENT)}"
-        return await self._request_product("DELETE", endpoint, read=DocumentTemplateDeletion.model_validate)
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="delete the template")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("DELETE", endpoint, read=DocumentTemplateDeletion.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
 
     async def get_webhook_secret(self, org_id: str) -> WebhookSecret:
         """The organization's webhook signing secret — `GET /v1/organizations/{org_id}/webhook-secret`.
@@ -5597,13 +5609,14 @@ def _json_body(body: object) -> bytes:
 
 def _idempotency_key_of(value: object, *, request: str = "start the run") -> str | None:
     """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation, a delivery
-    replay, a kit's creation, a kit's deletion or a template's addition sends, or `None` when the caller gave none.
+    replay, a kit's creation, a kit's deletion, a template's addition or a template's deletion sends, or `None` when the caller gave none.
 
     A key that is not a string of 1 to 255 visible ASCII characters is refused rather than dropped, an empty
     one included, since a request sent without the key its caller gave would lose the protection the caller
     asked for without a word. `request` says what the request does, as the refusal's last sentence names it
     ("start the run", "copy the method", "store the layout", "set the layouts off", "freeze the showcase", "withdraw the
-    showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit", "add the template"). Typed `object`, as
+    showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit", "add the template",
+    "delete the template"). Typed `object`, as
     `_normalized_selector` is, because this is the runtime boundary an untyped caller reaches. The characters are
     checked before the length, which then counts ASCII characters alone, so this message and `@pipelex/sdk`'s, which
     counts a character outside ASCII differently, read alike for every key; neither quotes the key, which a caller may

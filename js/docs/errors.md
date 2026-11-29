@@ -102,7 +102,7 @@ What the hosted API answers a start sent under a key:
 
 **And a branding kit's creation and deletion.** `createBrandingKit` and `deleteBrandingKit` send an `idempotencyKey` the same way, held to the same rule. A creation sent again without one is refused as a name taken, and a deletion sent again without one as a kit the organization does not have, so a write whose answer was lost reads as a failure; under the first key, the retry gets the first write's answer: [organization-branding.md](./organization-branding.md#several-kits) gives both.
 
-**And a document template's addition.** `addBrandingTemplate` sends an `idempotencyKey` the same way, held to the same rule. An addition sent again without one is refused as a role the kit already holds, so one whose answer was lost reads as a failure; under the first key, the retry gets the first addition's answer: [organization-branding.md](./organization-branding.md#a-kits-document-templates) gives it.
+**And a document template's addition and deletion.** `addBrandingTemplate` and `deleteBrandingTemplate` send an `idempotencyKey` the same way, held to the same rule. An addition sent again without one is refused as a role the kit already holds, and a deletion sent again without one as a template the organization does not have, so a write whose answer was lost reads as a failure; under the first key, the retry gets the first write's answer: [organization-branding.md](./organization-branding.md#a-kits-document-templates) gives both.
 
 ## Each class's problem
 

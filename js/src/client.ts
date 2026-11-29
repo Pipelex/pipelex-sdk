@@ -582,7 +582,7 @@ export interface ListBrandingTemplatesOptions {
   kitId?: string;
 }
 
-/** Options for `addBrandingTemplate`. */
+/** Options for `addBrandingTemplate` and `deleteBrandingTemplate`. */
 export interface DocumentTemplateWriteOptions {
   /**
    * The write's idempotency key, sent as the `Idempotency-Key` header, and not sent at all when
@@ -590,9 +590,10 @@ export interface DocumentTemplateWriteOptions {
    * good key), and keep it, with the arguments unchanged, across that write's retries.
    *
    * An addition sent again without a key is refused `409` `pipelex.org.not_manageable`
-   * (`branding_template_role_taken`) when the first landed, so one whose answer was lost, as on a
-   * client timeout, reads as a failure: under the same key the hosted API answers the retry with
-   * the first write's stored answer and runs nothing. The rest of the rule, a key's form and its
+   * (`branding_template_role_taken`) when the first landed, and a deletion sent again without one
+   * `422` `request.invalid` naming `template_id`, so a write whose answer was lost, as on a client
+   * timeout, reads as a failure: under the same key the hosted API answers the retry with the first
+   * write's stored answer and runs nothing. The rest of the rule, a key's form and its
    * `409`s included, is `MethodLayoutWriteOptions.idempotencyKey`'s.
    */
   idempotencyKey?: string | null;
@@ -1437,7 +1438,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `idempotencyKey`, already checked by `idempotencyKeyOf`, is sent as the
    * `Idempotency-Key` header; only `start`, `copyMethod`, `storeMethodLayout`,
    * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`,
-   * `replayRunWebhookDelivery`, `createBrandingKit` and `deleteBrandingKit` pass one.
+   * `replayRunWebhookDelivery`, `createBrandingKit`, `deleteBrandingKit`, `addBrandingTemplate` and
+   * `deleteBrandingTemplate` pass one.
    */
   private async requestRaw(
     method: HttpMethod,
@@ -5185,7 +5187,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Delete a branding kit — `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}`. Its logos
-   * are erased, and every method whose app wore it moves to the default, each listed in the
+   * and its document templates, with their files, are erased, and every method whose app wore it moves to the default, each listed in the
    * answer's `moved_method_ids` (`BrandingKitDeletion`). The default kit is never deleted: make
    * another kit the default first. `options.idempotencyKey` is sent as the `Idempotency-Key`
    * header (`BrandingKitWriteOptions`). Who may call it is `createBrandingKit`'s.
@@ -5390,25 +5392,34 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * Delete a document template, then its file — `DELETE
    * /v1/organizations/{org_id}/branding/templates/{template_id}`, answering the organization, the
-   * kit and the template deleted (`DocumentTemplateDeletion`). A template that went between the
-   * platform's read and its delete, by another delete or by this one's own retry, answers the same,
-   * so sending it again is safe. Who may call it is `addBrandingTemplate`'s.
+   * kit and the template deleted (`DocumentTemplateDeletion`). A deletion sent again once the first
+   * landed finds no template and is refused `422` `request.invalid` naming `template_id`, so
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header
+   * (`DocumentTemplateWriteOptions`), under which a retry gets the first deletion's answer. Who may
+   * call it is `addBrandingTemplate`'s.
    *
    * Throws `RequestArgumentError` for an organization or template id that is empty, `.` or `..`,
-   * before any request. Throws `ApiResponseError`: `422` `request.invalid` naming `template_id` for
-   * a template the organization does not have, the guards' refusals `addBrandingTemplate` names,
-   * and an answer that is not a JSON object holding a `kit_id` and a `deleted_template_id`.
+   * and for a malformed idempotency key, before any request. Throws `ApiResponseError`: `422`
+   * `request.invalid` naming `template_id` for a template the organization does not have, one
+   * already deleted included, the guards' refusals `addBrandingTemplate` names, and an answer that
+   * is not a JSON object holding an `org_id`, a `kit_id` and a `deleted_template_id`.
    */
   async deleteBrandingTemplate(
     orgId: string,
     templateId: string,
+    options: DocumentTemplateWriteOptions = {},
   ): Promise<DocumentTemplateDeletion> {
     const call = "deleteBrandingTemplate";
     const endpoint = `${brandingTemplatesPath(orgId, call)}/${idPathSegment(templateId, call, TEMPLATE_ID_ARGUMENT)}`;
-    const res = await this.requestProductAnswer("DELETE", endpoint, undefined);
+    const idempotencyKey = idempotencyKeyOf(options, "delete the template");
+    const res = await this.requestProductAnswer("DELETE", endpoint, undefined, { idempotencyKey });
     const deletion = this.readObjectAnswer<Record<string, unknown>>("DELETE", endpoint, res);
-    if (typeof deletion.kit_id !== "string" || typeof deletion.deleted_template_id !== "string") {
-      const what = "a template deletion without its `kit_id` or `deleted_template_id`";
+    if (
+      typeof deletion.org_id !== "string" ||
+      typeof deletion.kit_id !== "string" ||
+      typeof deletion.deleted_template_id !== "string"
+    ) {
+      const what = "a template deletion without its `org_id`, `kit_id` or `deleted_template_id`";
       throw this.unreadableAnswer("DELETE", `/${API_PREFIX}/${endpoint}`, res, what);
     }
     return deletion as unknown as DocumentTemplateDeletion;
@@ -7152,7 +7163,7 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
  * protection the caller asked for without a word. `request` says what the request does, as the
  * refusal's last sentence names it ("start the run", "copy the method", "store the layout",
  * "set the layouts off", "freeze the showcase", "withdraw the showcase", "rotate the secret",
- * "replay the delivery", "create the kit", "delete the kit", "add the template"). The message never quotes the key, which a caller may derive from
+ * "replay the delivery", "create the kit", "delete the kit", "add the template", "delete the template"). The message never quotes the key, which a caller may derive from
  * something private. The Python SDK holds a key to the same rule, in the same words.
  */
 function idempotencyKeyOf(
