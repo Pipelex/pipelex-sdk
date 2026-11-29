@@ -1195,6 +1195,7 @@ class BrandingBodies:
         "org_id": ORG_ID,
         "kit_id": "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
         "kit_name": "Acme Corp",
+        "revision": "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e",
         "org_name": "Acme Corp",
         "colors": {"action": "#14213d", "accent": "#fca311", "header": None},
         "dark_colors": {"action": None, "accent": None, "header": "#e5e5e5"},
@@ -1215,6 +1216,7 @@ class BrandingBodies:
         "org_id": ORG_ID,
         "kit_id": None,
         "kit_name": None,
+        "revision": None,
         "org_name": "Ada's workspace",
         "colors": {"action": None, "accent": None, "header": None},
         "dark_colors": {"action": None, "accent": None, "header": None},
@@ -1234,7 +1236,8 @@ class BrandingBodies:
     BEFORE_CHOICES: ClassVar[dict[str, Any]] = {
         key: value
         for key, value in UNBRANDED.items()
-        if key not in {"kit_id", "kit_name", "dark_square_logo", "dark_wide_logo", "preset", "shell", "typeface", "design_system", "white_label"}
+        if key
+        not in {"kit_id", "kit_name", "revision", "dark_square_logo", "dark_wide_logo", "preset", "shell", "typeface", "design_system", "white_label"}
     }
 
     #: Logos refused for several broken rules, across both slots: one `422 request.unsupported` naming the first
@@ -1373,6 +1376,7 @@ class BrandingKitBodies:
         "org_name": "Acme Corp",
         "kit_id": DEFAULT_KIT_ID,
         "kit_name": "Acme Corp",
+        "revision": "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e",
         "is_default": True,
         "colors": {"action": "#14213d", "accent": "#fca311", "header": None},
         "dark_colors": {"action": None, "accent": None, "header": "#e5e5e5"},
@@ -1394,6 +1398,7 @@ class BrandingKitBodies:
         **DEFAULT_KIT,
         "kit_id": EVENT_KIT_ID,
         "kit_name": "Summit 2027",
+        "revision": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
         "is_default": False,
         "colors": {"action": None, "accent": None, "header": None},
         "dark_colors": {"action": None, "accent": None, "header": None},

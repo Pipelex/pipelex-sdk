@@ -20,7 +20,7 @@
 // rest.
 
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -130,6 +130,18 @@ describe("a scaffolded slice, in a copy of this tree", () => {
 
   afterAll(async () => {
     if (tree !== undefined) await rm(tree, { recursive: true, force: true });
+  });
+
+  it("registers the catalog method with its catalog id, read from its manifest", async () => {
+    const registry = await readFile(path.join(tree, "src", "methods.ts"), "utf-8");
+    expect(registry).toContain(
+      'import fixtureStoredManifest from "@methods/fixture-stored/method.json";',
+    );
+    expect(registry).toMatch(
+      /id: "fixture-stored",[^}]*catalogId: fixtureStoredManifest\.method_id/,
+    );
+    // A published address and a bundle have no catalog id: the app reads its default kit for them.
+    expect(registry.match(/catalogId:/g)).toHaveLength(1);
   });
 
   it("type-checks with the rest of the app", () => {

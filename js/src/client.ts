@@ -5003,7 +5003,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * and no design system. A logo's `uri` is a `pipelex-storage://` reference, which
    * `resolveStorageUrl` turns into a short-lived link to its bytes. An answer without one of the
    * dark logos, the three ids or the design system, as a platform that predates them sends, reads
-   * it as `null`, and one without `white_label` reads it as `false`.
+   * it as `null`, and one without `white_label` reads it as `false`. Its `revision`, `null` for an
+   * organization with no kit, is what `updateOrganizationBranding` sends back as
+   * `expected_revision` to land only over the kit read; an answer without one reads it as `null`.
    *
    * Throws `ApiResponseError`: `403` `pipelex.org.required` when the caller has no active
    * organization, `404` when its row is missing, and an answer that is not a JSON object, an
@@ -5026,7 +5028,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * it back unchanged keeps the logo. The logo a write replaces or clears is erased. A preset, a
    * shell or a typeface is an id of the shape `^[a-z0-9-]{1,32}$`, stored whether or not it names
    * one that exists. A design system replaces the stored one whole, and `null` removes it. Answers
-   * the branding as the write left it, read as `getBranding` reads it.
+   * the branding as the write left it, read as `getBranding` reads it. `input.expected_revision`,
+   * the `revision` `getBranding` answered, or `null` when it answered no kit, makes the write land
+   * only over the kit read (`OrganizationBrandingUpdate`); left out, the write lands over whatever
+   * the kit holds.
    *
    * Throws `RequestArgumentError` for an organization id that is empty, `.` or `..`, before any
    * request. Throws `ApiResponseError`, refusing every change of the request when it refuses one:
@@ -5045,7 +5050,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * first broken rule in `params.field` and `params.reason`, a `LogoRefusalCode`, and, when several
    * rules are broken, one item per rule in its `errors`, each naming its own slot and reason. A
    * `503` `runtime.unavailable` is a failure of the platform's storage or its database, after which
-   * the write may have landed or not: the same input sent again is safe.
+   * the write may have landed or not: the same input sent again is safe, though one carrying an
+   * `expected_revision` is then refused as `branding_kit_changed` when the first landed. A `409`
+   * `pipelex.org.not_manageable` whose `params.reason` is `branding_kit_changed`
+   * (`BrandingKitRefusalReason`), naming `expected_revision` in `location.field`, refuses a write
+   * whose kit was written since it was read, writing nothing.
    */
   async updateOrganizationBranding(
     orgId: string,
@@ -5110,8 +5119,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * Create a branding kit — `POST /v1/organizations/{org_id}/branding/kits`, answered `201` with
    * the kit. A write to the active organization by the `admin` or the `member` role, never a
-   * `runner`, by web session. The body is `updateOrganizationBranding`'s plus the kit's required
-   * `name` (`BrandingKitCreate`); a key left out starts unset. The organization's first kit
+   * `runner`, by web session. The body is `updateOrganizationBranding`'s branding keys
+   * (`BrandingFieldsUpdate`) plus the kit's required `name` (`BrandingKitCreate`); a key left out
+   * starts unset. The organization's first kit
    * becomes its default; any other does not, until `setDefaultBrandingKit` makes it so. A kit is
    * duplicated by creating one with another kit's values: its logos' URIs are copied into objects
    * of the new kit's own. `options.idempotencyKey` is sent as the `Idempotency-Key` header
@@ -5141,15 +5151,20 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * Write into a branding kit, its name included — `PATCH
    * /v1/organizations/{org_id}/branding/kits/{kit_id}`. The body is `updateOrganizationBranding`'s
-   * plus an optional `name` (`BrandingKitUpdate`), so a rename is `{ name }` alone, and every key
-   * left out keeps its value. Answers the kit as the write left it. Who may call it is
-   * `createBrandingKit`'s.
+   * branding keys (`BrandingFieldsUpdate`) plus an optional `name` and an optional
+   * `expected_revision` (`BrandingKitUpdate`), so a rename is `{ name }` alone, and every key left
+   * out keeps its value. Answers the kit as the write left it. Who may call it is
+   * `createBrandingKit`'s. `input.expected_revision`, the `revision` the kit was read at, makes the
+   * write land only over the kit as it was read (`BrandingKitUpdate`); left out, the write lands
+   * over whatever the kit holds.
    *
    * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, before
    * any request. Throws `ApiResponseError` with `updateOrganizationBranding`'s refusals, `409`
    * `pipelex.org.not_manageable` with the reason `branding_kit_name_taken` for a name another kit
-   * carries, and `422` `request.invalid` naming `kit_id` for a kit the organization does not have,
-   * one deleted while the write ran included, which then writes nothing.
+   * carries or `branding_kit_changed`, naming `expected_revision` in `location.field`, for a kit
+   * written since the revision the write expected, and `422` `request.invalid` naming `kit_id` for
+   * a kit the organization does not have, one deleted while the write ran included, which then
+   * writes nothing, or naming `expected_revision` for a `null` one.
    */
   async updateBrandingKit(
     orgId: string,
@@ -7674,6 +7689,7 @@ function withCheckedKitSummaryChoices(summary: Record<string, unknown>): Brandin
 function withCheckedSummaryFields(answer: Record<string, unknown>): Record<string, unknown> {
   return {
     ...answer,
+    revision: typeof answer.revision === "string" ? answer.revision : null,
     dark_square_logo: answer.dark_square_logo ?? null,
     dark_wide_logo: answer.dark_wide_logo ?? null,
     preset: typeof answer.preset === "string" ? answer.preset : null,

@@ -6,7 +6,7 @@ import type { AppBranding } from "@/lib/branding";
 import { SITE } from "@/site";
 
 interface AppPageProps {
-  /** The organization's branding, or `null` for an unbranded app. */
+  /** The branding kit the app wears (its first method's, or the organization's default), or `null` for an unbranded app. */
   branding: AppBranding | null;
 }
 

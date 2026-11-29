@@ -459,6 +459,12 @@ class BrandingKitRefusalReason(StrEnum):
     `ValueError` for a reason the platform adds later).
     """
 
+    KIT_CHANGED = "branding_kit_changed"
+    """`update_organization_branding` or `update_branding_kit` set an `expected_revision` the kit no longer holds,
+    since another write landed after the caller read it, or `None` for an organization whose kit has been written;
+    the problem names `expected_revision` in `location.field`, and nothing was written. Read the kit again and send
+    the change anew."""
+
     DEFAULT_KIT = "default_branding_kit"
     """`delete_branding_kit` named the default kit, which is never deleted; make another kit the default first
     (`set_default_branding_kit`)."""

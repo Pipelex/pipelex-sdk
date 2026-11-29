@@ -4,7 +4,8 @@ import type { LogoDescriptor, OrganizationBranding } from "@pipelex/sdk";
 /**
  * Organization branding as `GET /v1/branding` answers it, in the shape the
  * SDK's `OrganizationBranding` types, for the tests of the branding read, the
- * logo route and the page. Test data only, never imported by app code.
+ * logo route and the page; a method's kit (`GET /v1/methods/{id}/branding/kit`)
+ * carries the same branding fields. Test data only, never imported by app code.
  */
 
 /** A tiny PNG's bytes: what the logo route serves, and what its digest hashes. */
@@ -39,6 +40,8 @@ export const SQUARE_LOGO: LogoDescriptor = {
  */
 export const UNBRANDED: OrganizationBranding = {
   org_id: "org_acme",
+  kit_id: "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+  kit_name: "Acme Corporation",
   org_name: "Acme Corporation",
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },

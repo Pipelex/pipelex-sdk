@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **A branding write's precondition, `expected_revision`**: `OrganizationBrandingUpdate` and `BrandingKitUpdate` gain an optional `expected_revision`, the `revision` of the kit the caller read (an explicit `None` on `OrganizationBrandingUpdate` for an organization read with no kit), sent only when set, so the write lands only over that kit and a kit written since is refused `409` `pipelex.org.not_manageable` with the new `BrandingKitRefusalReason.KIT_CHANGED` (`branding_kit_changed`), naming `expected_revision` in `location.field`. Left unset, a write lands as before (`docs/organization-branding.md`, "Writing over the kit that was read").
+- **Every kit answer carries its `revision`**: `OrganizationBranding`, `BrandingKit` and `BrandingKitSummary` gain `revision`, a string fresh on every write of the kit, `None` for an organization with no kit and read as `None` from a platform that predates it.
+
+### Changed
+
+- **The kit writes no longer extend `OrganizationBrandingUpdate` (Breaking)**: the branding fields the three writes share are the new `BrandingFieldsUpdate`, which `OrganizationBrandingUpdate` extends with `expected_revision`, `BrandingKitUpdate` with `name` and an `expected_revision` that refuses `None`, and `BrandingKitCreate` with `name` alone, so a `BrandingKitCreate` or a `BrandingKitUpdate` is no longer an `OrganizationBrandingUpdate`, and a `match` over `BrandingKitRefusalReason` must handle `KIT_CHANGED`.
+
 ## [v0.75.1] - 2026-11-29
 
 ### Added
