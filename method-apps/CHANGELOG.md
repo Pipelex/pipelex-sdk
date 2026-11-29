@@ -6,6 +6,12 @@
 
 - **A web app created from a method of domain `demo` passes its own `npm run all`**: the add-method registry tests inserted a fixture method with id `demo` into the project's real `src/methods.ts`, so once `npm run create` had registered a method with that id, as it does for the plugin's `hello.mthds`, two of them failed and `npm run create` ended with `failed: create` although the app worked. They now run on `src/methods.ts` emptied back to the template's, cut at the tabs anchor rather than at the first comment, whichever methods the project registers and however it comments them.
 
+## [v0.76.0] - 2026-11-29
+
+### Changed
+
+- **The web app wears the branding kit its method names**: an app whose first method lives in the organization's catalog reads that method's kit with `getMethodBrandingKit`, which answers the kit the method names or the organization's default, and renders unbranded when the organization has no kit; an app whose first method is a bundle or a published address reads the default with `getBranding`, as before. The scaffold now writes a catalog method's registration with a `catalogId` read from its `method.json`, and the logo route serves the logos of the kit the app wears. The template runs on `@pipelex/sdk` 0.75.1, which carries the method's kit read; a fixture built as an `OrganizationBranding` now carries `kit_id` and `kit_name`.
+
 ## [v0.74.2] - 2026-11-28
 
 ### Changed

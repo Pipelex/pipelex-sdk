@@ -744,6 +744,38 @@ describe("registerMethod", () => {
     expect(() => registerMethod(source, { ...ENTRY, id: "other" })).toThrow(/--name/);
   });
 
+  it("imports a catalog method's manifest and reads its catalog id from it", async () => {
+    const source = await realRegistry();
+    const updated = registerMethod(source, { ...ENTRY, catalogManifest: "demoManifest" });
+
+    expect(updated).toContain('import { DemoForm } from "@/components/DemoForm";');
+    expect(updated).toContain('import demoManifest from "@methods/demo/method.json";');
+    expect(updated).toContain(
+      '{ id: "demo", label: "Demo", Component: DemoForm, catalogId: demoManifest.method_id },',
+    );
+    expect(updated.indexOf("import demoManifest")).toBeLessThan(updated.indexOf(IMPORTS_ANCHOR));
+    expect(updated.indexOf('{ id: "demo"')).toBeGreaterThan(
+      updated.indexOf("export const METHODS"),
+    );
+    expect(updated.indexOf('{ id: "demo"')).toBeLessThan(updated.indexOf(TABS_ANCHOR));
+    expect(updated.split("\n")).toHaveLength(source.split("\n").length + 3);
+  });
+
+  it("refuses a manifest binding the registry already holds, pointing at --name", async () => {
+    const source = registerMethod(await realRegistry(), {
+      ...ENTRY,
+      catalogManifest: "demoManifest",
+    });
+    expect(() =>
+      registerMethod(source, {
+        id: "other",
+        label: "Other",
+        componentName: "OtherForm",
+        catalogManifest: "demoManifest",
+      }),
+    ).toThrow(/--name/);
+  });
+
   it("lands the first entry inside the empty array, above the anchor comment", async () => {
     // The empty array the template ships is where the first entry goes: the
     // entry must land inside it, above the anchor comment, and nowhere else.

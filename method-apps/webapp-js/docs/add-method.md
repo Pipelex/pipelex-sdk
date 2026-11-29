@@ -51,7 +51,7 @@ src/types/textStatsPipeline.ts          # the narrower over the generated binder
 src/actions/runTextStatsPipeline.ts     # the blocking + start + poll trio
 src/actions/runTextStatsPipeline.test.ts
 src/components/TextStatsForm.tsx        # useRunInputs + RunInputsForm + useRun + RunResult
-src/methods.ts                          # one import line, one registry entry
+src/methods.ts                          # one import line (two for a catalog id), one registry entry
 ```
 
 For a bundle, `methods/<name>/` holds the copied `.mthds` files instead of a manifest — or nothing new at all, for a bundle already there — and the rest is the same file set.
@@ -143,7 +143,7 @@ Everything else the slice does is covered by the shared code's own tests (`useRu
 
 ## The registry, and the two anchors
 
-`src/methods.ts` holds the one array the page is rendered from: `METHODS`, one `{ id, label, Component }` per method. `<MethodPage>` reads it and renders an empty state when it is empty, the one method as the whole page when it holds one, and a tab per method from the second. Nothing else in the app names a method, which is what makes a scaffolded method **one** insertion point.
+`src/methods.ts` holds the one array the page is rendered from: `METHODS`, one `{ id, label, Component }` per method, and for a method named by a catalog id a `catalogId` too, read from its manifest (`catalogId: textStatsManifest.method_id`, beside an `import textStatsManifest from "@methods/text-stats/method.json"`), never a copy of the id, so editing `method.json` moves it with the run. The app wears the branding kit its first method names, read by that id ([branding.md](branding.md#which-kit-the-app-wears)); a bundle and a published address carry none. `<MethodPage>` reads it and renders an empty state when it is empty, the one method as the whole page when it holds one, and a tab per method from the second. Nothing else in the app names a method, which is what makes a scaffolded method **one** insertion point.
 
 The file carries two marker comments, and they are the scaffold's whole contract with it:
 
@@ -152,7 +152,7 @@ The file carries two marker comments, and they are the scaffold's whole contract
 // add-method:tabs
 ```
 
-The scaffold inserts one import line directly above the first and one array entry directly above the second, refusing if either marker is missing or if the id or the component is already registered. The match is on the **token alone**, not the full comment line, so the prose after the marker can be reworded freely — but **the tokens themselves must not move, be reworded, or be deleted.** A test in `scripts/lib/add-method.test.mts` reads the real file, so a template edit that loses an anchor fails the suite rather than the next person's scaffold run.
+The scaffold inserts its import lines directly above the first and one array entry directly above the second, refusing if either marker is missing or if the id, the component or the manifest's import name is already registered. The match is on the **token alone**, not the full comment line, so the prose after the marker can be reworded freely — but **the tokens themselves must not move, be reworded, or be deleted.** A test in `scripts/lib/add-method.test.mts` reads the real file, so a template edit that loses an anchor fails the suite rather than the next person's scaffold run.
 
 ## The handshake, and the base URL
 
@@ -172,7 +172,7 @@ In one commit, delete:
 
 1. `methods/<name>/` **and** `src/generated/<name>/` — `make check` fails on either half without the other. For a bundle, `methods/<name>/` is the method itself: keep a copy of the files if you want the method back.
 2. `src/types/<camel>Pipeline.ts`, `src/types/<camel>Uploads.ts` when the method takes a file, `src/actions/run<Name>Pipeline.ts` and its `.test.ts`, `src/components/<Name>Form.tsx` and any test or e2e spec you wrote for it.
-3. The import line and the `METHODS` entry in `src/methods.ts` — leaving both anchors in place.
+3. The method's import lines and its `METHODS` entry in `src/methods.ts` — the form's import and, for a method in the catalog, its `method.json` import — leaving both anchors in place.
 
 Then `npm run all`, or `make all`. `tsc` names any dangling reference itself. Removing the last method brings the page back to its empty state.
 

@@ -3876,7 +3876,9 @@ class PipelexAPIClient(MthdsAPIClient):
         every colour and logo `None`, no preset, shell or typeface and no design system. A logo's `uri` is a
         `pipelex-storage://` reference, which `resolve_storage_url` turns into a short-lived link to its bytes.
         An answer without one of the dark logos, the three ids or the design system, as a platform that predates
-        them sends, reads it as `None`, and one without `white_label` reads it as `False`.
+        them sends, reads it as `None`, and one without `white_label` reads it as `False`. Its `revision`, `None` for
+        an organization with no kit, is what `update_organization_branding` sends back as `expected_revision` to land
+        only over the kit read; an answer without one reads it as `None`.
 
         Raises:
             ApiResponseError: `403` `pipelex.org.required` when the caller has no active organization, `404`
@@ -3896,11 +3898,13 @@ class PipelexAPIClient(MthdsAPIClient):
         under `branding/`: the answer's `uri` is that copy, and sending it back unchanged keeps the logo. The
         logo a write replaces or clears is erased. A preset, a shell or a typeface is an id of the shape
         `^[a-z0-9-]{1,32}$`, stored whether or not it names one that exists. A design system replaces the
-        stored one whole, and `None` removes it.
+        stored one whole, and `None` removes it. `update.expected_revision`, the `revision` `get_branding` answered,
+        or an explicit `None` when it answered no kit, makes the write land only over the kit read
+        (`OrganizationBrandingUpdate`); left unset, the write lands over whatever the kit holds.
 
         Args:
             org_id: The active organization's `org_id`.
-            update: What to set and what to clear.
+            update: What to set and what to clear, and the revision the write expects.
 
         Returns:
             The branding as the write left it, read as `get_branding` reads it.
@@ -3920,9 +3924,13 @@ class PipelexAPIClient(MthdsAPIClient):
                 `pipelex.org.mismatch` for another organization's file, both on the problem itself, and `422`
                 `request.unsupported` for a file the platform refused, naming the first broken rule in
                 `params.field` and `params.reason`, a `LogoRefusalCode`, and, when several rules are broken, one
-                item per rule in its `errors`, each naming its own slot and reason. A `503`
-                `runtime.unavailable` is a failure of the platform's storage or its database, after which the
-                write may have landed or not: the same update sent again is safe.
+                item per rule in its `errors`, each naming its own slot and reason. A `409`
+                `pipelex.org.not_manageable` whose `params.reason` is `branding_kit_changed`
+                (`BrandingKitRefusalReason`), naming `expected_revision` in `location.field`, refuses a write whose
+                kit was written since it was read, writing nothing. A `503` `runtime.unavailable` is a failure of the
+                platform's storage or its database, after which the write may have landed or not: the same update
+                sent again is safe, though one setting `expected_revision` is then refused as `branding_kit_changed`
+                when the first landed.
         """
         endpoint = f"organizations/{_id_path_segment(org_id, call='update_organization_branding', what=_ORG_ID_ARGUMENT)}/branding"
         body = update.model_dump(mode="json", exclude_unset=True)
@@ -3964,8 +3972,8 @@ class PipelexAPIClient(MthdsAPIClient):
         """Create a branding kit — `POST /v1/organizations/{org_id}/branding/kits`, answered `201` with the kit.
 
         A write to the active organization by the `admin` or the `member` role, never a `runner`, by web session. The
-        body is `update_organization_branding`'s plus the kit's required `name` (`BrandingKitCreate`); a field left
-        unset starts unset. The organization's first kit becomes its default; any other does not, until
+        body is `update_organization_branding`'s branding fields (`BrandingFieldsUpdate`) plus the kit's required
+        `name` (`BrandingKitCreate`); a field left unset starts unset. The organization's first kit becomes its default; any other does not, until
         `set_default_branding_kit` makes it so. A kit is duplicated by creating one with another kit's values: its
         logos' URIs are copied into objects of the new kit's own.
 
@@ -4003,14 +4011,16 @@ class PipelexAPIClient(MthdsAPIClient):
     async def update_branding_kit(self, org_id: str, kit_id: str, update: BrandingKitUpdate) -> BrandingKit:
         """Write into a branding kit, its name included — `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}`.
 
-        The body is `update_organization_branding`'s plus an optional `name` (`BrandingKitUpdate`), so a rename is an
-        update setting `name` alone, and every field left unset keeps its value. Who may call it is
-        `create_branding_kit`'s.
+        The body is `update_organization_branding`'s branding fields (`BrandingFieldsUpdate`) plus an optional `name`
+        and an optional `expected_revision` (`BrandingKitUpdate`), so a rename is an update setting `name` alone, and
+        every field left unset keeps its value. `update.expected_revision`, the `revision` the kit was read at, makes
+        the write land only over the kit as it was read; left unset, the write lands over whatever the kit holds. Who
+        may call it is `create_branding_kit`'s.
 
         Args:
             org_id: The active organization's `org_id`.
             kit_id: The kit's `kit_id`.
-            update: What to set and what to clear.
+            update: What to set and what to clear, and the revision the write expects.
 
         Returns:
             The kit as the write left it.
@@ -4019,9 +4029,10 @@ class PipelexAPIClient(MthdsAPIClient):
             RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`;
                 nothing is sent.
             ApiResponseError: `update_organization_branding`'s refusals, `409` `pipelex.org.not_manageable` with the
-                reason `branding_kit_name_taken` for a name another kit carries, and `422` `request.invalid` naming
-                `kit_id` for a kit the organization does not have, one deleted while the write ran included, which
-                then writes nothing.
+                reason `branding_kit_name_taken` for a name another kit carries or `branding_kit_changed`, naming
+                `expected_revision` in `location.field`, for a kit written since the revision the write expected, and
+                `422` `request.invalid` naming `kit_id` for a kit the organization does not have, one deleted while the
+                write ran included, which then writes nothing.
         """
         call = "update_branding_kit"
         endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}"
