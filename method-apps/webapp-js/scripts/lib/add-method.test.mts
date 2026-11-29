@@ -10,8 +10,9 @@
 // disk changed.
 //
 // Everything the API returns is a recorded fixture (`./fixtures/`), never
-// re-fetched. The one thing read from the real repo is `src/methods.ts`: the
-// anchor test exists precisely to fail the day a template edit moves an anchor.
+// re-fetched. The one thing read from the real repo is `src/methods.ts`, emptied
+// of the methods a project has registered: the anchor test exists precisely to
+// fail the day a template edit moves an anchor, and it runs in every project.
 
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -683,22 +684,33 @@ function emptiedRegistry(source: string): string {
     .split("\n")
     .filter((line) => !/^import\s.*\sfrom\s+"@\/components\//.test(line));
   const arrayAt = lines.findIndex((line) => line.startsWith("export const METHODS"));
-  // Everything between the opening bracket and the anchor's comment block is a
-  // registration, however it was formatted; the block starts at its first comment.
-  const commentAt = lines.findIndex((line, at) => at > arrayAt && line.trim().startsWith("//"));
-  return [...lines.slice(0, arrayAt + 1), ...lines.slice(commentAt)].join("\n");
+  // Everything between the opening bracket and the anchor is a registration,
+  // however it was formatted, the project's own comments included.
+  const anchorAt = lines.findIndex((line, at) => at > arrayAt && line.includes(TABS_ANCHOR));
+  if (arrayAt === -1 || anchorAt === -1)
+    throw new Error("src/methods.ts has lost METHODS or its anchor");
+  return [...lines.slice(0, arrayAt + 1), ...lines.slice(anchorAt)].join("\n");
 }
 
 describe("registerMethod", () => {
   const ENTRY = { id: "demo", label: "Demo", componentName: "DemoForm" };
 
-  /** The real file — this is the test that fails the day a template edit moves an anchor. */
+  /** The real file, as this checkout holds it: a project's has its own methods in it. */
   async function realRegistry(): Promise<string> {
     return readFile(path.join(REPO_ROOT, "src", "methods.ts"), "utf-8");
   }
 
-  it("inserts one import and one entry into the real src/methods.ts", async () => {
-    const source = await realRegistry();
+  /**
+   * The real file emptied back to the template's: this is the test that fails the
+   * day a template edit moves an anchor, and it holds whichever method a project
+   * has registered, `demo` included, the id a method of domain `demo` takes.
+   */
+  async function shippedRegistry(): Promise<string> {
+    return emptiedRegistry(await realRegistry());
+  }
+
+  it("inserts one import and one entry into src/methods.ts as the template ships it", async () => {
+    const source = await shippedRegistry();
     const updated = registerMethod(source, ENTRY);
 
     expect(updated).toContain('import { DemoForm } from "@/components/DemoForm";');
@@ -716,7 +728,7 @@ describe("registerMethod", () => {
   it.each([IMPORTS_ANCHOR, TABS_ANCHOR])(
     "refuses a source with %s missing, naming it",
     async (anchor) => {
-      const source = (await realRegistry())
+      const source = (await shippedRegistry())
         .split("\n")
         .filter((line) => !line.includes(anchor))
         .join("\n");
@@ -725,7 +737,7 @@ describe("registerMethod", () => {
   );
 
   it("refuses a duplicate id and a duplicate component, pointing at --name", async () => {
-    const source = registerMethod(await realRegistry(), ENTRY);
+    const source = registerMethod(await shippedRegistry(), ENTRY);
     expect(() => registerMethod(source, { ...ENTRY, componentName: "OtherForm" })).toThrow(
       /--name/,
     );
@@ -767,11 +779,36 @@ describe("registerMethod", () => {
   it("lands the first entry inside the empty array, above the anchor comment", async () => {
     // The empty array the template ships is where the first entry goes: the
     // entry must land inside it, above the anchor comment, and nowhere else.
-    const updated = registerMethod(emptiedRegistry(await realRegistry()), ENTRY);
+    const updated = registerMethod(await shippedRegistry(), ENTRY);
     const body = updated.slice(updated.indexOf("export const METHODS"));
     expect(body).toMatch(
       /= \[\n\s+\{ id: "demo", label: "Demo", Component: DemoForm \},\n\s+\/\/ add-method:tabs/,
     );
+  });
+
+  it("runs the same in a project that registered the fixture's own id", async () => {
+    // A project created from a method of domain `demo` registers `demo` and
+    // `DemoForm`, the fixture's id and component, beside a hand-registered
+    // entry spread over lines and comments of its own: emptied, its registry
+    // is the template's again.
+    const shipped = await shippedRegistry();
+    const project = registerMethod(registerMethod(shipped, ENTRY), {
+      id: "receipt-review",
+      label: "Receipt review",
+      componentName: "ReceiptReviewForm",
+    })
+      .replace(
+        '  { id: "receipt-review", label: "Receipt review", Component: ReceiptReviewForm },',
+        '  {\n    id: "receipt-review",\n    label: "Receipt review",\n    Component: ReceiptReviewForm,\n  },',
+      )
+      .replace(/(export const METHODS[^\n]*= \[\n)/, "$1  // The methods this project runs.\n")
+      .replace('  { id: "demo"', '  // The method the project was created from.\n  { id: "demo"');
+    expect(project).toContain('  // The method the project was created from.\n  { id: "demo"');
+    expect(project).toContain('    id: "receipt-review",');
+    expect(project).toMatch(/= \[\n {2}\/\/ The methods this project runs\.\n/);
+
+    expect(emptiedRegistry(project)).toBe(shipped);
+    expect(() => registerMethod(emptiedRegistry(project), ENTRY)).not.toThrow();
   });
 });
 
