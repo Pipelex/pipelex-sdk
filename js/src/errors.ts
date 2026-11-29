@@ -1324,6 +1324,11 @@ export type LogoRefusalCode =
  * The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409`
  * `pipelex.org.not_manageable`:
  *
+ * - `branding_kit_changed`: `updateOrganizationBranding` or `updateBrandingKit` sent an
+ *   `expected_revision` the kit no longer holds, since another write landed after the caller read
+ *   it, or `null` for an organization whose kit has been written; the problem names
+ *   `expected_revision` in `location.field`, and nothing was written. Read the kit again and send
+ *   the change anew.
  * - `default_branding_kit`: `deleteBrandingKit` named the default kit, which is never deleted;
  *   make another kit the default first (`setDefaultBrandingKit`).
  * - `branding_kit_name_taken`: `createBrandingKit` or `updateBrandingKit` named the kit after
@@ -1337,6 +1342,7 @@ export type LogoRefusalCode =
  * `request.invalid` naming `kit_id` in `location.field`.
  */
 export type BrandingKitRefusalReason =
+  | "branding_kit_changed"
   | "default_branding_kit"
   | "branding_kit_name_taken"
   | "branding_kit_limit"

@@ -18,6 +18,7 @@ Both answer the default kit, in the same shape, so a client holds one type which
 | `org_id` | `string` | The organization the branding belongs to. |
 | `kit_id` | `string \| null` | The default kit's id, `kit_<uuid4>`, or `null` when the organization has no kit. |
 | `kit_name` | `string \| null` | The default kit's name, or `null` when the organization has no kit. |
+| `revision` | `string \| null` | The kit's revision, fresh on every write of it, which a write sends back as `expected_revision` to land only over the kit it read ([below](#writing-over-the-kit-that-was-read)); `null` when the organization has no kit. |
 | `org_name` | `string` | Its display name, the wordmark a client shows when it has no logo; an API key has no other route to read it. |
 | `colors` | `BrandingColors` | The light colour set. |
 | `dark_colors` | `BrandingColors` | The dark colour set, used in dark mode only. |
@@ -41,7 +42,7 @@ A `BrandingColors` always carries its three keys, each `#rrggbb` in lower case o
 
 **The white-label entitlement.** `white_label` is `true` when the organization holds the white-label option: its method apps show no Pipelex mark anywhere a runner looks, whether or not the team set a brand. It is `false` for every other organization, a personal workspace included. It is not part of the brand the team sets: Pipelex staff grant and withdraw it, no branding write changes it, and `OrganizationBrandingUpdate` has no such key.
 
-**A branding written before these fields existed** answers the dark logos, `preset`, `shell`, `typeface` and `design_system` `null` and `white_label` `false`. The client reads an answer that leaves any of them out, as a platform that predates them sends, the same way, so each is what the type declares, never `undefined`. It also reads `preset`, `shell` and `typeface` as `null` when the answer sends a value that is not a string, `design_system` as `null` when it is not a JSON object, and `white_label` as `false` unless it is `true`.
+**A branding written before these fields existed** answers the dark logos, `preset`, `shell`, `typeface` and `design_system` `null` and `white_label` `false`. The client reads an answer that leaves any of them out, as a platform that predates them sends, the same way, so each is what the type declares, never `undefined`, and reads a `revision` left out as `null` too. It also reads `preset`, `shell`, `typeface` and `revision` as `null` when the answer sends a value that is not a string, `design_system` as `null` when it is not a JSON object, and `white_label` as `false` unless it is `true`.
 
 A `LogoDescriptor` is what the platform recorded when it accepted the logo:
 
@@ -81,6 +82,25 @@ const branding = await client.updateOrganizationBranding(orgId, {
 
 The write sends no `Idempotency-Key`, as `renameOrganization` sends none. A later write that should keep a logo leaves its key out, or sends back the `uri` the branding answered.
 
+## Writing over the kit that was read
+
+Two members saving the branding at once would otherwise each land over whatever the other wrote, so a client that derives one value from the others, such as a design system compiled from the colours, logos and typeface it read, could store one that no longer matches the kit. A write that should land only over the kit its caller read sends that kit's `revision` back as `expected_revision`, on `updateOrganizationBranding` (`OrganizationBrandingUpdate`) and `updateBrandingKit` (`BrandingKitUpdate`) alike:
+
+```ts
+const read = await client.getBranding();
+const branding = await client.updateOrganizationBranding(orgId, {
+  colors: { action: "#14213d" },
+  design_system: compile(read, { action: "#14213d" }),
+  expected_revision: read.revision, // null when the organization had no kit
+});
+```
+
+- **Sent**, the write lands only while the kit still holds that revision. A kit written since is refused `409` `pipelex.org.not_manageable` whose `params.reason` is `branding_kit_changed` and whose `location.field` is `expected_revision`, and nothing is written: read the kit again and send the change anew. The answer's `revision` is the new one, which the next write sends.
+- **`null`, on `updateOrganizationBranding` only**, says the caller read no kit, which is what `getBranding` answers an organization with no kit: the write lands only on the first kit it creates, or on a default kit still as a first kit is created, empty and never written since, and is the `409` once the organization's kit has been written. A revision sent to an organization with no kit is the `409` too, and creates no kit. On `updateBrandingKit` the kit is named, so a `null` is refused `422` `request.invalid` naming `expected_revision`, and the type takes a string only; `createBrandingKit` reads no kit, so `BrandingKitCreate` has no such key, and the platform refuses one the same way.
+- **Left out**, the write lands over whatever the kit holds, as every write did before the field existed.
+
+The field is part of the body, not a header, so an idempotency key's fingerprint covers it. A write retried after a `503` with the same `expected_revision` is refused as `branding_kit_changed` when the first attempt landed after all, since the kit then holds that attempt's revision: read the kit to see what it holds. A platform that predates the field refuses it as a key it does not know (`422` `request.invalid`), and answers no `revision`, which the client reads as `null`.
+
 ## When a write is refused
 
 A refused write changes nothing, whichever part of it was refused, and throws an `ApiResponseError` whose `problem` is the platform's problem document; only a `503` leaves it unknown whether the write landed:
@@ -90,7 +110,7 @@ A refused write changes nothing, whichever part of it was refused, and throws an
 | `403` | `auth.forbidden` | The caller is a runner, or holds no recognised role in the organization. |
 | `403` | `pipelex.org.mismatch` | `orgId` is not the caller's active organization, or a logo's URI is a file of another organization. |
 | `404` | `pipelex.org.not_found` | The organization does not exist. |
-| `409` | `pipelex.org.not_manageable` | The organization is a personal workspace, which has no branding. |
+| `409` | `pipelex.org.not_manageable` | The organization is a personal workspace, which has no branding, or, with `params.reason` `branding_kit_changed` and `location.field` `expected_revision`, the kit was written since the revision the write expected ([above](#writing-over-the-kit-that-was-read)). |
 | `422` | `request.invalid` | A colour is not `#rrggbb`, a preset, a shell or a typeface is not an id of the shape `^[a-z0-9-]{1,32}$`, the design system is not of the shape the platform holds it to, or the body holds a key the route does not take, `white_label` and `style` included. |
 | `422` | `request.unsupported` | A logo was refused ([below](#a-refused-logo)). |
 | `422` | `pipelex.storage.uri_invalid` | A logo's URI is not a storage URI. |
@@ -147,9 +167,9 @@ An organization keeps several kits, one of them the default, and every kit has i
 | `getMethodBrandingKit(methodId)` | `GET /v1/methods/{method_id}/branding/kit` | Every member, by web session or API key | A `MethodBrandingKit`. |
 | `setMethodBrandingKit(methodId, kitId)` | `PUT /v1/methods/{method_id}/branding/kit` | The `admin` or the `member` role, by web session or API key, never a `runner` | A `MethodBrandingKit`. |
 
-**A kit** (`BrandingKit`) carries the members of `OrganizationBranding` above, its `kit_id` and `kit_name` never `null`, plus `is_default`, `created_at` and `updated_at`, both ISO 8601 UTC, and the client reads it as it reads the default kit. **A kit in the list** (`BrandingKitSummary`) carries everything but its design system, which `getBrandingKit` answers, and none of the organization's members, which the list carries once; it names its kit `name`, where a `BrandingKit` says `kit_name`, as the platform sends it.
+**A kit** (`BrandingKit`) carries the members of `OrganizationBranding` above, its `kit_id` and `kit_name` never `null`, and its `revision` never `null` from a platform that sends one, plus `is_default`, `created_at` and `updated_at`, both ISO 8601 UTC, and the client reads it as it reads the default kit. **A kit in the list** (`BrandingKitSummary`) carries everything but its design system, which `getBrandingKit` answers, and none of the organization's members, which the list carries once, its `revision` included; it names its kit `name`, where a `BrandingKit` says `kit_name`, as the platform sends it.
 
-**Writing a kit.** `createBrandingKit`'s body (`BrandingKitCreate`) is `updateOrganizationBranding`'s plus a required `name`, and `updateBrandingKit`'s (`BrandingKitUpdate`) is the same with an optional one, so a rename is `{ name }` alone; a name is never `null`, since a kit always has one. A name is one to 60 characters once its surrounding blanks are trimmed, none of them a control or invisible formatting character, and no two kits of an organization share one, compared without case or width. **A kit is duplicated** by creating one with another kit's values: each logo URI of the other kit is copied into an object of the new kit's own. `setDefaultBrandingKit` makes a kit the default, which `getBranding` then answers; setting the default again answers the same.
+**Writing a kit.** `createBrandingKit`'s body (`BrandingKitCreate`) is the branding keys of `updateOrganizationBranding`'s (`BrandingFieldsUpdate`) plus a required `name`, and `updateBrandingKit`'s (`BrandingKitUpdate`) is the same with an optional one and an optional `expected_revision` ([above](#writing-over-the-kit-that-was-read)), so a rename is `{ name }` alone; a name is never `null`, since a kit always has one. A name is one to 60 characters once its surrounding blanks are trimmed, none of them a control or invisible formatting character, and no two kits of an organization share one, compared without case or width. **A kit is duplicated** by creating one with another kit's values: each logo URI of the other kit is copied into an object of the new kit's own. `setDefaultBrandingKit` makes a kit the default, which `getBranding` then answers; setting the default again answers the same.
 
 **Deleting a kit.** `deleteBrandingKit` erases the kit, its logos and its document templates, and every method whose app wore it moves to the default, listed in `moved_method_ids`. A move a failure interrupted lists the methods moved before it, and a method still naming the deleted kit wears the default all the same. **The default is never deleted**: make another kit the default first.
 
@@ -163,8 +183,8 @@ Each kit write is held to `updateOrganizationBranding`'s guards and refusals, in
 
 | Status | `code` | When |
 |---|---|---|
-| `409` | `pipelex.org.not_manageable` | `params.reason` is `branding_kit_name_taken` for a name another kit of the organization carries, `branding_kit_limit` for one kit more than an organization may keep, `default_branding_kit` for a deletion of the default kit, or `personal_organization` for a personal workspace. The exported type `BrandingKitRefusalReason` names all four. |
-| `422` | `request.invalid` | A kit the organization does not have, another organization's included, naming `kit_id` in `location.field`, on every route that names a kit, a method's included; or a name that is empty once trimmed, too long or holds a control character, naming `name`. |
+| `409` | `pipelex.org.not_manageable` | `params.reason` is `branding_kit_name_taken` for a name another kit of the organization carries, `branding_kit_limit` for one kit more than an organization may keep, `default_branding_kit` for a deletion of the default kit, `branding_kit_changed` for a write whose kit was written since the `expected_revision` it sent, or `personal_organization` for a personal workspace. The exported type `BrandingKitRefusalReason` names them all. |
+| `422` | `request.invalid` | A kit the organization does not have, another organization's included, naming `kit_id` in `location.field`, on every route that names a kit, a method's included; a name that is empty once trimmed, too long or holds a control character, naming `name`; or an `expected_revision` that is `null` on `updateBrandingKit`, longer than 64 characters, or sent to `createBrandingKit`, naming `expected_revision`. |
 | `403` | `auth.forbidden` | A runner writing a method's kit, or any kit. |
 | `404` | `pipelex.catalog.not_found` | A method the organization does not hold, on the method's kit routes. |
 | `409` | `pipelex.catalog.being_deleted` | A method being erased, on `setMethodBrandingKit`. |

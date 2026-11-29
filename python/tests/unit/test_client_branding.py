@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from pydantic import ValidationError
 
-from pipelex_sdk.errors import ApiResponseError, LogoRefusalCode
+from pipelex_sdk.errors import ApiResponseError, BrandingKitRefusalReason, LogoRefusalCode
 from pipelex_sdk.product_models import BrandingColorsUpdate, OrganizationBranding, OrganizationBrandingUpdate
 from tests.unit.conftest import BASE_URL, problem_document
 from tests.unit.test_data import BrandingBodies
@@ -276,6 +276,52 @@ class TestClientBranding:
         asyncio.run(api_client.update_organization_branding(_ORG_ID, update))
 
         assert _sent_body(send) == {"dark_colors": {"accent": None}, "square_logo": None}
+
+    @pytest.mark.parametrize(
+        "expected_revision",
+        [pytest.param(BrandingBodies.BRANDED["revision"], id="the-revision-read"), pytest.param(None, id="none-for-no-kit-read")],
+    )
+    def test_update_sends_the_expected_revision_it_is_given(
+        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher, expected_revision: str | None
+    ) -> None:
+        send = patch_send(api_client, wire_response(200, json_body=BrandingBodies.BRANDED))
+
+        asyncio.run(api_client.update_organization_branding(_ORG_ID, OrganizationBrandingUpdate(preset="warm", expected_revision=expected_revision)))
+
+        assert _sent_body(send) == {"preset": "warm", "expected_revision": expected_revision}
+
+    def test_update_surfaces_a_kit_written_since_it_was_read_naming_expected_revision(
+        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
+    ) -> None:
+        body = {
+            **_problem(
+                code="pipelex.org.not_manageable",
+                status=409,
+                title="Organization not manageable",
+                detail="The branding kit changed since it was read.",
+            ),
+            "params": {"reason": "branding_kit_changed"},
+            "location": {"field": "expected_revision"},
+        }
+        patch_send(api_client, wire_response(409, json_body=body))
+
+        with pytest.raises(ApiResponseError) as exc_info:
+            asyncio.run(api_client.update_organization_branding(_ORG_ID, OrganizationBrandingUpdate(preset="warm", expected_revision="stale")))
+
+        assert (exc_info.value.status, exc_info.value.problem.code) == (409, "pipelex.org.not_manageable")
+        assert exc_info.value.problem.params is not None
+        assert BrandingKitRefusalReason(exc_info.value.problem.params.as_wire()["reason"]) == BrandingKitRefusalReason.KIT_CHANGED
+        assert exc_info.value.problem.location is not None
+        assert exc_info.value.problem.location.field == "expected_revision"
+
+    def test_get_branding_reads_a_revision_of_another_type_as_none(
+        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
+    ) -> None:
+        patch_send(api_client, wire_response(200, json_body={**BrandingBodies.BRANDED, "revision": 42}))
+
+        branding = asyncio.run(api_client.get_branding())
+
+        assert branding.revision is None
 
     def test_an_empty_update_sends_an_empty_object(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher

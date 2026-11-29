@@ -14,6 +14,7 @@ import { ApiResponseError, RequestArgumentError } from "../src/errors.js";
 import { problemResponse as problemAnswer } from "./helpers/problems.js";
 import type { BrandingKitRefusalReason } from "../src/errors.js";
 import type {
+  BrandingFieldsUpdate,
   BrandingKit,
   BrandingKitCreate,
   BrandingKitDeletion,
@@ -47,6 +48,7 @@ const DEFAULT_KIT: BrandingKit = {
   org_name: "Acme Corp",
   kit_id: DEFAULT_KIT_ID,
   kit_name: "Acme Corp",
+  revision: "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e",
   is_default: true,
   colors: { action: "#14213d", accent: "#fca311", header: null },
   dark_colors: { action: null, accent: null, header: "#e5e5e5" },
@@ -68,6 +70,7 @@ const EVENT_KIT: BrandingKit = {
   ...DEFAULT_KIT,
   kit_id: EVENT_KIT_ID,
   kit_name: "Summit 2027",
+  revision: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
   is_default: false,
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },
@@ -84,6 +87,7 @@ function summaryOf(kit: BrandingKit): BrandingKitSummary {
   return {
     kit_id: kit.kit_id,
     name: kit.kit_name,
+    revision: kit.revision,
     is_default: kit.is_default,
     colors: kit.colors,
     dark_colors: kit.dark_colors,
@@ -193,6 +197,19 @@ describe("listBrandingKits", () => {
     ]);
   });
 
+  it("reads each kit's revision, and one left out or of another type as none", async () => {
+    const client = makeClient();
+    const { revision: _revision, ...older } = summaryOf(DEFAULT_KIT);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(200, { ...KIT_LIST, kits: [older, { ...summaryOf(EVENT_KIT), revision: 7 }] }),
+    );
+
+    const list = await client.listBrandingKits();
+
+    expect(list.kits.map((kit) => kit.revision)).toEqual([null, null]);
+    expectTypeOf<BrandingKitSummary["revision"]>().toEqualTypeOf<string | null>();
+  });
+
   it.each([
     ["no kits", { org_id: ORG_ID, default_kit_id: null }],
     ["kits that are not an array", { org_id: ORG_ID, default_kit_id: null, kits: {} }],
@@ -243,6 +260,21 @@ describe("getBrandingKit", () => {
       design_system: null,
       white_label: false,
     });
+  });
+
+  it("hands back the kit's revision, and reads one left out, as an older platform sends, as none", async () => {
+    const client = makeClient();
+    const { revision: _revision, ...older } = EVENT_KIT;
+    const spy = vi.spyOn(globalThis, "fetch");
+    spy.mockResolvedValueOnce(jsonResponse(200, EVENT_KIT));
+    spy.mockResolvedValueOnce(jsonResponse(200, older));
+
+    const kit = await client.getBrandingKit(EVENT_KIT_ID);
+    const olderKit = await client.getBrandingKit(EVENT_KIT_ID);
+
+    expect(kit.revision).toBe(EVENT_KIT.revision);
+    expect(olderKit).toStrictEqual({ ...EVENT_KIT, revision: null });
+    expectTypeOf<BrandingKit["revision"]>().toEqualTypeOf<string | null>();
   });
 
   it("hands back the refusal of a kit the organization does not have, naming kit_id", async () => {
@@ -355,9 +387,10 @@ describe("createBrandingKit", () => {
     expect(err.problem.params?.reason).toBe(reason);
   });
 
-  it("types the body as the branding write plus a required name", () => {
-    expectTypeOf<Omit<BrandingKitCreate, "name">>().toEqualTypeOf<OrganizationBrandingUpdate>();
+  it("types the body as the branding keys plus a required name, and no expected revision", () => {
+    expectTypeOf<Omit<BrandingKitCreate, "name">>().toEqualTypeOf<BrandingFieldsUpdate>();
     expectTypeOf<BrandingKitCreate["name"]>().toEqualTypeOf<string>();
+    expectTypeOf<BrandingKitCreate>().not.toHaveProperty("expected_revision");
   });
 });
 
@@ -385,6 +418,43 @@ describe("updateBrandingKit", () => {
     expect(lastRequest(spy).body).toEqual({ preset: "warm", wide_logo: null });
   });
 
+  it("sends the revision the kit was read at, so the write lands only over that kit", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, EVENT_KIT));
+
+    await client.updateBrandingKit(ORG_ID, EVENT_KIT_ID, {
+      preset: "warm",
+      expected_revision: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    });
+
+    expect(lastRequest(spy).body).toEqual({
+      preset: "warm",
+      expected_revision: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    });
+  });
+
+  it("hands back the refusal of a kit written since it was read, naming expected_revision", async () => {
+    const client = makeClient();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      problemAnswer("pipelex.org.not_manageable", 409, {
+        params: { reason: "branding_kit_changed" },
+        location: { field: "expected_revision" },
+      }),
+    );
+
+    const err = await caught(
+      client.updateBrandingKit(ORG_ID, EVENT_KIT_ID, {
+        preset: "warm",
+        expected_revision: "stale",
+      }),
+    );
+
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("pipelex.org.not_manageable");
+    expect(err.problem.params?.reason).toBe("branding_kit_changed");
+    expect(err.problem.location?.field).toBe("expected_revision");
+  });
+
   it("hands back the refusal of a kit deleted meanwhile, naming kit_id", async () => {
     const client = makeClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -409,9 +479,15 @@ describe("updateBrandingKit", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("types the name as optional and never null, since a kit always has one", () => {
-    expectTypeOf<Omit<BrandingKitUpdate, "name">>().toEqualTypeOf<OrganizationBrandingUpdate>();
+  it("types the name and the expected revision as optional and never null, since the kit is named", () => {
+    expectTypeOf<
+      Omit<BrandingKitUpdate, "name" | "expected_revision">
+    >().toEqualTypeOf<BrandingFieldsUpdate>();
     expectTypeOf<BrandingKitUpdate["name"]>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<BrandingKitUpdate["expected_revision"]>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<
+      Omit<OrganizationBrandingUpdate, "expected_revision">
+    >().toEqualTypeOf<BrandingFieldsUpdate>();
   });
 });
 
@@ -496,6 +572,7 @@ describe("deleteBrandingKit", () => {
 
   it("names the reasons a kit write is refused as not manageable", () => {
     expectTypeOf<BrandingKitRefusalReason>().toEqualTypeOf<
+      | "branding_kit_changed"
       | "default_branding_kit"
       | "branding_kit_name_taken"
       | "branding_kit_limit"
