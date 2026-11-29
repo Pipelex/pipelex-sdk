@@ -1418,3 +1418,52 @@ class BrandingKitBodies:
         "default_kit_id": DEFAULT_KIT_ID,
         "moved_method_ids": [METHOD_ID],
     }
+
+
+class DocumentTemplateBodies:
+    """A branding kit's document templates, as the platform serializes them.
+
+    `LETTERHEAD` and `REPORT` are its `DocumentTemplateResponse`, which every template route answers about one
+    template; `LIST` is its `DocumentTemplateListResponse` and `DELETION` its `DeleteDocumentTemplateResponse`.
+    """
+
+    ORG_ID: ClassVar[str] = BrandingBodies.ORG_ID
+    DEFAULT_KIT_ID: ClassVar[str] = BrandingKitBodies.DEFAULT_KIT_ID
+    EVENT_KIT_ID: ClassVar[str] = BrandingKitBodies.EVENT_KIT_ID
+    LETTERHEAD_ID: ClassVar[str] = "doctpl_1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+    REPORT_ID: ClassVar[str] = "doctpl_7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d"
+    #: An upload of the organization, which an addition names as its file.
+    UPLOAD_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/assets/5d6e7f80-letterhead.docx"
+
+    #: A Word letterhead on the default kit.
+    LETTERHEAD: ClassVar[dict[str, Any]] = {
+        "template_id": LETTERHEAD_ID,
+        "kit_id": DEFAULT_KIT_ID,
+        "role": "letterhead",
+        "format": "docx",
+        "filename": "Acme letterhead.docx",
+        "uri": f"pipelex-storage://{ORG_ID}/branding/2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d.docx",
+        "sha256": "4e5f60718293a4b5c6d7e8f90a1b2c3d4e9b2f6d0c1e4a7b3c5d8e9f0a1b2c3d",
+        "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 48213,
+        "created_at": "2026-11-29T09:12:03.000000+00:00",
+        "updated_at": "2026-11-29T09:12:03.000000+00:00",
+    }
+
+    #: An HTML report on the same kit, named after its role since no name was given.
+    REPORT: ClassVar[dict[str, Any]] = {
+        **LETTERHEAD,
+        "template_id": REPORT_ID,
+        "role": "report",
+        "format": "html",
+        "filename": "report.html",
+        "uri": f"pipelex-storage://{ORG_ID}/branding/8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f.html",
+        "content_type": "text/html",
+        "size": 3120,
+        "created_at": "2026-11-29T09:40:11.000000+00:00",
+        "updated_at": "2026-11-29T09:40:11.000000+00:00",
+    }
+
+    LIST: ClassVar[dict[str, Any]] = {"org_id": ORG_ID, "kit_id": DEFAULT_KIT_ID, "templates": [LETTERHEAD, REPORT]}
+
+    DELETION: ClassVar[dict[str, Any]] = {"org_id": ORG_ID, "kit_id": DEFAULT_KIT_ID, "deleted_template_id": REPORT_ID}

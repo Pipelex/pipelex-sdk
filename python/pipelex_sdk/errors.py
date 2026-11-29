@@ -454,10 +454,9 @@ class BrandingKitRefusalReason(StrEnum):
     """The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409` `pipelex.org.not_manageable`.
 
     A kit the organization does not have, another organization's included, is no `409` but a `422`
-    `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each member equals its string, so a
-    reason is compared as it comes (`reason == BrandingKitRefusalReason.DEFAULT_KIT`);
-    `BrandingKitRefusalReason(reason)` raises `ValueError` for a reason the platform adds later, so read one that
-    way only inside a `try`.
+    `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each member equals its string
+    (`BrandingKitRefusalReason(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
     """
 
     DEFAULT_KIT = "default_branding_kit"
@@ -474,6 +473,62 @@ class BrandingKitRefusalReason(StrEnum):
     PERSONAL_ORGANIZATION = "personal_organization"
     """The organization is a personal workspace, which never has a kit, so every kit write is refused there, as
     `update_organization_branding` is."""
+
+
+class DocumentTemplateRefusalCode(StrEnum):
+    """The reason the platform gives a refused document template file when a template write refuses one.
+
+    The writes are `add_branding_template` and `update_branding_template`. The reason is carried in `params.reason`
+    of a `422` `request.unsupported` problem whose `params.field` is `file`; a refused file writes nothing, and a
+    refused addition creates no first kit. The URI itself is checked before any byte is read, as a logo's is: `422`
+    `pipelex.storage.uri_invalid` for one that is not a storage URI and `403` `pipelex.org.mismatch` for another
+    organization's file, both naming `file` in `location.field`. Being a `StrEnum` each member equals its string
+    (`DocumentTemplateRefusalCode(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
+    """
+
+    NOT_AN_UPLOAD = "template_not_an_upload"
+    """The URI is neither an upload of the organization nor a template of one of its kits: a run's or a method's
+    file, for one."""
+
+    NOT_FOUND = "template_not_found"
+    """No such file in the organization's uploads; upload it again."""
+
+    TOO_LARGE = "template_too_large"
+    """The file is over 10 MiB, or an HTML template over 2 MiB."""
+
+    TYPE_NOT_ACCEPTED = "template_type_not_accepted"
+    """Its bytes are not a Word document, an Excel workbook, a PowerPoint presentation or an HTML template, whatever
+    type and name the upload declared: an Office template (`.dotx`, `.xltx`, `.potx`), a slide show, an older binary
+    Office format, an SVG or an XML document among them."""
+
+    MACRO_ENABLED = "template_macro_enabled"
+    """An Office file carrying macros, whether a macro-enabled main part (`.docm`, `.xlsm`, `.pptm` and their kin), a
+    `vbaProject.bin` anywhere in the package, or a content type declaring a macro project."""
+
+    UNREADABLE = "template_unreadable"
+    """A package that cannot be opened cheaply or safely: its main part missing, two parts of one name, more parts or
+    more uncompressed bytes than the platform reads, or a compression Office never writes."""
+
+
+class DocumentTemplateRefusalReason(StrEnum):
+    """The reason the platform gives, in `params.reason`, when it refuses a document template's write as `409` `pipelex.org.not_manageable`.
+
+    A template the organization does not have is no `409` but a `422` `request.invalid` naming `template_id`, and a
+    kit it does not have one naming `kit_id`. Being a `StrEnum` each member equals its string
+    (`DocumentTemplateRefusalReason(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
+    """
+
+    ROLE_TAKEN = "branding_template_role_taken"
+    """`add_branding_template` or `update_branding_template` would give the kit a second template of one role in one
+    format, the roles compared without case or width; the same role in another format is accepted."""
+
+    LIMIT = "branding_template_limit"
+    """`add_branding_template` would give the kit more templates than it may hold."""
+
+    PERSONAL_ORGANIZATION = "personal_organization"
+    """The organization is a personal workspace, which never has a kit."""
 
 
 class ApiResponseError(PipelexRequestError, _MthdsApiResponseError):

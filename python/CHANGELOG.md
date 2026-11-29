@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.75.1] - 2026-11-29
+
+### Added
+
+- **A kit's document templates: `list_branding_templates`, `add_branding_template`, `update_branding_template` and `delete_branding_template`**: a branding kit holds the team's Word, Excel, PowerPoint and HTML templates, each under a role, and the client now lists them (`GET /v1/branding/templates`, the default kit's unless `kit_id` names another, for any role by web session or API key, answering a `DocumentTemplateList`) and writes them under `/v1/organizations/{org_id}/branding/templates` (`DocumentTemplateCreate`, `DocumentTemplateUpdate`, answering a `DocumentTemplate`, and a `DocumentTemplateDeletion` for the deletion). The addition and the deletion take an `idempotency_key`, since either sent again without one is refused, and `DocumentTemplateFormat` and `DocumentTemplateRole` name the formats and roles the platform knows, both read open, and `pipelex_sdk.errors` gains `DocumentTemplateRefusalCode`, the reasons a refused file carries, and `DocumentTemplateRefusalReason`, the reasons of a `409` `pipelex.org.not_manageable`; `get_branding` carries no template.
+
 ## [v0.75.0] - 2026-11-29
 
 ### Added

@@ -1349,6 +1349,120 @@ export interface BrandingKitUpdate extends OrganizationBrandingUpdate {
   name?: string;
 }
 
+// ── A kit's document templates (`/v1/branding/templates`, `/v1/organizations/{id}/branding/templates`) ──
+//
+// A kit holds the team's document templates beside its logos: Word documents, Excel workbooks,
+// PowerPoint presentations and HTML templates, the formats a `PipeDocGen` step takes a template in,
+// each under a role. Every member and every API key lists a kit's templates with
+// `listBrandingTemplates`; the `admin` or the `member` role, never a `runner`, adds, replaces and
+// deletes them with `addBrandingTemplate`, `updateBrandingTemplate` and `deleteBrandingTemplate`.
+// See `docs/organization-branding.md`, "A kit's document templates".
+
+/** A document template's format, which the platform reads from the file's bytes. */
+export type DocumentTemplateFormat = "docx" | "xlsx" | "pptx" | "html";
+
+/**
+ * The roles the platform knows by name, which it stores in lower case whatever case they were
+ * typed in. Any other role of one to 40 characters, with no control or invisible formatting
+ * character, is stored as the team wrote it.
+ */
+export type DocumentTemplateRole = "letterhead" | "report" | "invoice";
+
+/**
+ * One document template of a kit — what `addBrandingTemplate` and `updateBrandingTemplate` answer,
+ * and each entry of a `DocumentTemplateList`.
+ */
+export interface DocumentTemplate {
+  /** The template's id, `doctpl_<uuid4>`. */
+  template_id: string;
+  /** The kit it belongs to. */
+  kit_id: string;
+  /**
+   * Its role: a `DocumentTemplateRole`, or the name the team gave it. A role is unique within its
+   * kit for each format, compared without case or width.
+   */
+  role: DocumentTemplateRole | (string & {});
+  /**
+   * Its format, read from its bytes: a `DocumentTemplateFormat`, or the raw string of one this SDK
+   * does not know, as a later platform may add.
+   */
+  format: DocumentTemplateFormat | (string & {});
+  /** The name shown for it, `<role>.<format>` when none was given. */
+  filename: string;
+  /**
+   * The `pipelex-storage://` URI of its file, an object the branding owns, which
+   * `resolveStorageUrl` turns into a short-lived link to its bytes.
+   */
+  uri: string;
+  /** Its file's SHA-256, in hex. */
+  sha256: string;
+  /** The media type its file is stored under. */
+  content_type: string;
+  /** Its file's size in bytes. */
+  size: number;
+  /** When it was added, ISO 8601 UTC. */
+  created_at: string;
+  /** When it was last written, ISO 8601 UTC. */
+  updated_at: string;
+}
+
+/** The templates of one kit — what `listBrandingTemplates` answers. */
+export interface DocumentTemplateList {
+  /** The organization the kit belongs to. */
+  org_id: string;
+  /** The kit listed, or `null` when the organization has no kit, and so no template. */
+  kit_id: string | null;
+  /** Its templates, oldest first. */
+  templates: DocumentTemplate[];
+}
+
+/** What `deleteBrandingTemplate` answers. */
+export interface DocumentTemplateDeletion {
+  /** The organization the template belonged to. */
+  org_id: string;
+  /** The kit it belonged to. */
+  kit_id: string;
+  /** The id of the template deleted. */
+  deleted_template_id: string;
+}
+
+/**
+ * The body of `addBrandingTemplate`.
+ *
+ * `file` is the `pipelex-storage://` URI of an upload of the organization, or of a template of one
+ * of its kits, which copies that template into another kit. The platform reads its bytes: a Word
+ * document, an Excel workbook, a PowerPoint presentation or an HTML template, at most 10 MiB (an
+ * HTML template at most 2 MiB), with no macros. It copies an accepted file into an object the
+ * branding owns, which the answer's `uri` names, and leaves the upload as it is.
+ */
+export interface DocumentTemplateCreate {
+  /** The `pipelex-storage://` URI of the file. */
+  file: string;
+  /**
+   * The template's role: a `DocumentTemplateRole` or a name of one to 40 characters once trimmed.
+   */
+  role: DocumentTemplateRole | (string & {});
+  /**
+   * The name shown for it, display only: its directories are dropped, it is held to 120
+   * characters, and one made of dots alone is refused. `<role>.<format>` when left out.
+   */
+  filename?: string;
+  /** The kit it goes on; the organization's default kit when left out. */
+  kit_id?: string;
+}
+
+/**
+ * The body of `updateBrandingTemplate`: a new file, role or name, each left out to keep it, so `{}`
+ * writes nothing and answers the template as it stands. Each is held to `DocumentTemplateCreate`'s
+ * rules. A new file of another format, sent without a `filename`, keeps the name it had under the
+ * new format's extension, and the previous file is erased once the template names the new one.
+ */
+export interface DocumentTemplateUpdate {
+  file?: string;
+  role?: DocumentTemplateRole | (string & {});
+  filename?: string;
+}
+
 // ── Billing (`/v1/billing/*`) ────────────────────────────────────────────
 
 export interface SubscriptionResponse {
