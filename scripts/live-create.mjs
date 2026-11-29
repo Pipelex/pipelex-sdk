@@ -52,8 +52,11 @@ const PUBLISHED_ADDRESS = "github.com/Pipelex/methods/text_stats@v0.2.0";
  * A method of domain `demo`, the one the plugin's install page has a person write as
  * `hello.mthds`: a created app registers it under the id `demo`, the id the template's own
  * registry tests once used as their fixture, so a test that reads the project's registry raw
- * fails the created app's `npm run all`. It lives at the root, since it serves only this proof,
- * and is named by its absolute path, which the gesture reads from outside the copy.
+ * and takes the id `demo` or the component `DemoForm` to be free fails the created app's
+ * `npm run all`. It is a bundle, not a catalog method, so a raw read that depends on a catalog
+ * entry, such as a count of `catalogId:`, passes here and is covered by the offline tests alone.
+ * It lives at the root, since it serves only this proof, and is named by its absolute path,
+ * which the gesture reads from outside the copy.
  */
 export const DEMO_DOMAIN_METHOD = path.join(ROOT, "scripts", "fixtures", "demo-domain", "hello.mthds");
 
