@@ -54,7 +54,8 @@ const PUBLISHED_ADDRESS = "github.com/Pipelex/methods/text_stats@v0.2.0";
  * registry tests once used as their fixture, so a test that reads the project's registry raw
  * and takes the id `demo` or the component `DemoForm` to be free fails the created app's
  * `npm run all`. It is a bundle, not a catalog method, so a raw read that depends on a catalog
- * entry, such as a count of `catalogId:`, passes here and is covered by the offline tests alone.
+ * entry, such as a count of `catalogId:`, passes here, and nothing else catches it either: the
+ * template's offline tests run on a registry with no catalog entry.
  * It lives at the root, since it serves only this proof, and is named by its absolute path,
  * which the gesture reads from outside the copy.
  */
