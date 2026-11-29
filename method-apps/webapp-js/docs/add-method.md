@@ -172,7 +172,7 @@ In one commit, delete:
 
 1. `methods/<name>/` **and** `src/generated/<name>/` — `make check` fails on either half without the other. For a bundle, `methods/<name>/` is the method itself: keep a copy of the files if you want the method back.
 2. `src/types/<camel>Pipeline.ts`, `src/types/<camel>Uploads.ts` when the method takes a file, `src/actions/run<Name>Pipeline.ts` and its `.test.ts`, `src/components/<Name>Form.tsx` and any test or e2e spec you wrote for it.
-3. The import line and the `METHODS` entry in `src/methods.ts` — leaving both anchors in place.
+3. The method's import lines and its `METHODS` entry in `src/methods.ts` — the form's import and, for a method in the catalog, its `method.json` import — leaving both anchors in place.
 
 Then `npm run all`, or `make all`. `tsc` names any dangling reference itself. Removing the last method brings the page back to its empty state.
 

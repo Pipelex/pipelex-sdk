@@ -9,7 +9,12 @@ export interface RegisteredMethod {
   id: string;
   /** The tab label, shown only when the app runs several methods. */
   label: string;
-  /** The method's form and result view, scaffolded by `make add-method`. */
+  /**
+   * The method's form and result view, scaffolded by `make add-method`. It
+   * carries its own `"use client"`, as the scaffolded form does: the server
+   * reads this registry too (`src/lib/brandingRead.ts`), so a component that
+   * relied on `<MethodPage>`'s client boundary would fail the build there.
+   */
   Component: ComponentType;
   /**
    * The method's catalog id, `mt_…`, when it lives in the key's organization's

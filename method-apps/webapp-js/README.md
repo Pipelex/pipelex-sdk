@@ -34,7 +34,7 @@ With no method, the page shows an empty state that names `npm run add-method`. W
 - `methods/<name>/` — the method's own `.mthds` files, or a `method.json` naming a method that lives elsewhere. Changing the method is editing the files, or the tag, and running `npm run codegen`.
 - `src/generated/<name>/` — the method's zod schemas, binders, input and output contracts, and the codegen lock. Committed, and never edited by hand.
 - `src/types/`, `src/actions/`, `src/components/` — a typed narrower, the Server Actions for both execution modes with a test, and the form.
-- `src/methods.ts` — one import and one registry entry.
+- `src/methods.ts` — one import and one registry entry, plus the import of the method's `method.json` for a method in the catalog, whose entry carries its catalog id.
 
 The command refuses rather than overwriting a slice that already exists, and `--dry-run` (`DRY_RUN=1` to make) prints the plan without writing anything. [`docs/add-method.md`](docs/add-method.md) is the reference, including how to remove a method.
 
@@ -46,7 +46,7 @@ The command refuses rather than overwriting a slice that already exists, and `--
 4. A narrower validates the main output against the zod schema generated from the method's contract.
 5. `<RunResult>` renders the validated output from the method's output-form descriptor, or `<ErrorDisplay>` shows a classified error. A file the run produced is streamed from the app's own origin through `/api/assets/…`, so the store's signed link is never what the browser fetches (the run's JSON receipt still carries it for a reader who opens that view), and `<RunDetails>` shows the run's id with a Copy button, and what the run consumed behind a closed "Usage and cost" disclosure.
 
-The page wears the branding of the organization the API key belongs to, when an admin has set one: its logo in a band across the top, its colours on the Run button, the tabs and the run status, and a "Made with Pipelex" credit at the end. The server reads it per request, served from memory for a minute, and a read that fails keeps the branding read before it, or renders the page unbranded when there is none ([`docs/branding.md`](docs/branding.md)).
+The page wears the branding kit of its first method, the one the app was made for, when that method is in the catalog of the organization the API key belongs to, and otherwise that organization's default kit, when an admin has set one: its logo in a band across the top, its colours on the Run button, the tabs and the run status, and a "Made with Pipelex" credit at the end. The server reads it per request, served from memory for a minute, and a read that fails keeps the branding read before it, or renders the page unbranded when there is none ([`docs/branding.md`](docs/branding.md)).
 
 [`docs/input-form.md`](docs/input-form.md) covers the forms and result views, and [`docs/codegen.md`](docs/codegen.md) covers the generated types and the checks that keep them current.
 

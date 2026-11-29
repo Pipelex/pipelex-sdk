@@ -2145,6 +2145,14 @@ export function printPlan(plan: AddMethodPlan): void {
   console.log(`  entry:  ${JSON.stringify(names.label)} (id ${names.slug})`);
 }
 
+/**
+ * What the scaffold adds to `src/methods.ts`: a method in the catalog also
+ * imports its `method.json`, which its entry's `catalogId` reads.
+ */
+function registryNote(plan: AddMethodPlan): string {
+  return plan.catalog === null ? "  (one import, one entry)" : "  (two imports, one entry)";
+}
+
 /** Every path the write half touches, in the order it writes them, for the report. */
 function plannedPaths(plan: AddMethodPlan): string[] {
   const { paths } = plan;
@@ -2152,8 +2160,7 @@ function plannedPaths(plan: AddMethodPlan): string[] {
     ...plan.methodFiles.map((file) => file.relative),
     `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, codegen.lock, sources.json)`,
     ...plan.emitted.map(
-      (file) =>
-        `${file.relative}${file.relative === paths.registry ? "  (one import, one entry)" : ""}`,
+      (file) => `${file.relative}${file.relative === paths.registry ? registryNote(plan) : ""}`,
     ),
   ];
 }
