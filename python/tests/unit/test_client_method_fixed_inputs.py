@@ -268,6 +268,14 @@ class TestClientMethodFixedInputs:
             pytest.param({"concept": "Text", "content": "fr"}, "value", "not_an_object", id="a-dict"),
             pytest.param(None, "value", "not_an_object", id="none"),
             pytest.param(FixedInputValue(concept="", content="fr"), "concept", "empty", id="an-empty-concept"),
+            pytest.param(FixedInputValue(concept="Number", content=float("nan")), "content", "not_finite", id="a-nan-content"),
+            pytest.param(
+                FixedInputValue(concept="Number", content={"rows": [{"total": 1}, {"total": float("inf")}]}),
+                "content",
+                "not_finite",
+                id="a-nested-infinity",
+            ),
+            pytest.param(FixedInputValue(concept="Number", content=[1, float("-inf")]), "content", "not_finite", id="a-negative-infinity"),
         ],
     )
     def test_fix_refuses_a_value_before_any_request(
@@ -280,6 +288,14 @@ class TestClientMethodFixedInputs:
 
         assert refused_argument(exc_info.value) == {"argument": argument, "reason": reason}
         send.assert_not_called()
+
+    def test_fix_names_where_the_content_holds_a_number_that_is_not_finite(self, api_client: PipelexAPIClient) -> None:
+        value = FixedInputValue(concept="Number", content={"rows": [{"total": 1}, {"total": float("nan")}]})
+
+        with pytest.raises(RequestArgumentError) as exc_info:
+            asyncio.run(api_client.fix_method_input(_METHOD_ID, "budget", value))
+
+        assert "at `content.rows[1].total`" in str(exc_info.value)
 
     @pytest.mark.parametrize(
         ("status", "code"),

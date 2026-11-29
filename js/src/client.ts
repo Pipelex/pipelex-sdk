@@ -1300,7 +1300,37 @@ function fixedInputBody(value: unknown, call: string): { concept: string; conten
       { problem: argumentInvalidProblem("content", "missing") },
     );
   }
+  const nonFinite = nonFiniteNumberAt(value.content, "content");
+  if (nonFinite !== null) {
+    throw new RequestArgumentError(
+      `${call}() takes a content JSON can spell; got a number that is not finite (NaN or an ` +
+        `infinity) at \`${nonFinite}\`, which JSON would send as null, so nothing was sent.`,
+      { problem: argumentInvalidProblem("content", "not_finite") },
+    );
+  }
   return { concept, content: value.content };
+}
+
+/**
+ * Where `value` holds a number that is not finite, `NaN` or an infinity, as a path from `root`
+ * (`content.rows[2].total`), or `null` when it holds none. `JSON.stringify` writes such a number as
+ * `null`, so a fixed value holding one would be stored as `null` with no refusal, a different value
+ * every run of the app would then send; the platform refuses the number itself, but never sees it.
+ * Walked with a stack rather than by recursion, so a value of any depth is measured.
+ */
+function nonFiniteNumberAt(value: unknown, root: string): string | null {
+  const pending: [unknown, string][] = [[value, root]];
+  while (pending.length > 0) {
+    const [current, path] = pending.pop()!;
+    if (typeof current === "number") {
+      if (!Number.isFinite(current)) return path;
+    } else if (Array.isArray(current)) {
+      current.forEach((item: unknown, index) => pending.push([item, `${path}[${index}]`]));
+    } else if (isPlainObject(current)) {
+      for (const [key, item] of Object.entries(current)) pending.push([item, `${path}.${key}`]);
+    }
+  }
+  return null;
 }
 
 /**
@@ -4633,7 +4663,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `options.idempotencyKey` is sent as the `Idempotency-Key` header (`MethodFixedInputWriteOptions`).
    * Takes a bare catalog id, as `getMethod` does. Throws `RequestArgumentError` before any request
    * for an input name that is empty, `.` or `..`, or holds a lone surrogate, for a `value` that is
-   * not an object, whose `concept` is not a non-empty string or that has no `content`, and for a
+   * not an object, whose `concept` is not a non-empty string, that has no `content` or whose
+   * `content` holds a number that is not finite, which JSON would send as `null`, and for a
    * malformed idempotency key; the platform judges the rest of the name's and the value's shape.
    * Throws `ApiResponseError`: `403` `auth.forbidden` naming the `member` requirement for a
    * `runner`; `404` `pipelex.catalog.not_found` for an unknown method or another organization's;

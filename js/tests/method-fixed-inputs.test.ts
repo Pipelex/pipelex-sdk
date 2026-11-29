@@ -381,6 +381,19 @@ describe("fixMethodInput", () => {
     ["a concept that is not a string", { concept: 3, content: "fr" }, "concept", "not_a_string"],
     ["an empty concept", { concept: "", content: "fr" }, "concept", "empty"],
     ["no content", { concept: "Text" }, "content", "missing"],
+    ["a NaN content", { concept: "Number", content: NaN }, "content", "not_finite"],
+    [
+      "an infinity nested in the content",
+      { concept: "Number", content: { rows: [{ total: 1 }, { total: Infinity }] } },
+      "content",
+      "not_finite",
+    ],
+    [
+      "a negative infinity in a list",
+      { concept: "Number", content: [1, -Infinity] },
+      "content",
+      "not_finite",
+    ],
   ])("refuses %s before sending anything", async (_name, value, argument, reason) => {
     const spy = vi.spyOn(globalThis, "fetch");
 
@@ -391,6 +404,17 @@ describe("fixMethodInput", () => {
     expect(err).toBeInstanceOf(RequestArgumentError);
     expect((err as ProblemError).problem.params).toEqual({ argument, reason });
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("names where the content holds a number that is not finite", async () => {
+    const err = await failureOf(() =>
+      makeClient().fixMethodInput(METHOD_ID, "budget", {
+        concept: "Number",
+        content: { rows: [{ total: 1 }, { total: NaN }] },
+      }),
+    );
+
+    expect((err as Error).message).toContain("at `content.rows[1].total`");
   });
 
   it.each([

@@ -291,8 +291,8 @@ _MAY_START_RUN: ContextVar[bool] = ContextVar("_MAY_START_RUN", default=False)
 
 # The idempotency key of the `start`, the `copy_method`, the `store_method_layout`, the `set_method_layouts_off`, the
 # `freeze_method_showcase`, the `withdraw_method_showcase`, the `rotate_webhook_secret`, the
-# `replay_run_webhook_delivery`, the `create_branding_kit`, the `delete_branding_kit`, the `add_branding_template` or the
-# `delete_branding_template` in flight, which
+# `replay_run_webhook_delivery`, the `create_branding_kit`, the `delete_branding_kit`, the `add_branding_template`, the
+# `delete_branding_template`, the `fix_method_input` or the `unfix_method_input` in flight, which
 # `_send` sends as the `Idempotency-Key` header. The base builds the
 # start's request deep inside its own `start`, so the key travels as a context variable, kept to the task that set it
 # as the time limit above is, and set only around the one request each of those methods sends.
@@ -708,7 +708,8 @@ class PipelexAPIClient(MthdsAPIClient):
         `_creating_run`, the error says whether the run the request may create may have started. While `start`,
         `copy_method`, `store_method_layout`, `set_method_layouts_off`, `freeze_method_showcase`,
         `withdraw_method_showcase`, `rotate_webhook_secret`, `replay_run_webhook_delivery`, `create_branding_kit`,
-        `delete_branding_kit`, `add_branding_template` or `delete_branding_template` holds an idempotency key
+        `delete_branding_kit`, `add_branding_template`, `delete_branding_template`, `fix_method_input` or
+        `unfix_method_input` holds an idempotency key
         (`_IDEMPOTENCY_KEY`), the request carries it as the `Idempotency-Key` header.
         """
         timeout = _REQUEST_TIMEOUT_OVERRIDE.get()
@@ -757,7 +758,8 @@ class PipelexAPIClient(MthdsAPIClient):
         (`Accept`, `User-Agent`, and `Content-Type` beside a body), plus the key the requests that carry one send,
         `start`'s, `copy_method`'s, `store_method_layout`'s, `set_method_layouts_off`'s, `freeze_method_showcase`'s,
         `withdraw_method_showcase`'s, `rotate_webhook_secret`'s, `replay_run_webhook_delivery`'s,
-        `create_branding_kit`'s, `delete_branding_kit`'s, `add_branding_template`'s and `delete_branding_template`'s:
+        `create_branding_kit`'s, `delete_branding_kit`'s, `add_branding_template`'s, `delete_branding_template`'s,
+        `fix_method_input`'s and `unfix_method_input`'s:
         a unit test holds
         them to the ones the base's `_send` sends, so a header the base adds later fails that test rather than going
         missing here.
@@ -3501,8 +3503,9 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `method_id` is refused as every method route refuses it, `input_name` is empty, `.`
                 or `..`, holds a lone surrogate, or is not a `str`, `value` is not a `FixedInputValue` or its `concept`
-                is empty, or `idempotency_key` is not 1 to 255 visible ASCII characters; nothing is sent. The platform
-                judges the rest of the name's and the value's shape.
+                is empty, its `content` holds a number that is not finite (NaN or an infinity), or `idempotency_key` is
+                not 1 to 255 visible ASCII characters; nothing is sent. The platform judges the rest of the name's and
+                the value's shape.
             ApiResponseError: `403` `auth.forbidden` naming the `member` requirement for a `runner`; `404`
                 `pipelex.catalog.not_found` for an unknown method or another organization's; `409`
                 `pipelex.catalog.being_deleted` during its erasure; `413` `request.too_large` for a map that would no
@@ -3522,6 +3525,13 @@ class PipelexAPIClient(MthdsAPIClient):
         if not isinstance(candidate, FixedInputValue):
             raise _argument_refusal(call, _FIXED_VALUE_ARGUMENT, type(candidate).__name__, reason="not_an_object")
         body = {"concept": _require_non_empty_id(candidate.concept, call=call, what=_FIXED_CONCEPT_ARGUMENT), "content": candidate.content}
+        non_finite = _non_finite_number_at(candidate.content, root="content")
+        if non_finite is not None:
+            msg = (
+                f"{call}() takes a content JSON can spell; got a number that is not finite (NaN or an infinity) at "
+                f"`{non_finite}`, which is no JSON, so nothing was sent."
+            )
+            raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="content", reason="not_finite"))
         checked_idempotency_key = _idempotency_key_of(idempotency_key, request="fix the input")
         key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
         try:
@@ -6117,10 +6127,16 @@ _LAYOUT_LIST_VERSION_ARGUMENT = _Argument(name="version", what="a version number
 #: What the list of a write of the layouts switched off is, as a refusal of it names it.
 _LAYOUTS_OFF_CATALOGS_ARGUMENT = _Argument(name="catalogs", what="the ids of the catalogs to switch off as a list, the whole list, empty for none")
 
-#: What a showcase id is, as a refusal of it names it.
+#: What the input name of a fixed-input write is, as a refusal of it names it.
 _INPUT_NAME_ARGUMENT = _Argument(name="input_name", what="an input name, the snake_case name the method declares the input under")
+
+#: What the value a fix sends is, as a refusal of it names it.
 _FIXED_VALUE_ARGUMENT = _Argument(name="value", what="the value to fix, a FixedInputValue `(concept, content)`")
+
+#: What the concept of the value a fix sends is, as a refusal of it names it.
 _FIXED_CONCEPT_ARGUMENT = _Argument(name="concept", what="a value whose `concept` is a non-empty string, the concept the value is an instance of")
+
+#: What a showcase id is, as a refusal of it names it.
 _SHOWCASE_ID_ARGUMENT = _Argument(name="showcase_id", what="a showcase id, the showcase's non-empty `showcase_id`")
 
 #: What the version of a read of a version's showcases is, as a refusal of it names it.
@@ -6477,6 +6493,28 @@ def _method_path(method_id: str, *, call: str) -> str:
         )
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_id", reason="version_suffix"))
     return f"methods/{segment}"
+
+
+def _non_finite_number_at(value: object, *, root: str) -> str | None:
+    """Where `value` holds a float that is not finite, NaN or an infinity, as a path from `root`, or `None` when it holds none.
+
+    No JSON spells such a number, so a fixed value holding one is refused before anything is sent, as `@pipelex/sdk`
+    refuses it, rather than sent as a body the platform would refuse. Walked with a stack rather than by recursion, so
+    a value of any depth is measured.
+    """
+    pending: list[tuple[object, str]] = [(value, root)]
+    while pending:
+        current, where = pending.pop()
+        if isinstance(current, float):
+            if not math.isfinite(current):
+                return where
+        elif isinstance(current, list):
+            for index_item, item in enumerate(cast("list[object]", current)):
+                pending.append((item, f"{where}[{index_item}]"))
+        elif isinstance(current, dict):
+            for key, item in cast("dict[object, object]", current).items():
+                pending.append((item, f"{where}.{key}"))
+    return None
 
 
 def _method_fixed_input_path(method_id: str, input_name: str, *, call: str) -> str:

@@ -57,22 +57,25 @@ A runner reads the map because its host needs the values to send them; fixing an
 
 **What the runner sees.** The host hides from the run form every input the map fixes and that the version being run declares, and shows the rest.
 
-**What a run sends.** The host merges the fixed values into the run's inputs before it calls `start` (or `execute`): for each name in `fixed`, `inputs[name] = fixed[name].value`, **under the person's own inputs**, so an input the person did give keeps the person's value. The run routes know nothing of fixed inputs, so the run's own record holds the whole truth of what ran, and its rerun, its history and an example saved from it read the inputs there.
+**What a run sends.** The host merges the fixed values into the run's inputs before it calls `start` (or `execute`): for each name in `fixed`, `inputs[name]` is the value's `{ concept, content }`, **under the person's own inputs**, so an input the person did give keeps the person's value. The run routes know nothing of fixed inputs, so the run's own record holds the whole truth of what ran, and its rerun, its history and an example saved from it read the inputs there.
 
 ```ts
-// `declared`: the concept of each input the version being run declares, keyed by input name,
-// read from its input form; `personsInputs`: what the person gave in the run form.
+// `declared`: the fully qualified concept of each input the version being run declares, keyed by
+// input name, read from its input form (`native.Text`); `personsInputs`: what the person gave.
+const qualified = (ref: string): string => (ref.includes(".") ? ref : `native.${ref}`);
 const { fixed } = await client.getMethodFixedInputs(methodId);
 const inputs: Record<string, unknown> = {};
 for (const [name, entry] of Object.entries(fixed)) {
+  const { concept, content } = entry.value;
   // Only an input the version declares, under the concept it declares; anything else is stale.
-  if (declared[name] === entry.value.concept) inputs[name] = entry.value;
+  // `{ concept, content }` alone: a member a later platform adds to the value is not a run input.
+  if (declared[name] === qualified(concept)) inputs[name] = { concept, content };
 }
 Object.assign(inputs, personsInputs); // the person's own inputs win
 await client.start({ method_id: methodId, inputs });
 ```
 
-**What the host leaves out.** The platform never compares a fixed value with the method's inputs, which change from one version to the next. The host sends a fixed value only for an input the version it runs declares, and treats a value whose concept differs from the one that version declares as stale: it leaves it out of the run, shows the input to the runner, and shows the builder that the value no longer fits.
+**What the host leaves out.** The platform never compares a fixed value with the method's inputs, which change from one version to the next. The host sends a fixed value only for an input the version it runs declares, and treats a value whose concept differs from the one that version declares as stale: it leaves it out of the run, shows the input to the runner, and shows the builder that the value no longer fits. **Compare concepts in one spelling.** The input form names a concept fully qualified, `native.Text`, while a value is stored with the concept it was fixed under, which may be the bare code of a native concept, `Text`, so the host qualifies a bare code before comparing, as the example does, or a value fixed as `Text` would always read as stale. Fixing a value under the reference the input form gives avoids the question.
 
 **Fixed values are a presentation of the app, not a guard.** A builder may still expose any input, and an API caller running the method directly gives every input itself.
 
@@ -84,7 +87,7 @@ A copy of a method does not take its fixed inputs, nor does an export or an impo
 
 ## The refusals
 
-The client refuses before sending, with `RequestArgumentError` (`client.argument_invalid`): a suffixed or otherwise unusable method id, as every method route does; an input name that is empty, `.` or `..`, holds a lone surrogate or is not a string, since it enters the path (`input_name`); a `value` that is not an object (`value`, `not_an_object`), whose `concept` is not a non-empty string (`concept`), or that has no `content` (`content`, `missing`), which would otherwise vanish from the JSON; and a malformed idempotency key. The platform judges the rest of the input name's and the value's shape.
+The client refuses before sending, with `RequestArgumentError` (`client.argument_invalid`): a suffixed or otherwise unusable method id, as every method route does; an input name that is empty, `.` or `..`, holds a lone surrogate or is not a string, since it enters the path (`input_name`); a `value` that is not an object (`value`, `not_an_object`), whose `concept` is not a non-empty string (`concept`), that has no `content` (`content`, `missing`), which would otherwise vanish from the JSON, or whose `content` holds a number that is not finite, `NaN` or an infinity, which JSON would send as `null` (`content`, `not_finite`); and a malformed idempotency key. The platform judges the rest of the input name's and the value's shape.
 
 The platform refuses the rest, each as an `ApiResponseError` whose problem's `code` names it, and stores nothing on any of them. Branch on the `code`, never on the status.
 
