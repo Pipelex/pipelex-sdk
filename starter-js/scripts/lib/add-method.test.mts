@@ -693,18 +693,16 @@ function emptiedRegistry(source: string): string {
 describe("registerMethod", () => {
   const ENTRY = { id: "demo", label: "Demo", componentName: "DemoForm" };
 
-  /** The real file, as this checkout holds it: the demos, and a project's own tabs. */
-  async function realRegistry(): Promise<string> {
-    return readFile(path.join(REPO_ROOT, "src", "components", "ExampleTabs.tsx"), "utf-8");
-  }
-
   /**
    * The real file emptied of every tab: this is the test that fails the day a
    * template edit moves an anchor, and it holds whichever tab a project has
-   * scaffolded, `demo` included, the id a method of domain `demo` takes.
+   * scaffolded, `demo` included, the id a method of domain `demo` takes. It is
+   * the only way these tests read the file, since a project's holds its own tabs.
    */
   async function shippedRegistry(): Promise<string> {
-    return emptiedRegistry(await realRegistry());
+    return emptiedRegistry(
+      await readFile(path.join(REPO_ROOT, "src", "components", "ExampleTabs.tsx"), "utf-8"),
+    );
   }
 
   it("inserts one import and one entry into ExampleTabs.tsx emptied of its tabs", async () => {

@@ -140,8 +140,14 @@ describe("a scaffolded slice, in a copy of this tree", () => {
     expect(registry).toMatch(
       /id: "fixture-stored",[^}]*catalogId: fixtureStoredManifest\.method_id/,
     );
-    // A published address and a bundle have no catalog id: the app reads its default kit for them.
-    expect(registry.match(/catalogId:/g)).toHaveLength(1);
+    // A published address and a bundle have no catalog id: the app reads its default kit for
+    // them. Read off their own entries, since a project created from a catalog method has a
+    // catalog id of its own in the copied registry.
+    for (const slug of ["fixture-text-stats", "fixture-receipt-review"]) {
+      const entry = new RegExp(`\\{\\s*id: "${slug}",[^}]*\\}`).exec(registry)?.[0];
+      expect(entry, slug).toBeDefined();
+      expect(entry, slug).not.toContain("catalogId");
+    }
   });
 
   it("type-checks with the rest of the app", () => {

@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- **A web app created from a method of domain `demo` passes its own `npm run all`**: the add-method registry tests inserted a fixture method with id `demo` into the project's real `src/methods.ts`, so once `npm run create` had registered a method with that id, as it does for the plugin's `hello.mthds`, two of them failed and `npm run create` ended with `failed: create` although the app worked. They now run on `src/methods.ts` emptied back to the template's, cut at the tabs anchor rather than at the first comment, whichever methods the project registers and however it comments them.
+- **A web app created from a method of domain `demo`, or from a catalog method, passes its own `npm run all`**: the add-method registry tests inserted a fixture method with id `demo` into the project's real `src/methods.ts`, so once `npm run create` had registered a method with that id, as it does for the plugin's `hello.mthds`, two of them failed and `npm run create` ended with `failed: create` although the app worked. Every registry test, those of a catalog method's manifest included, now reads `src/methods.ts` emptied back to the template's, cut at the tabs anchor rather than at the first comment and rid of a catalog method's `@methods/<name>/method.json` import, whichever methods the project registers and however it comments them. The scaffold's tree test no longer counts every `catalogId:` in the project's registry, which failed an app created from a catalog id, and reads instead that the published address and the bundle it scaffolds carry none.
 
 ## [v0.76.0] - 2026-11-29
 
