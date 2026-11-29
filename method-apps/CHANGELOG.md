@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- **A web app created from a method of domain `demo` passes its own `npm run all`**: the add-method registry tests inserted a fixture method with id `demo` into the project's real `src/methods.ts`, so once `npm run create` had registered a method with that id, as it does for the plugin's `hello.mthds`, two of them failed and `npm run create` ended with `failed: create` although the app worked. They now run on `src/methods.ts` emptied back to the template's, whichever methods the project registers.
+- **A web app created from a method of domain `demo` passes its own `npm run all`**: the add-method registry tests inserted a fixture method with id `demo` into the project's real `src/methods.ts`, so once `npm run create` had registered a method with that id, as it does for the plugin's `hello.mthds`, two of them failed and `npm run create` ended with `failed: create` although the app worked. They now run on `src/methods.ts` emptied back to the template's, cut at the tabs anchor rather than at the first comment, whichever methods the project registers and however it comments them.
 
 ## [v0.74.2] - 2026-11-28
 

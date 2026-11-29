@@ -684,10 +684,12 @@ function emptiedRegistry(source: string): string {
     .split("\n")
     .filter((line) => !/^import\s.*\sfrom\s+"@\/components\//.test(line));
   const arrayAt = lines.findIndex((line) => line.startsWith("export const METHODS"));
-  // Everything between the opening bracket and the anchor's comment block is a
-  // registration, however it was formatted; the block starts at its first comment.
-  const commentAt = lines.findIndex((line, at) => at > arrayAt && line.trim().startsWith("//"));
-  return [...lines.slice(0, arrayAt + 1), ...lines.slice(commentAt)].join("\n");
+  // Everything between the opening bracket and the anchor is a registration,
+  // however it was formatted, the project's own comments included.
+  const anchorAt = lines.findIndex((line, at) => at > arrayAt && line.includes(TABS_ANCHOR));
+  if (arrayAt === -1 || anchorAt === -1)
+    throw new Error("src/methods.ts has lost METHODS or its anchor");
+  return [...lines.slice(0, arrayAt + 1), ...lines.slice(anchorAt)].join("\n");
 }
 
 describe("registerMethod", () => {
@@ -755,18 +757,23 @@ describe("registerMethod", () => {
   it("runs the same in a project that registered the fixture's own id", async () => {
     // A project created from a method of domain `demo` registers `demo` and
     // `DemoForm`, the fixture's id and component, beside a hand-registered
-    // entry spread over lines: emptied, its registry is the template's again.
+    // entry spread over lines and comments of its own: emptied, its registry
+    // is the template's again.
     const shipped = await shippedRegistry();
     const project = registerMethod(registerMethod(shipped, ENTRY), {
       id: "receipt-review",
       label: "Receipt review",
       componentName: "ReceiptReviewForm",
-    }).replace(
-      '  { id: "receipt-review", label: "Receipt review", Component: ReceiptReviewForm },',
-      '  {\n    id: "receipt-review",\n    label: "Receipt review",\n    Component: ReceiptReviewForm,\n  },',
-    );
-    expect(project).toContain('id: "demo"');
+    })
+      .replace(
+        '  { id: "receipt-review", label: "Receipt review", Component: ReceiptReviewForm },',
+        '  {\n    id: "receipt-review",\n    label: "Receipt review",\n    Component: ReceiptReviewForm,\n  },',
+      )
+      .replace(/(export const METHODS[^\n]*= \[\n)/, "$1  // The methods this project runs.\n")
+      .replace('  { id: "demo"', '  // The method the project was created from.\n  { id: "demo"');
+    expect(project).toContain('  // The method the project was created from.\n  { id: "demo"');
     expect(project).toContain('    id: "receipt-review",');
+    expect(project).toMatch(/= \[\n {2}\/\/ The methods this project runs\.\n/);
 
     expect(emptiedRegistry(project)).toBe(shipped);
     expect(() => registerMethod(emptiedRegistry(project), ENTRY)).not.toThrow();
