@@ -273,6 +273,37 @@ const OTHER_ID_ROUTES: [what: string, ...route: IdRoute][] = [
     (segment) => `${BASE_URL}/v1/organizations/org-1/branding/kits/${segment}`,
   ],
   [
+    "an organization id",
+    "addBrandingTemplate",
+    (client, id) =>
+      client.addBrandingTemplate(id, { file: "pipelex-storage://o/u.docx", role: "r" }),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/templates`,
+  ],
+  [
+    "an organization id",
+    "updateBrandingTemplate",
+    (client, id) => client.updateBrandingTemplate(id, "doctpl_1", {}),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/templates/doctpl_1`,
+  ],
+  [
+    "a document template id",
+    "updateBrandingTemplate",
+    (client, id) => client.updateBrandingTemplate("org-1", id, {}),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/templates/${segment}`,
+  ],
+  [
+    "an organization id",
+    "deleteBrandingTemplate",
+    (client, id) => client.deleteBrandingTemplate(id, "doctpl_1"),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/templates/doctpl_1`,
+  ],
+  [
+    "a document template id",
+    "deleteBrandingTemplate",
+    (client, id) => client.deleteBrandingTemplate("org-1", id),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/templates/${segment}`,
+  ],
+  [
     "a branding kit id",
     "getBrandingKit",
     (client, id) => client.getBrandingKit(id),

@@ -1342,6 +1342,56 @@ export type BrandingKitRefusalReason =
   | "branding_kit_limit"
   | "personal_organization";
 
+/**
+ * The reason the platform gives a refused document template file when `addBrandingTemplate` or
+ * `updateBrandingTemplate` refuses one, in `params.reason` of a `422` `request.unsupported`
+ * problem whose `params.field` is `file`. A refused file writes nothing, and a refused addition
+ * creates no first kit.
+ *
+ * - `template_not_an_upload`: the URI is neither an upload of the organization nor a template of
+ *   one of its kits: a run's or a method's file, for one.
+ * - `template_not_found`: no such file in the organization's uploads; upload it again.
+ * - `template_too_large`: the file is over 10 MiB, or an HTML template over 2 MiB.
+ * - `template_type_not_accepted`: its bytes are not a Word document, an Excel workbook, a
+ *   PowerPoint presentation or an HTML template, whatever type and name the upload declared: an
+ *   Office template (`.dotx`, `.xltx`, `.potx`), a slide show, an older binary Office format, an
+ *   SVG or an XML document among them.
+ * - `template_macro_enabled`: an Office file carrying macros, whether a macro-enabled main part
+ *   (`.docm`, `.xlsm`, `.pptm` and their kin), a `vbaProject.bin` anywhere in the package, or a
+ *   content type declaring a macro project.
+ * - `template_unreadable`: a package that cannot be opened cheaply or safely: its main part
+ *   missing, two parts of one name, more parts or more uncompressed bytes than the platform reads,
+ *   or a compression Office never writes.
+ *
+ * The URI itself is checked before any byte is read, as a logo's is: `422`
+ * `pipelex.storage.uri_invalid` for one that is not a storage URI and `403` `pipelex.org.mismatch`
+ * for another organization's file, both naming `file` in `location.field`.
+ */
+export type DocumentTemplateRefusalCode =
+  | "template_not_an_upload"
+  | "template_not_found"
+  | "template_too_large"
+  | "template_type_not_accepted"
+  | "template_macro_enabled"
+  | "template_unreadable";
+
+/**
+ * The reason the platform gives, in `params.reason`, when it refuses a document template's write
+ * as `409` `pipelex.org.not_manageable`:
+ *
+ * - `branding_template_role_taken`: `addBrandingTemplate` or `updateBrandingTemplate` would give
+ *   the kit a second template of one role in one format, the roles compared without case or width;
+ *   the same role in another format is accepted.
+ * - `branding_template_limit`: `addBrandingTemplate` would give the kit more templates than it may
+ *   hold.
+ * - `personal_organization`: the organization is a personal workspace, which never has a kit.
+ *
+ * A template the organization does not have is no `409` but a `422` `request.invalid` naming
+ * `template_id`, and a kit it does not have one naming `kit_id`.
+ */
+export type DocumentTemplateRefusalReason =
+  "branding_template_role_taken" | "branding_template_limit" | "personal_organization";
+
 /** What an `ApiResponseError` is built from beside its message and the answer's facts. */
 export interface ApiResponseErrorOptions {
   cause?: unknown;
