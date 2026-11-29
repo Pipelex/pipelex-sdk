@@ -682,7 +682,7 @@ describe("parseArgs", () => {
 function emptiedRegistry(source: string): string {
   const lines = source
     .split("\n")
-    .filter((line) => !/^import\s.*\sfrom\s+"@\/components\//.test(line));
+    .filter((line) => !/^import\s.*\sfrom\s+"(@\/components\/|@methods\/)/.test(line));
   const arrayAt = lines.findIndex((line) => line.startsWith("export const METHODS"));
   // Everything between the opening bracket and the anchor is a registration,
   // however it was formatted, the project's own comments included.
@@ -695,18 +695,15 @@ function emptiedRegistry(source: string): string {
 describe("registerMethod", () => {
   const ENTRY = { id: "demo", label: "Demo", componentName: "DemoForm" };
 
-  /** The real file, as this checkout holds it: a project's has its own methods in it. */
-  async function realRegistry(): Promise<string> {
-    return readFile(path.join(REPO_ROOT, "src", "methods.ts"), "utf-8");
-  }
-
   /**
    * The real file emptied back to the template's: this is the test that fails the
    * day a template edit moves an anchor, and it holds whichever method a project
-   * has registered, `demo` included, the id a method of domain `demo` takes.
+   * has registered, `demo` included, the id a method of domain `demo` takes. It
+   * is the only way these tests read the file, since a project's holds its own
+   * methods, catalog manifests included.
    */
   async function shippedRegistry(): Promise<string> {
-    return emptiedRegistry(await realRegistry());
+    return emptiedRegistry(await readFile(path.join(REPO_ROOT, "src", "methods.ts"), "utf-8"));
   }
 
   it("inserts one import and one entry into src/methods.ts as the template ships it", async () => {
@@ -745,7 +742,7 @@ describe("registerMethod", () => {
   });
 
   it("imports a catalog method's manifest and reads its catalog id from it", async () => {
-    const source = await realRegistry();
+    const source = await shippedRegistry();
     const updated = registerMethod(source, { ...ENTRY, catalogManifest: "demoManifest" });
 
     expect(updated).toContain('import { DemoForm } from "@/components/DemoForm";');
@@ -762,7 +759,7 @@ describe("registerMethod", () => {
   });
 
   it("refuses a manifest binding the registry already holds, pointing at --name", async () => {
-    const source = registerMethod(await realRegistry(), {
+    const source = registerMethod(await shippedRegistry(), {
       ...ENTRY,
       catalogManifest: "demoManifest",
     });
@@ -787,16 +784,19 @@ describe("registerMethod", () => {
   });
 
   it("runs the same in a project that registered the fixture's own id", async () => {
-    // A project created from a method of domain `demo` registers `demo` and
-    // `DemoForm`, the fixture's id and component, beside a hand-registered
-    // entry spread over lines and comments of its own: emptied, its registry
-    // is the template's again.
+    // A project created from a catalog method of domain `demo` registers `demo`,
+    // `DemoForm` and `demoManifest`, the fixture's id, component and manifest,
+    // beside a hand-registered entry spread over lines and comments of its
+    // own: emptied, its registry is the template's again.
     const shipped = await shippedRegistry();
-    const project = registerMethod(registerMethod(shipped, ENTRY), {
-      id: "receipt-review",
-      label: "Receipt review",
-      componentName: "ReceiptReviewForm",
-    })
+    const project = registerMethod(
+      registerMethod(shipped, { ...ENTRY, catalogManifest: "demoManifest" }),
+      {
+        id: "receipt-review",
+        label: "Receipt review",
+        componentName: "ReceiptReviewForm",
+      },
+    )
       .replace(
         '  { id: "receipt-review", label: "Receipt review", Component: ReceiptReviewForm },',
         '  {\n    id: "receipt-review",\n    label: "Receipt review",\n    Component: ReceiptReviewForm,\n  },',
@@ -804,11 +804,15 @@ describe("registerMethod", () => {
       .replace(/(export const METHODS[^\n]*= \[\n)/, "$1  // The methods this project runs.\n")
       .replace('  { id: "demo"', '  // The method the project was created from.\n  { id: "demo"');
     expect(project).toContain('  // The method the project was created from.\n  { id: "demo"');
+    expect(project).toContain('import demoManifest from "@methods/demo/method.json";');
     expect(project).toContain('    id: "receipt-review",');
     expect(project).toMatch(/= \[\n {2}\/\/ The methods this project runs\.\n/);
 
     expect(emptiedRegistry(project)).toBe(shipped);
     expect(() => registerMethod(emptiedRegistry(project), ENTRY)).not.toThrow();
+    expect(() =>
+      registerMethod(emptiedRegistry(project), { ...ENTRY, catalogManifest: "demoManifest" }),
+    ).not.toThrow();
   });
 });
 
