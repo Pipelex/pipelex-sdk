@@ -631,9 +631,9 @@ describe("uploadWithGrant — the time limit", () => {
   it.each([
     ["an empty file", 0, 60_000],
     ["one byte", 1, 61_000],
-    ["1 MiB", 1024 * 1024, 68_000],
-    ["1 MiB and one byte", 1024 * 1024 + 1, 69_000],
-    ["50 MiB, the size cap", 50 * 1024 * 1024, 460_000],
+    ["1 MiB", 1024 * 1024, 92_000],
+    ["1 MiB and one byte", 1024 * 1024 + 1, 93_000],
+    ["50 MiB, the size cap", 50 * 1024 * 1024, 1_660_000],
   ])(
     "times out a PUT of %s (%i bytes) that never answers after %i ms by default, and not before",
     async (_case, size, limitMs) => {

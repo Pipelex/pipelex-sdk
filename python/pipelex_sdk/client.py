@@ -184,6 +184,8 @@ from pipelex_sdk.product_models import (
     SavedMethodFile,
     SubscriptionResponse,
     UploadedFile,
+    UploadGrant,
+    UploadGrantInput,
     UserProfile,
     read_method,
 )
@@ -205,6 +207,7 @@ from pipelex_sdk.runs import (
 )
 from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource
 from pipelex_sdk.upload import upload_file as _upload_file_impl
+from pipelex_sdk.upload_grant import upload_timeout_seconds
 from pipelex_sdk.user_agent import AppInfo, build_user_agent
 from pipelex_sdk.validation_models import PipelexValidationResultAdapter
 from pipelex_sdk.webhooks import WebhookDeliveryDetail, WebhookDeliveryList, WebhookReplayAccepted, WebhookSecret
@@ -4611,9 +4614,35 @@ class PipelexAPIClient(MthdsAPIClient):
         `ApiResponseError` the platform answered: `403` `auth.forbidden` for a role that may not change
         methods, `404` `pipelex.catalog.not_found` for a method that is not the organization's, `409`
         `pipelex.catalog.being_deleted` for one being erased, which `upload_file` raises as a `TestFileRefusedError`.
+
+        The raw base64 route, which `upload_file` no longer uses: it uploads through `request_upload_grant` and
+        `upload_with_grant`, straight to storage. The request's time limit grows with the base64 text it sends
+        (`upload_timeout_seconds`): a minute plus one second for every started 32 KiB, never the poll budget of the
+        other product routes.
         """
         body = upload_input.model_dump(mode="json", exclude_none=True)
-        return await self._request_product("POST", "upload", body=body, read=UploadedFile.model_validate)
+        # The whole base64 body must be sent before the API can answer, so its time limit grows with it
+        # (`upload_timeout_seconds`), never the poll budget, which cut a file of a few megabytes off on a slow link.
+        timeout_seconds = upload_timeout_seconds(len(upload_input.data))
+        return await self._request_product("POST", "upload", body=body, read=UploadedFile.model_validate, request_timeout=timeout_seconds)
+
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
+        """Request a grant to upload one file straight to storage — `POST /v1/upload/grant`.
+
+        What `upload_file` and `prepare_inputs` upload every file with: the file is described by its name, its exact
+        size and the SHA-256 of its bytes, and `upload_with_grant` sends the bytes to storage in a presigned `PUT`,
+        so they cross neither the API nor its gateway, whose request quota and 30-second answer cap no longer bound
+        the file. **Branch on the answer's `stored`**: with the file's `sha256`, a file the organization already
+        holds is answered `stored: true` with its `uri` and `file_id`, and nothing is to be sent; otherwise the answer
+        is a short-lived, create-only `PUT` target, a bearer capability kept out of logs and out of `repr`.
+
+        The route never replays a grant: ask again for a new one rather than retrying. A declared `size` over the
+        cap is a `413` `ApiResponseError` (`request.too_large`), a malformed `sha256`, or a `size` other than the one
+        the organization holds those bytes at, a `422` (`request.invalid`), and a test file is held to what changing
+        its method takes, as on `upload`. A deployment without the route answers a `404`.
+        """
+        body = grant_input.model_dump(mode="json", exclude_none=True)
+        return await self._request_product("POST", "upload/grant", body=body, read=UploadGrant.model_validate, carries_links=True)
 
     # ── An organization's files (`/v1/files`) ──────────────────────────────
     #

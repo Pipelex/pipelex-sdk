@@ -1,14 +1,17 @@
 /**
- * `uploadFile` — the single-asset upload convenience over the raw `upload()` wire
- * call. Pins: accepted asset forms (bytes everywhere, path Node-only), the
- * client-side record assembly (uri/filename/contentType/size), base64 correctness,
- * and the mapping of raw transport errors onto the semantic preparation errors.
+ * `uploadFile` — the single-asset upload convenience over an upload grant. Pins:
+ * accepted asset forms (bytes everywhere, path Node-only), the client-side record
+ * assembly (uri/filename/contentType/size), the file's description (size and
+ * SHA-256), and the mapping of the grant request's failures onto the semantic
+ * preparation errors.
  *
- * The function takes a client interface, so these inject a fake `upload` rather
- * than mocking fetch.
+ * The function takes a client interface, so these inject a fake `requestUploadGrant`
+ * answering that the bytes are already stored, rather than mocking fetch; the `PUT`
+ * to storage is `upload-grant.test.ts`'s, and the last case drives one end to end.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,33 +29,33 @@ import {
   UploadTransportError,
 } from "../src/errors.js";
 import type { UploadFileOptions } from "../src/upload.js";
+import type { UploadGrantInput } from "../src/product-models.js";
 import { problemDocument } from "./helpers/problems.js";
 
-interface Captured {
-  filename: string;
-  data: string;
-  content_type: string;
+/** The SHA-256 the grant request names a file by. */
+function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** A fake client that records the wire body and returns a canned URI. */
+/** A fake client that records each grant request and answers the bytes as already stored. */
 function capturingClient(uri = "pipelex-storage://user/assets/abc.bin"): {
   client: UploadCapableClient;
-  calls: Captured[];
+  calls: UploadGrantInput[];
 } {
-  const calls: Captured[] = [];
+  const calls: UploadGrantInput[] = [];
   const client: UploadCapableClient = {
-    async upload(input) {
+    async requestUploadGrant(input) {
       calls.push(input);
-      return { uri, filename: input.filename };
+      return { uri, stored: true, url: null, headers: null, expires_at: null, max_bytes: 1 };
     },
   };
   return { client, calls };
 }
 
-/** A fake client whose upload always throws the given error. */
+/** A fake client whose grant request always throws the given error. */
 function throwingClient(error: unknown): UploadCapableClient {
   return {
-    async upload() {
+    async requestUploadGrant() {
       throw error;
     },
   };
@@ -76,7 +79,7 @@ describe("uploadFile", () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  it("uploads a Uint8Array, base64-encoding the bytes and returning a full record", async () => {
+  it("describes a Uint8Array by its size and SHA-256 and returns a full record", async () => {
     const { client, calls } = capturingClient();
     const bytes = new Uint8Array([1, 2, 3, 4, 5]);
 
@@ -88,7 +91,8 @@ describe("uploadFile", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual({
       filename: "blob.png",
-      data: Buffer.from(bytes).toString("base64"),
+      size: 5,
+      sha256: sha256(bytes),
       content_type: "image/png",
     });
     expect(record).toEqual({
@@ -105,7 +109,7 @@ describe("uploadFile", () => {
 
     const record = await uploadFile(client, buffer, { filename: "x.bin" });
 
-    expect(calls[0]?.data).toBe(Buffer.from(new Uint8Array([9, 8, 7])).toString("base64"));
+    expect(calls[0]?.sha256).toBe(sha256(new Uint8Array([9, 8, 7])));
     expect(record.size).toBe(3);
   });
 
@@ -278,20 +282,94 @@ describe("uploadFile", () => {
     expect((error as UploadTransportError).reason).toBe(reason);
   });
 
-  it("keeps the filename it sent when the client's answer names none", async () => {
-    const client: UploadCapableClient = {
-      async upload() {
-        return {
-          uri: "pipelex-storage://user/assets/abc.bin",
-          filename: null as unknown as string,
-        };
-      },
-    };
+  it.each([
+    [
+      "no limit",
+      undefined,
+      'Upload of "scan.png" timed out before the Pipelex API answered (ABORT_TIMEOUT).',
+    ],
+    [
+      "a limit of 232 s",
+      232_000,
+      'Upload of "scan.png" timed out after 232 s, before the Pipelex API answered (ABORT_TIMEOUT).',
+    ],
+    [
+      "a limit of half a second",
+      500,
+      'Upload of "scan.png" timed out after 0.5 s, before the Pipelex API answered (ABORT_TIMEOUT).',
+    ],
+  ])(
+    "says a grant request timed out, naming %s, never that the API was unreachable",
+    async (_case, timeoutMs, message) => {
+      const timedOut = new ApiUnreachableError(
+        "timed out",
+        "https://api.pipelex.com",
+        "ABORT_TIMEOUT",
+        {
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        },
+      );
+
+      const error = await uploadFile(throwingClient(timedOut), new Uint8Array([1]), {
+        filename: "scan.png",
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(UploadTransportError);
+      expect((error as UploadTransportError).reason).toBe("timeout");
+      expect((error as Error).message).toBe(message);
+      expect((error as Error).cause).toBe(timedOut);
+    },
+  );
+
+  it("records the filename it sent and the grant's uri", async () => {
+    const { client } = capturingClient();
 
     const record = await uploadFile(client, new Uint8Array([1]), { filename: "scan.pdf" });
 
     expect(record.filename).toBe("scan.pdf");
     expect(record.uri).toBe("pipelex-storage://user/assets/abc.bin");
+  });
+
+  it("sends a grant's bytes to storage with exactly its signed headers, never the API", async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const target =
+      "https://pipelex-app-dev.s3-accelerate.amazonaws.com/org/assets/a.pdf?X-Amz-Signature=s";
+    const headers = { "If-None-Match": "*", "Content-Type": "application/pdf" };
+    const client: UploadCapableClient = {
+      async requestUploadGrant() {
+        return {
+          uri: "pipelex-storage://org/assets/a.pdf",
+          file_id: "fl_1",
+          stored: false,
+          url: target,
+          headers,
+          expires_at: "2026-11-30T10:05:00Z",
+          max_bytes: 52_428_800,
+        };
+      },
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      const record = await uploadFile(client, bytes, { filename: "scan.pdf" });
+
+      expect(record).toEqual({
+        uri: "pipelex-storage://org/assets/a.pdf",
+        filename: "scan.pdf",
+        contentType: "application/pdf",
+        size: 3,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchSpy.mock.calls[0]!;
+      expect(url).toBe(target);
+      expect(init?.method).toBe("PUT");
+      expect(init?.headers).toEqual(headers);
+      const body = init?.body as Blob;
+      expect(new Uint8Array(await body.arrayBuffer())).toEqual(bytes);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("wraps an unexpected non-transport error as UploadTransportError, preserving the cause", async () => {
@@ -337,7 +415,8 @@ describe("uploadFile's kind and method", () => {
 
     expect(calls[0]).toEqual({
       filename: "case.pdf",
-      data: Buffer.from([1]).toString("base64"),
+      size: 1,
+      sha256: sha256(new Uint8Array([1])),
       content_type: "application/pdf",
       kind: "test",
       method_id: "mt_abc",

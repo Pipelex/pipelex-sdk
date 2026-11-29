@@ -289,6 +289,7 @@ class ApiUnreachableError(PipelexRequestError, _MthdsApiTransportError):
             request_url=request_url or api_url,
         )
         self.network_code = network_code
+        self.timeout_seconds = timeout_seconds
 
 
 def _transport_problem(

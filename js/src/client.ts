@@ -278,6 +278,7 @@ import { PipelexExecuteResult, resultsFromExecute } from "./execute-result.js";
 import { ExactJsonUnsupportedError, parseExactJson, stringifyExactJson } from "./exact-json.js";
 import { eitherSignal } from "./signals.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
+import { uploadTimeoutMs } from "./upload-grant.js";
 
 // A pure RUNAWAY guard on the paged-list iterators (`iterateMethods`,
 // `iterateRuns`, `iterateMethodExamples`, `iterateFiles`), deliberately not a coverage limit.
@@ -5882,10 +5883,19 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * and the `file_id` of its record. An answer with no non-empty string `uri` names no
    * stored file, so it is an answer the SDK cannot read: an `ApiResponseError` whose problem is
    * `client.response_unreadable`, which `uploadFile` wraps as an `UploadTransportError` with the
-   * reason `unexpected`.
+   * reason `unexpected`. The raw base64 route, which `uploadFile` no longer uses: it uploads
+   * through `requestUploadGrant` and `uploadWithGrant`, straight to storage. The request's
+   * time limit grows with the base64 text it sends (`uploadTimeoutMs`): a minute plus one
+   * second for every started 32 KiB, never the poll timeout of the other product routes.
    */
   async upload(input: UploadInput): Promise<UploadedFile> {
-    const res = await this.requestProductAnswer("POST", "upload", input);
+    // The whole base64 body must be sent before the API can answer, so its time limit grows
+    // with it, never the poll timeout. A `data` that is no string is the caller's to answer
+    // for; the route refuses it.
+    const encodedBytes = typeof input.data === "string" ? input.data.length : 0;
+    const res = await this.requestProductAnswer("POST", "upload", input, {
+      timeoutMs: uploadTimeoutMs(encodedBytes),
+    });
     const uploaded = this.readObjectAnswer<Partial<Record<keyof UploadedFile, unknown>>>(
       "POST",
       "upload",
@@ -5922,13 +5932,33 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `sha256`, a new grant answers the same file record. A declared `size` over the cap
    * is a `413` `ApiResponseError` (`code` `request.too_large`), a malformed `sha256` and
    * a `size` other than the one the organization holds those bytes at are a `422`
-   * (`request.invalid`), and a deployment without the route answers a `404`. See `docs/input-preparation.md`.
+   * (`request.invalid`), and a deployment without the route answers a `404`. An answer with no
+   * non-empty string `uri` names no file, so it is an answer the SDK cannot read, an
+   * `ApiResponseError` whose problem is `client.response_unreadable`, held with its links hidden.
+   * `uploadFile` and `prepareInputs` upload every file through this grant. See
+   * `docs/input-preparation.md`.
    */
   async requestUploadGrant(
     input: UploadGrantInput,
     options: { signal?: AbortSignal } = {},
   ): Promise<UploadGrant> {
-    return this.requestProductObject("POST", "upload/grant", input, options);
+    // The answer holds the presigned target, a bearer credential, so an error built from it
+    // holds its body with the link hidden.
+    const res = withLinks(await this.requestProductAnswer("POST", "upload/grant", input, options));
+    const grant = this.readObjectAnswer<Partial<Record<keyof UploadGrant, unknown>>>(
+      "POST",
+      "upload/grant",
+      res,
+    );
+    if (typeof grant.uri !== "string" || grant.uri === "") {
+      throw this.unreadableAnswer(
+        "POST",
+        `/${API_PREFIX}/upload/grant`,
+        res,
+        "an answer with no string `uri`",
+      );
+    }
+    return grant as UploadGrant;
   }
 
   /**

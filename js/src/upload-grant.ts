@@ -33,13 +33,15 @@ export { InputPreparationError, RejectedAssetError, UploadTransportError } from 
 export type { RejectedAssetReason, UploadTransportReason } from "./errors.js";
 
 /**
- * The default time limit on the `PUT`: a minute to open the exchange and hear back,
- * plus a second for every started 128 KiB of the file, about 1 Mbit/s — 460 s at the
- * 50 MiB cap. The grant's expiry bounds nothing here: storage checks the signature
- * when the request starts, not when it ends.
+ * An upload's time limit: a minute to open the exchange and hear back, plus a second for
+ * every started 32 KiB it sends, which carries the file over a link as slow as 256 kbit/s
+ * — 1660 s at the 50 MiB cap. Links to the API's region have been measured at 50 to 70
+ * KB/s, where the 30-second poll timeout an upload once had cut off any file above about
+ * 2 MB. The grant's expiry bounds nothing here: storage checks the signature when the
+ * request starts, not when it ends. Mirrors the Python SDK's `upload_timeout_seconds`.
  */
-const DEFAULT_TIMEOUT_BASE_MS = 60_000;
-const DEFAULT_TIMEOUT_BYTES_PER_SECOND = 128 * 1024;
+const UPLOAD_TIMEOUT_BASE_MS = 60_000;
+const UPLOAD_TIMEOUT_BYTES_PER_SECOND = 32 * 1024;
 
 /**
  * How much of storage's error body is read. S3 writes `<Code>` and `<Message>` first,
@@ -207,8 +209,8 @@ export interface UploadWithGrantOptions {
   signal?: AbortSignal;
   /**
    * The time limit on the whole exchange with storage, in milliseconds, replacing
-   * the default of 60 s plus 1 s for every started 128 KiB of the file — about
-   * 1 Mbit/s, so 460 s for a 50 MiB file. Pass a longer one for a slower link. It
+   * the default of 60 s plus 1 s for every started 32 KiB of the file — about
+   * 256 kbit/s, so 1660 s for a 50 MiB file. Pass a longer one for a slower link. It
    * must be a positive number no larger than 2147483647, the longest delay a timer
    * honours.
    */
@@ -272,7 +274,7 @@ export interface GrantedUpload {
  *   is sent (`invalid_grant_url`).
  *
  * The whole exchange runs under a time limit, the pauses after a conflict included:
- * `timeoutMs` when given, else 60 s plus 1 s for every started 128 KiB of the file. A
+ * `timeoutMs` when given, else 60 s plus 1 s for every started 32 KiB of the file. A
  * caller's `signal` can end it sooner, and its abort propagates as the signal's own
  * reason, unwrapped, even when the time limit ran out too. Only the first 16 KiB of
  * storage's error body are read, and when the limit runs out while that body is still
@@ -305,7 +307,7 @@ export async function uploadWithGrant(
   if (timeoutMs !== undefined) requireTimeout(timeoutMs);
   // The organization already holds the bytes: the grant is the whole answer.
   if (grant.stored === true) return grantedUpload(grant);
-  const limitMs = timeoutMs ?? defaultTimeoutMs(file.size);
+  const limitMs = timeoutMs ?? uploadTimeoutMs(file.size);
   const target = storageTarget(grant, label);
 
   // The call's own controller carries both ways the exchange can be cut short: the
@@ -498,10 +500,25 @@ function pause(ms: number, abort: AbortSignal): Promise<void> {
   });
 }
 
-/** The default time limit for a file of `size` bytes, capped at what a timer honours. */
-function defaultTimeoutMs(size: number): number {
-  const seconds = Math.ceil(size / DEFAULT_TIMEOUT_BYTES_PER_SECOND);
-  return Math.min(DEFAULT_TIMEOUT_BASE_MS + seconds * 1_000, MAX_TIMER_DELAY_MS);
+/**
+ * The time limit of an upload sending `sentBytes` — the file itself in a grant's `PUT`, its
+ * base64 text in `POST /v1/upload` — a minute plus a second for every started 32 KiB, capped
+ * at what a timer honours.
+ */
+export function uploadTimeoutMs(sentBytes: number): number {
+  const seconds = Math.ceil(sentBytes / UPLOAD_TIMEOUT_BYTES_PER_SECOND);
+  return Math.min(UPLOAD_TIMEOUT_BASE_MS + seconds * 1_000, MAX_TIMER_DELAY_MS);
+}
+
+/**
+ * The SHA-256 of `bytes` in lowercase hexadecimal, as the grant route takes it, or undefined
+ * where the runtime offers no Web Crypto digest: `uploadFile` then asks for a grant without
+ * the hash, which names a new object and always asks for the bytes.
+ */
+export async function sha256Hex(bytes: Uint8Array): Promise<string | undefined> {
+  const digest = webCryptoDigest();
+  if (digest === undefined) return undefined;
+  return hex(await digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
 }
 
 /** A caller's `timeoutMs`, refused before anything is sent when no timer could honour it. */

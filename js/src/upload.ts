@@ -1,11 +1,13 @@
 /**
- * `uploadFile` — the single-asset upload convenience over the raw `upload()` wire
- * call. Accepts web byte types in every runtime (`Blob`/`File`/`ArrayBuffer`/
- * `Uint8Array`) and, in Node only, a filesystem path string; returns an
+ * `uploadFile` — the single-asset upload convenience over an upload grant. Accepts web
+ * byte types in every runtime (`Blob`/`File`/`ArrayBuffer`/`Uint8Array`) and, in Node
+ * only, a filesystem path string; describes the file by its name, size and SHA-256, asks
+ * `POST /v1/upload/grant` for a grant and sends the raw bytes straight to storage with
+ * `uploadWithGrant`, unless the organization already holds them; returns an
  * {@link UploadRecord} assembled client-side. See `docs/input-preparation.md`.
  *
  * The MIME type and size are known client-side at upload time, so the record is
- * built without extending the `/v1/upload` response.
+ * built from the grant's `uri` and what the client knows.
  */
 
 import {
@@ -23,7 +25,8 @@ import { ABORT_TIMEOUT, ApiResponseError, ApiUnreachableError } from "./errors.j
 import { readProblemBody } from "mthds/protocol";
 import { parseMethodSelector } from "./method-selector.js";
 import { absenceCause, loadNodeHost } from "./node-host.js";
-import type { UploadInput, UploadKind } from "./product-models.js";
+import type { UploadGrant, UploadGrantInput, UploadKind } from "./product-models.js";
+import { sha256Hex, uploadWithGrant } from "./upload-grant.js";
 import { throwIfAborted } from "./runs.js";
 
 /** A local asset `uploadFile` accepts. A path string is Node-only (see {@link readLocalPath}). */
@@ -70,19 +73,17 @@ export interface UploadFileOptions extends UploadKindOptions {
   filename?: string;
   contentType?: string;
   /**
-   * Read once the asset's bytes are in hand, right before the upload request: once it has
-   * aborted, nothing is uploaded and `uploadFile` throws the abort, however long the read took.
-   * A request already sent runs to its end. It is not sent to the server.
+   * Read once the asset's bytes are in hand, right before the grant request, and again right
+   * before the bytes go to storage: once it has aborted, nothing more is sent and `uploadFile`
+   * throws the abort, however long the read took. A request already sent runs to its end. It is
+   * not sent to the server.
    */
   signal?: AbortSignal;
 }
 
-/** The subset of the client `uploadFile` needs — the raw base64 `upload` wire call. */
+/** The subset of the client `uploadFile` needs — the grant request, `POST /v1/upload/grant`. */
 export interface UploadCapableClient {
-  upload(input: UploadInput): Promise<{
-    uri: string;
-    filename: string;
-  }>;
+  requestUploadGrant(input: UploadGrantInput): Promise<UploadGrant>;
 }
 
 /** The kinds an upload is recorded as, in the order the refusal of another one lists them. */
@@ -282,10 +283,20 @@ function assetBytesFromBuffer(bytes: Uint8Array, options: UploadFileOptions): As
 /**
  * Upload one local asset and return its {@link UploadRecord}. A `kind` and its `method_id` in
  * the options are checked before the asset is read and sent with it (see
- * {@link UploadKindOptions}). Maps the raw `upload()` transport errors onto the semantic
- * input-preparation errors: a `413` is a rejected asset, a test file refused for its role or its
- * method a {@link TestFileRefusedError}, any other `401`/`403` an auth failure, any other `404`
- * an unsupported upload capability, an unreachable host a transport failure.
+ * {@link UploadKindOptions}).
+ *
+ * The file is described by its name, its size and the SHA-256 of its bytes, and
+ * `POST /v1/upload/grant` answers either that the organization already holds those bytes, and
+ * nothing is sent, or a presigned, create-only `PUT`, which `uploadWithGrant` sends the raw
+ * bytes in, straight to storage, under a time limit that grows with the file
+ * (`uploadTimeoutMs`). Neither the API nor its gateway carries the bytes. Where the runtime
+ * offers no Web Crypto digest, the grant is asked for without the hash.
+ *
+ * The grant request's failures map onto the semantic input-preparation errors: a `413` is a
+ * rejected asset, a test file refused for its role or its method a {@link TestFileRefusedError},
+ * any other `401`/`403` an auth failure, any other `404` an unsupported upload capability, an
+ * unreachable host or the client's own time limit a transport failure. Storage's refusals and
+ * failures are `uploadWithGrant`'s, whose messages name storage, never the API.
  */
 export async function uploadFile(
   client: UploadCapableClient,
@@ -294,23 +305,27 @@ export async function uploadFile(
 ): Promise<UploadRecord> {
   const claimed = uploadKindFields(options, "Cannot upload");
   const { bytes, filename, contentType } = await toAssetBytes(asset, options);
+  const sha256 = await sha256Hex(bytes);
   // A slow read, or a Blob's `arrayBuffer()`, may outlast the caller's patience.
   throwIfAborted(options.signal);
-  const data = bytesToBase64(bytes);
-  let uploaded: { uri: string; filename: string };
+  let grant: UploadGrant;
   try {
-    uploaded = await client.upload({ filename, data, content_type: contentType, ...claimed });
+    grant = await client.requestUploadGrant({
+      filename,
+      size: bytes.length,
+      ...(sha256 === undefined ? {} : { sha256 }),
+      content_type: contentType,
+      ...claimed,
+    });
   } catch (error) {
     throw mapUploadError(error, filename, claimed.method_id);
   }
-  // The record guarantees a filename: an answer that names none keeps the one sent.
-  const stored: unknown = uploaded.filename;
-  return {
-    uri: uploaded.uri,
-    filename: typeof stored === "string" ? stored : filename,
-    contentType,
-    size: bytes.length,
-  };
+  throwIfAborted(options.signal);
+  // Storage's own refusals and failures are thrown by the sender, naming storage rather than
+  // the API; a stored grant sends nothing.
+  const file = new File([bytes as Uint8Array<ArrayBuffer>], filename, { type: contentType });
+  const granted = await uploadWithGrant(grant, file);
+  return { uri: granted.uri, filename, contentType, size: bytes.length };
 }
 
 /**
@@ -401,7 +416,7 @@ function mapUploadError(error: unknown, filename: string, methodId?: string): Er
         );
       case 404:
         return new UnsupportedUploadCapabilityError(
-          "The configured Pipelex deployment does not support file upload (no /v1/upload route). " +
+          "The configured Pipelex deployment does not support file upload (no /v1/upload/grant route). " +
             "Upload is a hosted Pipelex capability.",
           { cause: error, filename },
         );
@@ -418,14 +433,19 @@ function mapUploadError(error: unknown, filename: string, methodId?: string): Er
     }
   }
   if (error instanceof ApiUnreachableError) {
+    // The client's own request timeout surfaces as an unreachable host with this code; the API
+    // was reached, so the message says the upload ran out of time rather than that the API could
+    // not be reached.
+    if (error.networkCode === ABORT_TIMEOUT) {
+      return new UploadTransportError(uploadTimeoutMessage(filename, error.timeoutMs), {
+        cause: error,
+        reason: "timeout",
+        filename,
+      });
+    }
     return new UploadTransportError(
       `Upload of "${filename}" could not reach the Pipelex API (${error.networkCode ?? "unreachable"}).`,
-      // The client's own request timeout surfaces as an unreachable host with this code.
-      {
-        cause: error,
-        reason: error.networkCode === ABORT_TIMEOUT ? "timeout" : "unreachable",
-        filename,
-      },
+      { cause: error, reason: "unreachable", filename },
     );
   }
   // Only errors thrown by the `client.upload()` call reach here — the local-source
@@ -439,6 +459,15 @@ function mapUploadError(error: unknown, filename: string, methodId?: string): Er
     reason: "unexpected",
     filename,
   });
+}
+
+/**
+ * The message of an upload whose time limit ran out, naming the limit when the error gives it,
+ * as the Python SDK words it.
+ */
+function uploadTimeoutMessage(filename: string, timeoutMs: number | undefined): string {
+  const after = timeoutMs === undefined ? "" : ` after ${String(timeoutMs / 1000)} s,`;
+  return `Upload of "${filename}" timed out${after} before the Pipelex API answered (${ABORT_TIMEOUT}).`;
 }
 
 /**

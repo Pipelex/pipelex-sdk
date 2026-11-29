@@ -1092,7 +1092,7 @@
     },
     {
       "name": "inputs/upload",
-      "summary": "A local path at a file input is uploaded before the run, reported on stderr, and sent as its storage reference.",
+      "summary": "A local path at a file input is uploaded before the run, described by its size and hash to the upload grant, which here finds it already stored, reported on stderr, and sent as its storage reference.",
       "argv": [
         "run",
         "--method",
@@ -1119,15 +1119,24 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 200,
-            "body": { "uri": "pipelex-storage://uploads/u1/receipt.pdf", "filename": "receipt.pdf" }
+            "body": {
+              "uri": "pipelex-storage://uploads/u1/receipt.pdf",
+              "file_id": "fl_1",
+              "stored": true,
+              "url": null,
+              "headers": null,
+              "expires_at": null,
+              "max_bytes": 52428800
+            }
           }
         ],
         "GET /v1/version": [{ "answer": "version/hosted" }],
@@ -1171,7 +1180,7 @@
     },
     {
       "name": "inputs/upload-too-large",
-      "summary": "A file the upload route refuses as too large is named, with the status, the SDK's sentence and the request id, and no run starts.",
+      "summary": "A file the upload grant refuses as too large is named, with the status, the SDK's sentence and the request id, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1198,11 +1207,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 413,
@@ -1236,7 +1246,7 @@
     },
     {
       "name": "inputs/upload-unsupported",
-      "summary": "A deployment with no upload route is said so, in the SDK's words, for the file named, with the status, and no run starts.",
+      "summary": "A deployment with no upload grant route is said so, in the SDK's words, for the file named, with the status, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1263,11 +1273,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 404,
@@ -1287,7 +1298,7 @@
     },
     {
       "name": "inputs/upload-server-error",
-      "summary": "A server fault on the upload names the file and the status, and no run starts.",
+      "summary": "A server fault on the upload grant names the file and the status, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1314,11 +1325,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 500,
@@ -1348,7 +1360,7 @@
     },
     {
       "name": "inputs/upload-unreachable",
-      "summary": "An upload that gets no answer names the file without a status, and no run starts.",
+      "summary": "An upload grant request that gets no answer names the file without a status, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1375,11 +1387,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "unreachable": "refused"

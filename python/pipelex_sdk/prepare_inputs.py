@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from mthds.method_tree.file_entry import FileEntry
 
     from pipelex_sdk.crate_models import PipeIOResponse
-    from pipelex_sdk.product_models import UploadedFile, UploadInput
+    from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 
 PIPELEX_STORAGE_SCHEME = "pipelex-storage://"
 _HTTP_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
@@ -91,7 +91,7 @@ class PreparedInputs(BaseModel):
 
 
 class _PrepareClient(Protocol):
-    """The client surface `prepare_inputs` needs: raw `upload` plus `pipe_io` as the
+    """The client surface `prepare_inputs` needs: the upload grant request plus `pipe_io` as the
     signature source, and the API key the client sends, which `upload_file` reads for the problem
     of a refused credential. Typed as `PipelexAPIClient`'s own signatures so the client satisfies it
     structurally.
@@ -100,7 +100,7 @@ class _PrepareClient(Protocol):
     @property
     def api_key(self) -> str: ...
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile: ...
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant: ...
 
     async def pipe_io(self, request: PipeIORequest) -> PipeIOResponse: ...
 

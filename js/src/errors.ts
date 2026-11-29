@@ -974,6 +974,8 @@ export function methodFileTransferProblem(
 export class ApiUnreachableError extends PipelexRequestError {
   public readonly apiUrl: string;
   public readonly networkCode: string | undefined;
+  /** The request's time limit, when the client gave it, which the problem of a timeout names. */
+  public readonly timeoutMs: number | undefined;
 
   constructor(
     message: string,
@@ -985,6 +987,7 @@ export class ApiUnreachableError extends PipelexRequestError {
     this.name = "ApiUnreachableError";
     this.apiUrl = apiUrl;
     this.networkCode = networkCode;
+    this.timeoutMs = options?.timeoutMs;
   }
 }
 
