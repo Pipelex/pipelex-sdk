@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from pipelex_sdk.errors import ApiResponseError, RequestArgumentError
+from pipelex_sdk.method_fixed_input_models import FixedInputValue
 from pipelex_sdk.method_layout_models import MethodLayoutInput
 from pipelex_sdk.product_models import (
     BrandingKitCreate,
@@ -55,6 +56,7 @@ _A_METHOD_ID = "a method id"
 _AN_EXAMPLE_ID = "an example id"
 _A_RUN_ID = "a run id"
 _A_SHOWCASE_ID = "a showcase id"
+_AN_INPUT_NAME = "an input name"
 _SHOWCASE_ID = MethodShowcaseBodies.SHOWCASE_ID
 
 #: Each route that puts an id in its path: what the id is, the route's name as a refusal names it, the call given
@@ -103,6 +105,36 @@ _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
         "set_method_layouts_off",
         lambda client, id_: client.set_method_layouts_off(id_, []),
         lambda seg: f"{_METHODS_URL}/{seg}/layouts-off",
+    ),
+    (
+        _A_METHOD_ID,
+        "get_method_fixed_inputs",
+        lambda client, id_: client.get_method_fixed_inputs(id_),
+        lambda seg: f"{_METHODS_URL}/{seg}/fixed-inputs",
+    ),
+    (
+        _A_METHOD_ID,
+        "fix_method_input",
+        lambda client, id_: client.fix_method_input(id_, "language", FixedInputValue(concept="Text", content="fr")),
+        lambda seg: f"{_METHODS_URL}/{seg}/fixed-inputs/language",
+    ),
+    (
+        _A_METHOD_ID,
+        "unfix_method_input",
+        lambda client, id_: client.unfix_method_input(id_, "language"),
+        lambda seg: f"{_METHODS_URL}/{seg}/fixed-inputs/language",
+    ),
+    (
+        _AN_INPUT_NAME,
+        "fix_method_input",
+        lambda client, id_: client.fix_method_input(_METHOD_ID, id_, FixedInputValue(concept="Text", content="fr")),
+        lambda seg: f"{_METHODS_URL}/{_METHOD_ID}/fixed-inputs/{seg}",
+    ),
+    (
+        _AN_INPUT_NAME,
+        "unfix_method_input",
+        lambda client, id_: client.unfix_method_input(_METHOD_ID, id_),
+        lambda seg: f"{_METHODS_URL}/{_METHOD_ID}/fixed-inputs/{seg}",
     ),
     (
         _A_METHOD_ID,

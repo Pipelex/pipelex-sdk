@@ -1472,3 +1472,39 @@ class DocumentTemplateBodies:
     LIST: ClassVar[dict[str, Any]] = {"org_id": ORG_ID, "kit_id": DEFAULT_KIT_ID, "templates": [LETTERHEAD, REPORT]}
 
     DELETION: ClassVar[dict[str, Any]] = {"org_id": ORG_ID, "kit_id": DEFAULT_KIT_ID, "deleted_template_id": REPORT_ID}
+
+
+class MethodFixedInputBodies:
+    """An app's fixed inputs, as the platform serializes them (`MethodFixedInputs`, every fixed-inputs route's answer).
+
+    `@pipelex/sdk`'s `tests/method-fixed-inputs.test.ts` answers its client with the same documents.
+    """
+
+    METHOD_ID: ClassVar[str] = "mt_contracts01"
+
+    #: A stored file fixed as a reference input.
+    PLAYBOOK: ClassVar[dict[str, Any]] = {
+        "value": {
+            "concept": "legal.NegotiationPlaybook",
+            "content": {"url": "pipelex-storage://org_1/assets/3f9a.pdf", "filename": "Acme playbook.pdf"},
+        },
+        "fixed_by_user_id": "user_1",
+        "fixed_at": "2026-11-29T10:00:00.000000Z",
+    }
+
+    #: A text fixed as a setting input.
+    LANGUAGE: ClassVar[dict[str, Any]] = {
+        "value": {"concept": "Text", "content": "fr"},
+        "fixed_by_user_id": "user_1",
+        "fixed_at": "2026-11-29T10:02:11.000000Z",
+    }
+
+    #: The map with both inputs fixed.
+    MAP: ClassVar[dict[str, Any]] = {
+        "method_id": METHOD_ID,
+        "fixed": {"playbook": PLAYBOOK, "language": LANGUAGE},
+        "updated_at": "2026-11-29T10:02:11.000000Z",
+    }
+
+    #: The map of a method nobody ever fixed anything on.
+    EMPTY_MAP: ClassVar[dict[str, Any]] = {"method_id": METHOD_ID, "fixed": {}, "updated_at": None}
