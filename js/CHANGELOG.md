@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.76.2] - 2026-11-29
+
+### Added
+
+- **An app's fixed inputs: `getMethodFixedInputs`, `fixMethodInput` and `unfixMethodInput`**: a builder fixes the value of an input once on a method's app, so the host shows its runners only the other inputs and merges the fixed values into every run under the person's own. `GET /v1/methods/{id}/fixed-inputs` reads the map, every member included, and `PUT` and `DELETE /v1/methods/{id}/fixed-inputs/{input_name}` fix and unfix one input, each answering the whole `MethodFixedInputs`, keyed by input name, of `MethodFixedInput` entries whose `value` is a `FixedInputValue` in the run wire's `{ concept, content }` shape. The map is read exactly, an entry it cannot read left out, the fix sends the closed `{ concept, content }` alone, a content holding a number that is not finite is refused before sending, and both writes take an `idempotencyKey` (`MethodFixedInputWriteOptions`); the read takes a `signal` (`MethodFixedInputsReadOptions`) (`docs/method-fixed-inputs.md`).
+
 ## [v0.76.0] - 2026-11-29
 
 ### Added

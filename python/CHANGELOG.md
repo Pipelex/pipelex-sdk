@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.76.2] - 2026-11-29
+
+### Added
+
+- **An app's fixed inputs: `get_method_fixed_inputs`, `fix_method_input` and `unfix_method_input`**: a builder fixes the value of an input once on a method's app, so the host shows its runners only the other inputs and merges the fixed values into every run under the person's own. `GET /v1/methods/{id}/fixed-inputs` reads the map, every member included, and `PUT` and `DELETE /v1/methods/{id}/fixed-inputs/{input_name}` fix and unfix one input, each answering the whole `MethodFixedInputs`, keyed by input name, of `MethodFixedInput` entries whose `value` is a `FixedInputValue` in the run wire's `{concept, content}` shape, in the new `pipelex_sdk/method_fixed_input_models.py`. The map is read entry by entry, one it cannot read left out, the fix sends the closed `{concept, content}` alone, a content holding a number that is not finite is refused before sending, and both writes take an `idempotency_key` (`docs/method-fixed-inputs.md`).
+
 ## [v0.76.0] - 2026-11-29
 
 ### Added

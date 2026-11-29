@@ -112,6 +112,8 @@ What the hosted API answers a start sent under a key:
 
 **And a document template's addition and deletion.** `add_branding_template` and `delete_branding_template` send an `idempotency_key` the same way, held to the same rule. An addition sent again without one is refused as a role the kit already holds, and a deletion sent again without one as a template the organization does not have, so a write whose answer was lost reads as a failure; under the first key, the retry gets the first write's answer: [organization-branding.md](./organization-branding.md#a-kits-document-templates) gives both.
 
+**And an input's fix and unfix.** `fix_method_input` and `unfix_method_input` send an `idempotency_key` the same way, held to the same rule. Either sent again without one is safe in itself but lands over any write made in between, so a fix whose answer was lost, retried after another builder fixed the same input, would put the older value back; under the first key, the retry gets the first write's answer: [method-fixed-inputs.md](./method-fixed-inputs.md#the-routes) gives the rule.
+
 ## Each class's problem
 
 The classes remain, so an `except` can still tell an argument refusal from a refused request or a failed run, but every one carries its failure as its problem, and the code is what a program branches on.

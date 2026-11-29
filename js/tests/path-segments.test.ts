@@ -100,6 +100,21 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/branding/kit`,
   ],
   [
+    "getMethodFixedInputs",
+    (client, id) => client.getMethodFixedInputs(id),
+    (segment) => `${METHOD_URL(segment)}/fixed-inputs`,
+  ],
+  [
+    "fixMethodInput",
+    (client, id) => client.fixMethodInput(id, "language", { concept: "Text", content: "fr" }),
+    (segment) => `${METHOD_URL(segment)}/fixed-inputs/language`,
+  ],
+  [
+    "unfixMethodInput",
+    (client, id) => client.unfixMethodInput(id, "language"),
+    (segment) => `${METHOD_URL(segment)}/fixed-inputs/language`,
+  ],
+  [
     "listMethodDraftLayouts",
     (client, id) => client.listMethodDraftLayouts(id),
     (segment) => `${METHOD_URL(segment)}/draft/layouts`,
@@ -176,6 +191,18 @@ const EXAMPLE_ID_ROUTES: IdRoute[] = [
 
 /** The routes taking a run, an organization or an API key id. */
 const OTHER_ID_ROUTES: [what: string, ...route: IdRoute][] = [
+  [
+    "an input name",
+    "fixMethodInput",
+    (client, id) => client.fixMethodInput(METHOD_ID, id, { concept: "Text", content: "fr" }),
+    (segment) => `${METHOD_URL(METHOD_ID)}/fixed-inputs/${segment}`,
+  ],
+  [
+    "an input name",
+    "unfixMethodInput",
+    (client, id) => client.unfixMethodInput(METHOD_ID, id),
+    (segment) => `${METHOD_URL(METHOD_ID)}/fixed-inputs/${segment}`,
+  ],
   [
     "a showcase id",
     "getMethodShowcase",

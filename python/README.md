@@ -214,6 +214,18 @@ async with PipelexAPIClient() as client:
     print([showcase.name for showcase in showcases.items])
 ```
 
+### Fix an app's inputs
+
+A builder fixes the value of an input once, on the method's app, and the host shows the app's runners only the other inputs, merging the fixed values into every run it starts under the person's own; every route answers the whole map ([`docs/method-fixed-inputs.md`](docs/method-fixed-inputs.md)):
+
+```python
+from pipelex_sdk.method_fixed_input_models import FixedInputValue
+
+fixed_map = await client.fix_method_input("mt_123", "language", FixedInputValue(concept="Text", content="fr"))
+print(fixed_map.fixed["language"].value.content)
+await client.unfix_method_input("mt_123", "language")
+```
+
 ### Browse the template catalog
 
 The template catalog is the public methods every organization reads, in the order the platform serves, with the categories at least one template shows and each card's thumbnails behind short-lived links; `list_method_categories` reads the catalog's whole list of categories. Each category carries its `labels` by language tag and may lack a language, in which case a client shows its English `label`. Another organization's public method reads in a narrower shape, a `PublicMethodDetail` holding its latest published version and nothing of its draft, which runs and copies like any method; a public method's publish adds refusals of its own, still verdicts ([`docs/public-methods.md`](docs/public-methods.md)):
