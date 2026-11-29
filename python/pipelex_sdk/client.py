@@ -138,6 +138,9 @@ from pipelex_sdk.product_models import (
     BrandingKitList,
     ChangePlanResponse,
     CheckoutResponse,
+    DocumentTemplate,
+    DocumentTemplateDeletion,
+    DocumentTemplateList,
     DraftFileFromFileResult,
     FileArchive,
     FileDetail,
@@ -221,6 +224,8 @@ if TYPE_CHECKING:
     from pipelex_sdk.product_models import (
         BrandingKitCreate,
         BrandingKitUpdate,
+        DocumentTemplateCreate,
+        DocumentTemplateUpdate,
         FileKind,
         MethodCopyResult,
         MethodDraftInput,
@@ -4126,6 +4131,125 @@ class PipelexAPIClient(MthdsAPIClient):
         checked_kit_id = None if kit_id is None else _require_non_empty_id(kit_id, call=call, what=_METHOD_KIT_ID_ARGUMENT)
         return await self._request_product("PUT", endpoint, body={"kit_id": checked_kit_id}, read=MethodBrandingKit.model_validate)
 
+    async def list_branding_templates(self, *, kit_id: str | None = None) -> DocumentTemplateList:
+        """The document templates of one branding kit of the caller's active organization — `GET /v1/branding/templates`.
+
+        The default kit's templates, or those of the kit `kit_id` names, oldest first (`DocumentTemplateList`). Any
+        role reads them, `runner` included, by web session or API key, so a program holding only an API key, such as
+        a method app or an agent, sees the kit's templates. An organization with no kit, a personal workspace among
+        them, answers a `None` `kit_id` and no template. A template's `uri` is a `pipelex-storage://` reference, which
+        `resolve_storage_url` turns into a short-lived link to its bytes.
+
+        Args:
+            kit_id: The kit whose templates to list, sent as the `kit_id` query parameter; the default kit when `None`.
+
+        Raises:
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit the organization does
+                not have, another organization's included; `403` `pipelex.org.required` when the caller has no active
+                organization; `404` `pipelex.org.not_found` when its row is missing; and an answer that is not the
+                template list.
+        """
+        endpoint = f"branding/templates{_product_query({'kit_id': kit_id})}"
+        return await self._request_product("GET", endpoint, read=DocumentTemplateList.model_validate)
+
+    async def add_branding_template(self, org_id: str, create: DocumentTemplateCreate, *, idempotency_key: str | None = None) -> DocumentTemplate:
+        """Add a document template to a branding kit — `POST /v1/organizations/{org_id}/branding/templates`, answered `201`.
+
+        A write to the active organization by the `admin` or the `member` role, never a `runner`, by web session. The
+        body (`DocumentTemplateCreate`) names the file by its `pipelex-storage://` URI, its role, and optionally its
+        `filename` and the `kit_id` it goes on, the default kit when unset; an organization with no kit gets its first,
+        the default, as `update_organization_branding` gives it. A template of another kit is copied into this one by
+        sending its URI.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            create: The file, its role, and optionally its name and kit.
+            idempotency_key: The addition's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. An addition sent again without a key is refused `409` `pipelex.org.not_manageable`
+                (`branding_template_role_taken`) when the first landed, so one whose answer was lost, as on a client
+                timeout, reads as a failure: under the same key the hosted API answers the retry with the first
+                addition's stored answer and runs nothing. A key is 1 to 255 visible ASCII characters, kept with the
+                arguments unchanged across that addition's retries, anything else refused before any request.
+
+        Returns:
+            The template as added.
+
+        Raises:
+            RequestArgumentError: `org_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`, or
+                `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: the guards of `update_organization_branding`, in its order (`403` `pipelex.org.mismatch`,
+                `403` `auth.forbidden` for a runner, `404` `pipelex.org.not_found`, and `409` `pipelex.org.not_manageable`
+                with the reason `personal_organization` for a personal workspace); the file's refusals, `422`
+                `pipelex.storage.uri_invalid` for a URI that is not a storage URI and `403` `pipelex.org.mismatch` for
+                another organization's file, both naming `file` in `location.field`, and `422` `request.unsupported`
+                with `params.field` `file` and a `params.reason` (`DocumentTemplateRefusalCode`) for a file the platform
+                read and refused; `409` `pipelex.org.not_manageable` with the reason (`DocumentTemplateRefusalReason`)
+                `branding_template_role_taken` for a role the kit already holds in the file's format or
+                `branding_template_limit` past the most templates a kit holds; `422` `request.invalid` naming `role`,
+                `filename` or `kit_id` for a value the platform does not accept, a kit deleted while the write ran
+                included; and `503` `runtime.unavailable`, a failure of the platform's storage or its database.
+        """
+        endpoint = _branding_templates_path(org_id, call="add_branding_template")
+        body = create.model_dump(mode="json", exclude_none=True)
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="add the template")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("POST", endpoint, body=body, read=DocumentTemplate.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def update_branding_template(self, org_id: str, template_id: str, update: DocumentTemplateUpdate) -> DocumentTemplate:
+        """Replace a document template's file, or change its role or its name — `PATCH /v1/organizations/{org_id}/branding/templates/{template_id}`.
+
+        Only the fields `update` sets to a value are sent, and every other keeps its value (`DocumentTemplateUpdate`),
+        so an empty update writes nothing and answers the template as it stands. A new file of another format, sent
+        without a `filename`, keeps the name it had under the new format's extension, and the previous file is erased
+        once the template names the new one. Who may call it is `add_branding_template`'s, and sending the same update
+        again is safe.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            template_id: The template's `template_id`.
+            update: The new file, role or name.
+
+        Returns:
+            The template as the write left it.
+
+        Raises:
+            RequestArgumentError: `org_id` or `template_id` is empty, `.` or `..`, holds a lone surrogate, or is not a
+                `str`; nothing is sent.
+            ApiResponseError: `add_branding_template`'s refusals, a role already taken counting the template's new
+                format, and `422` `request.invalid` naming `template_id` for a template the organization does not have,
+                one deleted while the write ran included.
+        """
+        call = "update_branding_template"
+        endpoint = f"{_branding_templates_path(org_id, call=call)}/{_id_path_segment(template_id, call=call, what=_TEMPLATE_ID_ARGUMENT)}"
+        body = update.model_dump(mode="json", exclude_none=True)
+        return await self._request_product("PATCH", endpoint, body=body, read=DocumentTemplate.model_validate)
+
+    async def delete_branding_template(self, org_id: str, template_id: str) -> DocumentTemplateDeletion:
+        """Delete a document template, then its file — `DELETE /v1/organizations/{org_id}/branding/templates/{template_id}`.
+
+        A template that went between the platform's read and its delete, by another delete or by this one's own retry,
+        answers the same, so sending it again is safe. Who may call it is `add_branding_template`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            template_id: The template's `template_id`.
+
+        Returns:
+            The organization, the kit and the template deleted.
+
+        Raises:
+            RequestArgumentError: `org_id` or `template_id` is empty, `.` or `..`, holds a lone surrogate, or is not a
+                `str`; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `template_id` for a template the organization does not have,
+                the guards' refusals `add_branding_template` names, and an answer that is not a template deletion.
+        """
+        call = "delete_branding_template"
+        endpoint = f"{_branding_templates_path(org_id, call=call)}/{_id_path_segment(template_id, call=call, what=_TEMPLATE_ID_ARGUMENT)}"
+        return await self._request_product("DELETE", endpoint, read=DocumentTemplateDeletion.model_validate)
+
     async def get_webhook_secret(self, org_id: str) -> WebhookSecret:
         """The organization's webhook signing secret — `GET /v1/organizations/{org_id}/webhook-secret`.
 
@@ -5473,13 +5597,13 @@ def _json_body(body: object) -> bytes:
 
 def _idempotency_key_of(value: object, *, request: str = "start the run") -> str | None:
     """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation, a delivery
-    replay, a kit's creation or a kit's deletion sends, or `None` when the caller gave none.
+    replay, a kit's creation, a kit's deletion or a template's addition sends, or `None` when the caller gave none.
 
     A key that is not a string of 1 to 255 visible ASCII characters is refused rather than dropped, an empty
     one included, since a request sent without the key its caller gave would lose the protection the caller
     asked for without a word. `request` says what the request does, as the refusal's last sentence names it
     ("start the run", "copy the method", "store the layout", "set the layouts off", "freeze the showcase", "withdraw the
-    showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit"). Typed `object`, as
+    showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit", "add the template"). Typed `object`, as
     `_normalized_selector` is, because this is the runtime boundary an untyped caller reaches. The characters are
     checked before the length, which then counts ASCII characters alone, so this message and `@pipelex/sdk`'s, which
     counts a character outside ASCII differently, read alike for every key; neither quotes the key, which a caller may
@@ -5814,6 +5938,7 @@ _ARCHIVE_ID_ARGUMENT = _Argument(name="archive_id", what="an archive id, the arc
 #: What a caller-webhook delivery's id is, as a refusal of it names it.
 _DELIVERY_ID_ARGUMENT = _Argument(name="delivery_id", what="a delivery id, the delivery's non-empty `delivery_id`")
 _KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`")
+_TEMPLATE_ID_ARGUMENT = _Argument(name="template_id", what="a document template id, the template's non-empty `template_id`")
 #: What the kit a method's app wears is, as `set_method_branding_kit` refuses one.
 _METHOD_KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`, or None for the organization's default")
 _STORAGE_URI_ARGUMENT = _Argument(name="uri", what="a `pipelex-storage://` address, a non-empty string")
@@ -6167,6 +6292,14 @@ async def _run_to_end_in_thread(func: Callable[..., None], /, *args: object) -> 
         # The thread's own failure no longer matters once the caller is cancelled; its end does.
         await asyncio.wait({running})
         raise
+
+
+def _branding_templates_path(org_id: str, *, call: str) -> str:
+    """The path of an organization's document templates, `organizations/{org_id}/branding/templates`.
+
+    Its id is refused as `_id_path_segment` refuses one.
+    """
+    return f"organizations/{_id_path_segment(org_id, call=call, what=_ORG_ID_ARGUMENT)}/branding/templates"
 
 
 def _branding_kits_path(org_id: str, *, call: str) -> str:

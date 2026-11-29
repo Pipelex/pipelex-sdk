@@ -1431,6 +1431,155 @@ class BrandingKitUpdate(OrganizationBrandingUpdate):
         return value
 
 
+# ── A kit's document templates (`/v1/branding/templates`, `/v1/organizations/{id}/branding/templates`) ──
+#
+# A kit holds the team's document templates beside its logos: Word documents, Excel workbooks, PowerPoint
+# presentations and HTML templates, the formats a `PipeDocGen` step takes a template in, each under a role. Every
+# member and every API key lists a kit's templates with `list_branding_templates`; the `admin` or the `member`
+# role, never a `runner`, adds, replaces and deletes them with `add_branding_template`, `update_branding_template`
+# and `delete_branding_template`. See `docs/organization-branding.md`, "A kit's document templates".
+
+
+class DocumentTemplateFormat(StrEnum):
+    """A document template's format, which the platform reads from the file's bytes — `DocumentTemplate.format`.
+
+    Read open, as `DocumentTemplate.format` types it: a format a later platform adds arrives as its raw string, so
+    a `match` over a template's format needs a branch for a string this enum does not name.
+    """
+
+    DOCX = "docx"
+    XLSX = "xlsx"
+    PPTX = "pptx"
+    HTML = "html"
+
+
+class DocumentTemplateRole(StrEnum):
+    """The roles the platform knows by name, which it stores in lower case whatever case they were typed in.
+
+    Any other role of one to 40 characters once trimmed, with no control or invisible formatting character, is
+    stored as the team wrote it, so `DocumentTemplate.role` is read open.
+    """
+
+    LETTERHEAD = "letterhead"
+    REPORT = "report"
+    INVOICE = "invoice"
+
+
+class DocumentTemplate(BaseModel):
+    """One document template of a kit.
+
+    What `add_branding_template` and `update_branding_template` answer, and each entry of a `DocumentTemplateList`.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    template_id: str
+    """The template's id, `doctpl_<uuid4>`."""
+
+    kit_id: str
+    """The kit it belongs to."""
+
+    role: Annotated[DocumentTemplateRole | str, Field(union_mode="left_to_right")]
+    """Its role: the `DocumentTemplateRole` member when this SDK knows it, the name the team gave otherwise. A role
+    is unique within its kit for each format, compared without case or width."""
+
+    format: Annotated[DocumentTemplateFormat | str, Field(union_mode="left_to_right")]
+    """Its format, read from its bytes: the `DocumentTemplateFormat` member when this SDK knows it, its raw string
+    otherwise."""
+
+    filename: str
+    """The name shown for it, `<role>.<format>` when none was given."""
+
+    uri: str
+    """The `pipelex-storage://` URI of its file, an object the branding owns, which `resolve_storage_url` turns into
+    a short-lived link to its bytes."""
+
+    sha256: str
+    """Its file's SHA-256, in hex."""
+
+    content_type: str
+    """The media type its file is stored under."""
+
+    size: int
+    """Its file's size in bytes."""
+
+    created_at: str
+    """When it was added, ISO 8601 UTC."""
+
+    updated_at: str
+    """When it was last written, ISO 8601 UTC."""
+
+
+class DocumentTemplateList(BaseModel):
+    """The templates of one kit — what `list_branding_templates` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the kit belongs to."""
+
+    kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit listed, or `None` when the organization has no kit, and so no template."""
+
+    templates: list[DocumentTemplate]
+    """Its templates, oldest first."""
+
+
+class DocumentTemplateDeletion(BaseModel):
+    """What `delete_branding_template` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the template belonged to."""
+
+    kit_id: str
+    """The kit it belonged to."""
+
+    deleted_template_id: str
+    """The id of the template deleted."""
+
+
+class DocumentTemplateCreate(BaseModel):
+    """The write of `add_branding_template` — `POST /v1/organizations/{org_id}/branding/templates`.
+
+    `file` is the `pipelex-storage://` URI of an upload of the organization, or of a template of one of its kits,
+    which copies that template into another kit. The platform reads its bytes: a Word document, an Excel workbook,
+    a PowerPoint presentation or an HTML template, at most 10 MiB (an HTML template at most 2 MiB), with no
+    macros. It copies an accepted file into an object the branding owns, which the answer's `uri` names, and
+    leaves the upload as it is.
+
+    `role` is a `DocumentTemplateRole` or a name of one to 40 characters once trimmed. `filename` is the name shown
+    for it, display only: its directories are dropped, it is held to 120 characters, and one made of dots alone is
+    refused; `<role>.<format>` when left unset. `kit_id` names the kit it goes on, the organization's default kit
+    when left unset. A field left unset, or set to `None`, is not sent.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str
+    role: str
+    filename: str | None = None
+    kit_id: str | None = None
+
+
+class DocumentTemplateUpdate(BaseModel):
+    """The write of `update_branding_template` — `PATCH /v1/organizations/{org_id}/branding/templates/{template_id}`.
+
+    A new file, role or name, each held to `DocumentTemplateCreate`'s rules. A field left unset, or set to `None`,
+    is not sent and keeps its value, since a template always has a file, a role and a name, so
+    `DocumentTemplateUpdate()` writes nothing and answers the template as it stands. A new file of another format,
+    sent without a `filename`, keeps the name it had under the new format's extension, and the previous file is
+    erased once the template names the new one.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str | None = None
+    role: str | None = None
+    filename: str | None = None
+
+
 # ── Billing (`/v1/billing/*`) ────────────────────────────────────────────
 
 

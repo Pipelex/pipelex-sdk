@@ -18,7 +18,15 @@ import pytest
 
 from pipelex_sdk.errors import ApiResponseError, RequestArgumentError
 from pipelex_sdk.method_layout_models import MethodLayoutInput
-from pipelex_sdk.product_models import BrandingKitCreate, BrandingKitUpdate, MethodDraftInput, OrganizationBrandingUpdate, UpdateRunInput
+from pipelex_sdk.product_models import (
+    BrandingKitCreate,
+    BrandingKitUpdate,
+    DocumentTemplateCreate,
+    DocumentTemplateUpdate,
+    MethodDraftInput,
+    OrganizationBrandingUpdate,
+    UpdateRunInput,
+)
 from tests.unit.conftest import BASE_URL
 from tests.unit.test_data import MethodExampleBodies, MethodLayoutBodies, MethodShowcaseBodies
 
@@ -263,6 +271,36 @@ _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
         "delete_branding_kit",
         lambda client, id_: client.delete_branding_kit("org-1", id_),
         lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/kits/{seg}",
+    ),
+    (
+        "an organization id",
+        "add_branding_template",
+        lambda client, id_: client.add_branding_template(id_, DocumentTemplateCreate(file="pipelex-storage://o/u.docx", role="r")),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/templates",
+    ),
+    (
+        "an organization id",
+        "update_branding_template",
+        lambda client, id_: client.update_branding_template(id_, "doctpl_1", DocumentTemplateUpdate()),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/templates/doctpl_1",
+    ),
+    (
+        "a document template id",
+        "update_branding_template",
+        lambda client, id_: client.update_branding_template("org-1", id_, DocumentTemplateUpdate()),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/templates/{seg}",
+    ),
+    (
+        "an organization id",
+        "delete_branding_template",
+        lambda client, id_: client.delete_branding_template(id_, "doctpl_1"),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/templates/doctpl_1",
+    ),
+    (
+        "a document template id",
+        "delete_branding_template",
+        lambda client, id_: client.delete_branding_template("org-1", id_),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/templates/{seg}",
     ),
     (
         "a branding kit id",

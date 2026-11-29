@@ -113,6 +113,11 @@ import type {
   BrandingKitList,
   BrandingKitSummary,
   BrandingKitUpdate,
+  DocumentTemplate,
+  DocumentTemplateCreate,
+  DocumentTemplateDeletion,
+  DocumentTemplateList,
+  DocumentTemplateUpdate,
   MethodBrandingKit,
   ListFilesQuery,
   ListMethodExamplesQuery,
@@ -568,6 +573,31 @@ export interface BrandingKitWriteOptions {
   idempotencyKey?: string | null;
 }
 
+/** Options for `listBrandingTemplates`. */
+export interface ListBrandingTemplatesOptions {
+  /**
+   * The kit whose templates to list, sent as the `kit_id` query parameter; the organization's
+   * default kit when left out.
+   */
+  kitId?: string;
+}
+
+/** Options for `addBrandingTemplate`. */
+export interface DocumentTemplateWriteOptions {
+  /**
+   * The write's idempotency key, sent as the `Idempotency-Key` header, and not sent at all when
+   * absent or `null`. Generate one per write the caller means to make (a `crypto.randomUUID()` is a
+   * good key), and keep it, with the arguments unchanged, across that write's retries.
+   *
+   * An addition sent again without a key is refused `409` `pipelex.org.not_manageable`
+   * (`branding_template_role_taken`) when the first landed, so one whose answer was lost, as on a
+   * client timeout, reads as a failure: under the same key the hosted API answers the retry with
+   * the first write's stored answer and runs nothing. The rest of the rule, a key's form and its
+   * `409`s included, is `MethodLayoutWriteOptions.idempotencyKey`'s.
+   */
+  idempotencyKey?: string | null;
+}
+
 /** Options for `setMethodLayoutsOff`. */
 export interface MethodLayoutsOffOptions {
   /**
@@ -921,6 +951,10 @@ const DELIVERY_ID_ARGUMENT: CallArgument = {
 const KIT_ID_ARGUMENT: CallArgument = {
   name: "kit_id",
   what: "a branding kit id, the kit's non-empty `kit_id`",
+};
+const TEMPLATE_ID_ARGUMENT: CallArgument = {
+  name: "template_id",
+  what: "a document template id, the template's non-empty `template_id`",
 };
 /** What the kit a method's app wears is, as `setMethodBrandingKit` refuses one. */
 const METHOD_KIT_ID_ARGUMENT: CallArgument = {
@@ -5254,6 +5288,133 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
+   * The document templates of one branding kit of the caller's active organization — `GET
+   * /v1/branding/templates`: the default kit's, or those of the kit `options.kitId` names, oldest
+   * first (`DocumentTemplateList`). Any role reads them, `runner` included, by web session or API
+   * key, so a program holding only an API key, such as a method app or an agent, sees the kit's
+   * templates. An organization with no kit, a personal workspace among them, answers a `null`
+   * `kit_id` and no template. A template's `uri` is a `pipelex-storage://` reference, which
+   * `resolveStorageUrl` turns into a short-lived link to its bytes.
+   *
+   * Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in `location.field` for a
+   * kit the organization does not have, another organization's included; `403`
+   * `pipelex.org.required` when the caller has no active organization; `404`
+   * `pipelex.org.not_found` when its row is missing; and an answer that is not a JSON object or
+   * whose `templates` is not an array of objects.
+   */
+  async listBrandingTemplates(
+    options: ListBrandingTemplatesOptions = {},
+  ): Promise<DocumentTemplateList> {
+    const endpoint = `branding/templates${productQuery({ kit_id: options.kitId })}`;
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
+    const templates: unknown = answer.templates;
+    if (!Array.isArray(templates) || !templates.every(isPlainObject)) {
+      const what = "a template list whose `templates` is not an array of objects";
+      throw this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return {
+      ...answer,
+      kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
+      templates,
+    } as unknown as DocumentTemplateList;
+  }
+
+  /**
+   * Add a document template to a branding kit — `POST
+   * /v1/organizations/{org_id}/branding/templates`, answered `201` with the template. A write to
+   * the active organization by the `admin` or the `member` role, never a `runner`, by web session.
+   * The body (`DocumentTemplateCreate`) names the file by its `pipelex-storage://` URI, its role,
+   * and optionally its `filename` and the `kit_id` it goes on, the default kit when left out; an
+   * organization with no kit gets its first, the default, as `updateOrganizationBranding` gives
+   * it. A template of another kit is copied into this one by sending its URI.
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header
+   * (`DocumentTemplateWriteOptions`).
+   *
+   * Throws `RequestArgumentError` for an organization id that is empty, `.` or `..`, and for a
+   * malformed idempotency key, before any request. Throws `ApiResponseError`:
+   *
+   * - the guards of `updateOrganizationBranding`, in its order: `403` `pipelex.org.mismatch` when
+   *   `orgId` is not the active organization, `403` `auth.forbidden` for a runner or a caller with
+   *   no recognised role, `404` `pipelex.org.not_found` for a missing organization, and `409`
+   *   `pipelex.org.not_manageable` with the reason `personal_organization` for a personal
+   *   workspace;
+   * - the file's refusals: `422` `pipelex.storage.uri_invalid` for a URI that is not a storage URI
+   *   and `403` `pipelex.org.mismatch` for another organization's file, both naming `file` in
+   *   `location.field`, and `422` `request.unsupported` with `params.field` `file` and a
+   *   `params.reason` (`DocumentTemplateRefusalCode`) for a file the platform read and refused;
+   * - `409` `pipelex.org.not_manageable` with the reason (`DocumentTemplateRefusalReason`)
+   *   `branding_template_role_taken` for a role the kit already holds in the file's format, or
+   *   `branding_template_limit` past the most templates a kit holds;
+   * - `422` `request.invalid` naming `role` for a role that is empty once trimmed, too long or
+   *   holds a control character, `filename` for a name made of dots alone or too long, and
+   *   `kit_id` for a kit the organization does not have, one deleted while the write ran included;
+   * - `503` `runtime.unavailable`, a failure of the platform's storage or its database.
+   */
+  async addBrandingTemplate(
+    orgId: string,
+    input: DocumentTemplateCreate,
+    options: DocumentTemplateWriteOptions = {},
+  ): Promise<DocumentTemplate> {
+    const endpoint = brandingTemplatesPath(orgId, "addBrandingTemplate");
+    const idempotencyKey = idempotencyKeyOf(options, "add the template");
+    const res = await this.requestProductAnswer("POST", endpoint, input, { idempotencyKey });
+    return this.readObjectAnswer<DocumentTemplate>("POST", endpoint, res);
+  }
+
+  /**
+   * Replace a document template's file, or change its role or its name — `PATCH
+   * /v1/organizations/{org_id}/branding/templates/{template_id}`. Each key of `input`
+   * (`DocumentTemplateUpdate`) is optional and a key left out is kept, so `{}` writes nothing and
+   * answers the template as it stands. A new file of another format, sent without a `filename`,
+   * keeps the name it had under the new format's extension, and the previous file is erased once
+   * the template names the new one. Answers the template as the write left it. Who may call it is
+   * `addBrandingTemplate`'s, and sending the same input again is safe.
+   *
+   * Throws `RequestArgumentError` for an organization or template id that is empty, `.` or `..`,
+   * before any request. Throws `ApiResponseError` with `addBrandingTemplate`'s refusals, a role
+   * already taken counting the template's new format, and `422` `request.invalid` naming
+   * `template_id` for a template the organization does not have, one deleted while the write ran
+   * included.
+   */
+  async updateBrandingTemplate(
+    orgId: string,
+    templateId: string,
+    input: DocumentTemplateUpdate,
+  ): Promise<DocumentTemplate> {
+    const call = "updateBrandingTemplate";
+    const endpoint = `${brandingTemplatesPath(orgId, call)}/${idPathSegment(templateId, call, TEMPLATE_ID_ARGUMENT)}`;
+    return this.requestProductObject<DocumentTemplate>("PATCH", endpoint, input);
+  }
+
+  /**
+   * Delete a document template, then its file — `DELETE
+   * /v1/organizations/{org_id}/branding/templates/{template_id}`, answering the organization, the
+   * kit and the template deleted (`DocumentTemplateDeletion`). A template that went between the
+   * platform's read and its delete, by another delete or by this one's own retry, answers the same,
+   * so sending it again is safe. Who may call it is `addBrandingTemplate`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or template id that is empty, `.` or `..`,
+   * before any request. Throws `ApiResponseError`: `422` `request.invalid` naming `template_id` for
+   * a template the organization does not have, the guards' refusals `addBrandingTemplate` names,
+   * and an answer that is not a JSON object holding a `kit_id` and a `deleted_template_id`.
+   */
+  async deleteBrandingTemplate(
+    orgId: string,
+    templateId: string,
+  ): Promise<DocumentTemplateDeletion> {
+    const call = "deleteBrandingTemplate";
+    const endpoint = `${brandingTemplatesPath(orgId, call)}/${idPathSegment(templateId, call, TEMPLATE_ID_ARGUMENT)}`;
+    const res = await this.requestProductAnswer("DELETE", endpoint, undefined);
+    const deletion = this.readObjectAnswer<Record<string, unknown>>("DELETE", endpoint, res);
+    if (typeof deletion.kit_id !== "string" || typeof deletion.deleted_template_id !== "string") {
+      const what = "a template deletion without its `kit_id` or `deleted_template_id`";
+      throw this.unreadableAnswer("DELETE", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return deletion as unknown as DocumentTemplateDeletion;
+  }
+
+  /**
    * The organization's webhook signing secret — `GET /v1/organizations/{org_id}/webhook-secret`:
    * the `whsec_` secret every caller webhook of the organization is signed with, which a receiver
    * hands to `verifyWebhook`. The platform generates it on this first read when the organization
@@ -6991,7 +7152,7 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
  * protection the caller asked for without a word. `request` says what the request does, as the
  * refusal's last sentence names it ("start the run", "copy the method", "store the layout",
  * "set the layouts off", "freeze the showcase", "withdraw the showcase", "rotate the secret",
- * "replay the delivery", "create the kit", "delete the kit"). The message never quotes the key, which a caller may derive from
+ * "replay the delivery", "create the kit", "delete the kit", "add the template"). The message never quotes the key, which a caller may derive from
  * something private. The Python SDK holds a key to the same rule, in the same words.
  */
 function idempotencyKeyOf(
@@ -7508,6 +7669,14 @@ function withCheckedSummaryFields(answer: Record<string, unknown>): Record<strin
     shell: typeof answer.shell === "string" ? answer.shell : null,
     typeface: typeof answer.typeface === "string" ? answer.typeface : null,
   };
+}
+
+/**
+ * The path of an organization's document templates, `organizations/{org_id}/branding/templates`,
+ * its id checked.
+ */
+function brandingTemplatesPath(orgId: string, call: string): string {
+  return `organizations/${idPathSegment(orgId, call, ORG_ID_ARGUMENT)}/branding/templates`;
 }
 
 /** The path of an organization's kits, `organizations/{org_id}/branding/kits`, its id checked. */
