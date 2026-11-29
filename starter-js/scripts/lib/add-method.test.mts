@@ -682,22 +682,31 @@ describe("parseArgs", () => {
 function emptiedRegistry(source: string): string {
   const lines = source.split("\n").filter((line) => !/^import\s.*\sfrom\s+"\.\/[A-Z]/.test(line));
   const arrayAt = lines.findIndex((line) => line.startsWith("const TABS"));
-  // Everything between the opening bracket and the anchor's comment block is a
-  // registration, however it was formatted; the block starts at its first comment.
-  const commentAt = lines.findIndex((line, at) => at > arrayAt && line.trim().startsWith("//"));
-  return [...lines.slice(0, arrayAt + 1), ...lines.slice(commentAt)].join("\n");
+  // Everything between the opening bracket and the anchor is a registration,
+  // however it was formatted, the project's own comments included.
+  const anchorAt = lines.findIndex((line, at) => at > arrayAt && line.includes(TABS_ANCHOR));
+  if (arrayAt === -1 || anchorAt === -1)
+    throw new Error("ExampleTabs.tsx has lost TABS or its anchor");
+  return [...lines.slice(0, arrayAt + 1), ...lines.slice(anchorAt)].join("\n");
 }
 
 describe("registerMethod", () => {
   const ENTRY = { id: "demo", label: "Demo", componentName: "DemoForm" };
 
-  /** The real file — this is the test that fails the day a template edit moves an anchor. */
-  async function realRegistry(): Promise<string> {
-    return readFile(path.join(REPO_ROOT, "src", "components", "ExampleTabs.tsx"), "utf-8");
+  /**
+   * The real file emptied of every tab: this is the test that fails the day a
+   * template edit moves an anchor, and it holds whichever tab a project has
+   * scaffolded, `demo` included, the id a method of domain `demo` takes. It is
+   * the only way these tests read the file, since a project's holds its own tabs.
+   */
+  async function shippedRegistry(): Promise<string> {
+    return emptiedRegistry(
+      await readFile(path.join(REPO_ROOT, "src", "components", "ExampleTabs.tsx"), "utf-8"),
+    );
   }
 
-  it("inserts one import and one entry into the real ExampleTabs.tsx", async () => {
-    const source = await realRegistry();
+  it("inserts one import and one entry into ExampleTabs.tsx emptied of its tabs", async () => {
+    const source = await shippedRegistry();
     const updated = registerMethod(source, ENTRY);
 
     expect(updated).toContain('import { DemoForm } from "./DemoForm";');
@@ -715,7 +724,7 @@ describe("registerMethod", () => {
   it.each([IMPORTS_ANCHOR, TABS_ANCHOR])(
     "refuses a source with %s missing, naming it",
     async (anchor) => {
-      const source = (await realRegistry())
+      const source = (await shippedRegistry())
         .split("\n")
         .filter((line) => !line.includes(anchor))
         .join("\n");
@@ -724,7 +733,7 @@ describe("registerMethod", () => {
   );
 
   it("refuses a duplicate id and a duplicate component, pointing at --name", async () => {
-    const source = registerMethod(await realRegistry(), ENTRY);
+    const source = registerMethod(await shippedRegistry(), ENTRY);
     expect(() => registerMethod(source, { ...ENTRY, componentName: "OtherForm" })).toThrow(
       /--name/,
     );
@@ -732,13 +741,43 @@ describe("registerMethod", () => {
   });
 
   it("lands the first entry inside the empty array, above the anchor comment", async () => {
-    // The empty array the template ships is where the first entry goes: the
-    // entry must land inside it, above the anchor comment, and nowhere else.
-    const updated = registerMethod(emptiedRegistry(await realRegistry()), ENTRY);
+    // The empty array is where the first entry goes: the entry must land
+    // inside it, above the anchor comment, and nowhere else.
+    const updated = registerMethod(await shippedRegistry(), ENTRY);
     const body = updated.slice(updated.indexOf("const TABS"));
     expect(body).toMatch(
       /= \[\n\s+\{ id: "demo", label: "Demo", Component: DemoForm \},\n\s+\/\/ add-method:tabs/,
     );
+  });
+
+  it("runs the same in a project that scaffolded the fixture's own id", async () => {
+    // A project that scaffolded a method of domain `demo` has a `demo` tab and
+    // `DemoForm`, the fixture's id and component, beside a hand-registered tab
+    // spread over lines and comments of its own: emptied, its registry is the
+    // template's emptied one again.
+    const shipped = await shippedRegistry();
+    const project = registerMethod(registerMethod(shipped, ENTRY), {
+      id: "receipt-review",
+      label: "Receipt review",
+      componentName: "ReceiptReviewForm",
+    })
+      .replace(
+        '  { id: "receipt-review", label: "Receipt review", Component: ReceiptReviewForm },',
+        '  {\n    id: "receipt-review",\n    label: "Receipt review",\n    Component: ReceiptReviewForm,\n  },',
+      )
+      .replace(/(const TABS[^\n]*= \[\n)/, "$1  // The tabs this project runs.\n")
+      .replace(
+        '  { id: "demo"',
+        '  // The method scaffolded from the plugin\'s example.\n  { id: "demo"',
+      );
+    expect(project).toContain(
+      '  // The method scaffolded from the plugin\'s example.\n  { id: "demo"',
+    );
+    expect(project).toContain('    id: "receipt-review",');
+    expect(project).toMatch(/= \[\n {2}\/\/ The tabs this project runs\.\n/);
+
+    expect(emptiedRegistry(project)).toBe(shipped);
+    expect(() => registerMethod(emptiedRegistry(project), ENTRY)).not.toThrow();
   });
 });
 

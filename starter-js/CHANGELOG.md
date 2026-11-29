@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.76.1] - 2026-11-29
+
+### Fixed
+
+- **A project that scaffolded a method named `demo` passes its own tests**: the add-method registry tests inserted a fixture tab with id `demo` into the project's real `src/components/ExampleTabs.tsx`, so once `npm run add-method` had registered a method with that id, as it does for a method of domain `demo`, two of them failed. They now run on `ExampleTabs.tsx` emptied of its tabs, cut at the tabs anchor rather than at the first comment, so a project's own comments inside `TABS` no longer keep its tabs in either.
+
 ## [v0.74.2] - 2026-11-28
 
 ### Changed
