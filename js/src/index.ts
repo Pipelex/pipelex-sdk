@@ -35,6 +35,8 @@ export type {
   MethodLayoutWriteOptions,
   MethodShowcaseReadOptions,
   MethodShowcaseWriteOptions,
+  MethodFixedInputsReadOptions,
+  MethodFixedInputWriteOptions,
   BrandingKitWriteOptions,
   DocumentTemplateWriteOptions,
   ListBrandingTemplatesOptions,
@@ -234,6 +236,15 @@ export type {
   MethodShowcaseSummary,
   MethodShowcaseUnchanged,
 } from "./method-showcases.js";
+
+// ── An app's fixed inputs (`getMethodFixedInputs`, `fixMethodInput`, `unfixMethodInput`) ──
+// The input values a builder fixed once on a method's app, in the run wire's `{concept, content}`
+// shape, which a host merges into every run it starts under the person's own inputs.
+export type {
+  FixedInputValue,
+  MethodFixedInput,
+  MethodFixedInputs,
+} from "./method-fixed-inputs.js";
 
 // ── Offline codegen drift check (pure — no filesystem, no network, no key) ──
 // The CI half of the codegen trust chain: hand it a committed tree plus its

@@ -58,6 +58,8 @@ import type {
   MethodShowcaseInput,
   MethodShowcaseList,
 } from "./method-showcases.js";
+import { methodFixedInputsFault, readMethodFixedInputs } from "./method-fixed-inputs.js";
+import type { FixedInputValue, MethodFixedInputs } from "./method-fixed-inputs.js";
 import {
   assertArtifactSelection,
   assertWaitOptions,
@@ -599,6 +601,34 @@ export interface DocumentTemplateWriteOptions {
   idempotencyKey?: string | null;
 }
 
+/** Options for `getMethodFixedInputs`. */
+export interface MethodFixedInputsReadOptions {
+  /**
+   * Caller-driven cancellation, such as an `AbortSignal.timeout(…)` for a page that would rather
+   * show every input than wait; the abort reason propagates untouched.
+   */
+  signal?: AbortSignal;
+}
+
+/** Options for `fixMethodInput` and `unfixMethodInput`. */
+export interface MethodFixedInputWriteOptions {
+  /**
+   * The write's idempotency key, sent as the `Idempotency-Key` header of
+   * `PUT` or `DELETE /v1/methods/{id}/fixed-inputs/{input_name}`, and not sent at all when absent or
+   * `null`. Generate one per write the caller means to make (a `crypto.randomUUID()` is a good key),
+   * and keep it, with the arguments unchanged, across that write's retries.
+   *
+   * Either write sent again without a key is safe in itself: a fix writes the same value again,
+   * stamping it with a new `fixed_at`, and an unfix of an input no longer fixed answers the map
+   * unchanged. But a write sent again without one lands over any write made in between, so a fix
+   * whose answer was lost, retried after another builder fixed the same input, puts the older value
+   * back. Under the same key the hosted API answers the retry with the first write's stored answer
+   * and runs nothing. The rest of the rule, a key's form and its `409`s included, is
+   * `MethodLayoutWriteOptions.idempotencyKey`'s.
+   */
+  idempotencyKey?: string | null;
+}
+
 /** Options for `setMethodLayoutsOff`. */
 export interface MethodLayoutsOffOptions {
   /**
@@ -1096,6 +1126,20 @@ const LAYOUT_PROVENANCE_ARGUMENT: CallArgument = {
   what: "the layout's provenance as an object naming at least its producer and its model",
 };
 
+/** What each argument of a fixed-input call is, as a refusal of it names it. */
+const INPUT_NAME_ARGUMENT: CallArgument = {
+  name: "input_name",
+  what: "an input name, the snake_case name the method declares the input under",
+};
+const FIXED_VALUE_ARGUMENT: CallArgument = {
+  name: "value",
+  what: "the value to fix as an object, a FixedInputValue `{ concept, content }`",
+};
+const FIXED_CONCEPT_ARGUMENT: CallArgument = {
+  name: "concept",
+  what: "a value whose `concept` is a non-empty string, the concept the value is an instance of",
+};
+
 /**
  * The refusal of an argument a call cannot take, worded as every such refusal is:
  * `<call>() takes <what>; got <got>.`, with what made it unusable as `cause` when there is one.
@@ -1219,6 +1263,44 @@ function methodPath(methodId: string, call: string): string {
 function methodExamplePath(methodId: string, exampleId: string, call: string): string {
   const path = methodPath(methodId, call);
   return `${path}/examples/${idPathSegment(exampleId, call, EXAMPLE_ID_ARGUMENT)}`;
+}
+
+/**
+ * The path of one fixed input of a method's app, `methods/{id}/fixed-inputs/{input_name}`, for a
+ * bare catalog id and an input name, each refused as `methodPath` and `idPathSegment` refuse one:
+ * an empty name would address the map rather than an input, and `..` the method itself. The
+ * platform judges the rest of the name, a snake_case identifier of at most 64 characters.
+ */
+function methodFixedInputPath(methodId: string, inputName: string, call: string): string {
+  const path = methodPath(methodId, call);
+  return `${path}/fixed-inputs/${idPathSegment(inputName, call, INPUT_NAME_ARGUMENT)}`;
+}
+
+/**
+ * The closed body of a fix, `{ concept, content }` and nothing else, so a value read back from the
+ * map can be passed as it is. A `value` that is not an object, whose `concept` is not a non-empty
+ * string or that has no `content` is refused with `RequestArgumentError` before anything is sent:
+ * left out, `content` would vanish from the JSON and the write would be refused for want of it.
+ * A `content` of `null` is a value and is sent.
+ */
+function fixedInputBody(value: unknown, call: string): { concept: string; content: unknown } {
+  if (!isPlainObject(value)) {
+    throw argumentRefusal(
+      call,
+      FIXED_VALUE_ARGUMENT,
+      describeNumberArgument(value),
+      "not_an_object",
+    );
+  }
+  const concept = requireNonEmptyId(value.concept, call, FIXED_CONCEPT_ARGUMENT);
+  if (value.content === undefined) {
+    throw new RequestArgumentError(
+      `${call}() needs a value with its \`content\`, the value every run sends for the input; ` +
+        "got none. Send null for a content that is null.",
+      { problem: argumentInvalidProblem("content", "missing") },
+    );
+  }
+  return { concept, content: value.content };
 }
 
 /**
@@ -1438,8 +1520,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `idempotencyKey`, already checked by `idempotencyKeyOf`, is sent as the
    * `Idempotency-Key` header; only `start`, `copyMethod`, `storeMethodLayout`,
    * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`,
-   * `replayRunWebhookDelivery`, `createBrandingKit`, `deleteBrandingKit`, `addBrandingTemplate` and
-   * `deleteBrandingTemplate` pass one.
+   * `replayRunWebhookDelivery`, `createBrandingKit`, `deleteBrandingKit`, `addBrandingTemplate`,
+   * `deleteBrandingTemplate`, `fixMethodInput` and `unfixMethodInput` pass one.
    */
   private async requestRaw(
     method: HttpMethod,
@@ -4504,6 +4586,126 @@ export class PipelexApiClient implements HostedProtocolSurface {
     return this.requestMethodData("PUT", endpoint, { catalogs }, { idempotencyKey });
   }
 
+  // ── An app's fixed inputs (`/v1/methods/{id}/fixed-inputs`) ─────────────
+  // A builder fixes the value of an input once, on the app, and the host shows the app's runners
+  // only the other inputs, merging the fixed values into every run it starts under the person's
+  // own. Every route answers the whole map, read with `parseExactJson`, since a value is a person's
+  // data, and checked by `methodFixedInputsFault`, its entries read one by one
+  // (`readMethodFixedInputs`). See `docs/method-fixed-inputs.md`.
+
+  /**
+   * Every input a builder fixed on a method's app — `GET /v1/methods/{id}/fixed-inputs` — keyed by
+   * input name, in the order the inputs were first fixed; `fixed` is empty when none is.
+   *
+   * Every member of the organization that holds the method reads it, the runner role included,
+   * since a runner's host needs the values to send them. The platform never checks a value against
+   * the method's inputs: a host sends a fixed value only for an input the version it runs declares,
+   * under the person's own inputs, and treats a value whose concept differs from the one that
+   * version declares as stale. Takes a bare catalog id, as `getMethod` does, and `options.signal`
+   * cancels the read. Throws `ApiResponseError`: `404` `pipelex.catalog.not_found` for an unknown
+   * method or another organization's, a public one included, and `409`
+   * `pipelex.catalog.being_deleted` while its erasure is pending, under way or stopped. An answer
+   * that does not read as the map is an answer the SDK cannot read, thrown as an
+   * `ApiResponseError` too; an entry that does not read as a fixed input is left out.
+   */
+  async getMethodFixedInputs(
+    methodId: string,
+    options: MethodFixedInputsReadOptions = {},
+  ): Promise<MethodFixedInputs> {
+    const endpoint = `${methodPath(methodId, "getMethodFixedInputs")}/fixed-inputs`;
+    return this.requestMethodFixedInputs("GET", endpoint, undefined, { signal: options.signal });
+  }
+
+  /**
+   * Fix one input of a method's app to `value` —
+   * `PUT /v1/methods/{id}/fixed-inputs/{input_name}` — replacing the value it held, and answer the
+   * whole map.
+   *
+   * `value` is in the run wire's own shape, `{ concept, content }`, and the client sends those two
+   * members and nothing else, the route's body being closed, so a value read back from the map can
+   * be passed as it is. `content` is written with `stringifyExactJson`, so a `bigint` goes as its
+   * exact digits. The platform holds the value to the checks a run's inputs are held to, refusing it
+   * with the problem a run would answer, and copies a file a run made into the organization's
+   * `assets/`, the value then naming the copy. It never checks the value against the method's
+   * inputs: an input the method does not declare is stored as any other.
+   *
+   * The write changes the app, so it takes an `admin` or a `member` of the method's organization.
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header (`MethodFixedInputWriteOptions`).
+   * Takes a bare catalog id, as `getMethod` does. Throws `RequestArgumentError` before any request
+   * for an input name that is empty, `.` or `..`, or holds a lone surrogate, for a `value` that is
+   * not an object, whose `concept` is not a non-empty string or that has no `content`, and for a
+   * malformed idempotency key; the platform judges the rest of the name's and the value's shape.
+   * Throws `ApiResponseError`: `403` `auth.forbidden` naming the `member` requirement for a
+   * `runner`; `404` `pipelex.catalog.not_found` for an unknown method or another organization's;
+   * `409` `pipelex.catalog.being_deleted` during its erasure; `413` `request.too_large` for a map
+   * that would no longer fit the one item that holds it; `422` `request.invalid` for an input name
+   * that is not a snake_case identifier of at most 64 characters, a concept over 256 characters, a
+   * content nesting deeper than 64 levels, or a stored file that is neither an upload nor a run's
+   * file; the run inputs' own refusals, `403` `pipelex.org.mismatch`, `422`
+   * `pipelex.storage.uri_invalid`, `422` `security.input_url_refused` and `422`
+   * `pipelex.security.reserved_key`; `422` `input.reference_not_found` for a file of a deleted run
+   * and `422` `input.too_large` for one too large to copy; and `503` `runtime.unavailable`, with
+   * `retry` `yes`, when the map kept changing under the write. Nothing is stored on any of them.
+   */
+  async fixMethodInput(
+    methodId: string,
+    inputName: string,
+    value: FixedInputValue,
+    options: MethodFixedInputWriteOptions = {},
+  ): Promise<MethodFixedInputs> {
+    const call = "fixMethodInput";
+    const endpoint = methodFixedInputPath(methodId, inputName, call);
+    const body = fixedInputBody(value, call);
+    const idempotencyKey = idempotencyKeyOf(options, "fix the input");
+    return this.requestMethodFixedInputs("PUT", endpoint, body, { idempotencyKey });
+  }
+
+  /**
+   * Unfix one input of a method's app, so its runners give it again —
+   * `DELETE /v1/methods/{id}/fixed-inputs/{input_name}` — and answer the whole map. An input that
+   * was not fixed answers the map unchanged, so a retry is safe.
+   *
+   * The write takes an `admin` or a `member`, as `fixMethodInput` does, and
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header. Throws `RequestArgumentError`
+   * before any request for a method id or an input name `fixMethodInput` refuses and for a
+   * malformed idempotency key. Throws `ApiResponseError`: `403` `auth.forbidden` for a `runner`,
+   * `404` `pipelex.catalog.not_found`, `409` `pipelex.catalog.being_deleted`, `422`
+   * `request.invalid` for an input name that is not a snake_case identifier of at most 64
+   * characters, and `503` `runtime.unavailable` when the map kept changing under the write.
+   */
+  async unfixMethodInput(
+    methodId: string,
+    inputName: string,
+    options: MethodFixedInputWriteOptions = {},
+  ): Promise<MethodFixedInputs> {
+    const call = "unfixMethodInput";
+    const endpoint = methodFixedInputPath(methodId, inputName, call);
+    const idempotencyKey = idempotencyKeyOf(options, "unfix the input");
+    return this.requestMethodFixedInputs("DELETE", endpoint, undefined, { idempotencyKey });
+  }
+
+  /** A fixed-inputs route's answer, the whole map, read exactly and checked as `readMethodFixedInputs` reads it. */
+  private async requestMethodFixedInputs(
+    method: HttpMethod,
+    endpoint: string,
+    body: unknown,
+    options: { signal?: AbortSignal; idempotencyKey?: string },
+  ): Promise<MethodFixedInputs> {
+    const res = await this.requestProductAnswer(method, endpoint, body, options);
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      method,
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
+    const fault = methodFixedInputsFault(answer);
+    if (fault !== null) {
+      throw this.unreadableAnswer(method, `/${API_PREFIX}/${endpoint}`, res, fault);
+    }
+    return readMethodFixedInputs(answer);
+  }
+
   /**
    * Copy a method into an organization the caller may change methods in —
    * `POST /v1/methods/{id}/copy`: the method's own organization for a duplicate, another team, or
@@ -7178,7 +7380,8 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
  * protection the caller asked for without a word. `request` says what the request does, as the
  * refusal's last sentence names it ("start the run", "copy the method", "store the layout",
  * "set the layouts off", "freeze the showcase", "withdraw the showcase", "rotate the secret",
- * "replay the delivery", "create the kit", "delete the kit", "add the template", "delete the template"). The message never quotes the key, which a caller may derive from
+ * "replay the delivery", "create the kit", "delete the kit", "add the template", "delete the template",
+ * "fix the input", "unfix the input"). The message never quotes the key, which a caller may derive from
  * something private. The Python SDK holds a key to the same rule, in the same words.
  */
 function idempotencyKeyOf(

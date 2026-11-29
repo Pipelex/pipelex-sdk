@@ -121,6 +121,7 @@ from pipelex_sdk.errors import (
     response_unreadable_problem,
 )
 from pipelex_sdk.execute_result import PipelexExecuteResult, results_from_execute
+from pipelex_sdk.method_fixed_input_models import FixedInputValue, MethodFixedInputs
 from pipelex_sdk.method_layout_models import MethodLayout, MethodLayoutList
 from pipelex_sdk.method_showcase_models import (
     MethodShowcaseDetail,
@@ -3439,6 +3440,126 @@ class PipelexAPIClient(MthdsAPIClient):
         finally:
             _IDEMPOTENCY_KEY.reset(key_token)
 
+    # ----- An app's fixed inputs (`/v1/methods/{id}/fixed-inputs`) -----------------------------------------------------
+    # A builder fixes the value of an input once, on the app, and the host shows the app's runners only the other
+    # inputs, merging the fixed values into every run it starts under the person's own. Every route answers the whole
+    # map, read entry by entry (`MethodFixedInputs`). See `docs/method-fixed-inputs.md`.
+
+    async def get_method_fixed_inputs(self, method_id: str) -> MethodFixedInputs:
+        """Every input a builder fixed on a method's app — `GET /v1/methods/{id}/fixed-inputs`.
+
+        The map is keyed by input name, in the order the inputs were first fixed; `fixed` is empty when none is. Every
+        member of the organization that holds the method reads it, the runner role included, since a runner's host
+        needs the values to send them. The platform never checks a value against the method's inputs: a host sends a
+        fixed value only for an input the version it runs declares, under the person's own inputs, and treats a value
+        whose concept differs from the one that version declares as stale.
+
+        Args:
+            method_id: The method's bare catalog id.
+
+        Returns:
+            The map; an entry that does not read as a `MethodFixedInput` is left out.
+
+        Raises:
+            RequestArgumentError: `method_id` is refused as every method route refuses it; nothing is sent.
+            ApiResponseError: `404` `pipelex.catalog.not_found` for an unknown method or another organization's, a
+                public one included; `409` `pipelex.catalog.being_deleted` while its erasure is pending, under way or
+                stopped. An answer that does not read as the map, its `method_id` not a string or its `fixed` not an
+                object, is an answer the SDK cannot read, raised as an `ApiResponseError` too.
+        """
+        endpoint = f"{_method_path(method_id, call='get_method_fixed_inputs')}/fixed-inputs"
+        return await self._request_product("GET", endpoint, read=MethodFixedInputs.model_validate)
+
+    async def fix_method_input(
+        self, method_id: str, input_name: str, value: FixedInputValue, *, idempotency_key: str | None = None
+    ) -> MethodFixedInputs:
+        """Fix one input of a method's app to `value` — `PUT /v1/methods/{id}/fixed-inputs/{input_name}` — replacing the value it held.
+
+        `value` is in the run wire's own shape, `{concept, content}`, and the client sends those two fields and nothing
+        else, the route's body being closed, so a value read back from the map (`MethodFixedInput.value`) can be passed
+        as it is. `content` is sent exactly as given, `3.0` as `3.0`. The platform holds the value to the checks a
+        run's inputs are held to, refusing it with the problem a run would answer, and copies a file a run made into
+        the organization's `assets/`, the value then naming the copy. It never checks the value against the method's
+        inputs: an input the method does not declare is stored as any other.
+
+        The write changes the app, so it takes an `admin` or a `member` of the method's organization. Either write sent
+        again without a key is safe in itself, but lands over any write made in between, so a fix whose answer was
+        lost, retried after another builder fixed the same input, puts the older value back: under the same key the
+        hosted API answers the retry with the first write's stored answer and runs nothing, by the rule
+        `store_method_layout` describes.
+
+        Args:
+            method_id: The method's bare catalog id.
+            input_name: The input's name, a snake_case identifier as the method declares it.
+            value: The value every run of the app sends for the input.
+            idempotency_key: The write's idempotency key, 1 to 255 visible ASCII characters, kept across that write's
+                retries; `None` sends none.
+
+        Returns:
+            The whole map, the input fixed.
+
+        Raises:
+            RequestArgumentError: `method_id` is refused as every method route refuses it, `input_name` is empty, `.`
+                or `..`, holds a lone surrogate, or is not a `str`, `value` is not a `FixedInputValue` or its `concept`
+                is empty, or `idempotency_key` is not 1 to 255 visible ASCII characters; nothing is sent. The platform
+                judges the rest of the name's and the value's shape.
+            ApiResponseError: `403` `auth.forbidden` naming the `member` requirement for a `runner`; `404`
+                `pipelex.catalog.not_found` for an unknown method or another organization's; `409`
+                `pipelex.catalog.being_deleted` during its erasure; `413` `request.too_large` for a map that would no
+                longer fit the one item that holds it; `422` `request.invalid` for an input name that is not a
+                snake_case identifier of at most 64 characters, a concept over 256 characters, a content nesting deeper
+                than 64 levels, or a stored file that is neither an upload nor a run's file; the run inputs' own
+                refusals, `403` `pipelex.org.mismatch`, `422` `pipelex.storage.uri_invalid`, `422`
+                `security.input_url_refused` and `422` `pipelex.security.reserved_key`; `422`
+                `input.reference_not_found` for a file of a deleted run and `422` `input.too_large` for one too large to
+                copy; and `503` `runtime.unavailable`, with `retry` `yes`, when the map kept changing under the write.
+                Nothing is stored on any of them.
+        """
+        call = "fix_method_input"
+        endpoint = _method_fixed_input_path(method_id, input_name, call=call)
+        # Checked as an `object`: the annotation is a promise to the type checker, not to an untyped caller.
+        candidate = cast("object", value)
+        if not isinstance(candidate, FixedInputValue):
+            raise _argument_refusal(call, _FIXED_VALUE_ARGUMENT, type(candidate).__name__, reason="not_an_object")
+        body = {"concept": _require_non_empty_id(candidate.concept, call=call, what=_FIXED_CONCEPT_ARGUMENT), "content": candidate.content}
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="fix the input")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("PUT", endpoint, body=body, read=MethodFixedInputs.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def unfix_method_input(self, method_id: str, input_name: str, *, idempotency_key: str | None = None) -> MethodFixedInputs:
+        """Unfix one input of a method's app, so its runners give it again — `DELETE /v1/methods/{id}/fixed-inputs/{input_name}`.
+
+        An input that was not fixed answers the map unchanged, so a retry is safe. The write takes an `admin` or a
+        `member`, as `fix_method_input` does, and `idempotency_key` is sent as the `Idempotency-Key` header.
+
+        Args:
+            method_id: The method's bare catalog id.
+            input_name: The input's name, a snake_case identifier as the method declares it.
+            idempotency_key: The write's idempotency key, 1 to 255 visible ASCII characters, kept across that write's
+                retries; `None` sends none.
+
+        Returns:
+            The whole map, the input no longer in it.
+
+        Raises:
+            RequestArgumentError: `method_id` or `input_name` is one `fix_method_input` refuses, or `idempotency_key`
+                is not 1 to 255 visible ASCII characters; nothing is sent.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found`, `409`
+                `pipelex.catalog.being_deleted`, `422` `request.invalid` for an input name that is not a snake_case
+                identifier of at most 64 characters, and `503` `runtime.unavailable` when the map kept changing under
+                the write.
+        """
+        endpoint = _method_fixed_input_path(method_id, input_name, call="unfix_method_input")
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="unfix the input")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("DELETE", endpoint, read=MethodFixedInputs.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
     async def copy_method(
         self,
         method_id: str,
@@ -5620,14 +5741,15 @@ def _json_body(body: object) -> bytes:
 
 def _idempotency_key_of(value: object, *, request: str = "start the run") -> str | None:
     """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation, a delivery
-    replay, a kit's creation, a kit's deletion, a template's addition or a template's deletion sends, or `None` when the caller gave none.
+    replay, a kit's creation, a kit's deletion, a template's addition, a template's deletion, an input's fix or an input's
+    unfix sends, or `None` when the caller gave none.
 
     A key that is not a string of 1 to 255 visible ASCII characters is refused rather than dropped, an empty
     one included, since a request sent without the key its caller gave would lose the protection the caller
     asked for without a word. `request` says what the request does, as the refusal's last sentence names it
     ("start the run", "copy the method", "store the layout", "set the layouts off", "freeze the showcase", "withdraw the
     showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit", "add the template",
-    "delete the template"). Typed `object`, as
+    "delete the template", "fix the input", "unfix the input"). Typed `object`, as
     `_normalized_selector` is, because this is the runtime boundary an untyped caller reaches. The characters are
     checked before the length, which then counts ASCII characters alone, so this message and `@pipelex/sdk`'s, which
     counts a character outside ASCII differently, read alike for every key; neither quotes the key, which a caller may
@@ -5996,6 +6118,9 @@ _LAYOUT_LIST_VERSION_ARGUMENT = _Argument(name="version", what="a version number
 _LAYOUTS_OFF_CATALOGS_ARGUMENT = _Argument(name="catalogs", what="the ids of the catalogs to switch off as a list, the whole list, empty for none")
 
 #: What a showcase id is, as a refusal of it names it.
+_INPUT_NAME_ARGUMENT = _Argument(name="input_name", what="an input name, the snake_case name the method declares the input under")
+_FIXED_VALUE_ARGUMENT = _Argument(name="value", what="the value to fix, a FixedInputValue `(concept, content)`")
+_FIXED_CONCEPT_ARGUMENT = _Argument(name="concept", what="a value whose `concept` is a non-empty string, the concept the value is an instance of")
 _SHOWCASE_ID_ARGUMENT = _Argument(name="showcase_id", what="a showcase id, the showcase's non-empty `showcase_id`")
 
 #: What the version of a read of a version's showcases is, as a refusal of it names it.
@@ -6352,6 +6477,16 @@ def _method_path(method_id: str, *, call: str) -> str:
         )
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_id", reason="version_suffix"))
     return f"methods/{segment}"
+
+
+def _method_fixed_input_path(method_id: str, input_name: str, *, call: str) -> str:
+    """The path of one fixed input of a method's app, `methods/{id}/fixed-inputs/{input_name}`.
+
+    The method id is refused as `_method_path` refuses one and the input name as `_id_path_segment` refuses an id: an
+    empty name would address the map rather than an input, and `..` the method itself. The platform judges the rest of
+    the name, a snake_case identifier of at most 64 characters.
+    """
+    return f"{_method_path(method_id, call=call)}/fixed-inputs/{_id_path_segment(input_name, call=call, what=_INPUT_NAME_ARGUMENT)}"
 
 
 def _method_example_path(method_id: str, example_id: str, *, call: str) -> str:
