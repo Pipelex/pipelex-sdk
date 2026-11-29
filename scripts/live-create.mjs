@@ -20,7 +20,7 @@
  *   node scripts/live-create.mjs --template <dir> [--method <method>]...
  *
  * With no --method it takes the template's own proofs, its bundle fixture and a published
- * address. The key is read from PIPELEX_API_KEY only to see that it is set, and never shown; the
+ * address, and for webapp-js a method of domain `demo` as well. The key is read from PIPELEX_API_KEY only to see that it is set, and never shown; the
  * children inherit it. It exits 0 when every proof passed, 1 when one failed, whose copy is kept
  * and named, and 2 when it cannot start: an unknown argument or template, or no base URL or key.
  * A Ctrl-C, a SIGTERM or a SIGHUP stops the whole run before its next step, with 130, 143 or 129.
