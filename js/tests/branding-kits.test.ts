@@ -477,9 +477,29 @@ describe("deleteBrandingKit", () => {
     expect(err.status).toBe(200);
   });
 
+  it.each([
+    [
+      "without its moved methods",
+      { org_id: ORG_ID, deleted_kit_id: EVENT_KIT_ID, default_kit_id: null },
+    ],
+    ["whose moved methods are not ids", { ...DELETION, moved_method_ids: [1] }],
+    ["whose default is not a kit id", { ...DELETION, default_kit_id: 3 }],
+    ["without the kit deleted", { ...DELETION, deleted_kit_id: undefined }],
+  ])("refuses an answer %s as one it cannot read", async (_topic, body) => {
+    const client = makeClient();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
+
+    const err = await caught(client.deleteBrandingKit(ORG_ID, EVENT_KIT_ID));
+
+    expect(err.code).toBe("client.response_unreadable");
+  });
+
   it("names the reasons a kit write is refused as not manageable", () => {
     expectTypeOf<BrandingKitRefusalReason>().toEqualTypeOf<
-      "default_branding_kit" | "branding_kit_name_taken" | "branding_kit_limit"
+      | "default_branding_kit"
+      | "branding_kit_name_taken"
+      | "branding_kit_limit"
+      | "personal_organization"
     >();
   });
 });
@@ -524,11 +544,15 @@ describe("getMethodBrandingKit", () => {
     expect(methodKit.kit).toStrictEqual({ ...EVENT_KIT, shell: null });
   });
 
-  it("refuses an answer whose kit is neither an object nor null", async () => {
+  it.each([
+    [
+      "whose kit is neither an object nor null",
+      { method_id: METHOD_ID, kit_id: null, kit: "kit_1" },
+    ],
+    ["that leaves its kit out", { method_id: METHOD_ID, kit_id: null }],
+  ])("refuses an answer %s", async (_topic, body) => {
     const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, { method_id: METHOD_ID, kit_id: null, kit: "kit_1" }),
-    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
 
     const err = await caught(client.getMethodBrandingKit(METHOD_ID));
 

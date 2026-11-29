@@ -1330,14 +1330,17 @@ export type LogoRefusalCode =
  *   another kit of the organization, the two names compared without case or width.
  * - `branding_kit_limit`: `createBrandingKit` would give the organization more kits than it may
  *   keep.
+ * - `personal_organization`: the organization is a personal workspace, which never has a kit, so
+ *   every kit write is refused there, as `updateOrganizationBranding` is.
  *
- * A personal workspace, which never has a kit, is refused the same code with the reason
- * `personal_organization`, as `updateOrganizationBranding` refuses it. A kit the organization does
- * not have, another organization's included, is no `409` but a `422` `request.invalid` naming
- * `kit_id` in `location.field`.
+ * A kit the organization does not have, another organization's included, is no `409` but a `422`
+ * `request.invalid` naming `kit_id` in `location.field`.
  */
 export type BrandingKitRefusalReason =
-  "default_branding_kit" | "branding_kit_name_taken" | "branding_kit_limit";
+  | "default_branding_kit"
+  | "branding_kit_name_taken"
+  | "branding_kit_limit"
+  | "personal_organization";
 
 /** What an `ApiResponseError` is built from beside its message and the answer's facts. */
 export interface ApiResponseErrorOptions {

@@ -667,21 +667,15 @@ describe("updateOrganizationBranding", () => {
   it.each<[string, string, string, LogoRefusalCode]>([
     ["an SVG carrying active content", "wide_logo", WIDE_UPLOAD_URI, "logo_active_content"],
     [
-      "a branding copy no slot holds",
+      "a branding copy no kit names any more, which may be erased already",
       "wide_logo",
       `pipelex-storage://${ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.svg`,
-      "logo_not_an_upload",
+      "logo_not_found",
     ],
     [
-      "the other slot's logo, which cannot move by its URI",
-      "wide_logo",
-      SQUARE_LOGO_URI,
-      "logo_not_an_upload",
-    ],
-    [
-      "the light logo in its dark slot, a dark logo being held to its slot's rules",
+      "a run's file in a dark slot, which is neither an upload nor a kit's logo",
       "dark_square_logo",
-      SQUARE_LOGO_URI,
+      `pipelex-storage://${ORG_ID}/runs/run_7d1f/outputs/logo.png`,
       "logo_not_an_upload",
     ],
     ["an upload that is not there", "square_logo", SQUARE_UPLOAD_URI, "logo_not_found"],

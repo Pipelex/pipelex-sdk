@@ -1150,8 +1150,12 @@ class BrandingBodies:
     WIDE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/8c7b6a5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d.svg"
     DARK_SQUARE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716.png"
 
-    #: A branding copy that no slot of the organization holds, which a write may not attach.
+    #: A branding copy that no kit of the organization names any more, which may be erased already, so a write that
+    #: attaches it is refused as `logo_not_found`.
     STRAY_BRANDING_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.svg"
+
+    #: A run's file, which is neither an upload nor a kit's logo, so a write may not attach it as a logo.
+    RUN_FILE_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/runs/run_7d1f/outputs/logo.png"
 
     SQUARE_LOGO: ClassVar[dict[str, Any]] = {
         "uri": SQUARE_LOGO_URI,
@@ -1352,9 +1356,9 @@ class WebhookData:
 class BrandingKitBodies:
     """An organization's branding kits, as the platform serializes them.
 
-    `DEFAULT_KIT` and `EVENT_KIT` are its `BrandingKitResponse`, which every kit route answers; `KIT_LIST` its
-    `BrandingKitListResponse`, each kit without its design system and the organization's fields; `DELETION` its
-    `DeleteBrandingKitResponse`.
+    `DEFAULT_KIT` and `EVENT_KIT` are its `BrandingKitResponse`, which every kit route answers; `summary_of` turns
+    one into the entry `BrandingKitListResponse` lists, the kit without its design system and the organization's
+    fields; `DELETION` is its `DeleteBrandingKitResponse`.
     """
 
     ORG_ID: ClassVar[str] = BrandingBodies.ORG_ID

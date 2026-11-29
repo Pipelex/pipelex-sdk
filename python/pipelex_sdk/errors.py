@@ -453,10 +453,11 @@ def _answer_request_id(problem: Problem, headers: Mapping[str, str]) -> str | No
 class BrandingKitRefusalReason(StrEnum):
     """The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409` `pipelex.org.not_manageable`.
 
-    A personal workspace, which never has a kit, is refused the same code with the reason `personal_organization`,
-    as `update_organization_branding` refuses it. A kit the organization does not have, another organization's
-    included, is no `409` but a `422` `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each
-    member equals its string (`BrandingKitRefusalReason(reason)` reads a reason, then `match` on it).
+    A kit the organization does not have, another organization's included, is no `409` but a `422`
+    `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each member equals its string, so a
+    reason is compared as it comes (`reason == BrandingKitRefusalReason.DEFAULT_KIT`);
+    `BrandingKitRefusalReason(reason)` raises `ValueError` for a reason the platform adds later, so read one that
+    way only inside a `try`.
     """
 
     DEFAULT_KIT = "default_branding_kit"
@@ -469,6 +470,10 @@ class BrandingKitRefusalReason(StrEnum):
 
     LIMIT = "branding_kit_limit"
     """`create_branding_kit` would give the organization more kits than it may keep."""
+
+    PERSONAL_ORGANIZATION = "personal_organization"
+    """The organization is a personal workspace, which never has a kit, so every kit write is refused there, as
+    `update_organization_branding` is."""
 
 
 class ApiResponseError(PipelexRequestError, _MthdsApiResponseError):

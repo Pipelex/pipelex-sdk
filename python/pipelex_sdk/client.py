@@ -284,7 +284,8 @@ _REQUEST_TIMEOUT_OVERRIDE: ContextVar[float | None] = ContextVar("_REQUEST_TIMEO
 _MAY_START_RUN: ContextVar[bool] = ContextVar("_MAY_START_RUN", default=False)
 
 # The idempotency key of the `start`, the `copy_method`, the `store_method_layout`, the `set_method_layouts_off`, the
-# `freeze_method_showcase`, the `withdraw_method_showcase`, the `rotate_webhook_secret` or the `replay_run_webhook_delivery` in flight, which
+# `freeze_method_showcase`, the `withdraw_method_showcase`, the `rotate_webhook_secret`, the
+# `replay_run_webhook_delivery`, the `create_branding_kit` or the `delete_branding_kit` in flight, which
 # `_send` sends as the `Idempotency-Key` header. The base builds the
 # start's request deep inside its own `start`, so the key travels as a context variable, kept to the task that set it
 # as the time limit above is, and set only around the one request each of those methods sends.
@@ -699,8 +700,8 @@ class PipelexAPIClient(MthdsAPIClient):
         parses, so that an answer that route cannot read is reported as every other route reports it. Inside
         `_creating_run`, the error says whether the run the request may create may have started. While `start`,
         `copy_method`, `store_method_layout`, `set_method_layouts_off`, `freeze_method_showcase`,
-        `withdraw_method_showcase`, `rotate_webhook_secret` or `replay_run_webhook_delivery` holds an idempotency key
-        (`_IDEMPOTENCY_KEY`), the request carries it as the `Idempotency-Key` header.
+        `withdraw_method_showcase`, `rotate_webhook_secret`, `replay_run_webhook_delivery`, `create_branding_kit` or
+        `delete_branding_kit` holds an idempotency key (`_IDEMPOTENCY_KEY`), the request carries it as the `Idempotency-Key` header.
         """
         timeout = _REQUEST_TIMEOUT_OVERRIDE.get()
         effective_timeout = request_timeout if timeout is None else timeout
@@ -747,7 +748,8 @@ class PipelexAPIClient(MthdsAPIClient):
         answer it is (`_undecodable_answer`), with its status and its headers. The headers are the base's
         (`Accept`, `User-Agent`, and `Content-Type` beside a body), plus the key the requests that carry one send,
         `start`'s, `copy_method`'s, `store_method_layout`'s, `set_method_layouts_off`'s, `freeze_method_showcase`'s,
-        `withdraw_method_showcase`'s, `rotate_webhook_secret`'s and `replay_run_webhook_delivery`'s:
+        `withdraw_method_showcase`'s, `rotate_webhook_secret`'s, `replay_run_webhook_delivery`'s,
+        `create_branding_kit`'s and `delete_branding_kit`'s:
         a unit test holds
         them to the ones the base's `_send` sends, so a header the base adds later fails that test rather than going
         missing here.

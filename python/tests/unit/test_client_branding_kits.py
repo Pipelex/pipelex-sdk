@@ -205,7 +205,9 @@ class TestClientBrandingKits:
         with pytest.raises(ValidationError):
             BrandingKitCreate.model_validate({"preset": "warm"})
 
-    @pytest.mark.parametrize("reason", [BrandingKitRefusalReason.NAME_TAKEN, BrandingKitRefusalReason.LIMIT])
+    @pytest.mark.parametrize(
+        "reason", [BrandingKitRefusalReason.NAME_TAKEN, BrandingKitRefusalReason.LIMIT, BrandingKitRefusalReason.PERSONAL_ORGANIZATION]
+    )
     def test_surfaces_a_creation_refused_as_not_manageable_with_its_reason(self, reason: BrandingKitRefusalReason) -> None:
         server = _RecordingServer({_KITS_PATH: [_refusal(409, "pipelex.org.not_manageable", params={"reason": reason})]})
 
@@ -217,7 +219,12 @@ class TestClientBrandingKits:
         assert BrandingKitRefusalReason(caught.value.problem.params.as_wire()["reason"]) == reason
 
     def test_names_the_reasons_a_kit_write_is_refused_as_not_manageable(self) -> None:
-        assert {str(reason) for reason in BrandingKitRefusalReason} == {"default_branding_kit", "branding_kit_name_taken", "branding_kit_limit"}
+        assert {str(reason) for reason in BrandingKitRefusalReason} == {
+            "default_branding_kit",
+            "branding_kit_name_taken",
+            "branding_kit_limit",
+            "personal_organization",
+        }
 
     # ----- update_branding_kit -----------------------------------------------------------------
 
@@ -289,9 +296,16 @@ class TestClientBrandingKits:
         assert caught.value.problem.params is not None
         assert BrandingKitRefusalReason(caught.value.problem.params.as_wire()["reason"]) == BrandingKitRefusalReason.DEFAULT_KIT
 
-    def test_refuses_an_empty_deletion_answer_as_one_it_cannot_read(self) -> None:
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(200), id="empty"),
+            pytest.param(httpx.Response(200, json={"org_id": _ORG_ID, "deleted_kit_id": _EVENT_KIT_ID}), id="partial"),
+        ],
+    )
+    def test_refuses_a_deletion_answer_it_cannot_read(self, response: httpx.Response) -> None:
         path = f"{_KITS_PATH}/{_EVENT_KIT_ID}"
-        server = _RecordingServer({path: [httpx.Response(200)]})
+        server = _RecordingServer({path: [response]})
 
         with pytest.raises(ApiResponseError) as caught:
             asyncio.run(server.client().delete_branding_kit(_ORG_ID, _EVENT_KIT_ID))
@@ -326,8 +340,14 @@ class TestClientBrandingKits:
         assert method_kit.kit is not None
         assert method_kit.kit.model_dump(mode="json") == {**BrandingKitBodies.EVENT_KIT, "shell": None}
 
-    def test_refuses_a_method_kit_answer_whose_kit_is_neither_a_kit_nor_none(self) -> None:
-        body = {"method_id": _METHOD_ID, "kit_id": None, "kit": "kit_1"}
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param({"method_id": _METHOD_ID, "kit_id": None, "kit": "kit_1"}, id="kit-not-an-object"),
+            pytest.param({"method_id": _METHOD_ID, "kit_id": None}, id="kit-missing"),
+        ],
+    )
+    def test_refuses_a_method_kit_answer_whose_kit_is_missing_or_neither_a_kit_nor_none(self, body: dict[str, Any]) -> None:
         server = _RecordingServer({_METHOD_KIT_PATH: [httpx.Response(200, json=body)]})
 
         with pytest.raises(ApiResponseError) as caught:

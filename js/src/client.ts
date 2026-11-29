@@ -1402,8 +1402,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * whose errors then say whether it may have (see `RunCreation`).
    * `idempotencyKey`, already checked by `idempotencyKeyOf`, is sent as the
    * `Idempotency-Key` header; only `start`, `copyMethod`, `storeMethodLayout`,
-   * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`
-   * and `replayRunWebhookDelivery` pass one.
+   * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`,
+   * `replayRunWebhookDelivery`, `createBrandingKit` and `deleteBrandingKit` pass one.
    */
   private async requestRaw(
     method: HttpMethod,
@@ -5160,7 +5160,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * a malformed idempotency key, before any request. Throws `ApiResponseError`: `409`
    * `pipelex.org.not_manageable` with the reason `default_branding_kit` for the default kit, `422`
    * `request.invalid` naming `kit_id` for a kit the organization does not have, one already
-   * deleted included, and the guards' refusals `setDefaultBrandingKit` names.
+   * deleted included, the guards' refusals `setDefaultBrandingKit` names, and an answer that is not
+   * a JSON object holding a `deleted_kit_id`, a `default_kit_id` (a string or `null`) and
+   * `moved_method_ids` as a list of method ids.
    */
   async deleteBrandingKit(
     orgId: string,
@@ -5171,7 +5173,19 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}`;
     const idempotencyKey = idempotencyKeyOf(options, "delete the kit");
     const res = await this.requestProductAnswer("DELETE", endpoint, undefined, { idempotencyKey });
-    return this.readObjectAnswer<BrandingKitDeletion>("DELETE", endpoint, res);
+    const deletion = this.readObjectAnswer<Record<string, unknown>>("DELETE", endpoint, res);
+    const moved: unknown = deletion.moved_method_ids;
+    if (
+      typeof deletion.deleted_kit_id !== "string" ||
+      (deletion.default_kit_id !== null && typeof deletion.default_kit_id !== "string") ||
+      !Array.isArray(moved) ||
+      !moved.every((methodId) => typeof methodId === "string")
+    ) {
+      const what =
+        "a kit deletion without its `deleted_kit_id`, `default_kit_id` or `moved_method_ids`";
+      throw this.unreadableAnswer("DELETE", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return deletion as unknown as BrandingKitDeletion;
   }
 
   /**
@@ -5217,7 +5231,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * A method's kit answer, read as `readObjectAnswer` reads it, then its `kit` checked: one that is
-   * neither an object nor `null` is an answer the SDK cannot read; an object is read as
+   * missing, or neither an object nor `null`, is an answer the SDK cannot read, as the Python twin
+   * reads it; an object is read as
    * `getBrandingKit` reads a kit, and a `kit_id` that is not a string as `null`.
    */
   private readMethodBrandingKit(
@@ -5226,9 +5241,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
     res: RawResponse,
   ): MethodBrandingKit {
     const answer = this.readObjectAnswer<Record<string, unknown>>(method, endpoint, res);
-    const kit: unknown = answer.kit ?? null;
+    const kit: unknown = answer.kit;
     if (kit !== null && !isPlainObject(kit)) {
-      const what = "a method's kit whose `kit` is neither an object nor null";
+      const what = "a method's kit whose `kit` is missing, or neither an object nor null";
       throw this.unreadableAnswer(method, `/${API_PREFIX}/${endpoint}`, res, what);
     }
     return {

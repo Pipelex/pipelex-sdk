@@ -163,7 +163,7 @@ Each kit write is held to `updateOrganizationBranding`'s guards and refusals, in
 
 | Status | `code` | When |
 |---|---|---|
-| `409` | `pipelex.org.not_manageable` | `params.reason` is `branding_kit_name_taken` for a name another kit of the organization carries, `branding_kit_limit` for one kit more than an organization may keep, `default_branding_kit` for a deletion of the default kit, or `personal_organization` for a personal workspace. The exported type `BrandingKitRefusalReason` names the first three. |
+| `409` | `pipelex.org.not_manageable` | `params.reason` is `branding_kit_name_taken` for a name another kit of the organization carries, `branding_kit_limit` for one kit more than an organization may keep, `default_branding_kit` for a deletion of the default kit, or `personal_organization` for a personal workspace. The exported type `BrandingKitRefusalReason` names all four. |
 | `422` | `request.invalid` | A kit the organization does not have, another organization's included, naming `kit_id` in `location.field`, on every route that names a kit, a method's included; or a name that is empty once trimmed, too long or holds a control character, naming `name`. |
 | `403` | `auth.forbidden` | A runner writing a method's kit, or any kit. |
 | `404` | `pipelex.catalog.not_found` | A method the organization does not hold, on the method's kit routes. |
