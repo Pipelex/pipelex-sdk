@@ -32,11 +32,12 @@ export interface LayoutProvenance {
   /** The creative seed handed to the model with the brief, verbatim; `null` when none was. */
   seed: string | null;
   /**
-   * The id of the app style the layout was designed under, such as `editorial`; `null` when it
-   * was designed under none. The platform holds it to the shape `^[a-z0-9-]{1,32}$` and never to
-   * a list of styles, so a host reads an id it does not know as no style.
+   * The id of the page shell the layout was designed for, such as `spotlight`; `null` when it was
+   * designed for none. The platform holds it to the shape `^[a-z0-9-]{1,32}$` and never to a list
+   * of shells, so a host reads an id it does not know as no shell. It is part of the layout's
+   * identity: a layout written for one shell never replaces another shell's.
    */
-  style: string | null;
+  shell: string | null;
   /** How many repair rounds the producer ran before the layout validated against its catalog. */
   repair_rounds: number;
 }
@@ -45,7 +46,7 @@ export interface LayoutProvenance {
  * One stored layout — what `storeMethodLayout` answers, an entry of `listMethodLayouts`'s `items`,
  * and an entry of `PipelexValidationReport.layouts`.
  *
- * Its identity is `tree_digest`, `pipe_ref`, `catalog` and `prompt_hash` within one method: it
+ * Its identity is `tree_digest`, `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash` within one method: it
  * belongs to the content it was designed for, never to a version number, so it is served for
  * whatever selector of that method resolves the same tree, and a write of the same identity
  * replaces it. It names no method and no version.
@@ -94,7 +95,7 @@ export interface MethodLayoutList {
 
 /**
  * The provenance a write states — `MethodLayoutInput.provenance`. A `null` or omitted optional
- * member is not sent, and the platform stores its default: no seed, no style, no repair round.
+ * member is not sent, and the platform stores its default: no seed, no shell, no repair round.
  */
 export interface LayoutProvenanceInput {
   /** Who produced the layout, a slug: 1 to 64 lowercase letters, digits and hyphens, not starting with a hyphen. */
@@ -103,8 +104,8 @@ export interface LayoutProvenanceInput {
   model: string;
   /** The creative seed handed to the model with the brief, verbatim, at most 4,000 characters. */
   seed?: string | null;
-  /** The id of the app style the layout was designed under, of the shape `^[a-z0-9-]{1,32}$`. */
-  style?: string | null;
+  /** The id of the page shell the layout was designed for, of the shape `^[a-z0-9-]{1,32}$`. */
+  shell?: string | null;
   /** How many repair rounds the producer ran before the layout validated, from 0 to 100. */
   repair_rounds?: number | null;
 }
@@ -179,7 +180,7 @@ export const PROVENANCE_INPUT_MEMBERS = {
   producer: "required",
   model: "required",
   seed: "optional",
-  style: "optional",
+  shell: "optional",
   repair_rounds: "optional",
 } as const satisfies Record<keyof LayoutProvenanceInput, "required" | "optional">;
 
@@ -220,7 +221,7 @@ export function methodLayoutFault(value: unknown): string | null {
 
 /**
  * `value` read as a stored layout, or `null` when it does not read as one (`methodLayoutFault`).
- * The layout's `sample_json` and the provenance's `seed` and `style` are kept only when each is a
+ * The layout's `sample_json` and the provenance's `seed` and `shell` are kept only when each is a
  * string, and read as `null` otherwise, and its `repair_rounds` only when it is a non-negative
  * integer, and read as `0` otherwise: the platform's own defaults, so each member is what
  * `MethodLayout` and `LayoutProvenance` declare. The rest is returned as it came.
@@ -228,14 +229,14 @@ export function methodLayoutFault(value: unknown): string | null {
 export function readMethodLayout(value: unknown): MethodLayout | null {
   if (methodLayoutFault(value) !== null) return null;
   const layout = value as Record<string, unknown> & { provenance: Record<string, unknown> };
-  const { seed, style, repair_rounds: rounds } = layout.provenance;
+  const { seed, shell, repair_rounds: rounds } = layout.provenance;
   return {
     ...layout,
     sample_json: typeof layout.sample_json === "string" ? layout.sample_json : null,
     provenance: {
       ...layout.provenance,
       seed: typeof seed === "string" ? seed : null,
-      style: typeof style === "string" ? style : null,
+      shell: typeof shell === "string" ? shell : null,
       repair_rounds: Number.isSafeInteger(rounds) && (rounds as number) >= 0 ? rounds : 0,
     },
   } as unknown as MethodLayout;

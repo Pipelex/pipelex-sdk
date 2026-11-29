@@ -77,13 +77,13 @@ class TestClientMethodLayouts:
         assert isinstance(stored, MethodLayout)
         assert stored.model_dump() == MethodLayoutBodies.STORED
         assert stored.stored_at == "2026-11-08T09:00:00.123456+00:00"
-        assert stored.provenance.style == "editorial"
+        assert stored.provenance.shell == "spotlight"
 
     @pytest.mark.parametrize(
         "provenance",
         [
             pytest.param(_REQUIRED_PROVENANCE, id="omitted"),
-            pytest.param({**_REQUIRED_PROVENANCE, "seed": None, "style": None, "repair_rounds": None}, id="none"),
+            pytest.param({**_REQUIRED_PROVENANCE, "seed": None, "shell": None, "repair_rounds": None}, id="none"),
         ],
     )
     def test_store_method_layout_leaves_out_each_optional_provenance_field_that_is_none(
@@ -219,7 +219,7 @@ class TestClientMethodLayouts:
         ("status", "code", "params"),
         [
             pytest.param(422, "request.invalid", {"field": "tree_digest"}, id="a-tree-that-is-not-the-versions"),
-            pytest.param(422, "request.invalid", {"field": "provenance.style"}, id="a-provenance-field-off-its-shape"),
+            pytest.param(422, "request.invalid", {"field": "provenance.shell"}, id="a-provenance-field-off-its-shape"),
             pytest.param(403, "auth.forbidden", {"requirement": "member"}, id="a-runner"),
             pytest.param(404, "pipelex.catalog.not_found", {"resource": "method", "method_id": _METHOD_ID, "version": None}, id="an-unknown-method"),
             pytest.param(
@@ -276,9 +276,9 @@ class TestClientMethodLayouts:
 
     def test_a_provenances_optional_fields_read_as_the_platforms_defaults_when_they_do_not_fit(self) -> None:
         provenance = {key: value for key, value in MethodLayoutBodies.PROVENANCE.items() if key != "seed"}
-        layout = MethodLayout.model_validate({**MethodLayoutBodies.STORED, "provenance": {**provenance, "style": 7, "repair_rounds": "2"}})
+        layout = MethodLayout.model_validate({**MethodLayoutBodies.STORED, "provenance": {**provenance, "shell": 7, "repair_rounds": "2"}})
 
-        assert (layout.provenance.seed, layout.provenance.style, layout.provenance.repair_rounds) == (None, None, 0)
+        assert (layout.provenance.seed, layout.provenance.shell, layout.provenance.repair_rounds) == (None, None, 0)
 
     @pytest.mark.parametrize("rounds", [-1, 1.5, True, None])
     def test_a_repair_count_that_is_not_a_non_negative_integer_reads_as_zero(self, rounds: object) -> None:
@@ -566,7 +566,7 @@ class TestClientMethodLayouts:
         assert report.input_form == {}
         assert report.layouts is not None
         assert [layout.model_dump() for layout in report.layouts] == [MethodLayoutBodies.STORED, MethodLayoutBodies.OLDER]
-        assert report.layouts[0].provenance.style == "editorial"
+        assert report.layouts[0].provenance.shell == "spotlight"
 
     def test_a_layout_entry_that_does_not_read_is_left_out_and_the_others_kept_in_order(self) -> None:
         body = {

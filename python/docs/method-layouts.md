@@ -26,7 +26,7 @@ async with PipelexAPIClient() as client:
             catalog="composer",
             prompt_hash="a1b2c3d4e5f6",
             jsonl=jsonl,
-            provenance=LayoutProvenanceInput(producer="pipelex-method", model="claude-4.8-opus", style="editorial"),
+            provenance=LayoutProvenanceInput(producer="pipelex-method", model="claude-4.8-opus", shell="spotlight"),
         ),
         idempotency_key=layout_key,
     )
@@ -50,7 +50,7 @@ async with PipelexAPIClient() as client:
 | `catalog` | The id of the catalog whose vocabulary it is written in, a slug such as `composer`. |
 | `prompt_hash` | The hash of the prompt the producer's model read, 12 to 64 lowercase hexadecimal digits, so a host recognises a layout designed under an older recipe. |
 | `jsonl` | The layout itself, as the producer's model emitted it: JSON patch lines, one per line, carried as one string exactly as written. |
-| `provenance` | How it was made: `producer`, `model`, `seed`, `style` and `repair_rounds` (below). |
+| `provenance` | How it was made: `producer`, `model`, `seed`, `shell` and `repair_rounds` (below). |
 | `stored_at` | The moment the write landed, ISO 8601 in UTC. The one field the platform sets, absent from the write. |
 | `sample_json` | A written sample of the result the layout was designed over, one JSON text, or `None` when none was stored (see [The written sample](#the-written-sample)). |
 
@@ -59,10 +59,10 @@ async with PipelexAPIClient() as client:
 | `producer` | Who produced the layout, a slug of the same shape as `catalog`, such as `pipelex-method`. |
 | `model` | The id of the model the producer ran, such as `claude-4.8-opus`. |
 | `seed` | The creative seed handed to the model with the brief, verbatim, or `None` when none was. |
-| `style` | The id of the app style the layout was designed under, such as `editorial`, or `None` when it was designed under none. The platform holds it to the shape `^[a-z0-9-]{1,32}$` and never to a list of styles, so a host reads an id it does not know as no style. |
+| `shell` | The id of the page shell the layout was designed for, such as `spotlight`, or `None` when it was designed for none. The platform holds it to the shape `^[a-z0-9-]{1,32}$` and never to a list of shells, so a host reads an id it does not know as no shell. It replaced `style`, the app style, which the platform now refuses on a write. |
 | `repair_rounds` | How many repair rounds the producer ran before the layout validated against its catalog. |
 
-**A layout belongs to the content it was designed for, never to a version number.** Its identity is `tree_digest`, `pipe_ref`, `catalog` and `prompt_hash` within one method, and it names no method and no version. It is written against a published version, and served for whatever selector of that method resolves the same tree: the version it was written against, a later version that holds the same tree, or the draft while it holds it. A publish that writes a new version also carries the previous version's layouts forward, each copied under the new tree as it stood, so a design follows the method; a host's checks decide whether one still fits. The same tree saved as another method carries none of it, and a copy of a method takes no layout.
+**A layout belongs to the content it was designed for, never to a version number.** Its identity is `tree_digest`, `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash` within one method, and it names no method and no version. It is written against a published version, and served for whatever selector of that method resolves the same tree: the version it was written against, a later version that holds the same tree, or the draft while it holds it. A publish that writes a new version also carries the previous version's layouts forward, each copied under the new tree as it stood, so a design follows the method; a host's checks decide whether one still fits. The same tree saved as another method carries none of it, and a copy of a method takes no layout.
 
 ## Storing a layout
 
@@ -94,7 +94,7 @@ Each raises an `ApiResponseError` carrying the platform's problem, and none stor
 
 | Status | `code` | When |
 |---|---|---|
-| `422` | `request.invalid` | A field breaking its shape or bound, named in the problem's `params.field` and `location.field`, `provenance.<field>` for one of the provenance's: a `tree_digest` that is not `sha256:` and 64 lowercase hexadecimal characters, a `pipe_ref` that is not a dotted reference or is over 256 characters, a `catalog` or `producer` that is not a slug, a `prompt_hash` that is not 12 to 64 lowercase hexadecimal digits, an empty `jsonl`, one over 128 KiB of UTF-8 or one holding a raw control character other than the tab, the line feed and the carriage return, a `model` that is empty, over 128 characters or holds a control character, a `seed` over 4,000 characters, a `style` off its shape, a `repair_rounds` outside 0 to 100, a `sample_json` over 64 KiB of UTF-8 or that is no JSON text, and a lone UTF-16 surrogate in `jsonl`, `model`, `seed` or `sample_json`. |
+| `422` | `request.invalid` | A field breaking its shape or bound, named in the problem's `params.field` and `location.field`, `provenance.<field>` for one of the provenance's: a `tree_digest` that is not `sha256:` and 64 lowercase hexadecimal characters, a `pipe_ref` that is not a dotted reference or is over 256 characters, a `catalog` or `producer` that is not a slug, a `prompt_hash` that is not 12 to 64 lowercase hexadecimal digits, an empty `jsonl`, one over 128 KiB of UTF-8 or one holding a raw control character other than the tab, the line feed and the carriage return, a `model` that is empty, over 128 characters or holds a control character, a `seed` over 4,000 characters, a `shell` off its shape, a `repair_rounds` outside 0 to 100, a `sample_json` over 64 KiB of UTF-8 or that is no JSON text, and a lone UTF-16 surrogate in `jsonl`, `model`, `seed` or `sample_json`. |
 | `422` | `request.invalid` naming `tree_digest` | `tree_digest` is not the digest of the tree the version holds. |
 | `403` | `auth.forbidden` | A `runner`, or a caller with no recognised role; its `params.requirement` is `member`. |
 | `404` | `pipelex.catalog.not_found` | No such method in the caller's organization, another organization's included, its `params.resource` `method`; or a version the method never published, its `params.resource` `version`. |
@@ -158,7 +158,7 @@ The token rides the `views` list with that list's mechanics: the client sends it
 
 A host therefore never reads an empty list here. Publishing a version with another tree leaves the layouts of the old tree where they were, and the old version named by its number still carries them all; the new tree carries the copies the publish made of them. Another organization's public method carries the layouts its holder's builders stored.
 
-**The client reads `layouts` entry by entry** (`read_method_layouts`), as it reads a verdict's problem items, so one layout it cannot read never costs the caller the verdict or the other layouts: an entry that does not validate as a `MethodLayout` is left out, and a value holding none, an empty list or a value that is no list included, reads as `None`. In each entry, a `sample_json` or a provenance `seed` or `style` that is missing or not a string reads as `None`, and a `repair_rounds` that is missing or not a non-negative `int` reads as `0`, the platform's own defaults; the write's answer and the direct read's entries are read the same way, as `@pipelex/sdk` reads all of them.
+**The client reads `layouts` entry by entry** (`read_method_layouts`), as it reads a verdict's problem items, so one layout it cannot read never costs the caller the verdict or the other layouts: an entry that does not validate as a `MethodLayout` is left out, and a value holding none, an empty list or a value that is no list included, reads as `None`. In each entry, a `sample_json` or a provenance `seed` or `shell` that is missing or not a string reads as `None`, and a `repair_rounds` that is missing or not a non-negative `int` reads as `0`, the platform's own defaults; the write's answer and the direct read's entries are read the same way, as `@pipelex/sdk` reads all of them.
 
 **Discovery.** `GET /v1/version` lists `method_layouts` among its `extensions` once the platform stores layouts and carries the view. Without it, a validate answering no `layouts` cannot tell a method nobody laid out from a platform that ignores the token, so a host that does not find it offers no layout to produce, since the write would be refused, and renders the plain form. The SDK types no field for it: read it off `version()`, whose answer keeps every extension field in `model_extra`.
 
@@ -170,4 +170,4 @@ stores_layouts = isinstance(extensions, list) and "method_layouts" in extensions
 
 ## What a host does with a layout
 
-A host renders a layout only when it can, and renders the plain form over the descriptor otherwise. It sets a layout aside when it does not render its `catalog`, when it no longer accepts its `prompt_hash`, when the layout's `pipe_ref` is not the pipe it is showing, or when the layout no longer fits the descriptor, such as a binding to a path the descriptor does not hold. Among the layouts it can render it picks one by its own rule, which may read `provenance.style` to prefer the layout designed under the style it shows. A host never sends a layout back, and never fails the page for want of one.
+A host renders a layout only when it can, and renders the plain form over the descriptor otherwise. It sets a layout aside when it does not render its `catalog`, when it no longer accepts its `prompt_hash`, when the layout's `pipe_ref` is not the pipe it is showing, or when the layout no longer fits the descriptor, such as a binding to a path the descriptor does not hold. Among the layouts it can render it picks one by its own rule, which may read `provenance.shell` to prefer the layout designed for the shell it shows. A host never sends a layout back, and never fails the page for want of one.
