@@ -1,6 +1,6 @@
 # An organization's branding
 
-An organization may carry a brand, its branding kit: a square logo and a wide one, each with an optional dark-mode variant, two colour sets of three colours, the light set and an optional dark one, a preset, a page shell, a typeface and a design system. The webapp shows it on the organization's menu and on the apps of its methods, and an app scaffolded from a method-app template reads it with its API key to wear the same brand. A personal workspace never has one. Beside the brand, the branding says whether the organization holds the white-label entitlement, which Pipelex staff grant. The client reaches it on two routes of the hosted API, and the models are in `pipelex_sdk.product_models`. It is the twin of `@pipelex/sdk`'s `getBranding` and `updateOrganizationBranding`.
+An organization may carry brands, its branding kits, and keeps one of them as its default, which its apps wear unless a method names another kit ([below](#several-kits)). A kit is a name, a square logo and a wide one, each with an optional dark-mode variant, two colour sets of three colours, the light set and an optional dark one, a preset, a page shell, a typeface and a design system. The webapp shows it on the organization's menu and on the apps of its methods, and an app scaffolded from a method-app template reads it with its API key to wear the same brand. A personal workspace never has one. Beside the brand, the branding says whether the organization holds the white-label entitlement, which Pipelex staff grant. The client reaches the default kit on two routes of the hosted API and the kits on their own, and the models are in `pipelex_sdk.product_models`. It is the twin of `@pipelex/sdk`'s `getBranding` and `updateOrganizationBranding`.
 
 ## The methods
 
@@ -9,13 +9,15 @@ An organization may carry a brand, its branding kit: a square logo and a wide on
 | `get_branding()` | `GET /v1/branding` | Every member of the active organization, `runner` included, by web session or API key | The active organization's `OrganizationBranding`. |
 | `update_organization_branding(org_id, update)` | `PATCH /v1/organizations/{org_id}/branding` | A caller with the `admin` or the `member` role in the active organization, never a `runner`, by web session | The `OrganizationBranding` as the write left it. |
 
-Both answer the same model, so a client holds one type whichever it called. `get_branding` takes no organization id: it reads the caller's active organization.
+Both answer the default kit, as the same model, so a client holds one type whichever it called, and a client that knows one kit only keeps working. `get_branding` takes no organization id: it reads the caller's active organization. An organization with no kit answers no branding at all, and `update_organization_branding` then gives it its first kit, the default, named after the organization. The routes of the kits themselves are [below](#several-kits).
 
 ## The branding
 
 | Field | Type | Meaning |
 |---|---|---|
 | `org_id` | `str` | The organization the branding belongs to. |
+| `kit_id` | `str \| None` | The default kit's id, `kit_<uuid4>`, or `None` when the organization has no kit. |
+| `kit_name` | `str \| None` | The default kit's name, or `None` when the organization has no kit. |
 | `org_name` | `str` | Its display name, the wordmark a client shows when it has no logo; an API key has no other route to read it. |
 | `colors` | `BrandingColors` | The light colour set. |
 | `dark_colors` | `BrandingColors` | The dark colour set, used in dark mode only. |
@@ -79,9 +81,9 @@ branding = await client.update_organization_branding(
 ```
 
 - **Colours** (`BrandingColorsUpdate`): each of `action`, `accent` and `header` takes `#rrggbb` in either case, stored in lower case. `colors=None` or `dark_colors=None` clears all three colours of that set. The client does not check a colour itself: the platform does, and names the field it refused.
-- **Logos**: `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take one of three values, a dark logo held to its slot's rules as the light one is. The `pipelex-storage://` URI of a file the organization uploaded on its own (`upload`) sets a new logo: the platform reads and measures it, then writes its own copy under `branding/`, and the answer's `uri` names that copy, never the upload, which the platform leaves as it is. The `uri` the branding answers for that slot, sent back unchanged, leaves the slot out of the write: nothing is read, and the slot keeps whatever logo the branding names when the write lands, so a save that resends the logo it read never puts back one a concurrent save replaced. `None` removes the logo. Any other URI is refused as `logo_not_an_upload`: a run's or a method's file, a `branding/` copy the slot no longer holds, and another slot's logo too, so a logo cannot move between slots by its URI; upload it again for the other slot instead. Once the write has landed, the platform erases the `branding/` copy it replaced or cleared.
+- **Logos**: `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take one of three values, a dark logo held to its slot's rules as the light one is. The `pipelex-storage://` URI of a file the organization uploaded on its own (`upload`) sets a new logo: the platform reads and measures it, then writes its own copy under `branding/`, and the answer's `uri` names that copy, never the upload, which the platform leaves as it is. The `uri` the branding answers for that slot, sent back unchanged, leaves the slot out of the write: nothing is read, and the slot keeps whatever logo the branding names when the write lands, so a save that resends the logo it read never puts back one a concurrent save replaced. `None` removes the logo. The URI of a logo of one of the organization's kits, such as the other slot's logo or another kit's, sets a new logo the same way: the platform reads it and writes a copy of the kit's own, so deleting either kit never takes the other's logo. Any other URI, a run's or a method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any more as `logo_not_found`, since it may be erased already. Once the write has landed, the platform erases the `branding/` copy it replaced or cleared.
 - **Preset, shell and typeface**: `preset`, `shell` and `typeface` each take an id of one to 32 lower-case letters, digits and hyphens, stored as it is whether or not such a preset, shell or typeface exists, or `None` to clear it. Writing one leaves the colours, the logos and the others as they are. The client does not check an id itself: the platform does, and names the field it refused. There is no `white_label` field, nor a `style` one, so an update naming either is refused when it is built, as the platform refuses a body naming it.
-- **Design system**: `design_system` takes a DTCG token document, a `dict`, which replaces the stored one whole, or `None` to remove it. The client does not check its shape: the platform refuses one of another shape than the one [above](#the-branding) naming `design_system`, and writes nothing at all. The platform writes the rest of the branding first and the design system after it, so a `503` on that second write leaves the rest landed: the same `update` sent again is safe.
+- **Design system**: `design_system` takes a DTCG token document, a `dict`, which replaces the stored one whole, or `None` to remove it. The client does not check its shape: the platform refuses one of another shape than the one [above](#the-branding) naming `design_system`, and writes nothing at all. The platform writes the branding and the design system in one write, so a refusal of either writes nothing, and a `503` leaves it unknown whether the whole write landed: the same `update` sent again is safe.
 - **The rules a logo meets**: at most 1 MiB; a PNG, JPEG, WebP or SVG image by its bytes, whatever type the upload declared, an SVG in UTF-8 or, behind its byte-order mark, UTF-16; a still image, so never an animated PNG (an APNG) or an animated WebP; a raster of at most 4096 × 4096 pixels that decodes whole; a square logo's longer side at most 10% longer than its shorter, and a raster one at least 128 px on each side; a wide logo at least one and a half times as wide as it is tall, and a raster one at least 64 px tall. An SVG is measured from its root element, by its `width` and `height` when both are in absolute units, else by its `viewBox`, and each side must lie between 0.001 and 1,000,000, in pixels for a `width` or `height` and in the SVG's own units for a `viewBox`. It must declare no XML entities or external references and carry no active content: no `script` or `foreignObject` element, no element in the XHTML namespace, no `on…` event handler attribute, no `set` or `animate` that rewrites a link, no `xml-stylesheet` processing instruction, and no link but a reference inside the file (`#…`) or an embedded PNG, JPEG, GIF or WebP image (`data:image/…`), whether an `href`, an `xlink:href`, or a CSS `url()` or `src()`. Wherever a browser reads CSS, which is a `<style>` element's text and any attribute in no namespace or the SVG one, such as `style`, `fill` or `filter`, it must hold no `@import`, no `image()` or `image-set()`, and no escape (a backslash, which can spell a link out of sight). A `<style>` element itself is allowed, so the class-based styles a design tool exports pass, and so does a reference inside the file such as `fill:url(#grad)`; an attribute in another namespace, such as Inkscape's `inkscape:export-filename`, and a `data-*` one, such as the layer names Illustrator writes in `data-name`, are never read as CSS.
 
 The write sends no `Idempotency-Key`, as `rename_organization` sends none. A later write that should keep a logo leaves its field unset, or sends back the `uri` the branding answered.
@@ -109,7 +111,7 @@ A refused write changes nothing, whichever part of it was refused, and raises an
 
 | `params.reason` | `LogoRefusalCode` | What the platform logs, for example |
 |---|---|---|
-| `logo_not_an_upload` | `NOT_AN_UPLOAD` | The square logo must be a newly uploaded file (pipelex-storage://<organization>/assets/<file>) or the URI the square logo already has. |
+| `logo_not_an_upload` | `NOT_AN_UPLOAD` | The square logo must be a newly uploaded file (pipelex-storage://<organization>/assets/<file>), a logo of one of the organization's kits, or the URI the square logo already has. |
 | `logo_not_found` | `NOT_FOUND` | The square logo file was not found in the organization's uploads; upload it again. |
 | `logo_too_large` | `TOO_LARGE` | The wide logo file is 2,048 KiB; a logo file can be at most 1 MiB (1,024 KiB). |
 | `logo_type_not_accepted` | `TYPE_NOT_ACCEPTED` | The square logo file is a GIF image; a logo must be a PNG, JPEG, WebP or SVG image. (An animation reads "The square logo is an animated WebP; a logo must be a still image.", or "an animated PNG" for an APNG.) |
@@ -137,3 +139,40 @@ except ApiResponseError as exc:
 ```
 
 `get_branding` raises `403` `pipelex.org.required` when the caller has no active organization and `404` when its organization's row is missing. Either method raises the `ApiResponseError` of an answer it cannot read for a `2xx` that is not the branding, an empty one included.
+
+## Several kits
+
+An organization keeps several kits, one of them the default, and every kit has its own name and its own logos, colours, preset, shell, typeface and design system; the white-label entitlement belongs to the organization, so every kit answers the same. Its apps wear the default unless a method names another kit, and the organization's first kit is always the default. A personal workspace never has a kit.
+
+| Method | Route | Who may call it | Answer |
+|---|---|---|---|
+| `list_branding_kits()` | `GET /v1/branding/kits` | Every member, `runner` included, by web session or API key | A `BrandingKitList`: `org_id`, `default_kit_id` and `kits`, every kit oldest first as a `BrandingKitSummary`. |
+| `get_branding_kit(kit_id)` | `GET /v1/branding/kits/{kit_id}` | Every member, by web session or API key | The `BrandingKit`, with its design system. |
+| `create_branding_kit(org_id, create, *, idempotency_key=None)` | `POST /v1/organizations/{org_id}/branding/kits` | The `admin` or the `member` role, never a `runner`, by web session | The new `BrandingKit`, answered `201`. |
+| `update_branding_kit(org_id, kit_id, update)` | `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}` | As `create_branding_kit` | The `BrandingKit` as the write left it. |
+| `set_default_branding_kit(org_id, kit_id)` | `POST /v1/organizations/{org_id}/branding/kits/{kit_id}/default` | As `create_branding_kit` | The `BrandingKit`, now the default. |
+| `delete_branding_kit(org_id, kit_id, *, idempotency_key=None)` | `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}` | As `create_branding_kit` | A `BrandingKitDeletion`: `org_id`, `deleted_kit_id`, `default_kit_id` and `moved_method_ids`. |
+| `get_method_branding_kit(method_id)` | `GET /v1/methods/{method_id}/branding/kit` | Every member, by web session or API key | A `MethodBrandingKit`. |
+| `set_method_branding_kit(method_id, kit_id)` | `PUT /v1/methods/{method_id}/branding/kit` | The `admin` or the `member` role, by web session or API key, never a `runner` | A `MethodBrandingKit`. |
+
+**A kit** (`BrandingKit`) carries the fields of `OrganizationBranding` above, its `kit_id` and `kit_name` never `None`, plus `is_default`, `created_at` and `updated_at`, both ISO 8601 UTC, and the client reads it as it reads the default kit. **A kit in the list** (`BrandingKitSummary`) carries everything but its design system, which `get_branding_kit` answers, and none of the organization's fields, which the list carries once; it names its kit `name`, where a `BrandingKit` says `kit_name`, as the platform sends it.
+
+**Writing a kit.** `create_branding_kit`'s body (`BrandingKitCreate`) is `update_organization_branding`'s plus a required `name`, and `update_branding_kit`'s (`BrandingKitUpdate`) is the same with an optional one, so a rename is an update setting `name` alone, and `BrandingKitUpdate(name=None)` is refused when it is built; a name is never `None`, since a kit always has one. A name is one to 60 characters once its surrounding blanks are trimmed, none of them a control or invisible formatting character, and no two kits of an organization share one, compared without case or width. **A kit is duplicated** by creating one with another kit's values: each logo URI of the other kit is copied into an object of the new kit's own. `set_default_branding_kit` makes a kit the default, which `get_branding` then answers; setting the default again answers the same.
+
+**Deleting a kit.** `delete_branding_kit` erases the kit and its logos, and every method whose app wore it moves to the default, listed in `moved_method_ids`. A move a failure interrupted lists the methods moved before it, and a method still naming the deleted kit wears the default all the same. **The default is never deleted**: make another kit the default first.
+
+**The kit a method's app wears.** `get_method_branding_kit` answers the `kit_id` the method names, `None` when it names none or one deleted since, and the `kit` it wears, the named one or the default, `None` when the organization has no kit. `set_method_branding_kit(method_id, kit_id)` names a kit, and `set_method_branding_kit(method_id, None)` makes the app follow the default, whichever kit that is when it is read.
+
+**Idempotency.** A creation sent again is refused as a name taken, and a deletion sent again as a kit the organization does not have, so a write whose answer was lost reads as a failure. `create_branding_kit` and `delete_branding_kit` take an `idempotency_key`, sent as the `Idempotency-Key` header: under the same key the hosted API answers a retry with the first write's stored answer and runs nothing. The other kit writes give the same answer when sent again, and send no key.
+
+### When a kit's write is refused
+
+Each kit write is held to `update_organization_branding`'s guards and refusals, in its order, and adds its own:
+
+| Status | `code` | When |
+|---|---|---|
+| `409` | `pipelex.org.not_manageable` | `params.reason` is `branding_kit_name_taken` for a name another kit of the organization carries, `branding_kit_limit` for one kit more than an organization may keep, `default_branding_kit` for a deletion of the default kit, or `personal_organization` for a personal workspace. `BrandingKitRefusalReason` in `pipelex_sdk.errors` names the first three. |
+| `422` | `request.invalid` | A kit the organization does not have, another organization's included, naming `kit_id` in `location.field`, on every route that names a kit, a method's included; or a name that is empty once trimmed, too long or holds a control character, naming `name`. |
+| `403` | `auth.forbidden` | A runner writing a method's kit, or any kit. |
+| `404` | `pipelex.catalog.not_found` | A method the organization does not hold, on the method's kit routes. |
+| `409` | `pipelex.catalog.being_deleted` | A method being erased, on `set_method_branding_kit`. |

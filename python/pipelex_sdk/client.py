@@ -133,6 +133,9 @@ from pipelex_sdk.prepare_inputs import PreparedInputs
 from pipelex_sdk.prepare_inputs import prepare_inputs as _prepare_inputs_impl
 from pipelex_sdk.product_models import (
     BillingPortalResponse,
+    BrandingKit,
+    BrandingKitDeletion,
+    BrandingKitList,
     ChangePlanResponse,
     CheckoutResponse,
     DraftFileFromFileResult,
@@ -147,6 +150,7 @@ from pipelex_sdk.product_models import (
     InvoiceView,
     Membership,
     MembershipsResponse,
+    MethodBrandingKit,
     MethodCategoryList,
     MethodCopyResultAdapter,
     MethodData,
@@ -215,6 +219,8 @@ if TYPE_CHECKING:
 
     from pipelex_sdk.method_layout_models import MethodLayoutInput
     from pipelex_sdk.product_models import (
+        BrandingKitCreate,
+        BrandingKitUpdate,
         FileKind,
         MethodCopyResult,
         MethodDraftInput,
@@ -3853,7 +3859,8 @@ class PipelexAPIClient(MthdsAPIClient):
     async def get_branding(self) -> OrganizationBranding:
         """The branding of the caller's active organization — `GET /v1/branding`.
 
-        Its name, its light and dark colour sets, its square and wide logos with their dark variants, its preset,
+        Its default kit, named by its `kit_id` and `kit_name`, both `None` for an organization with no kit. Its
+        name, its light and dark colour sets, its square and wide logos with their dark variants, its preset,
         shell and typeface, its design system, and whether it holds the white-label entitlement. Any role reads
         it, `runner` included, by web session or API key, so an app scaffolded from a method-app template reads
         its organization's branding with its own key. A personal workspace, or a team that set nothing, answers
@@ -3871,10 +3878,12 @@ class PipelexAPIClient(MthdsAPIClient):
     async def update_organization_branding(self, org_id: str, update: OrganizationBrandingUpdate) -> OrganizationBranding:
         """Set or clear an organization's branding — `PATCH /v1/organizations/{org_id}/branding`.
 
-        A write to the active organization by the `admin` or the `member` role, never a `runner`. Only the
+        A write into the active organization's default kit by the `admin` or the `member` role, never a `runner`;
+        an organization with no kit gets its first, the default, named after the organization. Only the
         fields `update` sets are sent: a value sets it, an explicit `None` clears it, and a field left unset
         keeps its value (`OrganizationBrandingUpdate`), so an empty update writes nothing. A new logo is the `pipelex-storage://`
-        URI of a file the organization uploaded on its own, which the platform reads and measures, then copies
+        URI of a file the organization uploaded on its own or of a logo of one of its kits, which the platform reads
+        and measures, then copies
         under `branding/`: the answer's `uri` is that copy, and sending it back unchanged keeps the logo. The
         logo a write replaces or clears is erased. A preset, a shell or a typeface is an id of the shape
         `^[a-z0-9-]{1,32}$`, stored whether or not it names one that exists. A design system replaces the
@@ -3909,6 +3918,211 @@ class PipelexAPIClient(MthdsAPIClient):
         endpoint = f"organizations/{_id_path_segment(org_id, call='update_organization_branding', what=_ORG_ID_ARGUMENT)}/branding"
         body = update.model_dump(mode="json", exclude_unset=True)
         return await self._request_product("PATCH", endpoint, body=body, read=OrganizationBranding.model_validate)
+
+    async def list_branding_kits(self) -> BrandingKitList:
+        """Every branding kit of the caller's active organization — `GET /v1/branding/kits`.
+
+        The kits oldest first, each without its design system (`BrandingKitSummary`), and which is the default. Any
+        role reads it, `runner` included, by web session or API key. An organization with no kit, a personal
+        workspace among them, answers no kit and a `None` default. Each kit's dark logos, preset, shell and typeface
+        are read as `get_branding` reads them.
+
+        Raises:
+            ApiResponseError: `403` `pipelex.org.required` when the caller has no active organization, `404`
+                `pipelex.org.not_found` when its row is missing, and an answer that is not the kit list.
+        """
+        return await self._request_product("GET", "branding/kits", read=BrandingKitList.model_validate)
+
+    async def get_branding_kit(self, kit_id: str) -> BrandingKit:
+        """One branding kit of the caller's active organization, with its design system — `GET /v1/branding/kits/{kit_id}`.
+
+        Any role reads it, `runner` included, by web session or API key. Read as `get_branding` reads the default kit.
+
+        Args:
+            kit_id: The kit's `kit_id`.
+
+        Raises:
+            RequestArgumentError: `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`; nothing is
+                sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit the organization does
+                not have, another organization's included; `403` `pipelex.org.required` and `404`
+                `pipelex.org.not_found` as `get_branding` answers them; and an answer that is not a kit.
+        """
+        endpoint = f"branding/kits/{_id_path_segment(kit_id, call='get_branding_kit', what=_KIT_ID_ARGUMENT)}"
+        return await self._request_product("GET", endpoint, read=BrandingKit.model_validate)
+
+    async def create_branding_kit(self, org_id: str, create: BrandingKitCreate, *, idempotency_key: str | None = None) -> BrandingKit:
+        """Create a branding kit — `POST /v1/organizations/{org_id}/branding/kits`, answered `201` with the kit.
+
+        A write to the active organization by the `admin` or the `member` role, never a `runner`, by web session. The
+        body is `update_organization_branding`'s plus the kit's required `name` (`BrandingKitCreate`); a field left
+        unset starts unset. The organization's first kit becomes its default; any other does not, until
+        `set_default_branding_kit` makes it so. A kit is duplicated by creating one with another kit's values: its
+        logos' URIs are copied into objects of the new kit's own.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            create: The kit's name and branding.
+            idempotency_key: The creation's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. A creation sent again without a key is refused `409` `pipelex.org.not_manageable`
+                (`branding_kit_name_taken`) when the first landed, so one whose answer was lost, as on a client
+                timeout, reads as a failure: under the same key the hosted API answers the retry with the first
+                creation's stored answer and runs nothing. A key is 1 to 255 visible ASCII characters, kept with the
+                arguments unchanged across that creation's retries, anything else refused before any request.
+
+        Returns:
+            The kit as created.
+
+        Raises:
+            RequestArgumentError: `org_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`, or
+                `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: `update_organization_branding`'s refusals, and `409` `pipelex.org.not_manageable` whose
+                `params.reason` (`BrandingKitRefusalReason`) is `branding_kit_name_taken` for a name another kit
+                carries or `branding_kit_limit` past the most kits an organization keeps, and `personal_organization`
+                for a personal workspace; a `422` `request.invalid` naming `name` for a name that is empty once
+                trimmed, too long or holds a control character.
+        """
+        endpoint = _branding_kits_path(org_id, call="create_branding_kit")
+        body = create.model_dump(mode="json", exclude_unset=True)
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="create the kit")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("POST", endpoint, body=body, read=BrandingKit.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def update_branding_kit(self, org_id: str, kit_id: str, update: BrandingKitUpdate) -> BrandingKit:
+        """Write into a branding kit, its name included — `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}`.
+
+        The body is `update_organization_branding`'s plus an optional `name` (`BrandingKitUpdate`), so a rename is an
+        update setting `name` alone, and every field left unset keeps its value. Who may call it is
+        `create_branding_kit`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            kit_id: The kit's `kit_id`.
+            update: What to set and what to clear.
+
+        Returns:
+            The kit as the write left it.
+
+        Raises:
+            RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`;
+                nothing is sent.
+            ApiResponseError: `update_organization_branding`'s refusals, `409` `pipelex.org.not_manageable` with the
+                reason `branding_kit_name_taken` for a name another kit carries, and `422` `request.invalid` naming
+                `kit_id` for a kit the organization does not have, one deleted while the write ran included, which
+                then writes nothing.
+        """
+        call = "update_branding_kit"
+        endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}"
+        body = update.model_dump(mode="json", exclude_unset=True)
+        return await self._request_product("PATCH", endpoint, body=body, read=BrandingKit.model_validate)
+
+    async def set_default_branding_kit(self, org_id: str, kit_id: str) -> BrandingKit:
+        """Make a branding kit the organization's default — `POST /v1/organizations/{org_id}/branding/kits/{kit_id}/default`.
+
+        `get_branding` then answers it, and every method that names no kit wears it. Setting the default again
+        answers the same. Who may call it is `create_branding_kit`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            kit_id: The kit's `kit_id`.
+
+        Returns:
+            The kit, now `is_default`.
+
+        Raises:
+            RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`;
+                nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` for a kit the organization does not have, and the
+                guards' refusals `update_organization_branding` names (`403` `pipelex.org.mismatch`, `403`
+                `auth.forbidden`, `404` `pipelex.org.not_found`, `409` `pipelex.org.not_manageable` for a personal
+                workspace).
+        """
+        call = "set_default_branding_kit"
+        endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}/default"
+        return await self._request_product("POST", endpoint, read=BrandingKit.model_validate)
+
+    async def delete_branding_kit(self, org_id: str, kit_id: str, *, idempotency_key: str | None = None) -> BrandingKitDeletion:
+        """Delete a branding kit — `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}`.
+
+        Its logos are erased, and every method whose app wore it moves to the default, each listed in the answer's
+        `moved_method_ids` (`BrandingKitDeletion`). The default kit is never deleted: make another kit the default
+        first. Who may call it is `create_branding_kit`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            kit_id: The kit's `kit_id`.
+            idempotency_key: The deletion's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. A deletion sent again without a key is refused `422` `request.invalid` naming `kit_id`,
+                so one whose answer was lost reads as a failure: under the same key the hosted API answers the retry
+                with the first deletion's stored answer. A key is 1 to 255 visible ASCII characters, anything else
+                refused before any request.
+
+        Returns:
+            The kit deleted, the default, and the methods moved to it.
+
+        Raises:
+            RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`,
+                or `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: `409` `pipelex.org.not_manageable` with the reason `default_branding_kit` for the default
+                kit, `422` `request.invalid` naming `kit_id` for a kit the organization does not have, one already
+                deleted included, and the guards' refusals `set_default_branding_kit` names.
+        """
+        call = "delete_branding_kit"
+        endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}"
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="delete the kit")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("DELETE", endpoint, read=BrandingKitDeletion.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def get_method_branding_kit(self, method_id: str) -> MethodBrandingKit:
+        """The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`.
+
+        The `kit_id` the method names, `None` when it names none or one deleted since, and the `kit` it wears, the
+        named one or the default, `None` when the organization has no kit (`MethodBrandingKit`). Any role reads it,
+        by web session or API key.
+
+        Args:
+            method_id: The method's bare catalog id.
+
+        Raises:
+            RequestArgumentError: `method_id` is empty, `.` or `..`, holds a lone surrogate, carries a version suffix,
+                or is not a `str`; nothing is sent.
+            ApiResponseError: `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an
+                answer that is not a method's kit.
+        """
+        endpoint = f"{_method_path(method_id, call='get_method_branding_kit')}/branding/kit"
+        return await self._request_product("GET", endpoint, read=MethodBrandingKit.model_validate)
+
+    async def set_method_branding_kit(self, method_id: str, kit_id: str | None) -> MethodBrandingKit:
+        """Name the kit a method's app wears — `PUT /v1/methods/{id}/branding/kit`.
+
+        `kit_id` names one of the organization's kits, or `None` makes the app follow the organization's default,
+        whichever kit that is when it is read. The write changes the method, so it takes an `admin` or a `member` of
+        the method's organization, by web session or API key, never a `runner`.
+
+        Args:
+            method_id: The method's bare catalog id.
+            kit_id: The kit's `kit_id`, or `None` for the default.
+
+        Returns:
+            The method's kit, as `get_method_branding_kit` reads it.
+
+        Raises:
+            RequestArgumentError: `method_id` is one `get_method_branding_kit` refuses, or `kit_id` is neither a
+                non-empty `str` nor `None`; nothing is sent.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`; `404` `pipelex.catalog.not_found` for a method the
+                organization does not hold; `409` `pipelex.catalog.being_deleted` while its erasure is pending, under
+                way or stopped; and `422` `request.invalid` naming `kit_id` for a kit the organization does not have.
+        """
+        call = "set_method_branding_kit"
+        endpoint = f"{_method_path(method_id, call=call)}/branding/kit"
+        checked_kit_id = None if kit_id is None else _require_non_empty_id(kit_id, call=call, what=_METHOD_KIT_ID_ARGUMENT)
+        return await self._request_product("PUT", endpoint, body={"kit_id": checked_kit_id}, read=MethodBrandingKit.model_validate)
 
     async def get_webhook_secret(self, org_id: str) -> WebhookSecret:
         """The organization's webhook signing secret — `GET /v1/organizations/{org_id}/webhook-secret`.
@@ -5256,17 +5470,18 @@ def _json_body(body: object) -> bytes:
 
 
 def _idempotency_key_of(value: object, *, request: str = "start the run") -> str | None:
-    """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation or a delivery
-    replay sends, or `None` when the caller gave none.
+    """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation, a delivery
+    replay, a kit's creation or a kit's deletion sends, or `None` when the caller gave none.
 
     A key that is not a string of 1 to 255 visible ASCII characters is refused rather than dropped, an empty
     one included, since a request sent without the key its caller gave would lose the protection the caller
     asked for without a word. `request` says what the request does, as the refusal's last sentence names it
     ("start the run", "copy the method", "store the layout", "set the layouts off", "freeze the showcase", "withdraw the
-    showcase", "rotate the secret", "replay the delivery"). Typed `object`, as `_normalized_selector` is, because this
-    is the runtime boundary an untyped caller reaches. The characters are checked before the length, which then counts
-    ASCII characters alone, so this message and `@pipelex/sdk`'s, which counts a character outside ASCII differently,
-    read alike for every key; neither quotes the key, which a caller may derive from something private.
+    showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit"). Typed `object`, as
+    `_normalized_selector` is, because this is the runtime boundary an untyped caller reaches. The characters are
+    checked before the length, which then counts ASCII characters alone, so this message and `@pipelex/sdk`'s, which
+    counts a character outside ASCII differently, read alike for every key; neither quotes the key, which a caller may
+    derive from something private.
 
     Raises:
         RequestArgumentError: The key is present and is not 1 to 255 visible ASCII characters.
@@ -5596,6 +5811,9 @@ _ARCHIVE_ID_ARGUMENT = _Argument(name="archive_id", what="an archive id, the arc
 
 #: What a caller-webhook delivery's id is, as a refusal of it names it.
 _DELIVERY_ID_ARGUMENT = _Argument(name="delivery_id", what="a delivery id, the delivery's non-empty `delivery_id`")
+_KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`")
+#: What the kit a method's app wears is, as `set_method_branding_kit` refuses one.
+_METHOD_KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`, or None for the organization's default")
 _STORAGE_URI_ARGUMENT = _Argument(name="uri", what="a `pipelex-storage://` address, a non-empty string")
 _RENAME_NAME_ARGUMENT = _Argument(name="name", what="the file's new name, a string")
 _ARCHIVE_FILE_IDS_ARGUMENT = _Argument(name="file_ids", what="file_ids, a non-empty list of the file ids to zip")
@@ -5947,6 +6165,11 @@ async def _run_to_end_in_thread(func: Callable[..., None], /, *args: object) -> 
         # The thread's own failure no longer matters once the caller is cancelled; its end does.
         await asyncio.wait({running})
         raise
+
+
+def _branding_kits_path(org_id: str, *, call: str) -> str:
+    """The path of an organization's kits, `organizations/{org_id}/branding/kits`, its id refused as `_id_path_segment` refuses one."""
+    return f"organizations/{_id_path_segment(org_id, call=call, what=_ORG_ID_ARGUMENT)}/branding/kits"
 
 
 def _method_path(method_id: str, *, call: str) -> str:

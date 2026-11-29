@@ -379,7 +379,9 @@ class IdempotencyErrorCode(StrEnum):
 
 
 class LogoRefusalCode(StrEnum):
-    """The reason the platform gives a refused logo when `update_organization_branding` refuses one.
+    """The reason the platform gives a refused logo when a branding write refuses one.
+
+    The writes are `update_organization_branding`, `create_branding_kit` and `update_branding_kit`.
 
     It is carried in `params.reason`. The refusal is one `422` `request.unsupported` problem for every logo of
     the body, which writes nothing: the problem names the first broken rule in its `params.field`, the slot's
@@ -390,12 +392,12 @@ class LogoRefusalCode(StrEnum):
     """
 
     NOT_AN_UPLOAD = "logo_not_an_upload"
-    """The URI is neither a new upload of the organization nor the `uri` the slot already holds: a run's or a
-    method's file, a stale `branding/` copy, or another slot's logo, since a logo cannot move between slots by
-    its URI."""
+    """The URI is neither an upload of the organization, a logo of one of its kits, nor the `uri` the slot already
+    holds: a run's or a method's file, for one."""
 
     NOT_FOUND = "logo_not_found"
-    """No such upload in the organization."""
+    """No such upload in the organization, or a `branding/` object no kit names any more, which may be erased
+    already."""
 
     TOO_LARGE = "logo_too_large"
     """The file is over 1 MiB."""
@@ -446,6 +448,27 @@ def _answer_request_id(problem: Problem, headers: Mapping[str, str]) -> str | No
     if isinstance(member, str) and member:
         return member
     return _header(headers, REQUEST_ID_HEADER)
+
+
+class BrandingKitRefusalReason(StrEnum):
+    """The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409` `pipelex.org.not_manageable`.
+
+    A personal workspace, which never has a kit, is refused the same code with the reason `personal_organization`,
+    as `update_organization_branding` refuses it. A kit the organization does not have, another organization's
+    included, is no `409` but a `422` `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each
+    member equals its string (`BrandingKitRefusalReason(reason)` reads a reason, then `match` on it).
+    """
+
+    DEFAULT_KIT = "default_branding_kit"
+    """`delete_branding_kit` named the default kit, which is never deleted; make another kit the default first
+    (`set_default_branding_kit`)."""
+
+    NAME_TAKEN = "branding_kit_name_taken"
+    """`create_branding_kit` or `update_branding_kit` named the kit after another kit of the organization, the two
+    names compared without case or width."""
+
+    LIMIT = "branding_kit_limit"
+    """`create_branding_kit` would give the organization more kits than it may keep."""
 
 
 class ApiResponseError(PipelexRequestError, _MthdsApiResponseError):

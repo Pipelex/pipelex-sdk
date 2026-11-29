@@ -42,6 +42,8 @@ const DESIGN_SYSTEM: BrandingDesignSystem = {
  */
 const BRANDED: OrganizationBranding = {
   org_id: ORG_ID,
+  kit_id: "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+  kit_name: "Acme Corp",
   org_name: "Acme Corp",
   colors: { action: "#14213d", accent: "#fca311", header: null },
   dark_colors: { action: null, accent: null, header: "#e5e5e5" },
@@ -75,6 +77,8 @@ const BRANDED: OrganizationBranding = {
  */
 const UNBRANDED: OrganizationBranding = {
   org_id: ORG_ID,
+  kit_id: null,
+  kit_name: null,
   org_name: "Ada's workspace",
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },
@@ -261,6 +265,22 @@ describe("getBranding", () => {
     const branding = await client.getBranding();
 
     expect(branding.white_label).toBe(true);
+  });
+
+  it("names the default kit it answers, and reads a kit id or name of another type as none", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+    spy.mockResolvedValueOnce(jsonResponse(200, BRANDED));
+    spy.mockResolvedValueOnce(jsonResponse(200, { ...BRANDED, kit_id: 7, kit_name: ["Acme"] }));
+
+    const named = await client.getBranding();
+    const odd = await client.getBranding();
+
+    expect(named.kit_id).toBe(BRANDED.kit_id);
+    expect(named.kit_name).toBe("Acme Corp");
+    expect(odd).toStrictEqual({ ...BRANDED, kit_id: null, kit_name: null });
+    expectTypeOf<OrganizationBranding["kit_id"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<OrganizationBranding["kit_name"]>().toEqualTypeOf<string | null>();
   });
 
   it.each([

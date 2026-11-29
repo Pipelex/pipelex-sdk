@@ -1047,15 +1047,18 @@ export interface MembershipsResponse {
   active_org_feature_flags: string[];
 }
 
-// ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`) ──
+// ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`, `/v1/methods/{id}/branding/kit`) ──
 //
-// An organization may set its branding kit: a square and a wide logo, each with an optional
-// dark-mode variant, two colour sets of three colours, a preset, a page shell, a typeface and a
-// design system, which its shared method apps and the apps scaffolded from the method-app template
-// wear. Every member and every API key reads it with `getBranding`; a caller with the `admin` or
-// the `member` role, never a `runner`, writes it with `updateOrganizationBranding`. Both answer the same `OrganizationBranding`, which also
-// says whether the organization holds the white-label entitlement. See
-// `docs/organization-branding.md`.
+// An organization may keep several branding kits, one of them the default: each a name, a square
+// and a wide logo, each with an optional dark-mode variant, two colour sets of three colours, a
+// preset, a page shell, a typeface and a design system, which its shared method apps and the apps
+// scaffolded from the method-app template wear. Its apps wear the default unless a method names
+// another kit. Every member and every API key reads the default with `getBranding` and the kits
+// with `listBrandingKits` and `getBrandingKit`; a caller with the `admin` or the `member` role,
+// never a `runner`, writes the default with `updateOrganizationBranding` and the kits with
+// `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`, and
+// names a method's kit with `setMethodBrandingKit`. Every answer also says whether the
+// organization holds the white-label entitlement. See `docs/organization-branding.md`.
 
 /**
  * One colour set: the button, accent and header colours, each `#rrggbb` in lower case, or `null`
@@ -1108,7 +1111,8 @@ export interface LogoDescriptor {
 export type BrandingDesignSystem = Record<string, unknown>;
 
 /**
- * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer.
+ * What every branding answer holds, the default kit's (`OrganizationBranding`) and each kit's
+ * (`BrandingKit`) alike.
  *
  * `colors` is the light set and `dark_colors` the dark one, used in dark mode only: a dark colour
  * that is `null` falls back to the light colour of the same role, and a light one that is `null`
@@ -1123,7 +1127,7 @@ export type BrandingDesignSystem = Record<string, unknown>;
  * platform that predates them does; it reads the three ids and `design_system` the same way when
  * the answer sends a value of another type, and `white_label` as `false` unless it is `true`.
  */
-export interface OrganizationBranding {
+export interface BrandingFields {
   org_id: string;
   /** The organization's display name, the wordmark a client shows when it has no logo. */
   org_name: string;
@@ -1154,10 +1158,114 @@ export interface OrganizationBranding {
   /**
    * Whether the organization holds the white-label entitlement: its method apps show no Pipelex
    * mark anywhere a runner looks, branded or not. `false` for every other organization, a personal
-   * workspace included. Pipelex staff grant it; no branding write changes it, and
-   * `OrganizationBrandingUpdate` has no such key.
+   * workspace included. It belongs to the organization, never to a kit, so every kit answers the
+   * same. Pipelex staff grant it; no branding write changes it, and `OrganizationBrandingUpdate`
+   * has no such key.
    */
   white_label: boolean;
+}
+
+/**
+ * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer: its
+ * default kit, which its apps wear unless a method names another (`setMethodBrandingKit`).
+ *
+ * `kit_id` and `kit_name` name the kit answered, both `null` for an organization with no kit yet,
+ * which answers as no branding at all; the client reads either as `null` when the answer leaves it
+ * out, as a platform that predates several kits does, or sends a value that is not a string.
+ */
+export interface OrganizationBranding extends BrandingFields {
+  /** The default kit's id, `kit_<uuid4>`, or `null` when the organization has no kit. */
+  kit_id: string | null;
+  /** The default kit's name, or `null` when the organization has no kit. */
+  kit_name: string | null;
+}
+
+/**
+ * One of an organization's branding kits, with its design system — what `getBrandingKit`,
+ * `createBrandingKit`, `updateBrandingKit` and `setDefaultBrandingKit` answer, and the `kit` of a
+ * `MethodBrandingKit`. Its branding members are read as `OrganizationBranding`'s are.
+ */
+export interface BrandingKit extends BrandingFields {
+  /** The kit's id, `kit_<uuid4>`. */
+  kit_id: string;
+  /** The kit's name, one to 60 characters, unique in the organization without case or width. */
+  kit_name: string;
+  /** Whether the kit is the organization's default, which its apps wear unless a method names another. */
+  is_default: boolean;
+  /** When the kit was created, ISO 8601 UTC. */
+  created_at: string;
+  /** When the kit was last written, ISO 8601 UTC. */
+  updated_at: string;
+}
+
+/**
+ * One kit in `BrandingKitList`: everything but its design system, which `getBrandingKit` answers,
+ * and without the organization's members, which the list carries once. It names its kit `name`,
+ * where a `BrandingKit` says `kit_name`, as the platform sends it. Its dark logos, preset, shell
+ * and typeface are read as `OrganizationBranding`'s are.
+ */
+export interface BrandingKitSummary {
+  /** The kit's id, `kit_<uuid4>`. */
+  kit_id: string;
+  /** The kit's name. */
+  name: string;
+  /** Whether the kit is the organization's default. */
+  is_default: boolean;
+  colors: BrandingColors;
+  dark_colors: BrandingColors;
+  square_logo: LogoDescriptor | null;
+  wide_logo: LogoDescriptor | null;
+  dark_square_logo: LogoDescriptor | null;
+  dark_wide_logo: LogoDescriptor | null;
+  preset: string | null;
+  shell: string | null;
+  typeface: string | null;
+  /** When the kit was created, ISO 8601 UTC. */
+  created_at: string;
+  /** When the kit was last written, ISO 8601 UTC. */
+  updated_at: string;
+}
+
+/** Every kit of the caller's active organization — what `listBrandingKits` answers. */
+export interface BrandingKitList {
+  /** The organization the kits belong to. */
+  org_id: string;
+  /** The default kit's id, or `null` when the organization has no kit. */
+  default_kit_id: string | null;
+  /** Every kit, oldest first; empty when the organization has none. */
+  kits: BrandingKitSummary[];
+}
+
+/** What `deleteBrandingKit` answers: the kit deleted, and the methods moved to the default. */
+export interface BrandingKitDeletion {
+  /** The organization the kit belonged to. */
+  org_id: string;
+  /** The id of the kit deleted. */
+  deleted_kit_id: string;
+  /** The organization's default kit, which the moved methods' apps now wear. */
+  default_kit_id: string | null;
+  /**
+   * The methods whose app wore the kit and now wears the default, by id. A move that a failure
+   * interrupted lists the methods moved before it; a method still naming the deleted kit wears the
+   * default all the same.
+   */
+  moved_method_ids: string[];
+}
+
+/** The kit a method's app wears — what `getMethodBrandingKit` and `setMethodBrandingKit` answer. */
+export interface MethodBrandingKit {
+  /** The method. */
+  method_id: string;
+  /**
+   * The kit the method names, or `null` when it names none, or names one deleted since, and so
+   * wears the default.
+   */
+  kit_id: string | null;
+  /**
+   * The kit the app wears: the one the method names, or the default; `null` when the organization
+   * has no kit.
+   */
+  kit: BrandingKit | null;
 }
 
 /**
@@ -1181,12 +1289,13 @@ export interface BrandingColorsUpdate {
  *   colours of that set.
  * - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the
  *   `pipelex-storage://` URI of a file the organization uploaded on its own (`requestUploadGrant`
- *   or `upload`) to set a new logo, the `uri` the branding answers for that slot to keep it, or
- *   `null` to remove it; a dark logo is held to its slot's rules, as the light one is. Any other
- *   URI, a run's or a method's file, a stale `branding/` copy or another slot's logo, is refused as
- *   `logo_not_an_upload`, so a logo cannot move between slots by its URI. The platform reads and
- *   measures an upload before it accepts it, keeps its own copy under `branding/`, whose URI it
- *   answers, and erases the copy a write replaces or clears; the upload is left as it is.
+ *   or `upload`) or of a logo of one of its kits, such as the other slot's or another kit's, to set
+ *   a new logo, the `uri` the branding answers for that slot to keep it, or `null` to remove it; a
+ *   dark logo is held to its slot's rules, as the light one is. Any other URI, a run's or a
+ *   method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any
+ *   more as `logo_not_found`. The platform reads and measures a new logo before it accepts it,
+ *   keeps its own copy under `branding/`, whose URI it answers, and erases the copy a write
+ *   replaces or clears; the file copied from is left as it is.
  * - `preset`, `shell` and `typeface` take an id of one to 32 lower-case letters, digits and
  *   hyphens (`^[a-z0-9-]{1,32}$`), stored as it is whether or not such a preset, shell or typeface
  *   exists, or `null` to clear it. Writing one leaves the colours, the logos and the others as they
@@ -1212,6 +1321,32 @@ export interface OrganizationBrandingUpdate {
   shell?: string | null;
   typeface?: string | null;
   design_system?: BrandingDesignSystem | null;
+}
+
+/**
+ * The body of `createBrandingKit`: an `OrganizationBrandingUpdate` plus the kit's required `name`.
+ * Every branding key is optional and a key left out starts unset.
+ *
+ * `name` is one to 60 characters once its surrounding blanks are trimmed, none of them a control or
+ * invisible formatting character, or the platform refuses it `422` `request.invalid` naming `name`.
+ * Another kit of the organization carrying the same name, compared without case or width, is
+ * refused `409` `pipelex.org.not_manageable` with the reason `branding_kit_name_taken`.
+ *
+ * A logo key also takes the `uri` of a logo of another of the organization's kits, which the
+ * platform copies into an object of the new kit's own: a kit is duplicated by creating one with
+ * another kit's values, and deleting either never takes the other's logo.
+ */
+export interface BrandingKitCreate extends OrganizationBrandingUpdate {
+  name: string;
+}
+
+/**
+ * The body of `updateBrandingKit`: an `OrganizationBrandingUpdate` plus an optional `name`, held to
+ * `BrandingKitCreate.name`'s rules. A rename is a body with `name` alone. There is no `null` name,
+ * since a kit always has one: leave the key out to keep it.
+ */
+export interface BrandingKitUpdate extends OrganizationBrandingUpdate {
+  name?: string;
 }
 
 // ── Billing (`/v1/billing/*`) ────────────────────────────────────────────
