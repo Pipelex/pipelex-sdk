@@ -73,7 +73,7 @@ In the worktree's `js/`:
 
 ## Step 6 — Run the gate and the proofs
 
-1. **The gate**: `make -C js agent-check` and `make -C js agent-test`. The type check is where an API change shows. On a red gate, connect the failure to the Step 3 entry that caused it before proposing a fix. Nothing in `js/`'s tests runs the engine, so a green gate says the hook still compiles against it, not that it lints as the release says.
+1. **The gate**: `make -C js agent-check` and `make -C js agent-test`. The type check is where an API change shows. On a red gate, connect the failure to the Step 3 entry that caused it before proposing a fix. `js/tests/hooks/lint-engine.test.ts` runs the pinned engine on the fixtures in `js/tests/fixtures/hook-engine/`, forms an engine once refused, so it turns red on a schema change that refuses one of them again or on a change in how the engine words that refusal, beside the type check; every other form is proven only by the corpus sweep and the probes below. When the bump makes the hook accept a form the corpus does not cover, add its fixture and a case to that test.
 2. **The bundle and its provenance**: `env -u PIPELEX_TOOLS_WASM_PATH npm run build:hook` in `js/`, then `sed -n 3p dist-hooks/check.mjs` must end `+ @pipelex/tools-wasm <TARGET> (npm)`. The SDK commit in that line is the worktree's, which is expected; pipelex-plugins rebuilds from `dev` when it re-vendors. Note the bundle's size beside the old one's (`wc -c`), since the inlined WASM dominates it and a large jump is worth a line on the item.
 3. **The corpus sweep**, from the worktree's root:
 
