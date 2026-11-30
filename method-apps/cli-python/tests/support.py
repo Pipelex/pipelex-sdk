@@ -6,6 +6,7 @@ package itself is never mocked: the results, the errors and the verdicts the fak
 SDK's own types, built the way the SDK builds them.
 """
 
+import importlib
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -315,8 +316,19 @@ class FakeClient:
         uri = self.upload_uris.get(upload_input.filename, f"pipelex-storage://uploads/{upload_input.filename}")
         return UploadedFile(uri=uri, filename=upload_input.filename)
 
+    async def request_upload_grant(self, grant_input: Any) -> Any:
+        """The grant route, which `pipelex-sdk` uploads through from 0.77.0: every file is answered as stored already,
+        so nothing goes to storage. The grant's model is looked up at run time, since the SDK `uv.lock` pins predates
+        it and uploads through `upload` instead.
+        """
+        filename: str = grant_input.filename
+        self.uploaded.append(filename)
+        uri = self.upload_uris.get(filename, f"pipelex-storage://uploads/{filename}")
+        upload_grant = importlib.import_module("pipelex_sdk.product_models").UploadGrant
+        return upload_grant(uri=uri, stored=True, file_id=f"fl_{len(self.uploaded)}")
+
     async def prepare_inputs(self, **kwargs: Any) -> PreparedInputs:
-        """The SDK's own preparation, over this fake's `pipe_io` and `upload`."""
+        """The SDK's own preparation, over this fake's `pipe_io` and its upload routes."""
         self.prepared.append(kwargs)
         return await sdk_prepare_inputs(self, **kwargs)
 
