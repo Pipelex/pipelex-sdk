@@ -321,6 +321,63 @@ describe("uploadFile", () => {
     },
   );
 
+  it("names the file on a failure at storage, and passes the caller's abort into the PUT", async () => {
+    const target =
+      "https://pipelex-app-dev.s3-accelerate.amazonaws.com/org/assets/a.pdf?X-Amz-Signature=s";
+    const client: UploadCapableClient = {
+      async requestUploadGrant() {
+        return {
+          uri: "pipelex-storage://org/assets/a.pdf",
+          file_id: "fl_1",
+          stored: false,
+          url: target,
+          headers: { "If-None-Match": "*" },
+          expires_at: "2026-11-30T10:05:00Z",
+          max_bytes: 52_428_800,
+        };
+      },
+    };
+    const failing = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response("<Error><Code>InternalError</Code></Error>", { status: 500 }),
+      );
+    try {
+      const error = await uploadFile(client, new Uint8Array([1]), { filename: "scan.pdf" }).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(UploadTransportError);
+      expect((error as UploadTransportError).filename).toBe("scan.pdf");
+      expect((error as UploadTransportError).reason).toBe("server_error");
+    } finally {
+      failing.mockRestore();
+    }
+
+    const controller = new AbortController();
+    const reason = new Error("The user cancelled.");
+    let sending!: () => void;
+    const sent = new Promise<void>((resolve) => {
+      sending = resolve;
+    });
+    const hanging = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      sending();
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      });
+    });
+    try {
+      const pending = uploadFile(client, new Uint8Array([1]), {
+        filename: "scan.pdf",
+        signal: controller.signal,
+      }).catch((e: unknown) => e);
+      await sent;
+      controller.abort(reason);
+      expect(await pending).toBe(reason);
+    } finally {
+      hanging.mockRestore();
+    }
+  });
+
   it("records the filename it sent and the grant's uri", async () => {
     const { client } = capturingClient();
 

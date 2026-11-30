@@ -121,7 +121,8 @@ export interface PrepareInputsBase {
    * aborted, neither the pipe I/O request nor any upload starts, and `prepareInputs` throws the
    * abort. A `tree` or `contents` sent by hash counts its steps too — the version handshake, the
    * blob route, each read and upload of a missing blob — so an abort during the handshake starts
-   * none of the rest. A request already sent runs to its end. It is not sent to the server.
+   * none of the rest. A request already sent runs to its end, except a file's upload, which the abort
+   * cancels. It is not sent to the server.
    */
   signal?: AbortSignal;
   /**

@@ -73,17 +73,20 @@ export interface UploadFileOptions extends UploadKindOptions {
   filename?: string;
   contentType?: string;
   /**
-   * Read once the asset's bytes are in hand, right before the grant request, and again right
-   * before the bytes go to storage: once it has aborted, nothing more is sent and `uploadFile`
-   * throws the abort, however long the read took. A request already sent runs to its end. It is
-   * not sent to the server.
+   * Ends the upload whenever it fires: once it has aborted, nothing more is sent, the grant request
+   * or the bytes' `PUT` in flight is cancelled, and `uploadFile` throws the abort, however long the
+   * read took. A `PUT` that storage had already taken may have stored the file. It is not sent to
+   * the server.
    */
   signal?: AbortSignal;
 }
 
 /** The subset of the client `uploadFile` needs — the grant request, `POST /v1/upload/grant`. */
 export interface UploadCapableClient {
-  requestUploadGrant(input: UploadGrantInput): Promise<UploadGrant>;
+  requestUploadGrant(
+    input: UploadGrantInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<UploadGrant>;
 }
 
 /** The kinds an upload is recorded as, in the order the refusal of another one lists them. */
@@ -310,21 +313,30 @@ export async function uploadFile(
   throwIfAborted(options.signal);
   let grant: UploadGrant;
   try {
-    grant = await client.requestUploadGrant({
-      filename,
-      size: bytes.length,
-      ...(sha256 === undefined ? {} : { sha256 }),
-      content_type: contentType,
-      ...claimed,
-    });
+    grant = await client.requestUploadGrant(
+      {
+        filename,
+        size: bytes.length,
+        ...(sha256 === undefined ? {} : { sha256 }),
+        content_type: contentType,
+        ...claimed,
+      },
+      options.signal === undefined ? {} : { signal: options.signal },
+    );
   } catch (error) {
+    // The caller's abort propagates as its own reason, never as an upload failure.
+    if (options.signal?.aborted) throw options.signal.reason;
     throw mapUploadError(error, filename, claimed.method_id);
   }
   throwIfAborted(options.signal);
   // Storage's own refusals and failures are thrown by the sender, naming storage rather than
   // the API; a stored grant sends nothing.
   const file = new File([bytes as Uint8Array<ArrayBuffer>], filename, { type: contentType });
-  const granted = await uploadWithGrant(grant, file);
+  const granted = await uploadWithGrant(
+    grant,
+    file,
+    options.signal === undefined ? {} : { signal: options.signal },
+  );
   return { uri: granted.uri, filename, contentType, size: bytes.length };
 }
 

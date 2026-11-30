@@ -26,6 +26,8 @@ import {
 import type { RejectedAssetReason } from "./errors.js";
 import type { UploadGrant } from "./product-models.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
+import { boundedDispatcher } from "./node-host.js";
+import type { Dispatcher } from "undici";
 
 export type { UploadGrant, UploadGrantInput, UploadKind } from "./product-models.js";
 // The classes `uploadWithGrant` raises, so a page can branch on them without the main entry.
@@ -309,6 +311,14 @@ export async function uploadWithGrant(
   if (grant.stored === true) return grantedUpload(grant);
   const limitMs = timeoutMs ?? uploadTimeoutMs(file.size);
   const target = storageTarget(grant, label);
+  // In Node, a dispatcher bounded by the same limit: the default one gives up after 300 s while
+  // the file is still going out (see `boundedDispatcher`). Elsewhere, the runtime's own. Had
+  // before the limit starts, so loading it never counts against the upload.
+  const dispatcher = await boundedDispatcher(limitMs);
+  if (signal?.aborted) {
+    void dispatcher?.close().catch(() => undefined);
+    throw signal.reason;
+  }
 
   // The call's own controller carries both ways the exchange can be cut short: the
   // caller's signal, forwarded into it, and the time limit, which also covers reading
@@ -326,7 +336,7 @@ export async function uploadWithGrant(
     for (let attempt = 0; ; attempt += 1) {
       let response: Response;
       try {
-        response = await fetch(target.href, {
+        const init: RequestInit & { dispatcher?: Dispatcher } = {
           method: "PUT",
           headers: grant.headers ?? undefined,
           body: file,
@@ -334,7 +344,9 @@ export async function uploadWithGrant(
           // it keeps the file from being sent anywhere the grant did not name.
           redirect: "manual",
           signal: controller.signal,
-        });
+        };
+        if (dispatcher !== null) init.dispatcher = dispatcher;
+        response = await fetch(target.href, init);
       } catch (error) {
         // The signals' outcome, not the runtime's error: some runtimes reject with a generic
         // AbortError instead of the reason. A caller's abort wins over the time limit, since
@@ -351,6 +363,7 @@ export async function uploadWithGrant(
             `stored it anyway. ${sameGrantRetry(grant)}`,
           {
             reason: "unreachable",
+            filename: label,
             problem: buildProblem("client.unreachable", { base_url: target.origin }),
           },
         );
@@ -374,7 +387,7 @@ export async function uploadWithGrant(
           `Upload of "${label}" was redirected by storage, and the redirect was refused: a ` +
             "presigned upload is valid only at the URL it was signed for.",
           // A refused redirect in a browser is opaque, with status 0: no status reached us.
-          { status: response.status || undefined, reason: "redirected" },
+          { status: response.status || undefined, reason: "redirected", filename: label },
         );
       }
 
@@ -392,7 +405,7 @@ export async function uploadWithGrant(
           `Upload of "${label}" timed out at storage (${describeStatus(response, refusal)}): ` +
             "storage stopped waiting for the file's bytes and wrote nothing. Retry with the " +
             `same grant${beforeExpiry(grant)}, or with a new one.`,
-          { status, reason: "storage_timeout" },
+          { status, reason: "storage_timeout", filename: label },
         );
       }
       // S3 answers this while another write or a delete of the key is in flight, and documents
@@ -416,7 +429,7 @@ export async function uploadWithGrant(
             (attempts === 1 ? "on its one attempt" : `on each of its ${attempts} attempts`) +
             (timedOut ? ` before the ${formatSeconds(limitMs)} s allowed ran out` : "") +
             `, so whether the file was stored is unknown. ${sameGrantRetry(grant)}`,
-          { status, reason: "conflict" },
+          { status, reason: "conflict", filename: label },
         );
       }
       // A 408 or a 429 refuses the request for its timing, never the file: storage timed it out
@@ -441,24 +454,25 @@ export async function uploadWithGrant(
         throw new UploadTransportError(
           `${failure}. Storage does not implement the request it was sent, so it stored ` +
             "nothing, and sending the file again will meet the same answer.",
-          { status, reason: "server_error" },
+          { status, reason: "server_error", filename: label },
         );
       }
       if (status === 408 || status === 429) {
         throw new UploadTransportError(
           `${failure}. Storage ${status === 429 ? "throttled" : "timed out"} the request rather ` +
             `than refusing the file, so a later attempt can succeed. ${sameGrantRetry(grant)}`,
-          { status, reason: "unexpected" },
+          { status, reason: "unexpected", filename: label },
         );
       }
       throw new UploadTransportError(
         `${failure}. Whether the file was stored is unknown. ${sameGrantRetry(grant)}`,
-        { status, reason: status >= 500 ? "server_error" : "unexpected" },
+        { status, reason: status >= 500 ? "server_error" : "unexpected", filename: label },
       );
     }
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onCallerAbort);
+    void dispatcher?.close().catch(() => undefined);
   }
 }
 
@@ -535,10 +549,12 @@ function requireTimeout(timeoutMs: number): void {
 function timeoutError(label: string, limitMs: number, grant: UploadGrant): UploadTransportError {
   return new UploadTransportError(
     `Upload of "${label}" did not finish within the ${formatSeconds(limitMs)} s allowed, so ` +
-      "whether storage stored the file is unknown. On a slow link, pass a longer timeoutMs. " +
+      "whether storage stored the file is unknown. On a slow link, send it with uploadWithGrant " +
+      "and a longer timeoutMs. " +
       sameGrantRetry(grant),
     {
       reason: "timeout",
+      filename: label,
       problem: buildProblem("client.timeout", { seconds: limitMs / 1000 }),
     },
   );
@@ -551,7 +567,8 @@ function timeoutError(label: string, limitMs: number, grant: UploadGrant): Uploa
 function sameGrantRetry(grant: UploadGrant): string {
   return namesItsBytes(grant)
     ? `Retrying with the same grant${beforeExpiry(grant)} stores the file or finds it ` +
-        "already stored, and either way the grant's uri then names the file."
+        "already stored, and either way the grant's uri then names the file; calling " +
+        "uploadFile again asks for a new grant, which finds the file if storage stored it."
     : `Retrying with the same grant${beforeExpiry(grant)} either stores the file or reports ` +
         "the grant as used, and then the grant's uri already names the file.";
 }
@@ -646,7 +663,7 @@ function storageTarget(grant: UploadGrant, label: string): StorageTarget {
       `Upload of "${label}" was not sent: the grant says the file is not stored yet, and its ` +
         "url is not an absolute http(s) URL free of user info, so it is not the one " +
         "requestUploadGrant returned. Pass the grant on unchanged.",
-      { reason: "invalid_grant_url" },
+      { reason: "invalid_grant_url", filename: label },
     );
   }
   return { href: grant.url, origin: target.origin };

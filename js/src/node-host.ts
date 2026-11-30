@@ -17,6 +17,7 @@
  * answers why rather than throwing, so each operation refuses with its own class and verdict.
  */
 
+import type { Dispatcher } from "undici";
 import type { NodeHost } from "./node-host/node.js";
 
 export type { NodeHost, TreeLister } from "./node-host/node.js";
@@ -93,6 +94,27 @@ export async function loadNodeHost(): Promise<NodeHostLoad> {
   return loaded.nodeHost === null
     ? { host: null, reason: NODE_CONDITION_MISSING }
     : { host: loaded.nodeHost };
+}
+
+/**
+ * An undici dispatcher whose `headersTimeout` and `bodyTimeout` are `timeoutMs`, for a fetch whose
+ * own time limit is longer than undici's defaults, 300 s each, or that needs a per-stall bound the
+ * overall `AbortSignal` does not give. Node's default dispatcher keeps its headers timer running
+ * while a request's body goes out, and a body handed over in one piece, a `Blob` or a string,
+ * refreshes it once, so on that dispatcher any request whose body takes more than 300 s to send
+ * fails with `UND_ERR_HEADERS_TIMEOUT`, whatever its own limit. Null outside Node, or when the
+ * Node host or `undici` cannot be loaded, in which case the fetch runs on the platform's default
+ * dispatcher with only its own limit applied. The caller closes it once the fetch is done.
+ */
+export async function boundedDispatcher(timeoutMs: number): Promise<Dispatcher | null> {
+  try {
+    const { host } = await loadNodeHost();
+    if (host === null) return null;
+    const Agent = await host.loadAgent();
+    return new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
+  } catch {
+    return null;
+  }
 }
 
 /** The `cause` option of a refusal made for `absence`: the import's own error, when there is one. */

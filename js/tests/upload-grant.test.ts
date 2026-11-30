@@ -189,13 +189,22 @@ describe("uploadWithGrant — the PUT", () => {
   });
 
   it("forwards a caller's abort into the PUT's own signal", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(hangingFetch);
+    // The PUT goes out once its dispatcher is in hand, a dynamic import away.
+    let sending!: () => void;
+    const fetched = new Promise<void>((resolve) => {
+      sending = resolve;
+    });
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+      sending();
+      return hangingFetch(url, init);
+    });
     const controller = new AbortController();
     const reason = new Error("The user cancelled.");
 
     const pending = uploadWithGrant(GRANT, pdfFile(), { signal: controller.signal }).catch(
       (e: unknown) => e,
     );
+    await fetched;
     const sent = fetchSignal(spy);
     expect(sent).not.toBe(controller.signal);
     expect(sent.aborted).toBe(false);
@@ -1317,7 +1326,13 @@ describe("the @pipelex/sdk/upload entry", () => {
     // esbuild fails to resolve a Node builtin on the browser platform, and a dynamic
     // import with a literal specifier is bundled like a static one — so a reachable
     // Node builtin or `undici` fails this build.
-    // Type-only imports are erased, as they are by every consumer's bundler.
+    // Type-only imports are erased, as they are by every consumer's bundler. `#node-host`
+    // resolves, as the package's `imports` map resolves it for a browser, to the variant that
+    // holds nothing, here its source since `dist/` may not be built;
+    // `tests/browser-bundle.test.ts` bundles the built package through the map itself.
+    const unavailableHost = fileURLToPath(
+      new URL("../src/node-host/unavailable.ts", import.meta.url),
+    );
     const result = await build({
       entryPoints: [entry],
       bundle: true,
@@ -1325,6 +1340,14 @@ describe("the @pipelex/sdk/upload entry", () => {
       platform: "browser",
       format: "esm",
       logLevel: "silent",
+      plugins: [
+        {
+          name: "node-host-for-the-browser",
+          setup(plugin) {
+            plugin.onResolve({ filter: /^#node-host$/ }, () => ({ path: unavailableHost }));
+          },
+        },
+      ],
     });
 
     expect(result.errors).toEqual([]);

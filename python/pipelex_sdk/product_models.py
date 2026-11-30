@@ -1900,7 +1900,9 @@ class UploadGrant(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     uri: str = Field(min_length=1)
-    stored: bool = False
+    stored: StrictBool = False
+    """Whether the organization already holds the bytes. Strict, so an answer that is no JSON boolean is refused
+    rather than read as stored, which would skip the upload."""
     url: str | None = Field(default=None, repr=False)
     """Where to `PUT` the file as the raw request body; `None` when `stored`."""
     headers: dict[str, str] | None = Field(default=None, repr=False)

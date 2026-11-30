@@ -279,6 +279,8 @@ import { ExactJsonUnsupportedError, parseExactJson, stringifyExactJson } from ".
 import { eitherSignal } from "./signals.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
 import { uploadTimeoutMs } from "./upload-grant.js";
+import { boundedDispatcher } from "./node-host.js";
+import type { Dispatcher } from "undici";
 
 // A pure RUNAWAY guard on the paged-list iterators (`iterateMethods`,
 // `iterateRuns`, `iterateMethodExamples`, `iterateFiles`), deliberately not a coverage limit.
@@ -1562,6 +1564,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs?: number;
       signal?: AbortSignal;
       idempotencyKey?: string;
+      /**
+       * The body may take longer to send than undici's default headers timeout, so in Node the
+       * request runs on a dispatcher bounded by its own time limit (`boundedDispatcher`).
+       */
+      longBody?: boolean;
     } & RunCreation = {},
   ): Promise<RawResponse> {
     const hasBody = options.body !== undefined;
@@ -1578,6 +1585,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
           `${String(timeoutMs)}.`,
       );
     }
+    // Had before the timer starts, so loading it never counts against the request's limit.
+    const dispatcher = options.longBody === true ? await boundedDispatcher(timeoutMs) : null;
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(new DOMException("Request timed out.", "TimeoutError")),
@@ -1593,12 +1602,14 @@ export class PipelexApiClient implements HostedProtocolSurface {
     let response: Response | undefined;
     let bytes: Uint8Array;
     try {
-      response = await fetch(url, {
+      const init: RequestInit & { dispatcher?: Dispatcher } = {
         method,
         headers,
         body: bodyText,
         signal: controller.signal,
-      });
+      };
+      if (dispatcher !== null) init.dispatcher = dispatcher;
+      response = await fetch(url, init);
       // The body streams after the headers; keep the timer/abort armed until it
       // has fully arrived, or a stalled body would hang past the advertised
       // timeout with no way to cancel.
@@ -1631,6 +1642,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     } finally {
       clearTimeout(timer);
       if (userSignal) userSignal.removeEventListener("abort", onUserAbort);
+      void dispatcher?.close().catch(() => undefined);
     }
 
     let body: string;
@@ -1916,13 +1928,19 @@ export class PipelexApiClient implements HostedProtocolSurface {
     method: HttpMethod,
     endpoint: string,
     body: unknown,
-    options: { signal?: AbortSignal; timeoutMs?: number; idempotencyKey?: string } = {},
+    options: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      idempotencyKey?: string;
+      longBody?: boolean;
+    } = {},
   ): Promise<RawResponse> {
     const res = await this.requestRaw(method, this.url(endpoint), {
       body,
       timeoutMs: options.timeoutMs ?? POLL_REQUEST_TIMEOUT_MS,
       signal: options.signal,
       idempotencyKey: options.idempotencyKey,
+      ...(options.longBody === true ? { longBody: true } : {}),
     });
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError(method, endpoint, res);
@@ -5895,6 +5913,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const encodedBytes = typeof input.data === "string" ? input.data.length : 0;
     const res = await this.requestProductAnswer("POST", "upload", input, {
       timeoutMs: uploadTimeoutMs(encodedBytes),
+      longBody: true,
     });
     const uploaded = this.readObjectAnswer<Partial<Record<keyof UploadedFile, unknown>>>(
       "POST",

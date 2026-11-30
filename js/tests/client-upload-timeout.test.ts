@@ -11,7 +11,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PipelexApiClient } from "../src/client.js";
 import { ApiUnreachableError, UploadTransportError } from "../src/errors.js";
-import { uploadTimeoutMs } from "../src/upload-grant.js";
+import { uploadTimeoutMs, uploadWithGrant } from "../src/upload-grant.js";
+import { Agent } from "undici";
 
 /** The scan that could not be uploaded over a 50 to 70 KB/s link, cut off at 30 s. */
 const SCAN_BYTES = 4_225_881;
@@ -53,7 +54,16 @@ describe("an upload's time limit", () => {
 
   it("lets the raw base64 upload run past the poll timeout, to the limit of its text", async () => {
     vi.useFakeTimers();
-    vi.spyOn(globalThis, "fetch").mockImplementation(hangingFetch);
+    // The request goes out once its dispatcher is in hand, a dynamic import away, and its limit
+    // runs from there.
+    let sending!: () => void;
+    const requested = new Promise<void>((resolve) => {
+      sending = resolve;
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+      sending();
+      return hangingFetch(url, init);
+    });
     const data = "A".repeat(3 * 32 * 1024 + 5);
     let settled = false;
     const outcome = makeClient()
@@ -62,6 +72,7 @@ describe("an upload's time limit", () => {
       .finally(() => {
         settled = true;
       });
+    await requested;
 
     await vi.advanceTimersByTimeAsync(63_999);
     expect(settled).toBe(false);
@@ -70,6 +81,39 @@ describe("an upload's time limit", () => {
     const error = await outcome;
     expect(error).toBeInstanceOf(ApiUnreachableError);
     expect((error as ApiUnreachableError).timeoutMs).toBe(64_000);
+  });
+
+  it("runs the raw upload on a dispatcher whose timeouts are its own limit, not undici's 300 s", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ uri: "pipelex-storage://org/uploads/a.png" }), {
+        status: 200,
+      }),
+    );
+
+    await makeClient().upload({ filename: "a.png", data: "AAAA", content_type: "image/png" });
+
+    const init = spy.mock.calls[0]![1] as RequestInit & { dispatcher?: unknown };
+    expect(init.dispatcher).toBeInstanceOf(Agent);
+  });
+
+  it("sends a grant's PUT on a dispatcher bounded by the upload's limit", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    const grant = {
+      uri: "pipelex-storage://org/assets/a.pdf",
+      file_id: "fl_1",
+      stored: false,
+      url: "https://pipelex-app-dev.s3-accelerate.amazonaws.com/org/assets/a.pdf?X-Amz-Signature=s",
+      headers: { "If-None-Match": "*" },
+      expires_at: "2026-11-30T10:05:00Z",
+      max_bytes: 52_428_800,
+    };
+
+    await uploadWithGrant(grant, new Blob([new Uint8Array(3)]));
+
+    const init = spy.mock.calls[0]![1] as RequestInit & { dispatcher?: unknown };
+    expect(init.dispatcher).toBeInstanceOf(Agent);
   });
 
   it("keeps the poll timeout on the grant request, and says it timed out", async () => {

@@ -10,11 +10,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from pydantic import ValidationError
+from typing_extensions import override
 
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.errors import (
@@ -64,6 +66,18 @@ def _s3_error(status: int, code: str, message: str) -> httpx.Response:
     echoed = f"<StringToSign>{_SIGNATURE}</StringToSign>"
     body = f'<?xml version="1.0" encoding="UTF-8"?><Error><Code>{code}</Code><Message>{message}</Message>{echoed}</Error>'
     return httpx.Response(status, content=body.encode(), headers={"content-type": "application/xml"})
+
+
+class _StallingBody(httpx.AsyncByteStream):
+    """A body that sends its first part, then never ends."""
+
+    def __init__(self, first_part: bytes) -> None:
+        self.first_part = first_part
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.first_part
+        await asyncio.sleep(60)
 
 
 class _Storage:
@@ -259,6 +273,33 @@ class TestUploadWithGrant:
         assert exc_info.value.reason == UploadTransportReason.CONFLICT
         assert "on its one attempt before the 0.1 s allowed ran out" in str(exc_info.value)
 
+    def test_the_limit_running_out_in_a_later_pause_names_every_attempt_made(self, mocker: MockerFixture) -> None:
+        real_sleep = asyncio.sleep
+        pauses: list[float] = []
+
+        async def _third_pause_outlasts_the_limit(delay: float) -> None:
+            pauses.append(delay)
+            await real_sleep(60 if len(pauses) == 3 else 0)
+
+        mocker.patch("pipelex_sdk.upload_grant.asyncio.sleep", side_effect=_third_pause_outlasts_the_limit)
+        conflict = _s3_error(409, "ConditionalRequestConflict", "in progress")
+        storage = _storage(mocker, conflict, conflict, conflict)
+        with pytest.raises(UploadTransportError) as exc_info:
+            asyncio.run(upload_with_grant(_grant(), _DATA, label="scan.pdf", timeout_seconds=0.2))
+        assert len(storage.requests) == 3
+        assert exc_info.value.reason == UploadTransportReason.CONFLICT
+        assert "on each of its 3 attempts before the 0.2 s allowed ran out" in str(exc_info.value)
+
+    def test_the_limit_running_out_while_an_error_body_arrives_settles_as_that_answer(self, mocker: MockerFixture) -> None:
+        """Storage answered before the limit ran out, so its refusal stands, read from the part of the body that came."""
+        first_part = b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Request has expired</Message>'
+        _storage(mocker, httpx.Response(403, stream=_StallingBody(first_part), headers={"content-type": "application/xml"}))
+        with pytest.raises(RejectedAssetError) as exc_info:
+            asyncio.run(upload_with_grant(_grant(), _DATA, label="scan.pdf", timeout_seconds=0.2))
+        assert exc_info.value.reason == RejectedAssetReason.GRANT_EXPIRED
+        assert exc_info.value.status == 403
+        assert exc_info.value.filename == "scan.pdf"
+
     @pytest.mark.parametrize(
         "url",
         [None, "ftp://storage.example/object", "https://user:secret@storage.example/object", "/relative/object", "not a url"],
@@ -294,6 +335,11 @@ class TestUploadWithGrant:
         # The API key never rides along to storage.
         assert "authorization" not in {name.lower() for name in storage.requests[0].headers}
         assert (record.uri, record.filename, record.content_type, record.size) == (_URI, "scan.pdf", "application/pdf", len(_DATA))
+
+    @pytest.mark.parametrize("stored", ["true", 1, None])
+    def test_a_stored_that_is_no_json_boolean_is_refused_rather_than_read_as_stored(self, stored: object) -> None:
+        with pytest.raises(ValidationError):
+            _grant(stored=stored)
 
     def test_the_grant_s_repr_keeps_its_credential_out(self) -> None:
         assert _SIGNATURE not in repr(_grant())

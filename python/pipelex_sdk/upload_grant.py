@@ -23,6 +23,8 @@ from urllib.parse import urlsplit
 import httpx
 from mthds.protocol.problem.client_problems import make_client_problem
 from mthds.protocol.problem.registry import CoreCode
+from pydantic import Field
+from pydantic.dataclasses import dataclass
 
 from pipelex_sdk.errors import (
     InputPreparationError,
@@ -90,6 +92,38 @@ class _Answer(NamedTuple):
     refusal: _StorageRefusal
 
 
+@dataclass
+class _Exchange:
+    """How far the exchange with storage got, kept up to date in place so that a time limit running out mid-read
+    settles as storage's last word.
+
+    `attempts` counts the `PUT`s sent. `status`, `reason_phrase` and `received` describe the answer to the current
+    one that is no success, from the moment its status arrives, `received` holding as much of its body as came in;
+    `status` is `None` while no such answer stands.
+    """
+
+    attempts: int = 0
+    status: int | None = None
+    reason_phrase: str = ""
+    received: list[bytes] = Field(default_factory=list[bytes])
+
+    def begin_attempt(self) -> None:
+        self.attempts += 1
+        self.status = None
+        self.reason_phrase = ""
+        self.received.clear()
+
+    def answer(self) -> _Answer | None:
+        if self.status is None:
+            return None
+        return _Answer(status=self.status, reason_phrase=self.reason_phrase, refusal=_parse_storage_error(_body_text(self.received)))
+
+
+def _body_text(chunks: list[bytes]) -> str:
+    """The text of the body chunks read so far, a split or invalid UTF-8 sequence read as U+FFFD."""
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+
 async def upload_with_grant(grant: UploadGrant, data: bytes, *, label: str, timeout_seconds: float | None = None) -> GrantedUpload:
     """Store a file with an upload grant, and return the reference it now carries.
 
@@ -139,16 +173,17 @@ async def upload_with_grant(grant: UploadGrant, data: bytes, *, label: str, time
     url, origin = _storage_target(grant, label)
     limit_seconds = timeout_seconds if timeout_seconds is not None else upload_timeout_seconds(len(data))
     # What storage last answered, while the call holds it: a time limit running out then settles as that answer.
-    settled: list[_Answer] = []
+    exchange = _Exchange()
     storage_client = _new_storage_client(limit_seconds)
     try:
         async with asyncio.timeout(limit_seconds):
             return await _put_until_settled(
-                storage_client, grant=grant, data=data, url=url, origin=origin, label=label, limit_seconds=limit_seconds, settled=settled
+                storage_client, grant=grant, data=data, url=url, origin=origin, label=label, limit_seconds=limit_seconds, exchange=exchange
             )
     except TimeoutError:
-        if settled:
-            raise _answer_error(label, grant, settled[-1], attempts=len(settled), limit_seconds=limit_seconds, timed_out=True) from None
+        answered = exchange.answer()
+        if answered is not None:
+            raise _answer_error(label, grant, answered, attempts=exchange.attempts, limit_seconds=limit_seconds, timed_out=True) from None
         raise _timeout_error(label, limit_seconds, grant) from None
     finally:
         await storage_client.aclose()
@@ -163,20 +198,20 @@ async def _put_until_settled(
     origin: str,
     label: str,
     limit_seconds: float,
-    settled: list[_Answer],
+    exchange: _Exchange,
 ) -> GrantedUpload:
     """Send the `PUT`, again after a conflict, until storage settles it; see `upload_with_grant`.
 
-    `settled` receives each answer that is no success once its body is read, and is emptied before each new attempt,
-    so that the caller's time limit, running out, settles as storage's last word only while that word stands.
+    `exchange` holds each answer that is no success from the moment its status arrives, its body filling in as it
+    is read, and is reset before each new attempt, so that the caller's time limit, running out, settles as
+    storage's last word only while that word stands.
     """
-    attempt = 0
     while True:
-        settled.clear()
-        # A request built outside the client carries exactly the grant's headers (httpx adds only `Host` and
-        # `Content-Length`), where `client.put` would merge the client's defaults in.
-        request = httpx.Request("PUT", url, content=data, headers=grant.headers or {})
+        exchange.begin_attempt()
         try:
+            # A request built outside the client carries exactly the grant's headers (httpx adds only `Host` and
+            # `Content-Length`), where `client.put` would merge the client's defaults in.
+            request = httpx.Request("PUT", url, content=data, headers=grant.headers or {})
             response = await storage_client.send(request, stream=True)
         except httpx.TimeoutException:
             # httpx's own stall bound equals the call's limit, which then ran out as surely as the overall one.
@@ -205,32 +240,36 @@ async def _put_until_settled(
                     "valid only at the URL it was signed for."
                 )
                 raise UploadTransportError(msg, status=status, filename=label, reason=UploadTransportReason.REDIRECTED)
-            body = await _read_error_prefix(response)
+            # The status stands from here: a time limit running out while the body arrives settles as this answer.
+            exchange.status = status
+            exchange.reason_phrase = response.reason_phrase
+            await _read_error_prefix(response, into=exchange.received)
         finally:
             await response.aclose()
-        answer = _Answer(status=status, reason_phrase=response.reason_phrase, refusal=_parse_storage_error(body))
-        settled.append(answer)
-        if status == 409 and answer.refusal.code == "ConditionalRequestConflict" and attempt < len(_CONFLICT_RETRY_DELAYS_SECONDS):
-            await asyncio.sleep(_CONFLICT_RETRY_DELAYS_SECONDS[attempt])
-            attempt += 1
+        answer = _Answer(status=status, reason_phrase=response.reason_phrase, refusal=_parse_storage_error(_body_text(exchange.received)))
+        retries_done = exchange.attempts - 1
+        if status == 409 and answer.refusal.code == "ConditionalRequestConflict" and retries_done < len(_CONFLICT_RETRY_DELAYS_SECONDS):
+            await asyncio.sleep(_CONFLICT_RETRY_DELAYS_SECONDS[retries_done])
             continue
-        raise _answer_error(label, grant, answer, attempts=attempt + 1, limit_seconds=limit_seconds, timed_out=False)
+        raise _answer_error(label, grant, answer, attempts=exchange.attempts, limit_seconds=limit_seconds, timed_out=False)
 
 
-async def _read_error_prefix(response: httpx.Response) -> str:
-    """The first `_ERROR_BODY_MAX_BYTES` of storage's error body as text: whatever arrived before the body ended,
-    failed or reached the cap, since even a partial body may carry S3's code.
+async def _read_error_prefix(response: httpx.Response, *, into: list[bytes]) -> None:
+    """Read the first `_ERROR_BODY_MAX_BYTES` of storage's error body into `into`, chunk by chunk, so whatever arrived
+    before the body ended, failed, reached the cap or was cancelled stands, since even a partial body may carry S3's
+    code.
     """
-    received = bytearray()
+    held = 0
     try:
         async for chunk in response.aiter_bytes():
-            received.extend(chunk[: _ERROR_BODY_MAX_BYTES - len(received)])
-            if len(received) >= _ERROR_BODY_MAX_BYTES:
+            kept = chunk[: _ERROR_BODY_MAX_BYTES - held]
+            into.append(kept)
+            held += len(kept)
+            if held >= _ERROR_BODY_MAX_BYTES:
                 break
     except httpx.HTTPError:
         # The body failed mid-stream: what arrived stands.
         pass
-    return received.decode("utf-8", errors="replace")
 
 
 def _answer_error(
@@ -348,7 +387,8 @@ def _invalid_grant_url_error(label: str) -> UploadTransportError:
 def _timeout_error(label: str, limit_seconds: float, grant: UploadGrant) -> UploadTransportError:
     msg = (
         f'Upload of "{label}" did not finish within the {_format_seconds(limit_seconds)} s allowed, so whether storage '
-        f"stored the file is unknown. On a slow link, pass a longer timeout_seconds. {_same_grant_retry(grant)}"
+        f"stored the file is unknown. On a slow link, send it with upload_with_grant and a longer timeout_seconds. "
+        f"{_same_grant_retry(grant)}"
     )
     return UploadTransportError(
         msg,
@@ -363,7 +403,8 @@ def _same_grant_retry(grant: UploadGrant) -> str:
     if _names_its_bytes(grant):
         return (
             f"Retrying with the same grant{_before_expiry(grant)} stores the file or finds it already stored, and either "
-            "way the grant's uri then names the file."
+            "way the grant's uri then names the file; calling upload_file again asks for a new grant, which finds the "
+            "file if storage stored it."
         )
     return (
         f"Retrying with the same grant{_before_expiry(grant)} either stores the file or reports the grant as used, and "
