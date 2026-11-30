@@ -5213,7 +5213,8 @@ class PipelexAPIClient(MthdsAPIClient):
         method_id: str | None = None,
     ) -> UploadRecord:
         """Upload one local asset and return its `UploadRecord` — the single-asset convenience
-        over `upload`. `source` is a filesystem path (`str`/`Path`) or raw `bytes`. The record
+        over the upload grant (`request_upload_grant` and `upload_with_grant`). `source` is a
+        filesystem path (`str`/`Path`) or raw `bytes`. The record
         guarantees `uri`, `content_type`, `size`, and `filename`. `kind` and `method_id` record the
         upload as a method's test file (`kind=UploadKind.TEST` with its bare catalog id), checked before
         the asset is read. Transport failures surface as the semantic input-preparation errors

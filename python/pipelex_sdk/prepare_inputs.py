@@ -710,8 +710,8 @@ async def prepare_inputs(
             to the upload route; `http(s)` URLs and `pipelex-storage://` references pass through
             as always. It is for a server preparing inputs on a caller's behalf, which must never
             read a file of its own because the caller named it. It is not sent to the server.
-        upload: What every file this preparation uploads is recorded as, sent with each upload to
-            `POST /v1/upload`: its `kind` and, for a test file, the `method_id` of the method it is
+        upload: What every file this preparation uploads is recorded as, sent with each grant request to
+            `POST /v1/upload/grant`: its `kind` and, for a test file, the `method_id` of the method it is
             for, such as `UploadKindOptions(kind=UploadKind.TEST, method_id="mt_abc123")` for the inputs
             a build assistant makes to try a method. Omitted, each upload is a person's file
             (`uploaded`). It is an argument of its own so that its `method_id`, the method a test file

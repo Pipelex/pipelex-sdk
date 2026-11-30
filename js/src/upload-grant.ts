@@ -11,7 +11,8 @@
  * import graph must never reach a Node builtin, `undici` or the client: a page
  * bundles it as is, with nothing marked external. It imports the error classes, the
  * standard's problem builder,
- * the timer bound in `timers.ts` and the wire types only, hashes with Web Crypto,
+ * the timer bound in `timers.ts`, the wire types and `boundedDispatcher` from
+ * `node-host.ts`, whose browser variant holds nothing, only, hashes with Web Crypto,
  * and `tests/upload-grant.test.ts` bundles it for the browser with esbuild to hold
  * it to that.
  */
@@ -315,10 +316,7 @@ export async function uploadWithGrant(
   // the file is still going out (see `boundedDispatcher`). Elsewhere, the runtime's own. Had
   // before the limit starts, so loading it never counts against the upload.
   const dispatcher = await boundedDispatcher(limitMs);
-  if (signal?.aborted) {
-    void dispatcher?.close().catch(() => undefined);
-    throw signal.reason;
-  }
+  if (signal?.aborted) throw signal.reason;
 
   // The call's own controller carries both ways the exchange can be cut short: the
   // caller's signal, forwarded into it, and the time limit, which also covers reading
@@ -472,7 +470,6 @@ export async function uploadWithGrant(
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onCallerAbort);
-    void dispatcher?.close().catch(() => undefined);
   }
 }
 

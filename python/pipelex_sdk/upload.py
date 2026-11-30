@@ -70,7 +70,7 @@ class UploadRecord(BaseModel):
 
 
 class UploadKindOptions(BaseModel):
-    """What an upload is recorded as, sent with it to `POST /v1/upload`: its `kind` and, for a test file,
+    """What an upload is recorded as, sent with its grant request to `POST /v1/upload/grant`: its `kind` and, for a test file,
     the method it is for. `prepare_inputs` takes it as its `upload` argument, for every file it uploads;
     `upload_file` takes the same pair as its `kind` and `method_id` arguments.
 
@@ -262,7 +262,7 @@ def _upload_timeout_message(filename: str, timeout_seconds: float | None) -> str
 
 
 def _map_upload_error(error: ApiResponseError | ApiUnreachableError, filename: str, *, method_id: str | None) -> InputPreparationError:
-    """Translate a raw `upload()` transport error into the matching preparation error, as `@pipelex/sdk`'s
+    """Translate a `request_upload_grant` failure into the matching preparation error, as `@pipelex/sdk`'s
     `mapUploadError` does.
 
     The wrapped error is passed as the new error's `cause`, whose problem it carries: the refusal as the API or

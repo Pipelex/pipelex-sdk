@@ -887,6 +887,36 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
     expect(prepared.uploads).toHaveLength(2);
   });
 
+  it("uploads a list's elements one after another, so no upload shares the link with another", async () => {
+    const client = makeClient([topLevel("exhibits", list(document()))]);
+    const upload = client.requestUploadGrant.bind(client);
+    let inFlight = 0;
+    let mostAtOnce = 0;
+    client.requestUploadGrant = async (request) => {
+      inFlight += 1;
+      mostAtOnce = Math.max(mostAtOnce, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      try {
+        return await upload(request);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    await prepareInputs(client, {
+      files: FILES,
+      inputs: {
+        exhibits: {
+          concept: "demo.Exhibit",
+          content: [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
+        },
+      },
+    });
+
+    expect(client.uploadCalls).toHaveLength(3);
+    expect(mostAtOnce).toBe(1);
+  });
+
   it("uploads only the nested Image field of an envelope structured content, leaving siblings untouched", async () => {
     const client = makeClient([
       topLevel("dossier", object([named("title", text()), named("cover", image())])),

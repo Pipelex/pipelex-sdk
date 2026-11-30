@@ -49,7 +49,7 @@ export interface UploadRecord {
 }
 
 /**
- * What an upload is recorded as, sent with it to `POST /v1/upload`: its `kind` and, for a test
+ * What an upload is recorded as, sent with its grant request to `POST /v1/upload/grant`: its `kind` and, for a test
  * file, the method it is for. `uploadFile` takes these among its options and `prepareInputs` as
  * its `upload` member, for every file it uploads. Both are checked as the upload route checks
  * them, before any file is read: `kind: "test"` needs `method_id`, a bare catalog id, and only a
@@ -387,7 +387,7 @@ function testFileRefusalMessage(
   }
 }
 
-/** Translate a raw `upload()` transport error into the matching preparation error. */
+/** Translate a `requestUploadGrant` failure into the matching preparation error. */
 function mapUploadError(error: unknown, filename: string, methodId?: string): Error {
   if (error instanceof ApiResponseError) {
     // A 2xx the client could not read: storage may hold the file, but under no reference the SDK
@@ -460,7 +460,7 @@ function mapUploadError(error: unknown, filename: string, methodId?: string): Er
       { cause: error, reason: "unreachable", filename },
     );
   }
-  // Only errors thrown by the `client.upload()` call reach here — the local-source
+  // Only errors thrown by the `client.requestUploadGrant()` call reach here — the local-source
   // and asset-type failures are raised in `toAssetBytes`, before this try block. Any
   // error that is neither of the two mapped types (a custom client throwing a plain
   // Error or a SyntaxError of its own) is wrapped so every upload failure stays

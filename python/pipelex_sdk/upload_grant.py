@@ -208,28 +208,12 @@ async def _put_until_settled(
     """
     while True:
         exchange.begin_attempt()
-        try:
-            # A request built outside the client carries exactly the grant's headers (httpx adds only `Host` and
-            # `Content-Length`), where `client.put` would merge the client's defaults in.
-            request = httpx.Request("PUT", url, content=data, headers=grant.headers or {})
-            response = await storage_client.send(request, stream=True)
-        except httpx.TimeoutException:
-            # httpx's own stall bound equals the call's limit, which then ran out as surely as the overall one.
-            raise _timeout_error(label, limit_seconds, grant) from None
-        except (httpx.InvalidURL, httpx.UnsupportedProtocol):
-            raise _invalid_grant_url_error(label) from None
-        except httpx.TransportError as exc:
-            # Only the class name travels: httpx's error holds the request, whose URL is the grant's credential.
-            msg = (
-                f'Upload of "{label}" could not reach storage at {origin} ({type(exc).__name__}). If the connection failed '
-                f"after the file went out, storage may have stored it anyway. {_same_grant_retry(grant)}"
-            )
-            raise UploadTransportError(
-                msg,
-                filename=label,
-                reason=UploadTransportReason.UNREACHABLE,
-                problem=make_client_problem(CoreCode.CLIENT_UNREACHABLE, params={"base_url": origin}),
-            ) from None
+        sent = await _send_put(storage_client, grant=grant, data=data, url=url, origin=origin, label=label, limit_seconds=limit_seconds)
+        if isinstance(sent, UploadTransportError):
+            # Raised outside the handler that built it, so its `__context__` holds no httpx error, whose request
+            # carries the grant's URL, its credential.
+            raise sent
+        response = sent
         try:
             status = response.status_code
             if 200 <= status < 300 or (status == 412 and _names_its_bytes(grant)):
@@ -252,6 +236,44 @@ async def _put_until_settled(
             await asyncio.sleep(_CONFLICT_RETRY_DELAYS_SECONDS[retries_done])
             continue
         raise _answer_error(label, grant, answer, attempts=exchange.attempts, limit_seconds=limit_seconds, timed_out=False)
+
+
+async def _send_put(
+    storage_client: httpx.AsyncClient,
+    *,
+    grant: UploadGrant,
+    data: bytes,
+    url: str,
+    origin: str,
+    label: str,
+    limit_seconds: float,
+) -> httpx.Response | UploadTransportError:
+    """Send one `PUT` and answer storage's response, or the error the attempt met, returned rather than raised so
+    that the caller raises it with no httpx error in its `__context__`: that error holds the request, whose URL is the
+    grant's credential.
+    """
+    try:
+        # A request built outside the client carries exactly the grant's headers (httpx adds only `Host` and
+        # `Content-Length`), where `client.put` would merge the client's defaults in.
+        request = httpx.Request("PUT", url, content=data, headers=grant.headers or {})
+        return await storage_client.send(request, stream=True)
+    except httpx.TimeoutException:
+        # httpx's own stall bound equals the call's limit, which then ran out as surely as the overall one.
+        return _timeout_error(label, limit_seconds, grant)
+    except (httpx.InvalidURL, httpx.UnsupportedProtocol):
+        return _invalid_grant_url_error(label)
+    except httpx.TransportError as exc:
+        # Only the class name travels: httpx's error holds the request, whose URL is the grant's credential.
+        msg = (
+            f'Upload of "{label}" could not reach storage at {origin} ({type(exc).__name__}). If the connection failed '
+            f"after the file went out, storage may have stored it anyway. {_same_grant_retry(grant)}"
+        )
+        return UploadTransportError(
+            msg,
+            filename=label,
+            reason=UploadTransportReason.UNREACHABLE,
+            problem=make_client_problem(CoreCode.CLIENT_UNREACHABLE, params={"base_url": origin}),
+        )
 
 
 async def _read_error_prefix(response: httpx.Response, *, into: list[bytes]) -> None:

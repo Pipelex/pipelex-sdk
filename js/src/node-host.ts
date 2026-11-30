@@ -97,21 +97,29 @@ export async function loadNodeHost(): Promise<NodeHostLoad> {
 }
 
 /**
- * An undici dispatcher whose `headersTimeout` and `bodyTimeout` are `timeoutMs`, for a fetch whose
- * own time limit is longer than undici's defaults, 300 s each, or that needs a per-stall bound the
- * overall `AbortSignal` does not give. Node's default dispatcher keeps its headers timer running
- * while a request's body goes out, and a body handed over in one piece, a `Blob` or a string,
- * refreshes it once, so on that dispatcher any request whose body takes more than 300 s to send
- * fails with `UND_ERR_HEADERS_TIMEOUT`, whatever its own limit. Null outside Node, or when the
- * Node host or `undici` cannot be loaded, in which case the fetch runs on the platform's default
- * dispatcher with only its own limit applied. The caller closes it once the fetch is done.
+ * The process's global undici dispatcher, each request it carries given `headersTimeout` and
+ * `bodyTimeout` of `timeoutMs`, rounded up to the whole millisecond undici requires, for a fetch
+ * whose own time limit is longer than undici's defaults, 300 s each, or that needs a per-stall
+ * bound the overall `AbortSignal` does not give. Node's default dispatcher keeps its headers timer
+ * running while a request's body goes out, and a body handed over in one piece, a `Blob` or a
+ * string, refreshes it once, so with the default timeouts any request whose body takes more than
+ * 300 s to send fails with `UND_ERR_HEADERS_TIMEOUT`, whatever its own limit. The timeouts are
+ * set per request on the global dispatcher, never on a fresh `Agent`, so a proxy, TLS options or
+ * a mock set with `setGlobalDispatcher` or `NODE_USE_ENV_PROXY` still apply. **Never close it**:
+ * its `close` is the global dispatcher's. Null outside Node, or when the Node host or `undici`
+ * cannot be loaded, in which case the fetch runs on the platform's default dispatcher with only
+ * its own limit applied.
  */
 export async function boundedDispatcher(timeoutMs: number): Promise<Dispatcher | null> {
+  const bound = Math.ceil(timeoutMs);
   try {
     const { host } = await loadNodeHost();
     if (host === null) return null;
-    const Agent = await host.loadAgent();
-    return new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
+    const global = await host.loadGlobalDispatcher();
+    return global.compose(
+      (dispatch) => (options, handler) =>
+        dispatch({ ...options, headersTimeout: bound, bodyTimeout: bound }, handler),
+    );
   } catch {
     return null;
   }

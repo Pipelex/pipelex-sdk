@@ -1642,7 +1642,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
     } finally {
       clearTimeout(timer);
       if (userSignal) userSignal.removeEventListener("abort", onUserAbort);
-      void dispatcher?.close().catch(() => undefined);
     }
 
     let body: string;

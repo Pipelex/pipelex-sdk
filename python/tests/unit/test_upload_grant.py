@@ -239,6 +239,17 @@ class TestUploadWithGrant:
         assert exc_info.value.status == answer.status_code
         assert _SIGNATURE not in str(exc_info.value)
 
+    @pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ReadTimeout])
+    def test_a_failed_attempt_s_error_holds_no_httpx_error_and_so_no_grant_url(
+        self, mocker: MockerFixture, failure: type[httpx.TransportError]
+    ) -> None:
+        """Httpx's error holds the request, whose URL is the grant's credential: no chained context may carry it."""
+        _storage(mocker, failure)
+        with pytest.raises(UploadTransportError) as exc_info:
+            asyncio.run(upload_with_grant(_grant(), _DATA, label="scan.pdf"))
+        assert exc_info.value.__context__ is None
+        assert exc_info.value.__cause__ is None
+
     def test_storage_unreachable_names_storage_and_never_the_grant_s_url(self, mocker: MockerFixture) -> None:
         _storage(mocker, httpx.ConnectError)
         with pytest.raises(UploadTransportError) as exc_info:

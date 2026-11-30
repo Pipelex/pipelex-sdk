@@ -863,9 +863,7 @@ export async function fetchArtifact(
     });
   }
   const dispatcher = await boundedDispatcher(bounds.timeoutMs);
-  return fetchResolvedUrl(uri, resolved!.url, bounds, dispatcher, () => {
-    void dispatcher?.close().catch(() => undefined);
-  });
+  return fetchResolvedUrl(uri, resolved!.url, bounds, dispatcher);
 }
 
 /**
@@ -884,9 +882,7 @@ export async function readSignedUrl(
 ): Promise<{ bytes: Uint8Array; status: number }> {
   const bounds = fetchBounds(options, client.originUrl);
   const dispatcher = await boundedDispatcher(bounds.timeoutMs);
-  const response = await fetchResolvedUrl(label, url, bounds, dispatcher, () => {
-    void dispatcher?.close().catch(() => undefined);
-  });
+  const response = await fetchResolvedUrl(label, url, bounds, dispatcher);
   if (response.body === null) return { bytes: new Uint8Array(0), status: response.status };
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -1030,23 +1026,16 @@ function checkUrl(
 /**
  * The bounded fetch of an already-resolved link — the half of `fetchArtifact`
  * that `downloadArtifacts` shares, its links coming from one bulk resolve ahead
- * of the workers. `release` runs exactly once, when the exchange is over: the
- * response refused, the body fully read, errored or cancelled.
+ * of the workers. Its timer and listener are released exactly once, when the
+ * exchange is over: the response refused, the body fully read, errored or cancelled.
  */
 async function fetchResolvedUrl(
   uri: string,
   downloadUrl: string,
   bounds: FetchBounds,
   dispatcher: Dispatcher | null,
-  release: () => void,
 ): Promise<Response> {
-  let url: URL;
-  try {
-    url = checkUrl(uri, downloadUrl, bounds.allowHttp, bounds.clientOrigin);
-  } catch (err) {
-    release();
-    throw err;
-  }
+  const url = checkUrl(uri, downloadUrl, bounds.allowHttp, bounds.clientOrigin);
 
   const controller = new AbortController();
   const userSignal = bounds.signal;
@@ -1061,7 +1050,6 @@ async function fetchResolvedUrl(
     released = true;
     clearTimeout(timer);
     userSignal?.removeEventListener("abort", onUserAbort);
-    release();
   };
   const onUserAbort = (): void => {
     controller.abort(userSignal?.reason);
@@ -1681,7 +1669,6 @@ async function loadStoredTextValues(
     await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, worker));
   } finally {
     stopping.dispose();
-    void dispatcher?.close().catch(() => undefined);
   }
   if (failed) {
     if (options.signal?.aborted === true) throw options.signal.reason;
@@ -1843,7 +1830,7 @@ async function readStoredBytes(
   const link = resolved.url;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const response = await fetchResolvedUrl(site.url, link, bounds, dispatcher, () => undefined);
+    const response = await fetchResolvedUrl(site.url, link, bounds, dispatcher);
     if (response.body === null) return new Uint8Array(0);
     reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -2373,7 +2360,7 @@ export async function downloadArtifacts(
     const uri = location.uri;
     let response: Response;
     try {
-      response = await fetchResolvedUrl(uri, url, workerBounds, dispatcher, () => undefined);
+      response = await fetchResolvedUrl(uri, url, workerBounds, dispatcher);
     } catch (err) {
       return itemError(location, contentType, ...classifyFailure(err, signal));
     }
@@ -2576,11 +2563,7 @@ export async function downloadArtifacts(
     }
   };
 
-  try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, uris.length) }, worker));
-  } finally {
-    void dispatcher?.close().catch(() => undefined);
-  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, uris.length) }, worker));
 
   if (credentialFailure) {
     throw new ArtifactAuthenticationError(

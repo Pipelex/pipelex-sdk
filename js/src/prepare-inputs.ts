@@ -135,8 +135,8 @@ export interface PrepareInputsBase {
    */
   allowUploads?: boolean;
   /**
-   * What every file this preparation uploads is recorded as, sent with each upload to
-   * `POST /v1/upload`: its `kind` and, for a test file, the `method_id` of the method it is for,
+   * What every file this preparation uploads is recorded as, sent with each grant request to
+   * `POST /v1/upload/grant`: its `kind` and, for a test file, the `method_id` of the method it is for,
    * such as `{ kind: "test", method_id: "mt_abc123" }` for the inputs a build assistant makes to
    * try a method. Omitted, each upload is a person's file (`uploaded`). It is nested so that its
    * `method_id`, the method a test file is for, never reads as the request's own `method_id`
@@ -201,7 +201,7 @@ export interface PreparedInputs {
 }
 
 /**
- * The client surface `prepareInputs` needs: raw `upload`, and `pipeIo` as the
+ * The client surface `prepareInputs` needs: `requestUploadGrant`, and `pipeIo` as the
  * signature source. Typed as the client's own `pipeIo` signature so
  * `PipelexApiClient` satisfies it structurally.
  */
@@ -518,11 +518,18 @@ async function resolveNode(
     }
     case "list": {
       if (!Array.isArray(callerValue)) return callerValue;
-      return Promise.all(
-        callerValue.map((element, index) =>
-          resolveNode(ctx, node.item, element, { name: at.name, path: `${at.path}[${index}]` }),
-        ),
-      );
+      // One element after another, as the Python SDK walks: each upload's time limit assumes the
+      // whole link, so uploads sent at once would share it and could each run out.
+      const resolved: unknown[] = [];
+      for (const [index, element] of callerValue.entries()) {
+        resolved.push(
+          await resolveNode(ctx, node.item, element, {
+            name: at.name,
+            path: `${at.path}[${index}]`,
+          }),
+        );
+      }
+      return resolved;
     }
     case "text":
     case "prose":
