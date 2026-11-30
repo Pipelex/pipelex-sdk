@@ -329,8 +329,10 @@ export async function uploadFile(
     throw mapUploadError(error, filename, claimed.method_id);
   }
   throwIfAborted(options.signal);
+  // A stored grant sends nothing, so the bytes are not copied into a file for it.
+  if (grant.stored) return { uri: grant.uri, filename, contentType, size: bytes.length };
   // Storage's own refusals and failures are thrown by the sender, naming storage rather than
-  // the API; a stored grant sends nothing.
+  // the API.
   const file = new File([bytes as Uint8Array<ArrayBuffer>], filename, { type: contentType });
   const granted = await uploadWithGrant(
     grant,
