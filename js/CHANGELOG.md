@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.7.1**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.7.1, whose MTHDS schema follows pipelex v0.123.0 and MTHDS 9.2.2, so the hook no longer blocks with a schema error a `PipeDocGen` naming a `template_role`, such as `template_role = "letterhead"`, and blocks no form it passed before. The published package is unchanged, since the engine is a development dependency.
+- **Documentation: a kit's templates are bound at run time by role**: `docs/organization-branding.md`, "Templates bound at run time", no longer says that nothing reads a kit's template at run time. A hosted run binds the running organization's kit templates by role, the oldest per role and format and only the office ones, from the kit the method wears for that organization, else its default kit, and a `PipeDocGen` step naming a `template_role` prints on the bound template when it fits the shapes of the step's declared inputs, and on its `template_file` or its auto-layout, with a warning, when it does not; the SDK needs no new call.
+
 ## [v0.78.0] - 2026-11-30
 
 ### Changed
