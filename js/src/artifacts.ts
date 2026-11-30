@@ -43,7 +43,7 @@ import { argumentInvalidProblem, responseUnreadableProblem } from "./errors.js";
 import { ProblemError, buildProblem } from "mthds/protocol";
 import type { Problem } from "mthds/protocol";
 import type { GetRunResultOptions, RunResultArtifact, RunResults, RunResultState } from "./runs.js";
-import { absenceCause, loadNodeHost } from "./node-host.js";
+import { absenceCause, boundedDispatcher, loadNodeHost } from "./node-host.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
 import { eitherSignal } from "./signals.js";
 import type { InputFormItem } from "mthds/protocol";
@@ -862,10 +862,8 @@ export async function fetchArtifact(
       requirement: refusalRequirement(resolved!.error),
     });
   }
-  const dispatcher = await dispatcherFor(bounds.timeoutMs);
-  return fetchResolvedUrl(uri, resolved!.url, bounds, dispatcher, () => {
-    void dispatcher?.close().catch(() => undefined);
-  });
+  const dispatcher = await boundedDispatcher(bounds.timeoutMs);
+  return fetchResolvedUrl(uri, resolved!.url, bounds, dispatcher);
 }
 
 /**
@@ -883,10 +881,8 @@ export async function readSignedUrl(
   options: FetchArtifactOptions = {},
 ): Promise<{ bytes: Uint8Array; status: number }> {
   const bounds = fetchBounds(options, client.originUrl);
-  const dispatcher = await dispatcherFor(bounds.timeoutMs);
-  const response = await fetchResolvedUrl(label, url, bounds, dispatcher, () => {
-    void dispatcher?.close().catch(() => undefined);
-  });
+  const dispatcher = await boundedDispatcher(bounds.timeoutMs);
+  const response = await fetchResolvedUrl(label, url, bounds, dispatcher);
   if (response.body === null) return { bytes: new Uint8Array(0), status: response.status };
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -973,25 +969,6 @@ function requirePositive(name: string, value: number): void {
 }
 
 /**
- * The undici dispatcher a fetch runs on, carrying `headersTimeout` and
- * `bodyTimeout` — the per-stall bounds that the overall `AbortSignal` budget
- * does not give: an abort cancels the request, but a socket stalled mid-body
- * is only reclaimed by the dispatcher's own timers. Null outside Node, or when
- * the Node host or `undici` cannot be loaded, in which case the fetch runs on
- * the platform's default dispatcher with only the budget applied.
- */
-async function dispatcherFor(timeoutMs: number): Promise<Dispatcher | null> {
-  try {
-    const { host } = await loadNodeHost();
-    if (host === null) return null;
-    const Agent = await host.loadAgent();
-    return new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The parsed, boundary-approved URL — the object the fetch then uses verbatim. A
  * plain-http link is fetched when the caller opted in with `allowHttp`, or when its
  * origin is `clientOrigin`, the origin of the client's configured base URL: the
@@ -1049,23 +1026,16 @@ function checkUrl(
 /**
  * The bounded fetch of an already-resolved link — the half of `fetchArtifact`
  * that `downloadArtifacts` shares, its links coming from one bulk resolve ahead
- * of the workers. `release` runs exactly once, when the exchange is over: the
- * response refused, the body fully read, errored or cancelled.
+ * of the workers. Its timer and listener are released exactly once, when the
+ * exchange is over: the response refused, the body fully read, errored or cancelled.
  */
 async function fetchResolvedUrl(
   uri: string,
   downloadUrl: string,
   bounds: FetchBounds,
   dispatcher: Dispatcher | null,
-  release: () => void,
 ): Promise<Response> {
-  let url: URL;
-  try {
-    url = checkUrl(uri, downloadUrl, bounds.allowHttp, bounds.clientOrigin);
-  } catch (err) {
-    release();
-    throw err;
-  }
+  const url = checkUrl(uri, downloadUrl, bounds.allowHttp, bounds.clientOrigin);
 
   const controller = new AbortController();
   const userSignal = bounds.signal;
@@ -1080,7 +1050,6 @@ async function fetchResolvedUrl(
     released = true;
     clearTimeout(timer);
     userSignal?.removeEventListener("abort", onUserAbort);
-    release();
   };
   const onUserAbort = (): void => {
     controller.abort(userSignal?.reason);
@@ -1670,7 +1639,7 @@ async function loadStoredTextValues(
       return held <= maxTotalBytes;
     };
 
-    dispatcher = await dispatcherFor(bounds.timeoutMs);
+    dispatcher = await boundedDispatcher(bounds.timeoutMs);
     const readOne = async (url: string): Promise<void> => {
       const site = firstSite.get(url)!;
       let entry = resolved.get(url);
@@ -1700,7 +1669,6 @@ async function loadStoredTextValues(
     await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, worker));
   } finally {
     stopping.dispose();
-    void dispatcher?.close().catch(() => undefined);
   }
   if (failed) {
     if (options.signal?.aborted === true) throw options.signal.reason;
@@ -1862,7 +1830,7 @@ async function readStoredBytes(
   const link = resolved.url;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const response = await fetchResolvedUrl(site.url, link, bounds, dispatcher, () => undefined);
+    const response = await fetchResolvedUrl(site.url, link, bounds, dispatcher);
     if (response.body === null) return new Uint8Array(0);
     reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -2360,7 +2328,7 @@ export async function downloadArtifacts(
 
   // One dispatcher for the whole batch, so the workers share connections to the
   // store; closed once every worker has settled.
-  const dispatcher = await dispatcherFor(bounds.timeoutMs);
+  const dispatcher = await boundedDispatcher(bounds.timeoutMs);
   const signal = request.signal;
   // A call, not a property read: the flag flips across an await, so it must not be narrowed.
   const aborted = (): boolean => signal?.aborted === true;
@@ -2392,7 +2360,7 @@ export async function downloadArtifacts(
     const uri = location.uri;
     let response: Response;
     try {
-      response = await fetchResolvedUrl(uri, url, workerBounds, dispatcher, () => undefined);
+      response = await fetchResolvedUrl(uri, url, workerBounds, dispatcher);
     } catch (err) {
       return itemError(location, contentType, ...classifyFailure(err, signal));
     }
@@ -2595,11 +2563,7 @@ export async function downloadArtifacts(
     }
   };
 
-  try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, uris.length) }, worker));
-  } finally {
-    void dispatcher?.close().catch(() => undefined);
-  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, uris.length) }, worker));
 
   if (credentialFailure) {
     throw new ArtifactAuthenticationError(

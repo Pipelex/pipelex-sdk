@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { PipelexApiClient } from "../src/client.js";
 import {
   InputPreparationError,
@@ -83,7 +84,7 @@ describe("an upload's kind and method", () => {
     const spy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/b.png", filename: "case.png" }),
+        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/b.png", stored: true }),
       );
 
     const record = await client.uploadFile(new Uint8Array([1, 2, 3]), {
@@ -94,7 +95,10 @@ describe("an upload's kind and method", () => {
 
     expect(sentBody(spy)).toEqual({
       filename: "case.png",
-      data: Buffer.from([1, 2, 3]).toString("base64"),
+      size: 3,
+      sha256: createHash("sha256")
+        .update(new Uint8Array([1, 2, 3]))
+        .digest("hex"),
       content_type: "image/png",
       kind: "test",
       method_id: "mt_abc",
@@ -107,15 +111,16 @@ describe("an upload's kind and method", () => {
     const spy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/c.bin", filename: "c.bin" }),
+        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/c.bin", stored: true }),
       );
 
     await client.uploadFile(new Uint8Array([1]), { filename: "c.bin" });
 
     expect(Object.keys(sentBody(spy) as object).sort()).toEqual([
       "content_type",
-      "data",
       "filename",
+      "sha256",
+      "size",
     ]);
   });
 
@@ -143,7 +148,7 @@ describe("an upload's kind and method", () => {
         });
       }
       uploads += 1;
-      return jsonResponse(200, { uri: `pipelex-storage://org_1/assets/${uploads}`, filename: "f" });
+      return jsonResponse(200, { uri: `pipelex-storage://org_1/assets/${uploads}`, stored: true });
     });
 
     const prepared = await client.prepareInputs({
@@ -153,7 +158,7 @@ describe("an upload's kind and method", () => {
     });
 
     const uploadBodies = spy.mock.calls
-      .filter((call) => String(call[0]).endsWith("/v1/upload"))
+      .filter((call) => String(call[0]).endsWith("/v1/upload/grant"))
       .map((call) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>);
     expect(uploadBodies).toHaveLength(2);
     for (const body of uploadBodies) {

@@ -1864,6 +1864,68 @@ class UploadedFile(BaseModel):
     file_id: str | None = None
 
 
+class UploadGrantInput(BaseModel):
+    """A grant request — `POST /v1/upload/grant`: the file described by its name, its exact size and the SHA-256
+    of its bytes, and what it is recorded as.
+
+    With `sha256` the object is named after the bytes, so a file the organization already holds is answered
+    `stored: true` and never sent again, and storage refuses a body whose bytes differ. Without it, the grant always
+    names a new object and asks for the bytes. `kind` and `method_id` are sent only when given and are checked as
+    `UploadInput`'s are. `content_type` is the type the file is declared as; the platform types the stored object by
+    the name's extension and uses the declared type only for a name with none.
+    """
+
+    filename: str
+    size: int = Field(ge=0)
+    sha256: str | None = None
+    content_type: str | None = None
+    kind: UploadKind | None = None
+    """What the upload is recorded as; the platform records `uploaded` when it is `None`."""
+    method_id: str | None = None
+    """The bare catalog id of the method a `test` file is for, required with `kind="test"` and refused
+    without it."""
+
+
+class UploadGrant(BaseModel):
+    """The answer to a grant request: the file's record and `pipelex-storage://` URI, and either the news that the
+    organization already holds the bytes (`stored: true`) or a presigned, create-only `PUT` to send them with.
+
+    **Branch on `stored`, never on whether `url` is present.** A grant with a target is a bearer capability until
+    `expires_at`: whoever holds it can write that one object, so it is never logged, and `repr` leaves `url` and
+    `headers` out. `upload_with_grant` is the sender, and sends nothing for a stored grant. `stored` is `False` from
+    a deployment that predates hashed uploads, whose grant is always a target; `file_id` is `None` from one that
+    predates file records.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    uri: str = Field(min_length=1)
+    stored: StrictBool = False
+    """Whether the organization already holds the bytes. Strict, so an answer that is no JSON boolean is refused
+    rather than read as stored, which would skip the upload."""
+    url: str | None = Field(default=None, repr=False)
+    """Where to `PUT` the file as the raw request body; `None` when `stored`."""
+    headers: dict[str, str] | None = Field(default=None, repr=False)
+    """The signed headers to send unchanged; `None` when `stored`. `Content-Length` is signed too but is not
+    listed: the body sets it, so the body must be exactly the declared size."""
+    expires_at: str | None = None
+    """The UTC instant after which storage refuses the `PUT`; `None` when `stored`."""
+    max_bytes: int | None = None
+    """The largest file any grant allows, in bytes."""
+    file_id: str | None = None
+
+
+class GrantedUpload(BaseModel):
+    """What a successful `upload_with_grant` leaves in storage: the grant's `uri`, which now names the stored file,
+    and the file's record, `None` when the grant carried none.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    uri: str
+    file_id: str | None = None
+
+
 # ── An organization's files (`/v1/files`) ────────────────────────────────
 #
 # A file is the record the platform keeps of a stored object: a member's upload, a test file made

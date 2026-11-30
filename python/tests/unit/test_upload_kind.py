@@ -10,6 +10,7 @@ through an `httpx.MockTransport`, so the client's real request pipeline and prob
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from typing import TYPE_CHECKING, Any, cast
 
@@ -27,7 +28,7 @@ from pipelex_sdk.errors import (
     UploadAuthenticationError,
     UploadTransportError,
 )
-from pipelex_sdk.product_models import FileKind, UploadedFile, UploadInput, UploadKind
+from pipelex_sdk.product_models import FileKind, UploadGrant, UploadGrantInput, UploadInput, UploadKind
 from pipelex_sdk.upload import UploadKindOptions, upload_file
 from tests.unit.conftest import problem_document, refused_argument
 from tests.unit.test_data import PipeIOBodies
@@ -37,18 +38,20 @@ if TYPE_CHECKING:
 
 _BASE_URL = "http://localhost:8081"
 _STORED = {"uri": "pipelex-storage://org_1/assets/a.pdf", "filename": "case.pdf"}
+# A grant answering that the organization already holds the bytes, so nothing goes to storage.
+_GRANTED = {"uri": "pipelex-storage://org_1/assets/a.pdf", "stored": True, "url": None, "headers": None, "file_id": "fl_1"}
 
 
 class _RecordingUploadClient:
-    """A fake `upload` client that records each wire model it is handed and stores nothing."""
+    """A fake grant client that records each grant request it is handed and answers the bytes as stored."""
 
     def __init__(self) -> None:
         self.api_key = "test-token"
-        self.calls: list[UploadInput] = []
+        self.calls: list[UploadGrantInput] = []
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
-        self.calls.append(upload_input)
-        return UploadedFile(uri="pipelex-storage://org_1/assets/a.pdf", filename=upload_input.filename)
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
+        self.calls.append(grant_input)
+        return UploadGrant(uri="pipelex-storage://org_1/assets/a.pdf", stored=True)
 
 
 def _problem(status: int, code: str, domain: str, detail: str) -> dict[str, Any]:
@@ -77,8 +80,8 @@ def _preparing_client(sent: list[httpx.Request]) -> PipelexAPIClient:
         sent.append(request)
         if request.url.path == "/v1/pipe-io":
             return httpx.Response(200, json=PipeIOBodies.VALID, request=request)
-        if request.url.path == "/v1/upload":
-            stored = {"uri": f"pipelex-storage://org_1/assets/{len(sent)}.bin", "filename": "f.bin"}
+        if request.url.path == "/v1/upload/grant":
+            stored = {"uri": f"pipelex-storage://org_1/assets/{len(sent)}.bin", "stored": True, "url": None, "headers": None}
             return httpx.Response(200, json=stored, request=request)
         msg = f"unexpected request to {request.url}"
         raise AssertionError(msg)
@@ -115,20 +118,27 @@ class TestUploadKind:
 
     def test_upload_file_sends_a_test_file_s_kind_and_method_with_its_bytes(self) -> None:
         sent: list[httpx.Request] = []
-        client = _client_answering(200, _STORED, sent)
+        client = _client_answering(200, _GRANTED, sent)
 
         record = asyncio.run(client.upload_file(b"\x01\x02\x03", filename="case.png", kind=UploadKind.TEST, method_id="mt_abc"))
 
-        assert _body_of(sent[0]) == {"filename": "case.png", "data": "AQID", "content_type": "image/png", "kind": "test", "method_id": "mt_abc"}
-        assert record.uri == _STORED["uri"]
+        assert _body_of(sent[0]) == {
+            "filename": "case.png",
+            "size": 3,
+            "sha256": hashlib.sha256(b"\x01\x02\x03").hexdigest(),
+            "content_type": "image/png",
+            "kind": "test",
+            "method_id": "mt_abc",
+        }
+        assert record.uri == _GRANTED["uri"]
 
     def test_upload_file_sends_neither_member_when_neither_is_given(self) -> None:
         sent: list[httpx.Request] = []
-        client = _client_answering(200, _STORED, sent)
+        client = _client_answering(200, _GRANTED, sent)
 
         asyncio.run(client.upload_file(b"\x01", filename="c.bin"))
 
-        assert sorted(_body_of(sent[0])) == ["content_type", "data", "filename"]
+        assert sorted(_body_of(sent[0])) == ["content_type", "filename", "sha256", "size"]
 
     def test_a_kind_given_as_its_string_is_sent_as_that_kind(self) -> None:
         client = _RecordingUploadClient()
@@ -300,7 +310,7 @@ class TestUploadKind:
             )
         )
 
-        uploads = [_body_of(request) for request in sent if request.url.path == "/v1/upload"]
+        uploads = [_body_of(request) for request in sent if request.url.path == "/v1/upload/grant"]
         assert len(uploads) == 2
         for body in uploads:
             assert (body["kind"], body["method_id"]) == ("test", "mt_abc")
@@ -316,8 +326,8 @@ class TestUploadKind:
 
         asyncio.run(client.prepare_inputs(method_id="mt_abc", inputs={"doc": b"\x01"}))
 
-        upload = next(_body_of(request) for request in sent if request.url.path == "/v1/upload")
-        assert sorted(upload) == ["content_type", "data", "filename"]
+        upload = next(_body_of(request) for request in sent if request.url.path == "/v1/upload/grant")
+        assert sorted(upload) == ["content_type", "filename", "sha256", "size"]
 
     def test_prepare_inputs_refuses_a_test_upload_naming_no_method_before_any_request(self) -> None:
         sent: list[httpx.Request] = []

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **The command-line template's tests pass on a `pipelex-sdk` that uploads through a grant**: the fake client in `tests/support.py` answers `request_upload_grant` with a stored grant beside its `upload`, so a project's tests keep passing when it moves `pipelex-sdk` onto the release whose `prepare_inputs` asks `POST /v1/upload/grant` rather than `POST /v1/upload`.
+
 ## [v0.76.1] - 2026-11-29
 
 ### Fixed
