@@ -3085,18 +3085,18 @@ class PipelexAPIClient(MthdsAPIClient):
 
         `layout.tree_digest` must be the digest of the tree `version` holds, its `MethodVersionSummary.tree_digest`: a
         producer designs over the descriptor of the version it was handed. **A write of the same identity replaces the
-        layout**, the identity being `tree_digest`, `pipe_ref`, `catalog` and `prompt_hash`, and is answered the same
-        way whether it stored a new layout or replaced one. A content keeps at most 16 layouts, every pipe, catalog and
-        prompt hash together; past the bound a write removes first what newer prompts of the same pipe and catalog
-        superseded (see `docs/method-layouts.md`). `layout.sample_json` keeps a written sample with the layout, never a
+        layout**, the identity being `tree_digest`, `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash`, and is
+        answered the same way whether it stored a new layout or replaced one. A content keeps at most 16 layouts, every
+        pipe, catalog, shell and prompt hash together; past the bound a write removes first what newer prompts of the
+        same pipe, catalog and shell superseded (see `docs/method-layouts.md`). `layout.sample_json` keeps a written sample with the layout, never a
         run's output.
 
         `idempotency_key` is sent as the `Idempotency-Key` header, and nothing is sent when it is `None`. Under the same
         key the hosted API answers a retry with the first write's stored answer and runs nothing, so a write whose
         answer was lost, on a client timeout for instance, is sent again unchanged under the key it was first sent
         with. Without a key the write runs again: it stamps the layout with a new `stored_at`, which moves it ahead of
-        every layout stored since, and applies the bound again, so a newer prompt of the same pipe and catalog stored
-        meanwhile can be the layout removed. The write's `200` and its `4xx` refusals are stored under the key alike; a
+        every layout stored since, and applies the bound again, so a newer prompt of the same pipe, catalog and shell
+        stored meanwhile can be the layout removed. The write's `200` and its `4xx` refusals are stored under the key alike; a
         `5xx` and a refusal for its timing (a `408`, `425` or `429`) are not, so the same key sends the write afresh, and
         neither are the key's own `409` answers (`request.idempotency_conflict`, `request.idempotency_key_in_use`), so a
         retry after the second runs as the key's first request would.
