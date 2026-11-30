@@ -4215,13 +4215,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `layout.tree_digest` must be the digest of the tree `version` holds, its
    * `MethodVersionSummary.tree_digest`: a producer designs over the descriptor of the version it was
    * handed. **A write of the same identity replaces the layout**, the identity being `tree_digest`,
-   * `pipe_ref`, `catalog` and `prompt_hash`, and is answered the same `200` whether it stored a new
+   * `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash`, and is answered the same `200` whether it stored a new
    * layout or replaced one. `options.idempotencyKey` is sent as the `Idempotency-Key` header, so a
    * write whose answer was lost is sent again under the same key and answered as the first was; sent
    * again without one, it runs again, with a new `stored_at` and the bound applied again
    * (`MethodLayoutWriteOptions`). A content keeps at most 16
-   * layouts, every pipe, catalog and prompt hash together; past the bound a write removes first what
-   * newer prompts of the same pipe and catalog superseded (see `docs/method-layouts.md`).
+   * layouts, every pipe, catalog, shell and prompt hash together; past the bound a write removes first what
+   * newer prompts of the same pipe, catalog and shell superseded (see `docs/method-layouts.md`).
    * `layout.sample_json` keeps a written sample with the layout, never a run's output.
    *
    * The write changes the method, so it takes an `admin` or a `member` of the method's
