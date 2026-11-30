@@ -19,7 +19,7 @@ def none_when_it_does_not_fit(value: Any, handler: ValidatorFunctionWrapHandler)
     problem (`pipelex_sdk.answer_reading.LenientProblem`), a status read's degradation (`pipelex_sdk.runs`), a
     file use's creator and method version (`pipelex_sdk.product_models.FileUse`), a branding's preset,
     shell, typeface and design system and a kit's id (`pipelex_sdk.product_models.BrandingFields` and the kit
-    models beside it), and a stored layout's seed and style (`pipelex_sdk.method_layout_models.LayoutProvenance`).
+    models beside it), and a stored layout's seed and shell (`pipelex_sdk.method_layout_models.LayoutProvenance`).
     """
     try:
         return handler(value)

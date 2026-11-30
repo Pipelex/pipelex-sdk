@@ -334,7 +334,7 @@ class MethodLayoutBodies:
         "producer": "pipelex-method",
         "model": "claude-4.8-opus",
         "seed": "a quiet ledger",
-        "style": "editorial",
+        "shell": "spotlight",
         "repair_rounds": 1,
     }
 
@@ -380,11 +380,11 @@ class MethodLayoutBodies:
     #: The key a write of the switch sends.
     OFF_KEY: ClassVar[str] = "off-1"
 
-    #: An older layout of the same content, written under another prompt and no style.
+    #: An older layout of the same content, written under another prompt and no shell.
     OLDER: ClassVar[dict[str, Any]] = {
         **STORED,
         "prompt_hash": "0f0e0d0c0b0a",
-        "provenance": {**PROVENANCE, "seed": None, "style": None, "repair_rounds": 0},
+        "provenance": {**PROVENANCE, "seed": None, "shell": None, "repair_rounds": 0},
         "stored_at": "2026-11-07T09:00:00+00:00",
     }
 

@@ -33,7 +33,7 @@ class LayoutProvenance(BaseModel):
     """How a stored layout was made, as its producer stated it when it wrote the layout.
 
     Read as `@pipelex/sdk` reads it: `producer` and `model` must be strings, and each optional field reads as the
-    platform's own default when it is missing or of another type, `seed` and `style` as `None` and `repair_rounds`,
+    platform's own default when it is missing or of another type, `seed` and `shell` as `None` and `repair_rounds`,
     a non-negative integer, as `0`. Extension-open: a field a later platform adds rides `model_extra`.
     """
 
@@ -48,10 +48,11 @@ class LayoutProvenance(BaseModel):
     seed: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
     """The creative seed handed to the model with the brief, verbatim; `None` when none was."""
 
-    style: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The id of the app style the layout was designed under, such as `editorial`; `None` when it was designed under
-    none. The platform holds it to the shape `^[a-z0-9-]{1,32}$` and never to a list of styles, so a host reads an id
-    it does not know as no style."""
+    shell: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The id of the page shell the layout was designed for, such as `spotlight`; `None` when it was designed for none.
+    The platform holds it to the shape `^[a-z0-9-]{1,32}$` and never to a list of shells, so a host reads an id it does
+    not know as no shell. It is part of the layout's identity: a layout written for one shell never replaces another
+    shell's."""
 
     repair_rounds: Annotated[StrictInt, Field(ge=0), WrapValidator(zero_when_it_does_not_fit)] = 0
     """How many repair rounds the producer ran before the layout validated against its catalog."""
@@ -60,7 +61,7 @@ class LayoutProvenance(BaseModel):
 class MethodLayout(BaseModel):
     """One stored layout — what `store_method_layout` returns, an entry of `list_method_layouts`'s `items` and of `PipelexValidationReport.layouts`.
 
-    Its identity is `tree_digest`, `pipe_ref`, `catalog` and `prompt_hash` within one method: it belongs to the content
+    Its identity is `tree_digest`, `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash` within one method: it belongs to the content
     it was designed for, never to a version number, so it is served for whatever selector of that method resolves the
     same tree, and a write of the same identity replaces it. It names no method and no version. Every field is the
     producer's but `stored_at`, the platform's. Extension-open: a field a later platform adds rides `model_extra`.
@@ -101,7 +102,7 @@ class MethodLayout(BaseModel):
 class LayoutProvenanceInput(BaseModel):
     """The provenance a write states — `MethodLayoutInput.provenance`. Closed: a field the platform does not take is refused.
 
-    A `None` optional field is not sent, and the platform stores its default: no seed, no style, no repair round. The
+    A `None` optional field is not sent, and the platform stores its default: no seed, no shell, no repair round. The
     bounds below are the platform's, which refuses a field breaking one with a `422` `request.invalid` naming it as
     `provenance.<field>`.
     """
@@ -117,8 +118,8 @@ class LayoutProvenanceInput(BaseModel):
     seed: str | None = None
     """The creative seed handed to the model with the brief, verbatim, at most 4,000 characters."""
 
-    style: str | None = None
-    """The id of the app style the layout was designed under, of the shape `^[a-z0-9-]{1,32}$`."""
+    shell: str | None = None
+    """The id of the page shell the layout was designed for, of the shape `^[a-z0-9-]{1,32}$`."""
 
     repair_rounds: StrictInt | None = None
     """How many repair rounds the producer ran before the layout validated, from 0 to 100. Strict, so a `bool`, a

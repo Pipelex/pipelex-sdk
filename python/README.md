@@ -167,7 +167,7 @@ else:
 
 ### Store a layout and read it on validate
 
-A layout is a data file a producer designed for one pipe of a published version, which the platform stores beside the method, keyed by the tree it was designed over, and carries on every validate by `method_id` that names `layouts` and resolves that tree, newest first; a write of the same tree, pipe, catalog and prompt hash replaces it, and `layouts` is `None` when none is stored, the host's signal to render the plain form ([`docs/method-layouts.md`](docs/method-layouts.md)):
+A layout is a data file a producer designed for one pipe of a published version, which the platform stores beside the method, keyed by the tree it was designed over, and carries on every validate by `method_id` that names `layouts` and resolves that tree, newest first; a write of the same tree, pipe, catalog, `provenance.shell` and prompt hash replaces it, so a design for another shell is kept beside it, and `layouts` is `None` when none is stored, the host's signal to render the plain form ([`docs/method-layouts.md`](docs/method-layouts.md)):
 
 ```python
 import uuid
@@ -183,13 +183,13 @@ layout = MethodLayoutInput(
     catalog="composer",
     prompt_hash="a1b2c3d4e5f6",
     jsonl='{"op":"add","path":"/root","value":"page"}',  # the producer model's JSON patch lines, as emitted
-    provenance=LayoutProvenanceInput(producer="pipelex-method", model="claude-4.8-opus", style="editorial"),
+    provenance=LayoutProvenanceInput(producer="pipelex-method", model="claude-4.8-opus", shell="spotlight"),
 )
 layout_key = str(uuid.uuid4())  # one key per layout, made once and sent again unchanged on each retry
 stored = await client.store_method_layout("mt_123", 3, layout, idempotency_key=layout_key)
 report = await client.validate(method_id="mt_123@3", views=[VALIDATION_VIEW_INPUT_FORM, VALIDATION_VIEW_LAYOUTS])
 if isinstance(report, PipelexValidationReport) and report.layouts is not None:
-    print([(candidate.catalog, candidate.provenance.style) for candidate in report.layouts])
+    print([(candidate.catalog, candidate.provenance.shell) for candidate in report.layouts])
 
 # A host opening the page reads the same layouts with no dry run, and a builder can switch a page's design off, per
 # catalog, without losing it; the list is written whole.

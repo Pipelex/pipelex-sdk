@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **A stored layout names the page shell it was designed for, `provenance.shell`, in place of `style` (Breaking)**: `LayoutProvenance.shell` and `LayoutProvenanceInput.shell` replace `style`, `storeMethodLayout` sends `shell`, and `readMethodLayout` reads it as `null` when it is missing or not a string. The platform's write body is closed and refuses `style` from platform 0.152.0, and from platform 0.153.0 a layout's identity includes its shell, so a write for one shell never replaces another shell's layout of the same pipe and catalog (`docs/method-layouts.md`).
+
 ## [v0.77.0] - 2026-11-30
 
 ### Changed
