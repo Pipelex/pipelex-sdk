@@ -15,6 +15,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,6 +37,7 @@ import {
   ApiResponseError,
 } from "../src/errors.js";
 import type { PipeIORequest, PipeIOResponse, PipeIOValidReport } from "../src/models.js";
+import type { UploadGrantInput } from "../src/product-models.js";
 
 // ── Descriptor fixtures ──────────────────────────────────────────────
 // One constructor per kind, so a fixture reads as the signature it stands for.
@@ -93,8 +95,18 @@ function apiError(status: number, code: string | undefined, detail: string): Api
   );
 }
 
+/** The SHA-256 of each one-byte file a test uploads, `[1]` to `[9]`, to the byte it holds. */
+const ONE_BYTE_FILES = new Map(
+  Array.from({ length: 9 }, (_, index) => [
+    createHash("sha256")
+      .update(new Uint8Array([index + 1]))
+      .digest("hex"),
+    index + 1,
+  ]),
+);
+
 interface FakeClient extends PrepareCapableClient {
-  uploadCalls: { filename: string; data: string; content_type: string }[];
+  uploadCalls: UploadGrantInput[];
   pipeIoCalls: PipeIORequest[];
 }
 
@@ -130,7 +142,7 @@ function makeClient(
     uploadError?: unknown;
   } = {},
 ): FakeClient {
-  const uploadCalls: { filename: string; data: string; content_type: string }[] = [];
+  const uploadCalls: UploadGrantInput[] = [];
   const pipeIoCalls: PipeIORequest[] = [];
   const inputForm = Array.isArray(fields) ? form("demo.main", fields) : fields;
   const refs = Object.keys(inputForm);
@@ -170,11 +182,23 @@ function makeClient(
         default_pipe_ref: defaultPipeRef,
       });
     },
-    async upload(input) {
+    async requestUploadGrant(input) {
       if (overrides.uploadError) throw overrides.uploadError;
       counter += 1;
       uploadCalls.push(input);
-      return { uri: `pipelex-storage://user/assets/${counter}.bin`, filename: input.filename };
+      // A list's elements upload concurrently, each hashing first, so their grant requests
+      // arrive in any order: a one-byte file is named after the byte it holds, which the
+      // tests give in the order they expect, and any other file after its arrival.
+      const name =
+        (input.size === 1 ? ONE_BYTE_FILES.get(input.sha256 ?? "") : undefined) ?? counter;
+      return {
+        uri: `pipelex-storage://user/assets/${name}.bin`,
+        stored: true,
+        url: null,
+        headers: null,
+        expires_at: null,
+        max_bytes: 52_428_800,
+      };
     },
   };
 }
@@ -316,7 +340,10 @@ describe("prepareInputs", () => {
     expect(prepared.inputs).toEqual({ photo: { url: "pipelex-storage://user/assets/1.bin" } });
     expect(client.uploadCalls).toHaveLength(1);
     expect(client.uploadCalls[0]?.content_type).toBe("image/png");
-    expect(client.uploadCalls[0]?.data).toBe("AQIDBA==");
+    expect(client.uploadCalls[0]?.size).toBe(4);
+    expect(client.uploadCalls[0]?.sha256).toBe(
+      createHash("sha256").update(Buffer.from("AQIDBA==", "base64")).digest("hex"),
+    );
   });
 
   it("uploads each element of a declared-multiple Document input", async () => {
@@ -653,7 +680,7 @@ describe("prepareInputs classifies from the descriptor, not the value's shape", 
 
     const prepared = await prepareInputs(client, {
       files: FILES,
-      inputs: { dossier: { body: "the note", attachment: new Uint8Array([4]) } },
+      inputs: { dossier: { body: "the note", attachment: new Uint8Array([1]) } },
     });
 
     expect(prepared.inputs).toEqual({
@@ -858,6 +885,36 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
       },
     });
     expect(prepared.uploads).toHaveLength(2);
+  });
+
+  it("uploads a list's elements one after another, so no upload shares the link with another", async () => {
+    const client = makeClient([topLevel("exhibits", list(document()))]);
+    const upload = client.requestUploadGrant.bind(client);
+    let inFlight = 0;
+    let mostAtOnce = 0;
+    client.requestUploadGrant = async (request) => {
+      inFlight += 1;
+      mostAtOnce = Math.max(mostAtOnce, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      try {
+        return await upload(request);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    await prepareInputs(client, {
+      files: FILES,
+      inputs: {
+        exhibits: {
+          concept: "demo.Exhibit",
+          content: [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
+        },
+      },
+    });
+
+    expect(client.uploadCalls).toHaveLength(3);
+    expect(mostAtOnce).toBe(1);
   });
 
   it("uploads only the nested Image field of an envelope structured content, leaving siblings untouched", async () => {
@@ -1123,8 +1180,8 @@ describe("prepareInputs and the caller's signal", () => {
   it("starts no further upload once the signal aborted during one", async () => {
     const client = makeClient([topLevel("first", image()), topLevel("second", image())]);
     const controller = new AbortController();
-    const upload = client.upload.bind(client);
-    client.upload = async (request) => {
+    const upload = client.requestUploadGrant.bind(client);
+    client.requestUploadGrant = async (request) => {
       const result = await upload(request);
       controller.abort();
       return result;
@@ -1795,8 +1852,9 @@ describe("prepareInputs records its uploads as its upload option says", () => {
 
     expect(Object.keys(client.uploadCalls[0]!).sort()).toEqual([
       "content_type",
-      "data",
       "filename",
+      "sha256",
+      "size",
     ]);
   });
 

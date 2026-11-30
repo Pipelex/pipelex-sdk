@@ -6,6 +6,18 @@
 
 - **A stored layout names the page shell it was designed for, `provenance.shell`, in place of `style` (Breaking)**: `LayoutProvenance.shell` and `LayoutProvenanceInput.shell` replace `style`, `storeMethodLayout` sends `shell`, and `readMethodLayout` reads it as `null` when it is missing or not a string. The platform's write body is closed and refuses `style` from platform 0.151.0, and from platform 0.152.0 a layout's identity includes its shell, so a write for one shell never replaces another shell's layout of the same pipe and catalog (`docs/method-layouts.md`).
 
+## [v0.77.0] - 2026-11-30
+
+### Changed
+
+- **`uploadFile` and `prepareInputs` upload through a grant (Breaking)**: each file is described by its size and SHA-256 and asked a grant with `requestUploadGrant`, nothing is sent when the organization already holds those bytes, and otherwise `uploadWithGrant` sends them straight to storage rather than base64 through `POST /v1/upload`, so a file of several megabytes on a slow link no longer fails at the 30-second timeout reported as an unreachable API. Their `signal` now also cancels an upload in flight, and every failure on the way to storage names the file in `filename`. A custom `UploadCapableClient` or `PrepareCapableClient` must now offer `requestUploadGrant` rather than `upload`.
+- **An upload's time limit is 60 s plus 1 s for every started 32 KiB**: `uploadWithGrant`'s default limit, once 1 s per 128 KiB, now carries a file over a link as slow as 256 kbit/s, 1660 s for 50 MiB, and the raw `upload` takes the same rule counted on its base64 text rather than the 30-second timeout; in Node both run on the global undici dispatcher with that limit as the request's headers and body timeouts, since undici's defaults gave up after 300 s while a body was still going out; a timed-out grant request says it timed out and after how many seconds, and `ApiUnreachableError` gains `timeoutMs`, the limit that ran out.
+
+### Fixed
+
+- **An artifact fetch keeps the global undici dispatcher**: `fetchArtifact`, `downloadArtifacts` and the reads of results handed back by reference ran on a fresh `Agent` of the SDK's own, which left out a proxy, TLS options or a mock set with `setGlobalDispatcher` or `NODE_USE_ENV_PROXY`; they now set their timeouts per request on the global dispatcher, as uploads do, and a fractional `timeoutMs` is rounded up to the whole milliseconds undici requires rather than failing as an unreachable host.
+- **A list's files upload one after another**: `prepareInputs` uploaded the elements of a list at once, so on a slow link they shared it and each could run out of the time its own size allows; it now walks them in order, as the Python SDK does.
+
 ## [v0.76.2] - 2026-11-29
 
 ### Added

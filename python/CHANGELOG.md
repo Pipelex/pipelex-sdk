@@ -6,6 +6,17 @@
 
 - **A stored layout names the page shell it was designed for, `provenance.shell`, in place of `style` (Breaking)**: `LayoutProvenance.shell` and `LayoutProvenanceInput.shell` replace `style`, `store_method_layout` sends `shell`, and a read takes it as `None` when it is missing or not a string. The platform's write body is closed and refuses `style` from platform 0.151.0, and from platform 0.152.0 a layout's identity includes its shell, so a write for one shell never replaces another shell's layout of the same pipe and catalog (`docs/method-layouts.md`).
 
+## [v0.77.0] - 2026-11-30
+
+### Added
+
+- **The upload grant: `request_upload_grant` and `upload_with_grant`**: `request_upload_grant(UploadGrantInput)` asks `POST /v1/upload/grant` for a grant for one file described by its name, size and SHA-256, answering an `UploadGrant` that is either `stored: true` or a presigned, create-only `PUT`, and `pipelex_sdk.upload_grant.upload_with_grant(grant, data, label=...)` sends the raw bytes to storage with exactly the grant's headers, reading storage's answers as `@pipelex/sdk`'s `uploadWithGrant` does (`docs/input-preparation.md`, "How a file reaches storage").
+
+### Changed
+
+- **`upload_file` and `prepare_inputs` upload through a grant (Breaking)**: each file is described by its size and SHA-256, nothing is sent when the organization already holds those bytes, and otherwise the bytes go straight to storage under a time limit of 60 s plus 1 s for every started 32 KiB (`upload_timeout_seconds`), so a file of several megabytes on a slow link no longer fails at the 30-second poll timeout reported as an unreachable API; a failure on the way to storage now says the upload to storage failed. A custom client passed to `upload_file` or `prepare_inputs` must now offer `request_upload_grant` rather than `upload`.
+- **The raw `upload` takes a time limit that grows with its body**: `POST /v1/upload` now runs under the same size-scaled limit, counted on its base64 text, rather than the 30-second poll timeout, and a timed-out upload says it timed out and after how many seconds rather than that the API could not be reached; `ApiUnreachableError` gains `timeout_seconds`, the limit that ran out.
+
 ## [v0.76.2] - 2026-11-29
 
 ### Added

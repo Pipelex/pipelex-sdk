@@ -1,6 +1,6 @@
 /**
  * The Node host as Node resolves it: the one module of the SDK that loads what only Node has,
- * `node:fs/promises`, `node:path`, the `mthds` package's tree lister and `undici`'s `Agent`.
+ * `node:fs/promises`, `node:path`, the `mthds` package's tree lister and `undici`'s global dispatcher.
  *
  * Nothing imports this file by its path. `src/node-host.ts` reaches it through `#node-host`, the
  * package's own subpath import, which `package.json` maps to this file under the `node` condition
@@ -14,7 +14,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { MethodTreeError, listMethodTree } from "mthds";
-import type { Agent } from "undici";
+import type { Dispatcher } from "undici";
 
 /** The `mthds` package's lister of a method directory, and the error it refuses a tree with. */
 export interface TreeLister {
@@ -30,8 +30,11 @@ export interface NodeHost {
   readonly path: typeof path;
   /** The `mthds` root entry's tree lister, loading that entry on the first call. */
   loadTreeLister(): Promise<TreeLister>;
-  /** `undici`'s `Agent`, loading `undici` on the first call. */
-  loadAgent(): Promise<typeof Agent>;
+  /**
+   * The process's global undici dispatcher, the one Node's `fetch` uses, with whatever proxy,
+   * TLS options or mock a caller set on it, loading `undici` on the first call.
+   */
+  loadGlobalDispatcher(): Promise<Dispatcher>;
 }
 
 export const nodeHost: NodeHost = {
@@ -41,8 +44,8 @@ export const nodeHost: NodeHost = {
     const { listMethodTree, MethodTreeError } = await import("mthds");
     return { listMethodTree, MethodTreeError };
   },
-  async loadAgent() {
-    const { Agent } = await import("undici");
-    return Agent;
+  async loadGlobalDispatcher() {
+    const { getGlobalDispatcher } = await import("undici");
+    return getGlobalDispatcher();
   },
 };
