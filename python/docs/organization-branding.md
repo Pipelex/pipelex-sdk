@@ -202,7 +202,7 @@ Each kit write is held to `update_organization_branding`'s guards and refusals, 
 
 ## A kit's document templates
 
-A kit holds the team's document templates beside its logos: Word documents, Excel workbooks, PowerPoint presentations and HTML templates, the formats a `PipeDocGen` step takes a template in, each under a role. pipelex-app's build assistant copies the template whose role fits into a method it builds, as a file of the method; nothing reads a kit's template at run time yet. `get_branding` answers no template: a program reads a kit's templates with `list_branding_templates`, which an API key reaches too.
+A kit holds the team's document templates beside its logos: Word documents, Excel workbooks, PowerPoint presentations and HTML templates, the formats a `PipeDocGen` step takes a template in, each under a role. pipelex-app's build assistant copies the template whose role fits into a method it builds, as a file of the method, and a hosted run binds the running organization's kit templates by role ([below](#templates-bound-at-run-time)). `get_branding` answers no template: a program reads a kit's templates with `list_branding_templates`, which an API key reaches too.
 
 | Method | Route | Who may call it | Answer |
 |---|---|---|---|
@@ -220,6 +220,10 @@ A kit holds the team's document templates beside its logos: Word documents, Exce
 **Replacing and deleting.** `update_branding_template`'s body (`DocumentTemplateUpdate`) takes a new `file`, `role` or `filename`, each left unset, or `None`, to keep it, so `DocumentTemplateUpdate()` writes nothing and answers the template as it stands. A new file of another format, sent without a `filename`, keeps the name it had under the new format's extension, and the previous file is erased once the template names the new one. `delete_branding_template` deletes the template, then its file. A kit's deletion deletes its templates with it.
 
 **Idempotency.** An addition sent again is refused as a role taken, and a deletion sent again as a template the organization does not have, so a write whose answer was lost reads as a failure: `add_branding_template` and `delete_branding_template` take an `idempotency_key`, sent as the `Idempotency-Key` header, under which the hosted API answers a retry with the first write's stored answer and runs nothing. A replacement sent again writes the same template, and sends no key.
+
+### Templates bound at run time
+
+A hosted run binds the running organization's kit templates by role, so a `PipeDocGen` step naming a `template_role`, such as `template_role = "letterhead"`, prints on the kit template bound to that role. The kit is the one the method wears for the running organization: the kit its app names, when the method is the organization's own and names one ([above](#several-kits)), else that organization's default kit; a personal workspace or an organization with no kit binds none. Only the office formats are bound, `docx`, `xlsx` and `pptx`, never an `html` template. A kit holds one template per role and format, but two additions that race each other can leave two, and the run then binds the oldest, the first of them that `list_branding_templates` answers when given that kit's `kit_id`, which a kit other than the default needs. Before the run starts, the runtime checks each bound template against the shapes of the declared inputs of the step that names its role and against how the step fills them (`table_fill` and its options), never against a run's values. A template that does not fit is skipped with a warning logged with the run, and the step prints on its own `template_file`, or on its auto-layout when it has none, as it does when nothing is bound to its role. The SDK needs no new call for this: the platform computes the bindings when it starts the run, and a client starts it as before.
 
 ### When a template's write is refused
 
