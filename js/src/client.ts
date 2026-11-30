@@ -655,8 +655,8 @@ export interface MethodLayoutWriteOptions {
    *
    * A write sent again without a key runs again: it stamps the layout with a new `stored_at`, which
    * moves it ahead of every layout stored since in the newest-first order, and applies the bound
-   * again, so a layout another producer stored meanwhile, a newer prompt of the same pipe and
-   * catalog included, can be the one removed. Under the same key the hosted API answers the retry
+   * again, so a layout another producer stored meanwhile, a newer prompt of the same pipe, catalog
+   * and shell included, can be the one removed. Under the same key the hosted API answers the retry
    * with the first write's stored answer and runs nothing, so a write whose answer was lost, as on
    * a client timeout, can be sent again unchanged. The write's `200` and its `4xx` refusals are
    * stored alike; a `5xx` and a refusal for its timing (a `408`, `425` or `429`) are not, so the

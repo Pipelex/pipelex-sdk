@@ -181,7 +181,7 @@ const copy = await client.copyMethod(
 if (copy.outcome === "copied") console.log(copy.method.copied_from); // the original it names
 
 // Store a layout a producer designed for one pipe of a published version, over that version's
-// tree; a write of the same tree, pipe, catalog and prompt hash replaces it. A validate by
+// tree; a write of the same tree, pipe, catalog, shell and prompt hash replaces it. A validate by
 // method_id naming `layouts` then carries the layouts beside the descriptor, newest first, and
 // leaves `layouts` out when there are none: render the plain form then.
 const v1 = await client.getMethodVersion(created.method_id, 1);

@@ -167,7 +167,7 @@ else:
 
 ### Store a layout and read it on validate
 
-A layout is a data file a producer designed for one pipe of a published version, which the platform stores beside the method, keyed by the tree it was designed over, and carries on every validate by `method_id` that names `layouts` and resolves that tree, newest first; a write of the same tree, pipe, catalog and prompt hash replaces it, and `layouts` is `None` when none is stored, the host's signal to render the plain form ([`docs/method-layouts.md`](docs/method-layouts.md)):
+A layout is a data file a producer designed for one pipe of a published version, which the platform stores beside the method, keyed by the tree it was designed over, and carries on every validate by `method_id` that names `layouts` and resolves that tree, newest first; a write of the same tree, pipe, catalog, `provenance.shell` and prompt hash replaces it, so a design for another shell is kept beside it, and `layouts` is `None` when none is stored, the host's signal to render the plain form ([`docs/method-layouts.md`](docs/method-layouts.md)):
 
 ```python
 import uuid
