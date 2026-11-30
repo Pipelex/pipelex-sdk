@@ -1,16 +1,18 @@
-"""`upload_file` — the single-asset upload convenience over the raw `upload()` wire call.
+"""`upload_file` — the single-asset upload convenience over an upload grant.
 Pins accepted asset forms (path str/Path, bytes), the client-side record assembly
-(uri/filename/content_type/size), base64 correctness, and the mapping of raw transport
-errors onto the semantic preparation errors.
+(uri/filename/content_type/size), the file's description (size and SHA-256), and the mapping
+of the grant request's failures onto the semantic preparation errors.
 
-Ports `pipelex-sdk-js/tests/upload.test.ts`. Uses a fake `upload` client double for the
-logic, plus one wiring test through the real `PipelexAPIClient` with a mocked `_send`.
+Ports `pipelex-sdk-js/tests/upload.test.ts`. Uses a fake grant client double, answering that the
+bytes are already stored, for the logic, plus one wiring test through the real `PipelexAPIClient`
+with a mocked `_send`. The `PUT` to storage is `test_upload_grant.py`'s.
 """
 
 import asyncio
-import base64
+import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -25,8 +27,9 @@ from pipelex_sdk.errors import (
     UnsupportedUploadCapabilityError,
     UploadAuthenticationError,
     UploadTransportError,
+    UploadTransportReason,
 )
-from pipelex_sdk.product_models import UploadedFile, UploadInput
+from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 from pipelex_sdk.upload import _to_asset_bytes, upload_file
 from tests.unit.conftest import problem_document
 
@@ -34,18 +37,18 @@ _BASE_URL = "http://localhost:8081"
 
 
 class _FakeUploadClient:
-    """A fake `upload` client: records the wire body, returns a canned URI (or raises)."""
+    """A fake grant client: records each grant request, answers that the bytes are already stored (or raises)."""
 
     def __init__(self, *, uri: str = "pipelex-storage://user/assets/abc.bin", error: Exception | None = None) -> None:
-        self.calls: list[UploadInput] = []
+        self.calls: list[UploadGrantInput] = []
         self._uri = uri
         self._error = error
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
         if self._error is not None:
             raise self._error
-        self.calls.append(upload_input)
-        return UploadedFile(uri=self._uri, filename=upload_input.filename)
+        self.calls.append(grant_input)
+        return UploadGrant(uri=self._uri, stored=True, file_id="fl_1")
 
 
 def _api_error(status: int, detail: str | None = None) -> ApiResponseError:
@@ -55,14 +58,15 @@ def _api_error(status: int, detail: str | None = None) -> ApiResponseError:
 
 
 class TestUploadFile:
-    def test_uploads_bytes_with_base64_and_full_record(self) -> None:
+    def test_describes_bytes_by_size_and_sha256_and_returns_a_full_record(self) -> None:
         client = _FakeUploadClient()
         data = bytes([1, 2, 3, 4, 5])
 
         record = asyncio.run(upload_file(client, data, filename="blob.png", content_type="image/png"))
 
         assert len(client.calls) == 1
-        assert client.calls[0].data == base64.b64encode(data).decode("ascii")
+        assert client.calls[0].size == 5
+        assert client.calls[0].sha256 == hashlib.sha256(data).hexdigest()
         assert client.calls[0].content_type == "image/png"
         assert record.uri == "pipelex-storage://user/assets/abc.bin"
         assert record.filename == "blob.png"
@@ -156,18 +160,41 @@ class TestUploadFile:
         assert exc_info.value.filename == "scan.pdf"
         assert exc_info.value.__cause__ is error
 
+    @pytest.mark.parametrize(
+        ("timeout_seconds", "expected"),
+        [
+            (None, 'Upload of "scan.pdf" timed out before the Pipelex API answered (ABORT_TIMEOUT).'),
+            (232.0, 'Upload of "scan.pdf" timed out after 232 s, before the Pipelex API answered (ABORT_TIMEOUT).'),
+            (0.5, 'Upload of "scan.pdf" timed out after 0.5 s, before the Pipelex API answered (ABORT_TIMEOUT).'),
+        ],
+    )
+    def test_the_clients_own_timeout_says_the_upload_timed_out(self, timeout_seconds: float | None, expected: str) -> None:
+        """The API was reached and the time limit ran out, so the message never says it could not be reached."""
+        error = ApiUnreachableError("timed out", api_url=_BASE_URL, network_code="ABORT_TIMEOUT", timeout_seconds=timeout_seconds)
+        client = _FakeUploadClient(error=error)
+        with pytest.raises(UploadTransportError) as exc_info:
+            asyncio.run(upload_file(client, bytes([1]), filename="scan.pdf"))
+        assert str(exc_info.value) == expected
+        assert exc_info.value.reason == UploadTransportReason.TIMEOUT
+        assert exc_info.value.__cause__ is error
+
     def test_a_cancellation_once_the_bytes_are_read_uploads_nothing(self, mocker: MockerFixture) -> None:
-        """A cancellation that lands while the bytes are encoded, the task running, stops before the upload request."""
+        """A cancellation that lands while the bytes are hashed stops before the grant request."""
         client = _FakeUploadClient()
-        encode = base64.b64encode
+        to_thread = asyncio.to_thread
+        calls = 0
 
-        def encode_then_cancel(data: bytes) -> bytes:
-            task = asyncio.current_task()
-            assert task is not None
-            task.cancel()
-            return encode(data)
+        async def to_thread_then_cancel(func: Any, /, *args: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            result = await to_thread(func, *args)
+            if calls == 2:
+                task = asyncio.current_task()
+                assert task is not None
+                task.cancel()
+            return result
 
-        mocker.patch("pipelex_sdk.upload.base64.b64encode", side_effect=encode_then_cancel)
+        mocker.patch("pipelex_sdk.upload.asyncio.to_thread", side_effect=to_thread_then_cancel)
 
         with pytest.raises(asyncio.CancelledError):
             asyncio.run(upload_file(client, bytes([1]), filename="scan.pdf"))
@@ -183,25 +210,23 @@ class TestUploadFile:
 
         record = asyncio.run(upload_file(client, path))
 
-        assert to_thread_spy.await_count == 1
-        await_args = to_thread_spy.await_args
-        assert await_args is not None
-        assert await_args.args[0] is _to_asset_bytes
+        # The read and the hash both run off the loop, the read first.
+        assert to_thread_spy.await_count == 2
+        assert to_thread_spy.await_args_list[0].args[0] is _to_asset_bytes
         assert record.size == 4  # real behavior preserved through the wrapped call
 
     def test_wires_through_the_real_client(self, mocker: MockerFixture) -> None:
         client = PipelexAPIClient(api_key="test-token", base_url=_BASE_URL)
-        uploaded = {"uri": "pipelex-storage://user/assets/z.bin", "filename": "x.png"}
-        request = httpx.Request("POST", f"{_BASE_URL}/v1/upload")
-        send = mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=httpx.Response(200, json=uploaded, request=request)))
+        granted = {"uri": "pipelex-storage://user/assets/z.bin", "stored": True, "url": None, "headers": None, "file_id": "fl_1"}
+        request = httpx.Request("POST", f"{_BASE_URL}/v1/upload/grant")
+        send = mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=httpx.Response(200, json=granted, request=request)))
 
         record = asyncio.run(client.upload_file(bytes([1, 2, 3]), filename="x.png", content_type="image/png"))
 
         call = send.call_args
         assert call.args[0] == "POST"
-        assert call.args[1] == f"{_BASE_URL}/v1/upload"
+        assert call.args[1] == f"{_BASE_URL}/v1/upload/grant"
         body = json.loads(call.kwargs["content"])
-        assert body["filename"] == "x.png"
-        assert body["data"] == base64.b64encode(bytes([1, 2, 3])).decode("ascii")
+        assert body == {"filename": "x.png", "size": 3, "sha256": hashlib.sha256(bytes([1, 2, 3])).hexdigest(), "content_type": "image/png"}
         assert record.uri == "pipelex-storage://user/assets/z.bin"
         assert record.size == 3

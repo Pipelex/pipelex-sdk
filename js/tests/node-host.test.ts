@@ -56,7 +56,7 @@ describe("loadNodeHost", () => {
     const { listMethodTree, MethodTreeError } = await host!.loadTreeLister();
     expect(typeof listMethodTree).toBe("function");
     expect(typeof MethodTreeError).toBe("function");
-    expect(typeof (await host!.loadAgent())).toBe("function");
+    expect(typeof (await host!.loadGlobalDispatcher()).dispatch).toBe("function");
   });
 
   it("answers no host outside Node, with no reason, the operation's own refusal applying", async () => {

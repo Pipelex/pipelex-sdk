@@ -289,6 +289,7 @@ class ApiUnreachableError(PipelexRequestError, _MthdsApiTransportError):
             request_url=request_url or api_url,
         )
         self.network_code = network_code
+        self.timeout_seconds = timeout_seconds
 
 
 def _transport_problem(
@@ -931,7 +932,7 @@ class RejectedAssetError(InputPreparationError):
 
 
 class UnsupportedUploadCapabilityError(InputPreparationError):
-    """The configured deployment does not support upload (no `/v1/upload` route, seen as a `404` other than a test
+    """The configured deployment does not support upload (no `/v1/upload/grant` route, seen as a `404` other than a test
     file's unknown method, which is a `TestFileRefusedError`). Upload is a hosted Pipelex-product capability even
     though the SDK can be pointed at other base URLs. `filename` is the file whose upload met it, as `upload_file`
     sent it; the route's `ApiResponseError` is its `__cause__`. Its `problem` is `runtime.unsupported`, naming file

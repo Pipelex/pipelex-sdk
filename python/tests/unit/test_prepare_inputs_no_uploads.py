@@ -30,7 +30,7 @@ from pipelex_sdk import upload as upload_module
 from pipelex_sdk.crate_models import PipeIORequest, PipeIOValidReport
 from pipelex_sdk.errors import InputPreparationError, InvalidInputValueError, UploadNotAllowedError, UploadNotAllowedKind
 from pipelex_sdk.prepare_inputs import prepare_inputs
-from pipelex_sdk.product_models import UploadedFile, UploadInput
+from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 
 _FILES: dict[str, FileEntry] = {"main.mthds": 'domain = "demo"'}
 _PIPE_REF = "demo.main"
@@ -41,7 +41,7 @@ def _required(**kwargs: Any) -> dict[str, Any]:
 
 
 class _FakeClient:
-    """`pipe_io` answers one pipe's descriptor and records the request; `upload` counts its calls."""
+    """`pipe_io` answers one pipe's descriptor and records the request; each grant request is counted."""
 
     def __init__(self, *fields: InputFormField) -> None:
         self.api_key = "test-token"
@@ -62,9 +62,9 @@ class _FakeClient:
         self.pipe_io_calls.append(request)
         return self._report
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
         self.upload_calls += 1
-        return UploadedFile(uri=f"pipelex-storage://user/assets/{self.upload_calls}.bin", filename=upload_input.filename)
+        return UploadGrant(uri=f"pipelex-storage://user/assets/{self.upload_calls}.bin", stored=True)
 
 
 def _image_client() -> _FakeClient:

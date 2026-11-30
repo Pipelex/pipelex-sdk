@@ -372,7 +372,7 @@ export class RejectedAssetError extends InputPreparationError {
 }
 
 /**
- * The configured deployment does not support upload (no `/v1/upload` route, seen
+ * The configured deployment does not support upload (no `/v1/upload/grant` route, seen
  * as a `404` other than a test file's unknown method, which is a {@link TestFileRefusedError}).
  * Upload is a hosted Pipelex-product capability even though the SDK
  * can be pointed at other base URLs. Its problem is `runtime.unsupported`, naming file upload as
@@ -974,6 +974,8 @@ export function methodFileTransferProblem(
 export class ApiUnreachableError extends PipelexRequestError {
   public readonly apiUrl: string;
   public readonly networkCode: string | undefined;
+  /** The request's time limit, when the client gave it, which the problem of a timeout names. */
+  public readonly timeoutMs: number | undefined;
 
   constructor(
     message: string,
@@ -985,6 +987,7 @@ export class ApiUnreachableError extends PipelexRequestError {
     this.name = "ApiUnreachableError";
     this.apiUrl = apiUrl;
     this.networkCode = networkCode;
+    this.timeoutMs = options?.timeoutMs;
   }
 }
 
