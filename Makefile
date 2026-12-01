@@ -131,7 +131,7 @@ agent-test: ## Run every package directory's agent-test, installing a directory 
 # CI runs every suite on Linux, and the web app template's on Windows too, never on macOS, so the
 # cases that need macOS run only here: `js/`'s format hook keeping a file name's case, which needs
 # a case-insensitive filesystem, and the web app template's `make serve` and `make stop` reading a
-# start time with ps, which they do everywhere but Linux. On another system they skip. The cases
+# start time with ps, which they do on every POSIX system but Linux. On Linux they skip. The cases
 # are named by file and title from this Makefile, which only this repository's maintainers read,
 # because the web app template's own Makefile ships to every project made from it. Keep each
 # *_NAMES pattern to that set and its *_COUNT to the number of cases it names: `local-test` fails,
