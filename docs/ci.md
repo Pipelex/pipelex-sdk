@@ -24,7 +24,7 @@ In this public repository the full test suites run in CI, not on a developer's o
 
 A release follows the same rule. The `/release` skill runs no package's suite on the laptop: the release pull request into `main` runs every package's jobs, as the `Changes` job above makes it do whatever the release changes, and its green run is the gate before the merge. The release's version tests stay a focused local run, since they are what catch a bump left half done before the pull request opens.
 
-Some tests no workflow runs, because they need a key or a live plane: the live checks of the starters and the method-app templates, the live proofs of `make create` ([`live-create-proofs.md`](live-create-proofs.md)), `codegen-verify`, and the SDKs' end-to-end suites (`make test-e2e`), all run through the registered test accounts of [`live-accounts.md`](live-accounts.md). They stay a focused local run for whoever changes the code they cover, as the skills and the packages' `CLAUDE.md` describe.
+Some tests no workflow runs, because they need a key or a live server: the live checks of the starters and the method-app templates, the live proofs of `make create` ([`live-create-proofs.md`](live-create-proofs.md)) and `codegen-verify`, which run on a hosted plane through the registered test accounts of [`live-accounts.md`](live-accounts.md), and the SDKs' end-to-end suites (`make test-e2e`), which run against a local `pipelex-api` or, on a hosted plane, through those same accounts. They stay a focused local run for whoever changes the code they cover, as the skills and the packages' `CLAUDE.md` describe.
 
 ## Each source repository's checks, and where they run now
 
