@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks agent-check agent-test workflows check-workflows shared-files check-shared-files lint-workflows install-linters check-versions check-release-versions release-selection test-scripts live-starter live-method-app live-codegen-verify live-create
+.PHONY: help install hooks agent-check agent-test local-test workflows check-workflows shared-files check-shared-files lint-workflows install-linters check-versions check-release-versions release-selection test-scripts live-starter live-method-app live-codegen-verify live-create
 
 # The root gate. Each package directory is a project of its own, with its own Makefile,
 # manifest and lockfile, installed from the registries exactly as its standalone repository
@@ -126,6 +126,44 @@ agent-check: ## Run every package directory's agent-check, installing a director
 agent-test: ## Run every package directory's agent-test, installing a directory first when it was never installed or is older than its lockfile, then the root scripts' tests, all silent on success
 	$(call each,agent-test)
 	@$(MAKE) --no-print-directory test-scripts
+
+# The tests of the old local `agent-test` that CI never runs (docs/ci.md, "Where the tests run").
+# CI runs every suite on Linux, and the web app template's on Windows too, never on macOS, so the
+# cases that need macOS run only here: `js/`'s format hook keeping a file name's case, which needs
+# a case-insensitive filesystem, and the web app template's `make serve` and `make stop` reading a
+# start time with ps, which they do on every POSIX system but Linux. On Linux they skip. The cases
+# are named by file and title from this Makefile, which only this repository's maintainers read,
+# because the web app template's own Makefile ships to every project made from it. Keep each
+# *_NAMES pattern to that set and its *_COUNT to the number of cases it names: `local-test` fails,
+# on every system, when the report holds another number of cases matching a pattern, as after a
+# rename. A case the pattern names may still skip on a Mac that lacks what it needs, such as a ps
+# a sandbox refuses or a case-sensitive volume; it then shows as skipped, and the target says how
+# many did. The verbose report also lists as skipped every case the pattern leaves out, and the
+# target drops those lines. NO_COLOR keeps the report plain for the reading.
+LOCAL_TEST_JS_FILES := tests/hooks/format-write.test.ts
+LOCAL_TEST_JS_NAMES := keeps the stored name.s case when the path names it in another case
+LOCAL_TEST_JS_COUNT := 1
+LOCAL_TEST_WEBAPP_FILES := scripts/lib/serve.test.mts
+LOCAL_TEST_WEBAPP_NAMES := refuses when ps cannot run, before starting anything|takes a ps killed by a signal for no answer|takes a ps that cannot run for no answer|names a server it could not stop and never recorded|keeps the record, and the server, when ps cannot run|clears the record of a server that has ended, even where ps cannot run|stops a server whose first process has ended without reading a start time|never takes a start time it cannot read for another process
+LOCAL_TEST_WEBAPP_COUNT := 8
+# Run the cases of the files $(1) whose titles match $(2), inside the directory $(3), check that
+# the report holds $(4) of them, and say how many of them skipped.
+local_test_run = @cd "$(3)" && OUTPUT=$$(NO_COLOR=1 npx vitest run --reporter=verbose $(1) -t "$(2)" 2>&1); STATUS=$$?; \
+	echo "$$OUTPUT" | awk -v names="$(2)" '!/^ *↓ / || $$0 ~ names'; [ $$STATUS -eq 0 ] || exit $$STATUS; \
+	CASES=$$(echo "$$OUTPUT" | grep -E '^ *(✓|×|↓) ' | grep -Ec -- "$(2)"); \
+	SKIPPED=$$(echo "$$OUTPUT" | grep -E '^ *↓ ' | grep -Ec -- "$(2)"); \
+	if [ "$$CASES" != "$(4)" ]; then \
+		echo "local-test: $(3)'s report holds $$CASES of the $(4) cases its pattern names; update its LOCAL_TEST_ pattern and count in the root Makefile"; exit 1; \
+	fi; \
+	[ "$$SKIPPED" -eq 0 ] || echo "note: $$SKIPPED of these $(4) cases skipped on this machine, so they did not run here"
+
+local-test: ## Run the tests CI never runs, the macOS-only ones, installing each directory first when needed; beside agent-check before every push
+	@$(MAKE) --no-print-directory -C js install-if-needed
+	@$(MAKE) --no-print-directory -C method-apps/webapp-js install-if-needed
+	@echo "── js: the format hook on a case-insensitive filesystem"
+	$(call local_test_run,$(LOCAL_TEST_JS_FILES),$(LOCAL_TEST_JS_NAMES),js,$(LOCAL_TEST_JS_COUNT))
+	@echo "── method-apps/webapp-js: make serve and make stop reading ps"
+	$(call local_test_run,$(LOCAL_TEST_WEBAPP_FILES),$(LOCAL_TEST_WEBAPP_NAMES),method-apps/webapp-js,$(LOCAL_TEST_WEBAPP_COUNT))
 
 # ── This tree's SDK in the templates ───────────────────────────────────────────────────────
 # A template's own `make use-local` serves the project made from it: it installs the Pipelex
