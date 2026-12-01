@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks agent-check agent-test workflows check-workflows shared-files check-shared-files lint-workflows install-linters check-versions check-release-versions release-selection test-scripts live-starter live-method-app live-codegen-verify live-create
+.PHONY: help install hooks agent-check agent-test local-testworkflows check-workflows shared-files check-shared-files lint-workflows install-linters check-versions check-release-versions release-selection test-scripts live-starter live-method-app live-codegen-verify live-create
 
 # The root gate. Each package directory is a project of its own, with its own Makefile,
 # manifest and lockfile, installed from the registries exactly as its standalone repository
@@ -126,6 +126,42 @@ agent-check: ## Run every package directory's agent-check, installing a director
 agent-test: ## Run every package directory's agent-test, installing a directory first when it was never installed or is older than its lockfile, then the root scripts' tests, all silent on success
 	$(call each,agent-test)
 	@$(MAKE) --no-print-directory test-scripts
+
+# The tests of the old local `agent-test` that CI never runs (docs/ci.md, "Where the tests run").
+# CI runs every suite on Linux, and the web app template's on Windows too, never on macOS, so the
+# cases that need macOS run only here: `js/`'s format hook keeping a file name's case, which needs
+# a case-insensitive filesystem, and the web app template's `make serve` and `make stop` reading a
+# start time with ps, which they do everywhere but Linux. On another system they skip. The cases
+# are named by file and title from this Makefile, which only this repository's maintainers read,
+# because the web app template's own Makefile ships to every project made from it. Keep each
+# *_NAMES pattern to that set; `local-test` fails when a pattern no longer finds its count of
+# cases, as after a rename. The verbose report also lists as skipped every case the pattern
+# leaves out, and LOCAL_TEST_SHOWN drops those lines, keeping a skip that gives its reason in
+# brackets.
+LOCAL_TEST_JS_FILES := tests/hooks/format-write.test.ts
+LOCAL_TEST_JS_NAMES := keeps the stored name.s case when the path names it in another case
+LOCAL_TEST_JS_COUNT := 1
+LOCAL_TEST_WEBAPP_FILES := scripts/lib/serve.test.mts
+LOCAL_TEST_WEBAPP_NAMES := refuses when ps cannot run, before starting anything|takes a ps killed by a signal for no answer|takes a ps that cannot run for no answer|names a server it could not stop and never recorded|keeps the record, and the server, when ps cannot run|clears the record of a server that has ended, even where ps cannot run|stops a server whose first process has ended without reading a start time|never takes a start time it cannot read for another process
+LOCAL_TEST_WEBAPP_COUNT := 8
+LOCAL_TEST_SHOWN := !/^ *↓ / || /\]$$/
+# Run the cases of the files $(1) whose titles match $(2), inside the directory $(3), and on macOS
+# check that $(4) of them passed.
+local_test_run = @cd "$(3)" && OUTPUT=$$(npx vitest run --reporter=verbose $(1) -t "$(2)" 2>&1); STATUS=$$?; \
+	echo "$$OUTPUT" | awk '$(LOCAL_TEST_SHOWN)'; [ $$STATUS -eq 0 ] || exit $$STATUS; \
+	PASSED=$$(echo "$$OUTPUT" | sed -nE 's/.*Tests +([0-9]+) passed.*/\1/p'); \
+	if [ "$$(uname)" = Darwin ] && [ "$$PASSED" != "$(4)" ]; then \
+		echo "local-test: $(3) passed $${PASSED:-0} of the $(4) macOS-only cases its pattern names; update its LOCAL_TEST_ pattern and count in the root Makefile"; exit 1; \
+	fi
+
+local-test: ## Run the tests CI never runs, the macOS-only ones, installing each directory first when needed; beside agent-check before every push
+	@[ "$$(uname)" = Darwin ] || echo "note: this is not macOS, so the macOS-only cases below skip"
+	@$(MAKE) --no-print-directory -C js install-if-needed
+	@$(MAKE) --no-print-directory -C method-apps/webapp-js install-if-needed
+	@echo "── js: the format hook on a case-insensitive filesystem"
+	$(call local_test_run,$(LOCAL_TEST_JS_FILES),$(LOCAL_TEST_JS_NAMES),js,$(LOCAL_TEST_JS_COUNT))
+	@echo "── method-apps/webapp-js: make serve and make stop reading ps"
+	$(call local_test_run,$(LOCAL_TEST_WEBAPP_FILES),$(LOCAL_TEST_WEBAPP_NAMES),method-apps/webapp-js,$(LOCAL_TEST_WEBAPP_COUNT))
 
 # ── This tree's SDK in the templates ───────────────────────────────────────────────────────
 # A template's own `make use-local` serves the project made from it: it installs the Pipelex
