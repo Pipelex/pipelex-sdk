@@ -46,7 +46,7 @@ Edit the `mthds` line in `package.json`. If pinning a published version, keep it
 
 ### 4. Verify
 
-Run `make check && make test`. The build (`tsc`) resolves `mthds/protocol` against the new floor, so a green run confirms the SDK still type-checks against it.
+Run `make agent-check`. The build (`tsc`) resolves `mthds/protocol` against the new floor, so a green run confirms the SDK still type-checks against it. The whole suite runs in the pull request's CI, never on the laptop, in this public repository; locally, run only the test files that cover what the bump touched (`npx vitest run <file>`).
 
 ### 5. Report and remind
 

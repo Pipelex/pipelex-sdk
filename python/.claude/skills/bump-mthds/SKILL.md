@@ -333,8 +333,9 @@ than no bump.
 
 ```bash
 make agent-check
-make agent-test
 ```
+
+The whole suite (`make agent-test`) runs in the pull request's CI, never on the laptop, in this public repository: locally, run only the tests that cover the code step 7 adapted (`make test TEST=<pattern>`), and let the draft's CI run the rest on every supported Python.
 
 `agent-check` is `fix-unused-imports format lint pyright mypy`. Before you call the bump done, also run the two gates it leaves out, which `make check` runs and CI does not, so nothing else catches what they find:
 
@@ -431,7 +432,7 @@ Show the user:
 - What changed on the **inherited seam** (step 6) — that is the part nobody can
   see from the diff, and the part most likely to matter next time.
 - Every file you changed, separated from what was already dirty when you started.
-- The check results, honestly — if `agent-test` failed, say so with the output
+- The check results, honestly — if `agent-check`, a focused test or the draft's CI failed, say so with the output
   rather than reporting a bump as done. If you updated a test fixture, say which
   and why it was the fixture that was wrong.
 - Whether the bump is **breaking for `pipelex-sdk`'s own importers**, since that
