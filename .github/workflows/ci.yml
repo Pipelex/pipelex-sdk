@@ -1,6 +1,7 @@
 # The repository's pull-request checks. Each package's jobs run only when the pull request
 # changes that package's directory, or the root's own machinery (this file, the root Makefile,
-# VERSION, scripts/), and two aggregates, which always run, are the only required checks:
+# VERSION, scripts/), except on a pull request into main, a release, which runs every package's
+# jobs whatever it changes; two aggregates, which always run, are the only required checks:
 # a path-filtered job never posts on a pull request that does not touch its directory, so
 # requiring it directly would leave that pull request waiting forever. docs/ci.md maps every
 # check the source repositories ran to its job here.
@@ -51,6 +52,7 @@ jobs:
       - name: Read which directories the pull request changes
         id: filter
         env:
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # --no-renames lists both ends of a move, so a file moved out of a package counts too.
@@ -58,9 +60,16 @@ jobs:
           printf '%s\n' "$changed"
           # A change to the root's machinery runs every package's jobs.
           everything='^(\.github/workflows/ci\.yml|Makefile|VERSION|scripts/)'
+          # A release pull request into main runs every package's jobs whatever it changes: its
+          # green CI is the release's test gate, since no full suite runs on a laptop.
+          release=false
+          if [ "$BASE_REF" = "main" ]; then
+            release=true
+            echo "Pull request into main: every package's jobs run."
+          fi
           for dir in js python starter-js starter-python method-apps; do
             slug=${dir//\//-}
-            if printf '%s\n' "$changed" | grep -qE "^$dir/|^\.github/workflows/$slug-|$everything"; then
+            if [ "$release" = "true" ] || printf '%s\n' "$changed" | grep -qE "^$dir/|^\.github/workflows/$slug-|$everything"; then
               echo "$dir=true" >> "$GITHUB_OUTPUT"
             else
               echo "$dir=false" >> "$GITHUB_OUTPUT"
