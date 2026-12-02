@@ -31,6 +31,21 @@ const eslintConfig = defineConfig([
       "no-console": "off",
     },
   },
+  {
+    // A detached process on Windows has no console, so it, or a console program
+    // it starts, opens a visible window unless it is started hidden.
+    files: ["scripts/**/*.mts", "e2e/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            'ObjectExpression:has(> Property[key.name="detached"][value.value=true]):not(:has(> Property[key.name="windowsHide"][value.value=true]))',
+          message: "Start a detached process with `windowsHide: true`, or Windows opens a console.",
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

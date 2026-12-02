@@ -210,6 +210,7 @@ test.beforeAll(async () => {
     stdio: ["ignore", "pipe", "pipe"],
     // Its own process group, so stopping it stops the server Next forks.
     detached: true,
+    windowsHide: true,
   });
   server.stdout?.on("data", (chunk: Buffer) => process.stdout.write(`[app] ${chunk}`));
   server.stderr?.on("data", (chunk: Buffer) => process.stderr.write(`[app] ${chunk}`));
