@@ -163,7 +163,7 @@ wheels = [
 
 [[package]]
 name = "pipelex-method-cli-python"
-version = "0.77.0"
+version = "0.78.2"
 source = { editable = "." }
 dependencies = [
     { name = "mthds" },
