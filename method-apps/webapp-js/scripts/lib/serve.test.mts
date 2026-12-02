@@ -116,7 +116,7 @@ if (role === "parent") {
     console.error("fake: cannot start");
     process.exit(3);
   }
-  fork(import.meta.filename, ["child", mode], { stdio: "inherit" });
+  fork(import.meta.filename, ["child", mode], { stdio: "inherit", windowsHide: true });
   forever();
 } else {
   const listen = () => {
@@ -270,6 +270,7 @@ if (args[0] === "server") {
 } else {
   fork(__filename, ["server", args[args.indexOf("-H") + 1], args[args.indexOf("-p") + 1]], {
     stdio: "inherit",
+    windowsHide: true,
   });
   setInterval(() => {}, 1 << 30);
 }
@@ -402,6 +403,7 @@ function startOutside(cwd: string, args: readonly string[], env: Record<string, 
   const child = spawn(process.execPath, args, {
     cwd,
     detached: true,
+    windowsHide: true,
     stdio: "ignore",
     env: { ...process.env, ...env },
   });
@@ -848,6 +850,7 @@ describe("stopping what a start spawned when no tool answers", () => {
   function spawned() {
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], {
       detached: true,
+      windowsHide: true,
       stdio: "ignore",
     });
     child.unref();

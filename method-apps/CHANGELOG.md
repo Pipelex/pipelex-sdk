@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **The web app template's tests open no console window on Windows**: `scripts/lib/serve.test.mts` started detached processes, and forked the children of its fake dev servers, without `windowsHide`, so `npm run test`, `npm run all` and the create that ends with it opened a series of console windows. Every one of those calls now passes it, as does the server of `e2e/resultTile.spec.ts`, and the template's ESLint configuration refuses an options object in `scripts/` or `e2e/` with `detached: true` and no `windowsHide: true`.
+
 ## [v0.77.0] - 2026-11-30
 
 ### Fixed
