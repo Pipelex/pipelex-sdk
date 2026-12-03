@@ -343,6 +343,9 @@ describe("artifactFilename", () => {
     ["audio/ogg; codecs=opus", "main_stuff.ogg"],
     ["audio/mp4", "main_stuff.m4a"],
     ["audio/wav", "main_stuff.wav"],
+    ["audio/x-caf", "main_stuff.caf"],
+    ["audio/webm", "main_stuff.webm"],
+    ["audio/x-ms-wma", "main_stuff.wma"],
   ])("names a recording stored under a key with no extension by its type, %s", (type, name) => {
     expect(artifactFilename(at("$.url", REPORT_URI), type, "main_stuff")).toBe(name);
   });

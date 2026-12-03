@@ -149,6 +149,11 @@ const EXTENSION_BY_TYPE: Record<string, string> = {
   "audio/flac": ".flac",
   "audio/aac": ".aac",
   "audio/aiff": ".aiff",
+  "audio/x-caf": ".caf",
+  "audio/webm": ".webm",
+  "audio/x-matroska": ".mka",
+  "audio/x-ms-wma": ".wma",
+  "audio/amr": ".amr",
 };
 
 /** `.ext` for a bare filename, or `""` — a leading dot is not an extension. */

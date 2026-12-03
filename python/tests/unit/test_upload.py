@@ -107,6 +107,12 @@ class TestUploadFile:
             ("interview.flac", "audio/flac"),
             ("interview.aac", "audio/aac"),
             ("interview.aiff", "audio/aiff"),
+            ("interview.caf", "audio/x-caf"),
+            ("interview.webm", "audio/webm"),
+            ("interview.weba", "audio/webm"),
+            ("interview.mka", "audio/x-matroska"),
+            ("interview.wma", "audio/x-ms-wma"),
+            ("interview.amr", "audio/amr"),
             ("INTERVIEW.M4A", "audio/mp4"),
         ],
     )

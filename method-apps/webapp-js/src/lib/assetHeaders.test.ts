@@ -102,6 +102,7 @@ describe("assetFilename", () => {
     expect(assetFilename("pipelex-storage://org/outputs/blob", "application/zip")).toBe("blob");
     expect(assetFilename("pipelex-storage://org/outputs/speech", "audio/mpeg")).toBe("speech.mp3");
     expect(assetFilename("pipelex-storage://org/outputs/call", "audio/mp4")).toBe("call.m4a");
+    expect(assetFilename("pipelex-storage://org/outputs/memo", "audio/x-caf")).toBe("memo.caf");
   });
 
   it("reduces the name so it can never be hidden, traverse, or break out of the header", () => {

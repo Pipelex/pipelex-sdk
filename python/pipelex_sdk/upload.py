@@ -177,10 +177,12 @@ class _UploadClient(Protocol):
     async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant: ...
 
 
-#: Each audio format under the one name the runtime and the form kernel give it, by extension. The standard
-#: library's table names several by another (`.m4a` as `audio/mp4a-latm`, `.wav` as `audio/x-wav`) and depends on
-#: the system's own MIME files, so these are stated rather than guessed: an M4A is `audio/mp4`, and an Opus file is
-#: the Ogg container it travels in. `@pipelex/sdk`'s `guessContentType` holds the same table.
+#: Each audio format under the one name the runtime gives it, by extension. The standard library's table names
+#: several by another (`.m4a` as `audio/mp4a-latm`, `.wav` as `audio/x-wav`, `.webm` as `video/webm`), lacks others
+#: (`.caf`, `.wma`) and depends on the system's own MIME files, so these are stated rather than guessed: an M4A is
+#: `audio/mp4`, and an Opus file is the Ogg container it travels in. The form kernel offers the first seven formats;
+#: the runtime also reads CAF, WebM, Matroska, WMA and AMR recordings. `@pipelex/sdk`'s `guessContentType` holds the
+#: same table.
 _AUDIO_CONTENT_TYPES: Final[dict[str, str]] = {
     ".wav": "audio/wav",
     ".mp3": "audio/mpeg",
@@ -192,6 +194,12 @@ _AUDIO_CONTENT_TYPES: Final[dict[str, str]] = {
     ".aac": "audio/aac",
     ".aif": "audio/aiff",
     ".aiff": "audio/aiff",
+    ".caf": "audio/x-caf",
+    ".webm": "audio/webm",
+    ".weba": "audio/webm",
+    ".mka": "audio/x-matroska",
+    ".wma": "audio/x-ms-wma",
+    ".amr": "audio/amr",
 }
 
 

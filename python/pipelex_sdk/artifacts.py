@@ -172,6 +172,11 @@ _EXTENSION_BY_CONTENT_TYPE: dict[str, str] = {
     "audio/flac": ".flac",
     "audio/aac": ".aac",
     "audio/aiff": ".aiff",
+    "audio/x-caf": ".caf",
+    "audio/webm": ".webm",
+    "audio/x-matroska": ".mka",
+    "audio/x-ms-wma": ".wma",
+    "audio/amr": ".amr",
 }
 
 #: The extension a saved stored text takes from the MIME type its reference states, the text types the runtime stores

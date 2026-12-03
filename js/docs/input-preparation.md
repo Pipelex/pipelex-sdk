@@ -36,7 +36,7 @@ The returned **upload record** guarantees, beyond the source identity:
 
 The MIME type and size are known client-side, so the record is assembled from the grant's `uri` and what the client knows.
 
-**The content type of an audio file comes from the SDK's own table**, so a recording is described under the name the runtime and the form kernel give its format whatever the system would guess: `.m4a` is `audio/mp4`, `.mp3` `audio/mpeg`, `.wav` `audio/wav`, `.ogg`, `.oga` and `.opus` `audio/ogg`, `.flac` `audio/flac`, `.aac` `audio/aac`, and `.aif` and `.aiff` `audio/aiff`. A `contentType` given in the options, or the `type` a `Blob` or `File` carries, still wins over the name.
+**The content type of an audio file comes from the SDK's own table**, so a recording is described under the name the runtime and the form kernel give its format whatever the system would guess: `.m4a` is `audio/mp4`, `.mp3` `audio/mpeg`, `.wav` `audio/wav`, `.ogg`, `.oga` and `.opus` `audio/ogg`, `.flac` `audio/flac`, `.aac` `audio/aac`, `.aif` and `.aiff` `audio/aiff`, and the formats the runtime reads beyond the form kernel's, `.caf` as `audio/x-caf`, `.webm` and `.weba` as `audio/webm`, `.mka` as `audio/x-matroska`, `.wma` as `audio/x-ms-wma` and `.amr` as `audio/amr`. A `contentType` given in the options, or the `type` a `Blob` or `File` carries, still wins over the name.
 
 ### Uploading with a grant — `requestUploadGrant` / `uploadWithGrant`
 
