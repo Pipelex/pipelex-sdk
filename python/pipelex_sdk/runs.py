@@ -635,7 +635,8 @@ class TokensUsageRecord(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    #: Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`.
+    #: Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`, `judgment`, `transcription`,
+    #: `speech_gen`.
     model_type: str | None = None
     #: Human model name (e.g. `gpt-4o`).
     inference_model_name: str | None = None
@@ -643,10 +644,11 @@ class TokensUsageRecord(BaseModel):
     inference_model_id: str | None = None
     #: The pipe that made the call — what makes per-pipe cost attribution possible.
     pipe_code: str | None = None
-    #: Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `jinja2_job`, `mock_job`.
+    #: Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `judgment_job`, `transcription_job`,
+    #: `speech_gen_job`, `jinja2_job`, `mock_job`.
     job_category: str | None = None
     #: Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`, `extract_pages`,
-    #: `search_sourced_answer`, `search_structured`.
+    #: `search_sourced_answer`, `search_structured`, `judgment_answer`, `transcription_transcribe`, `speech_gen_speak`.
     unit_job_id: str | None = None
     #: Raw provider-reported token counts, keyed by token category (`input`, `input_cached`,
     #: `output`, `output_reasoning`, …). `input` is the joined total and `input_cached` a subset

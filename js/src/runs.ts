@@ -615,7 +615,10 @@ function withCheckedFailureMember(invocation: ProgressInvocation): ProgressInvoc
  * unions — so runtime enum churn is non-breaking for consumers.
  */
 export interface TokensUsageRecord {
-  /** Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`. */
+  /**
+   * Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`, `judgment`,
+   * `transcription`, `speech_gen`.
+   */
   model_type?: string | null;
   /** Human model name (e.g. `gpt-4o`). */
   inference_model_name?: string | null;
@@ -623,11 +626,15 @@ export interface TokensUsageRecord {
   inference_model_id?: string | null;
   /** The pipe that made the call — what makes per-pipe cost attribution possible. */
   pipe_code?: string | null;
-  /** Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `jinja2_job`, `mock_job`. */
+  /**
+   * Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `judgment_job`,
+   * `transcription_job`, `speech_gen_job`, `jinja2_job`, `mock_job`.
+   */
   job_category?: string | null;
   /**
    * Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`,
-   * `extract_pages`, `search_sourced_answer`, `search_structured`.
+   * `extract_pages`, `search_sourced_answer`, `search_structured`, `judgment_answer`,
+   * `transcription_transcribe`, `speech_gen_speak`.
    */
   unit_job_id?: string | null;
   /**
