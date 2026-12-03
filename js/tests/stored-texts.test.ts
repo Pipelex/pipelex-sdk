@@ -217,6 +217,17 @@ describe("stored-text concepts", () => {
     expect(node).toMatchObject({ concept_ref: "my_domain.Memo", refines: ["native.Text"] });
   });
 
+  it.each([
+    ["native.Image", "image"],
+    ["native.Document", "document"],
+    ["native.Audio", "audio"],
+  ])("gives a native file %s no form describes its file kind, %s", (conceptRef, kind) => {
+    const node = mainStuffNode(
+      results(conceptRef, { url: "pipelex-storage://org/assets/f.bin" }) as unknown as RunResults,
+    );
+    expect(node).toEqual({ kind, concept_ref: conceptRef, required: true });
+  });
+
   it("wraps a plural content in a list node", () => {
     const node = mainStuffNode(
       results("native.Text", { items: [reference(storedUri("a"))] }) as unknown as RunResults,

@@ -186,6 +186,19 @@ const EXTENSION_MIME: Record<string, string> = {
   txt: "text/plain",
   csv: "text/csv",
   json: "application/json",
+  // Audio, each format under the one name the runtime and the form kernel give it, whichever other
+  // names a system reports it by: an M4A is `audio/mp4`, never `audio/x-m4a`, and an Opus file is
+  // the Ogg container it travels in.
+  wav: "audio/wav",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+  aac: "audio/aac",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
 };
 
 /** Filename tail of a path, splitting on both separators (no `node:path` import needed). */

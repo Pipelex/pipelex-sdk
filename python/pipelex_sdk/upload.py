@@ -20,8 +20,8 @@ import errno
 import hashlib
 import json
 import mimetypes
-from pathlib import Path
-from typing import Protocol
+from pathlib import Path, PurePath
+from typing import Final, Protocol
 
 from mthds.protocol.problem.answers import read_problem_document
 from pydantic import BaseModel, ConfigDict
@@ -177,8 +177,32 @@ class _UploadClient(Protocol):
     async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant: ...
 
 
+#: Each audio format under the one name the runtime and the form kernel give it, by extension. The standard
+#: library's table names several by another (`.m4a` as `audio/mp4a-latm`, `.wav` as `audio/x-wav`) and depends on
+#: the system's own MIME files, so these are stated rather than guessed: an M4A is `audio/mp4`, and an Opus file is
+#: the Ogg container it travels in. `@pipelex/sdk`'s `guessContentType` holds the same table.
+_AUDIO_CONTENT_TYPES: Final[dict[str, str]] = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".aif": "audio/aiff",
+    ".aiff": "audio/aiff",
+}
+
+
 def _guess_content_type(filename: str) -> str:
-    """MIME guess from a filename extension; `application/octet-stream` when unknown."""
+    """MIME guess from a filename extension; `application/octet-stream` when unknown.
+
+    An audio extension reads the SDK's own table, `_AUDIO_CONTENT_TYPES`; any other, the standard library's.
+    """
+    audio_type = _AUDIO_CONTENT_TYPES.get(PurePath(filename).suffix.lower())
+    if audio_type is not None:
+        return audio_type
     guessed, _ = mimetypes.guess_type(filename)
     return guessed or DEFAULT_CONTENT_TYPE
 

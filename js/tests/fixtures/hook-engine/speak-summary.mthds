@@ -1,0 +1,14 @@
+domain      = "meetings"
+description = "Read a meeting summary aloud"
+main_pipe   = "read_summary_aloud"
+
+[pipe.read_summary_aloud]
+type            = "PipeSpeechGen"
+description     = "Read a meeting summary aloud"
+inputs          = { summary = "Text", meeting_title = "Text" }
+output          = "Audio"
+text            = "Summary of $meeting_title. $summary"
+model           = "$speech-narration"
+speed           = 0.9
+output_format   = "mp3"
+output_filename = "{{ meeting_title }} - summary"

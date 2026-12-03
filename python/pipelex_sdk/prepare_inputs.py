@@ -8,8 +8,8 @@ The signature comes from ONE `POST /v1/pipe-io`, which selects the pipe server-s
 its input-form descriptor with no dry run, and the walk is discriminated on each descriptor
 node's declared `kind` — never on the shape of a value. That is the whole point: the previous
 source, the explicit inputs template, marked a file position by rendering a `{"url": …}` dict,
-which is a side effect of a field being NAMED `url` rather than of its concept being an Image or
-a Document. Two positions were misread as a result — an OPTIONAL nested file field, which the
+which is a side effect of a field being NAMED `url` rather than of its concept being an Image,
+a Document or an Audio. Two positions were misread as a result — an OPTIONAL nested file field, which the
 required-only template never rendered, was left un-uploaded and its local path travelled to the
 runner as a literal string; and a text field merely named `url` was read from disk and uploaded. The descriptor states the resolved
 kind at every depth and includes optional fields, so both are gone.
@@ -32,6 +32,7 @@ from urllib.parse import unquote_to_bytes
 from mthds.method_tree.exceptions import EmptyMethodTreeError, MethodTreeError, MethodTreeRefusedError, TreeLimitError, TreeSourceError
 from mthds.method_tree.models import MethodTree
 from mthds.protocol.input_form import (
+    AudioItem,
     BooleanItem,
     DateItem,
     DocumentItem,
@@ -211,7 +212,7 @@ def _caller_tree(value: object) -> MethodTree | Path | None:
 
 
 def _is_file_content(node: Any) -> bool:
-    """A canonical Image/Document content is a dict carrying a `url` key.
+    """A canonical Image/Document/Audio content is a dict carrying a `url` key.
 
     A value-shape helper only, consulted at a position the DESCRIPTOR already declared a
     file. It is no longer a classifier: reading it as one is the defect this module removed.
@@ -396,7 +397,7 @@ async def _resolve_file_position(ctx: _PrepareContext, caller_value: Any, at: _I
 async def _resolve_node(ctx: _PrepareContext, node: InputFormItem, caller_value: Any, at: _InputPosition) -> Any:
     """Descriptor-guided walk, discriminated on the node's declared kind.
 
-    - `document` / `image` — a file position, whatever the value's shape;
+    - `document` / `image` / `audio` — a file position, whatever the value's shape;
     - `object` — walk the declared `fields` by name; keys the descriptor does not name are
       copied through untouched. An OPTIONAL field is walked when present, which is what
       makes an optional nested file reachable at all;
@@ -415,7 +416,7 @@ async def _resolve_node(ctx: _PrepareContext, node: InputFormItem, caller_value:
     node for the type checker where matching on `node.kind` would not.
     """
     match node:
-        case DocumentItem() | ImageItem():
+        case DocumentItem() | ImageItem() | AudioItem():
             return await _resolve_file_position(ctx, caller_value, at)
         case ObjectItem():
             if not isinstance(caller_value, dict):

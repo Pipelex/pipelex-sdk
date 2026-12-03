@@ -40,4 +40,19 @@ describe("the pinned lint engine", () => {
       message: expect.stringContaining("'template_roles' was unexpected") as unknown,
     });
   });
+
+  // The pinned engine, 0.7.1, predates both audio pipes, and no release of tools-wasm that knows
+  // them exists yet: the pin moves at the audio sprint's release train (L-261203-008947), and these
+  // two cases are turned on with it.
+  it.skip("accepts a PipeTranscribe step (waits on the tools-wasm bump at the audio release train, L-261203-008947)", () => {
+    const content = fixture("transcribe-meeting.mthds");
+
+    expect(engine.lintMthds(content).diagnostics).toEqual([]);
+  });
+
+  it.skip("accepts a PipeSpeechGen step (waits on the tools-wasm bump at the audio release train, L-261203-008947)", () => {
+    const content = fixture("speak-summary.mthds");
+
+    expect(engine.lintMthds(content).diagnostics).toEqual([]);
+  });
 });

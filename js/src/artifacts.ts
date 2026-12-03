@@ -137,6 +137,13 @@ const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
   "text/html": ".html",
   "text/csv": ".csv",
   "application/json": ".json",
+  "audio/mpeg": ".mp3",
+  "audio/wav": ".wav",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/flac": ".flac",
+  "audio/aac": ".aac",
+  "audio/aiff": ".aiff",
 };
 
 /**

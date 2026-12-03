@@ -95,6 +95,32 @@ class TestUploadFile:
         assert client.calls[0].content_type == "application/pdf"
         assert record.size == 2
 
+    @pytest.mark.parametrize(
+        ("filename", "content_type"),
+        [
+            ("interview.m4a", "audio/mp4"),
+            ("interview.mp3", "audio/mpeg"),
+            ("interview.wav", "audio/wav"),
+            ("interview.ogg", "audio/ogg"),
+            ("interview.opus", "audio/ogg"),
+            ("interview.oga", "audio/ogg"),
+            ("interview.flac", "audio/flac"),
+            ("interview.aac", "audio/aac"),
+            ("interview.aiff", "audio/aiff"),
+            ("INTERVIEW.M4A", "audio/mp4"),
+        ],
+    )
+    def test_sends_a_local_recording_under_the_runtimes_name_for_its_format(self, tmp_path: Path, filename: str, content_type: str) -> None:
+        client = _FakeUploadClient()
+        path = tmp_path / filename
+        path.write_bytes(bytes([1, 2, 3]))
+
+        record = asyncio.run(upload_file(client, path))
+
+        assert client.calls[0].filename == filename
+        assert client.calls[0].content_type == content_type
+        assert record.content_type == content_type
+
     def test_missing_path_raises_invalid_local_source(self, tmp_path: Path) -> None:
         client = _FakeUploadClient()
         missing = tmp_path / "nope.png"
