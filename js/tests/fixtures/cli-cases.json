@@ -3325,7 +3325,7 @@
                     },
                     {
                       "name": "note",
-                      "kind": "audio",
+                      "kind": "video",
                       "concept_ref": "native.Text",
                       "required": true,
                       "presence": "plain",

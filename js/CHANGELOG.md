@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.79.0] - 2026-12-04
+
+### Added
+
+- **Audio inputs and the two audio model categories**: `prepareInputs` uploads the value at an `audio` input, a `native.Audio` or a concept refining it, at any depth, as it does at a `document` or `image` one, and the CLI's inputs template renders one; `uploadFile` and `prepareInputs` send an M4A as `audio/mp4`, an MP3 as `audio/mpeg`, a WAV as `audio/wav`, an Ogg, `.oga` or `.opus` file as `audio/ogg`, FLAC, AAC and AIFF under `audio/flac`, `audio/aac` and `audio/aiff`, and CAF, WebM (`.webm`, `.weba`), Matroska audio, WMA and AMR under `audio/x-caf`, `audio/webm`, `audio/x-matroska`, `audio/x-ms-wma` and `audio/amr`, the names the runtime gives those formats, unless a `contentType` option or a `Blob` or `File`'s own `type` says otherwise; `ModelCheckCategory` gains `transcription` and `speech_gen`, the categories of `PipeTranscribe` and `PipeSpeechGen`, which `models` also takes through the `mthds` it is built on; a run's `native.Audio` output that no form describes is read as an `audio` node; and a recording downloaded from a key with no extension is named by its type (`.mp3`, `.ogg`, `.wav`, `.m4a`, …).
+
+### Changed
+
+- **The `mthds` dependency moves to `^0.39.0`, which carries the `audio` form kind (Breaking)**: `FieldKind`, `InputFormItem` and `MODEL_CATEGORIES`, re-exported from `mthds/protocol`, now name `audio`, `AudioFieldNode`, `transcription` and `speech_gen`, so a `switch` over them that names every case needs an arm for each.
+- **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.7.2**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.7.2, whose MTHDS schema knows the audio pipes, so the hook no longer blocks with a schema error a `PipeTranscribe` or a `PipeSpeechGen` step, and blocks no form it passed before. The published package is unchanged, since the engine is a development dependency.
+
 ## [v0.78.1] - 2026-11-30
 
 ### Changed

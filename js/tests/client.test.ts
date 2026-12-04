@@ -1628,6 +1628,18 @@ describe("PipelexApiClient.models", () => {
     expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/v1/models?type=judgment");
   });
 
+  it.each<ModelCategory>(["transcription", "speech_gen"])(
+    "filters on the %s category",
+    async (category) => {
+      const client = makeClient();
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(jsonResponse(200, { models: [], aliases: {}, waterfalls: {} }));
+      await client.models(category);
+      expect(fetchSpy.mock.calls[0]![0]).toBe(`http://localhost:8081/v1/models?type=${category}`);
+    },
+  );
+
   it("returns a deck carrying a judgment entry and an unknown category whole", async () => {
     // The protocol's reader rule: a client reading a model list keeps an entry whose
     // category it does not recognize, so a category a later protocol minor adds
@@ -1765,6 +1777,20 @@ describe("PipelexApiClient.checkModelReference", () => {
     expect(verdict.resolution).toBe("not_found");
     expect(verdict.matches).toEqual([]);
   });
+
+  it.each<ModelCheckCategory>(["transcription", "speech_gen"])(
+    "checks a reference in the %s category alone",
+    async (category) => {
+      const client = makeClient();
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(jsonResponse(200, NOT_FOUND_IN_CATEGORY));
+      await client.checkModelReference("$speech-narration", category);
+      expect(fetchSpy.mock.calls[0]![0]).toBe(
+        `http://localhost:8081/v1/models/check?reference=%24speech-narration&type=${category}`,
+      );
+    },
+  );
 
   it.each([
     ["reference", "Waterfall reference '~' has no name after '~' prefix"],

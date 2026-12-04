@@ -2006,7 +2006,7 @@ class PipelexAPIClient(MthdsAPIClient):
         every route's does (`_reading_inherited_answer`).
 
         Args:
-            category: Optional filter (`llm`, `extract`, `img_gen`, `search`, `judgment`).
+            category: Optional filter (`llm`, `extract`, `img_gen`, `search`, `judgment`, `transcription`, `speech_gen`).
 
         Raises:
             ApiResponseError: If the server answers non-2xx, or a 2xx that is not a model deck.

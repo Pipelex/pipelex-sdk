@@ -841,7 +841,15 @@ export type PipeIOResponse = PipeIOValidReport | CrateInvalidReport;
  * runner of a later version may add a category, so a consumer that switches on one has to
  * say what an unknown value does.
  */
-export type ModelCheckCategory = "llm" | "extract" | "img_gen" | "search" | "judgment" | "doc_gen";
+export type ModelCheckCategory =
+  | "llm"
+  | "extract"
+  | "img_gen"
+  | "search"
+  | "judgment"
+  | "transcription"
+  | "speech_gen"
+  | "doc_gen";
 
 /**
  * What a reference names, from its parsing: a sigil (`$` preset, `@` alias, `~` waterfall),

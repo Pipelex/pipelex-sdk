@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.79.0] - 2026-12-04
+
+### Fixed
+
+- **An audio input is gated and scaffolded as a file**: the run action's `checkFileInputs` now checks the reference at an `audio` input, at any depth, as it checks a document or an image, so a local path given there is refused rather than read by `prepareInputs` once the starter runs on a `@pipelex/sdk` that uploads recordings; `npm run add-method` scaffolds an `audio` input's upload grant with WAV, MP3, M4A, Ogg, FLAC, AAC and AIFF in `ALLOWED_MIMES`.
+
 ## [v0.76.1] - 2026-11-29
 
 ### Fixed

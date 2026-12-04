@@ -338,6 +338,18 @@ describe("artifactFilename", () => {
     expect(artifactFilename(at("$.url"), "image/png", "working_memory")).toBe("working_memory.png");
   });
 
+  it.each([
+    ["audio/mpeg", "main_stuff.mp3"],
+    ["audio/ogg; codecs=opus", "main_stuff.ogg"],
+    ["audio/mp4", "main_stuff.m4a"],
+    ["audio/wav", "main_stuff.wav"],
+    ["audio/x-caf", "main_stuff.caf"],
+    ["audio/webm", "main_stuff.webm"],
+    ["audio/x-ms-wma", "main_stuff.wma"],
+  ])("names a recording stored under a key with no extension by its type, %s", (type, name) => {
+    expect(artifactFilename(at("$.url", REPORT_URI), type, "main_stuff")).toBe(name);
+  });
+
   it("names a list member after the envelope and its index", () => {
     expect(artifactFilename(at("$.items[0].url"), "image/png", "main_stuff")).toBe("items-0.png");
     expect(artifactFilename(at("$[2].url"), "image/png", "main_stuff")).toBe("2.png");

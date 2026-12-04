@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.79.0] - 2026-12-04
+
+### Added
+
+- **The method apps take a recording as a file**: in the web app template, an `audio` input at any depth is a file position the run action's scheme gate checks, `add-method` scaffolds its upload grant with WAV, MP3, M4A, Ogg, FLAC, AAC and AIFF in `ALLOWED_MIMES`, and `/api/assets` serves a stored recording `inline` under its own extension, with no player of the template's own; in the command-line template, an `audio` input is a `PATH|URL` option whose file `prepare_inputs` uploads before the run. Both take effect once a project moves onto the form kernel, `mthds` and `pipelex-sdk` releases that know the `audio` form kind.
+
 ## [v0.78.2] - 2026-12-02
 
 ### Fixed

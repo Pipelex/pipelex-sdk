@@ -40,4 +40,17 @@ describe("the pinned lint engine", () => {
       message: expect.stringContaining("'template_roles' was unexpected") as unknown,
     });
   });
+
+  // The engine accepts both audio pipes from 0.7.2, which 0.7.1 refused as unknown pipe types.
+  it("accepts a PipeTranscribe step", () => {
+    const content = fixture("transcribe-meeting.mthds");
+
+    expect(engine.lintMthds(content).diagnostics).toEqual([]);
+  });
+
+  it("accepts a PipeSpeechGen step", () => {
+    const content = fixture("speak-summary.mthds");
+
+    expect(engine.lintMthds(content).diagnostics).toEqual([]);
+  });
 });

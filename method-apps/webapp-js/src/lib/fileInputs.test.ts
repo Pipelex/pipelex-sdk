@@ -191,6 +191,22 @@ describe("checkFileInputs", () => {
     expect(error?.title).toBe("Unsupported file reference");
   });
 
+  it("gates an audio input as a file position, as the SDK resolves it", () => {
+    // The SDK's `prepareInputs` uploads a local path at an `audio` node as it
+    // does at a `document` one, so a recording is gated the same way.
+    const RECORDING = descriptor(
+      top("recording", { kind: "audio", concept_ref: "native.Audio", required: true }),
+    );
+    const recording = (url: string) => ({
+      recording: { concept: "native.Audio", content: { url } },
+    });
+    expect(checkFileInputs(RECORDING, recording(STORED))).toBeNull();
+    expect(checkFileInputs(RECORDING, recording("https://example.com/call.mp3"))).toBeNull();
+    expect(checkFileInputs(RECORDING, recording("/etc/passwd"))?.details).toBe(
+      "unsupported_scheme: recording",
+    );
+  });
+
   it("gates a file input whatever the bundle calls it", () => {
     // The rename case the old `inputs.document` lookup failed open on. Codegen
     // carries a rename into the form, the readiness rules, the wire envelope —

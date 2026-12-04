@@ -19,7 +19,8 @@
  *      on purpose — a blanket sandbox would also hit `application/pdf`, and a
  *      sandboxed PDF breaks the browser's built-in viewer the kernel's document
  *      preview relies on.
- *   3. Only the types the kernel previews render inline; everything else is
+ *   3. Only the types the kernel previews render inline, and recordings, which a
+ *      page plays from this route; everything else is
  *      `Content-Disposition: attachment`, so an unknown blob downloads instead
  *      of being interpreted.
  *
@@ -103,9 +104,15 @@ function baseType(contentType: string): string {
   return contentType.split(";")[0]!.trim().toLowerCase();
 }
 
+/**
+ * Whether a type is served `inline`. An image or a recording is media a page
+ * embeds by its address, `<img>` or `<audio>`, and neither can run a script, so
+ * both are inline; the template draws no player of its own, and a recording
+ * opened on its own plays in the browser's.
+ */
 export function isInlineRenderable(contentType: string): boolean {
   const type = baseType(contentType);
-  return type.startsWith("image/") || INLINE_TYPES.has(type);
+  return type.startsWith("image/") || type.startsWith("audio/") || INLINE_TYPES.has(type);
 }
 
 export function isDocumentCapable(contentType: string): boolean {
@@ -135,6 +142,18 @@ const EXTENSION_BY_TYPE: Record<string, string> = {
   "text/html": ".html",
   "text/csv": ".csv",
   "application/json": ".json",
+  "audio/wav": ".wav",
+  "audio/mpeg": ".mp3",
+  "audio/mp4": ".m4a",
+  "audio/ogg": ".ogg",
+  "audio/flac": ".flac",
+  "audio/aac": ".aac",
+  "audio/aiff": ".aiff",
+  "audio/x-caf": ".caf",
+  "audio/webm": ".webm",
+  "audio/x-matroska": ".mka",
+  "audio/x-ms-wma": ".wma",
+  "audio/amr": ".amr",
 };
 
 /** `.ext` for a bare filename, or `""` — a leading dot is not an extension. */

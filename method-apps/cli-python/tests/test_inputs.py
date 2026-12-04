@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mthds.protocol.input_form import FieldKind
 
 from pipelex_method_cli_python.lib.contracts import PipeContracts, contracts_for_pipe
 from pipelex_method_cli_python.lib.inputs import (
@@ -29,7 +30,7 @@ from pipelex_method_cli_python.lib.inputs import (
     read_inputs_file,
     read_option,
 )
-from tests.support import wire_contracts
+from tests.support import greet_contracts, wire_contracts
 
 
 class TestReadInputsFile:
@@ -352,3 +353,73 @@ class TestTemplateAndFiles:
     def test_a_form_declaring_a_file_at_any_depth_is_prepared(self):
         assert declares_files(EVERYTHING.input_form)
         assert not declares_files(BARE.input_form)
+
+
+#: Whether the installed `mthds` reads an `audio` node. The release that does is the one the audio sprint's train
+#: moves this template onto; until then an audio input form cannot be parsed here, and these cases wait for it.
+_MTHDS_READS_AUDIO = "audio" in {kind.value for kind in FieldKind}
+
+#: An `Audio` input's content as its contract states it: a `url`, the one field a recording requires.
+_AUDIO_SCHEMA: dict[str, Any] = {
+    "title": "native.Audio",
+    "type": "object",
+    "properties": {
+        "url": {"type": "string", "title": "Url"},
+        "filename": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+    },
+    "required": ["url"],
+}
+
+
+def _audio_contracts() -> PipeContracts:
+    """A pipe taking one recording and a list of them."""
+    audio_node = {"kind": "audio", "concept_ref": "native.Audio", "description": "A recording", "required": True}
+    return greet_contracts(
+        inputs={
+            "recording": {
+                "concept_ref": "native.Audio",
+                "presence": "plain",
+                "multiplicity": "single",
+                "item_count": None,
+                "json_schema": _AUDIO_SCHEMA,
+            },
+            "calls": {
+                "concept_ref": "native.Audio",
+                "presence": "plain",
+                "multiplicity": "variable",
+                "item_count": None,
+                "json_schema": {"type": "array", "items": _AUDIO_SCHEMA},
+            },
+        },
+        fields=[
+            {**audio_node, "name": "recording", "presence": "plain", "gating": True},
+            {
+                "kind": "list",
+                "name": "calls",
+                "concept_ref": "native.Audio",
+                "required": True,
+                "presence": "plain",
+                "gating": False,
+                "item": audio_node,
+            },
+        ],
+    )
+
+
+@pytest.mark.skipif(not _MTHDS_READS_AUDIO, reason="the installed mthds predates the audio form kind; the audio release train moves it")
+class TestAudioInputs:
+    def test_a_recording_is_a_file_option_and_a_list_of_them_repeats(self):
+        options = {option.name: option for option in derive_options(_audio_contracts(), reserved=frozenset({"--help"}))}
+        assert (options["recording"].style, options["recording"].repeatable) == (OptionStyle.FILE, False)
+        assert (options["calls"].style, options["calls"].repeatable) == (OptionStyle.FILE, True)
+
+    def test_a_form_declaring_a_recording_is_prepared(self):
+        assert declares_files(_audio_contracts().input_form)
+
+    def test_a_local_recording_carries_its_name(self, tmp_path: Path):
+        (tmp_path / "call.m4a").write_bytes(b"m4a")
+        options = {option.name: option for option in derive_options(_audio_contracts(), reserved=frozenset({"--help"}))}
+        assert read_option(options["recording"], str(tmp_path / "call.m4a"), ValueReader()) == {
+            "url": str(tmp_path / "call.m4a"),
+            "filename": "call.m4a",
+        }

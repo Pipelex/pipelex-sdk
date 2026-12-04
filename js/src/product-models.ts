@@ -1777,7 +1777,11 @@ export interface FileSummary {
   name: string;
   /** The MIME type the object is stored under. */
   media_type: string;
-  /** The format key the list's `format` filter matches: `pdf`, `docx`, `image`, `html` and the rest of the runtime's table. */
+  /**
+   * The format key the list's `format` filter matches: `pdf`, `docx`, `image`, `html` and the rest
+   * of the runtime's table. Every image is the one key `image`, while each audio format keeps its
+   * own (`wav`, `mp3`, `m4a`, `ogg`, `flac`, …).
+   */
   format: string;
   /** The byte size. */
   size: number;

@@ -49,6 +49,20 @@ describe("buildAssetHeaders", () => {
     expect(headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
   });
 
+  it("serves a recording inline and unsandboxed, so a page or the browser plays it", () => {
+    for (const [type, filename] of [
+      ["audio/mpeg", "speech.mp3"],
+      ["audio/ogg; codecs=opus", "call.ogg"],
+      ["audio/mp4", "memo.m4a"],
+      ["audio/wav", "take.wav"],
+    ] as const) {
+      const headers = buildAssetHeaders(new Headers({ "content-type": type }), { filename });
+      expect(headers.get("content-disposition")).toBe(`inline; filename="${filename}"`);
+      expect(headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+      expect(headers.get("x-content-type-options")).toBe("nosniff");
+    }
+  });
+
   it("makes an unknown type a download rather than something to interpret", () => {
     const headers = buildAssetHeaders(new Headers({ "content-type": "application/zip" }), {
       filename: "bundle.zip",
@@ -86,6 +100,9 @@ describe("assetFilename", () => {
       "photo.jpeg",
     );
     expect(assetFilename("pipelex-storage://org/outputs/blob", "application/zip")).toBe("blob");
+    expect(assetFilename("pipelex-storage://org/outputs/speech", "audio/mpeg")).toBe("speech.mp3");
+    expect(assetFilename("pipelex-storage://org/outputs/call", "audio/mp4")).toBe("call.m4a");
+    expect(assetFilename("pipelex-storage://org/outputs/memo", "audio/x-caf")).toBe("memo.caf");
   });
 
   it("reduces the name so it can never be hidden, traverse, or break out of the header", () => {
@@ -120,6 +137,7 @@ describe("type predicates", () => {
     expect(isInlineRenderable("IMAGE/WEBP")).toBe(true);
     expect(isInlineRenderable("text/plain; charset=utf-8")).toBe(true);
     expect(isInlineRenderable("text/html")).toBe(false);
+    expect(isInlineRenderable("Audio/OGG; codecs=opus")).toBe(true);
     expect(isDocumentCapable("Text/HTML; charset=utf-8")).toBe(true);
     expect(isDocumentCapable("image/png")).toBe(false);
   });

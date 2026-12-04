@@ -186,6 +186,26 @@ const EXTENSION_MIME: Record<string, string> = {
   txt: "text/plain",
   csv: "text/csv",
   json: "application/json",
+  // Audio, each format under the one name the runtime gives it, whichever other names a system
+  // reports it by: an M4A is `audio/mp4`, never `audio/x-m4a`, and an Opus file is the Ogg
+  // container it travels in. The form kernel offers the first seven; the runtime also reads CAF,
+  // WebM, Matroska, WMA and AMR recordings, so an upload names those by the runtime's names too.
+  wav: "audio/wav",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+  aac: "audio/aac",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
+  caf: "audio/x-caf",
+  webm: "audio/webm",
+  weba: "audio/webm",
+  mka: "audio/x-matroska",
+  wma: "audio/x-ms-wma",
+  amr: "audio/amr",
 };
 
 /** Filename tail of a path, splitting on both separators (no `node:path` import needed). */

@@ -32,12 +32,12 @@ Because the runtime emits both surfaces through one helper, the two cannot struc
 
 | field | type | meaning |
 |---|---|---|
-| `model_type` | `string \| null` | Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`. |
+| `model_type` | `string \| null` | Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`, `judgment`, `transcription`, `speech_gen`. |
 | `inference_model_name` | `string \| null` | Human model name (e.g. `gpt-4o`). |
 | `inference_model_id` | `string \| null` | Provider/platform model id (e.g. `gpt-4o-2024-11-20`). |
 | `pipe_code` | `string \| null` | The pipe that made the call — what makes per-pipe cost attribution possible. |
-| `job_category` | `string \| null` | Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `jinja2_job`, `mock_job`. |
-| `unit_job_id` | `string \| null` | Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`, `extract_pages`, `search_sourced_answer`, `search_structured`. |
+| `job_category` | `string \| null` | Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `judgment_job`, `transcription_job`, `speech_gen_job`, `jinja2_job`, `mock_job`. |
+| `unit_job_id` | `string \| null` | Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`, `extract_pages`, `search_sourced_answer`, `search_structured`, `judgment_answer`, `transcription_transcribe`, `speech_gen_speak`. |
 | `nb_tokens_by_category` | `Record<string, number> \| null` | Raw provider-reported token counts, keyed by token category (`input`, `input_cached`, `output`, `output_reasoning`, …). |
 | `cost` | `number \| null` | Computed USD cost of this call. |
 | `started_at` | `string \| null` | ISO 8601. |

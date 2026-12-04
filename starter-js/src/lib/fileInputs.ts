@@ -222,7 +222,7 @@ interface FilePosition {
 /**
  * The file positions under one descriptor node, found by walking the
  * DESCRIPTOR — never the value. This is `prepareInputs`'s `resolveNode`, read
- * rather than resolved: `document` / `image` is a file position whatever the
+ * rather than resolved: `document` / `image` / `audio` is a file position whatever the
  * value's shape, `object` descends the fields it declares (a key the descriptor
  * does not name is copied through untouched by the SDK, so it is not a file
  * position here either), `list` descends `item` against each element, and
@@ -240,6 +240,13 @@ function collectFilePositions(
   path: string,
   out: FilePosition[],
 ): void {
+  // An `audio` node, the standard's recording, is a file position as a document
+  // is. It is read as a string because the descriptor types this starter's SDK
+  // carries may predate it; the SDK's `prepareInputs` resolves it as a file.
+  if ((node.kind as string) === "audio") {
+    out.push({ path, source: isPlainObject(value) && "url" in value ? value["url"] : value });
+    return;
+  }
   switch (node.kind) {
     case "document":
     case "image": {
@@ -276,7 +283,7 @@ function collectFilePositions(
  *
  * **The descriptor is the classifier, never the value's shape.** The SDK's
  * `prepareInputs` finds the positions it will resolve by walking the method's
- * wire input-form descriptor — `document` / `image` at any depth, through
+ * wire input-form descriptor — `document` / `image` / `audio` at any depth, through
  * `object` fields and `list` items — and this gate walks the same descriptor,
  * so the set of positions it verifies is exactly the set the SDK goes on to
  * read. That is what lets a method take `cvs: list[Document]`, or a file inside

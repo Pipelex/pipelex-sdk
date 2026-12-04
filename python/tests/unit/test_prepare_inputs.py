@@ -2,7 +2,7 @@
 
 Cases derive from the behavior this SDK shares with `@pipelex/sdk` (`docs/input-preparation.md`) and port
 `pipelex-sdk-js/tests/prepare-inputs.test.ts`: file-bearing positions come from the DESCRIPTOR's
-declared kind (`document` / `image`), assets are uploaded and rewritten to `pipelex-storage://`
+declared kind (`document` / `image` / `audio`), assets are uploaded and rewritten to `pipelex-storage://`
 in `url`, http(s)/storage references pass through, dedup keys on source identity, and the call
 is copy-on-write.
 
@@ -32,6 +32,8 @@ from mthds.method_tree.file_entry import Base64FileEntry, FileEntry
 from mthds.method_tree.models import MethodTree
 from mthds.method_tree.vocabulary import TreeLimitKind, TreeRefusalCode
 from mthds.protocol.input_form import (
+    AudioField,
+    AudioItem,
     DocumentField,
     DocumentItem,
     ImageField,
@@ -638,6 +640,68 @@ class TestPrepareInputs:
 
         assert prepared.inputs == {"photo": {"url": "pipelex-storage://user/assets/1.bin"}}
         assert client.upload_calls[0].content_type == "image/png"
+
+    @pytest.mark.parametrize(
+        ("filename", "content_type"),
+        [
+            ("call.m4a", "audio/mp4"),
+            ("call.mp3", "audio/mpeg"),
+            ("call.wav", "audio/wav"),
+            ("call.ogg", "audio/ogg"),
+        ],
+    )
+    def test_uploads_a_local_recording_at_an_audio_input(self, tmp_path: Path, filename: str, content_type: str) -> None:
+        client = _FakePrepareClient(_report(_form(AudioField(name="recording", **_required()))))
+        path = tmp_path / filename
+        path.write_bytes(bytes([1, 2, 3, 4]))
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"recording": str(path)}))
+
+        assert prepared.inputs == {"recording": {"url": "pipelex-storage://user/assets/1.bin"}}
+        assert len(client.upload_calls) == 1
+        assert client.upload_calls[0].filename == filename
+        assert client.upload_calls[0].content_type == content_type
+        assert prepared.uploads[0].content_type == content_type
+
+    def test_uploads_a_data_url_recording_under_the_type_it_declares(self) -> None:
+        client = _FakePrepareClient(_report(_form(AudioField(name="recording", **_required()))))
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"recording": "data:audio/ogg;base64,AQIDBA=="}))
+
+        assert prepared.inputs == {"recording": {"url": "pipelex-storage://user/assets/1.bin"}}
+        assert client.upload_calls[0].content_type == "audio/ogg"
+
+    def test_passes_an_https_recording_through_keeping_its_other_keys(self) -> None:
+        client = _FakePrepareClient(_report(_form(AudioField(name="recording", **_required()))))
+        recording = {"url": "https://example.com/call.mp3", "title": "Monday call"}
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"recording": recording}))
+
+        assert prepared.inputs == {"recording": recording}
+        assert client.upload_calls == []
+
+    def test_uploads_each_recording_of_a_list_and_one_nested_in_a_structured_input(self) -> None:
+        calls = ListField(name="calls", item=AudioItem(required=True), **_required())
+        meeting = ObjectField(
+            name="meeting",
+            fields=[AudioField(name="recording", required=False), TextField(name="title", required=True)],
+            **_required(),
+        )
+        client = _FakePrepareClient(_report(_form(calls, meeting)))
+
+        prepared = asyncio.run(
+            prepare_inputs(
+                client,
+                files=_FILES,
+                inputs={"calls": [bytes([1]), bytes([2])], "meeting": {"recording": bytes([3]), "title": "Weekly"}},
+            )
+        )
+
+        assert prepared.inputs == {
+            "calls": [{"url": "pipelex-storage://user/assets/1.bin"}, {"url": "pipelex-storage://user/assets/2.bin"}],
+            "meeting": {"recording": {"url": "pipelex-storage://user/assets/3.bin"}, "title": "Weekly"},
+        }
+        assert len(client.upload_calls) == 3
 
     def test_a_shape_mismatch_passes_through_for_the_run_to_reject(self) -> None:
         # A scalar where the descriptor declares an object: preparation never second-guesses
