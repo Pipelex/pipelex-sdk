@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import httpx
 import pytest
-from mthds.protocol.input_form import InputFormItem, ListItem
+from mthds.protocol.input_form import FieldKind, InputFormItem, ListItem
 from pydantic import TypeAdapter
 from pytest_mock import MockerFixture
 from typing_extensions import override
@@ -238,6 +238,20 @@ class TestStoredTexts:
         assert node is not None
         assert node.concept_ref == "my_domain.Dossier"
         assert main_stuff_node(RunResults.model_validate({"pipeline_run_id": _RUN_ID, "main_stuff": {}})) is None
+
+    @pytest.mark.parametrize(
+        ("concept_ref", "kind"),
+        [
+            pytest.param("native.Image", FieldKind.IMAGE, id="image"),
+            pytest.param("native.Document", FieldKind.DOCUMENT, id="document"),
+            pytest.param("native.Audio", FieldKind.AUDIO, id="audio"),
+        ],
+    )
+    def test_gives_a_native_file_no_form_describes_its_file_kind(self, concept_ref: str, kind: FieldKind) -> None:
+        results = RunResults.model_validate(_results(concept_ref, {"url": "pipelex-storage://org/assets/f.bin"}))
+        node = main_stuff_node(results)
+        assert node is not None
+        assert node.model_dump(exclude_none=True) == {"kind": kind, "concept_ref": concept_ref, "required": True}
 
     def test_describes_each_stuff_of_the_working_memory_beside_a_top_level_input_field(self) -> None:
         text_uri = _stored_uri("wm")

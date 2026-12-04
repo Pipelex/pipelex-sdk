@@ -388,6 +388,13 @@ class TestArtifacts:
             ("pipelex-storage://x/report.", None, "cover"),
             (f"pipelex-storage://x/stem.{'z' * 300}", None, "cover"),
             (f"pipelex-storage://x/stem.{'z' * 300}", "text/csv", "cover.csv"),
+            # Generated speech stored under a key with no extension is named by its type.
+            (_URI_BARE, "audio/mpeg", "cover.mp3"),
+            (_URI_BARE, "audio/ogg; codecs=opus", "cover.ogg"),
+            (_URI_BARE, "audio/mp4", "cover.m4a"),
+            (_URI_BARE, "audio/x-caf", "cover.caf"),
+            (_URI_BARE, "audio/webm", "cover.webm"),
+            (_URI_BARE, "audio/x-ms-wma", "cover.wma"),
             # Where `decodeURIComponent` would throw — a stray `%`, bytes that are not UTF-8 — the
             # segment is read as typed, so both SDKs find the same extension.
             ("pipelex-storage://x/bad%zz.pdf", None, "cover.pdf"),

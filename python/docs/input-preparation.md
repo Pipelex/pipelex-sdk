@@ -36,6 +36,8 @@ The returned **upload record** guarantees, beyond the source identity:
 
 The MIME type and size are known client-side, so the record is assembled from the grant's `uri` and what the client knows. The record has deliberately **no checksum field**: the bytes are hashed to ask for the grant, and storage deduplicates by that hash, but within-preparation dedup still keys on source identity.
 
+**The content type of an audio file comes from the SDK's own table** (`_AUDIO_CONTENT_TYPES` in `pipelex_sdk/upload.py`), so a recording is described under the name the runtime and the form kernel give its format, whatever the standard library's `mimetypes` would guess on the machine (it names `.m4a` `audio/mp4a-latm`, `.wav` `audio/x-wav` and `.webm` `video/webm`, and has no name for `.caf` or `.wma`): `.m4a` is `audio/mp4`, `.mp3` `audio/mpeg`, `.wav` `audio/wav`, `.ogg`, `.oga` and `.opus` `audio/ogg`, `.flac` `audio/flac`, `.aac` `audio/aac`, `.aif` and `.aiff` `audio/aiff`, and the formats the runtime reads beyond the form kernel's, `.caf` as `audio/x-caf`, `.webm` and `.weba` as `audio/webm`, `.mka` as `audio/x-matroska`, `.wma` as `audio/x-ms-wma` and `.amr` as `audio/amr`. A `content_type` given to `upload_file` still wins over the name. `@pipelex/sdk` holds the same table.
+
 ### How a file reaches storage
 
 `upload_file`, and so `prepare_inputs` for every file it uploads, takes the path `@pipelex/sdk`'s upload grant takes, its Python twin in `pipelex_sdk/upload_grant.py`:
@@ -147,12 +149,14 @@ The signature is the **input-form descriptor** (`InputForm` from `mthds.protocol
 
 | Node kind | What the walk does |
 | --- | --- |
-| `document`, `image` | a **file position**, whatever the value's shape — resolved per the pass-through rules below |
+| `document`, `image`, `audio` | a **file position**, whatever the value's shape — resolved per the pass-through rules below |
 | `object` | walks the declared `fields` by name against a dict value; keys the descriptor does not name are copied through untouched |
 | `list` | walks `item` against each element of a list value |
 | `text`, `prose`, `date`, `number`, `boolean`, `enum`, `unknown` | passes through at any depth |
 
 An **optional** field (`required: false`) is walked when the caller supplies it. A caller value whose shape disagrees with the node — a scalar at an `object`, a non-list at a `list` — passes through for the run to reject; preparation never second-guesses the signature.
+
+A concept refining `native.Audio` arrives as `kind: "audio"` and is prepared as a recording, as one refining `native.Document` is prepared as a document. A `Transcript` is an `object` node, never an `audio` one, so nothing in it is uploaded.
 
 `unknown` is the standard's escape hatch for a `Dynamic` or `Composite` input, and it is **not** entered: the signature declares no file there. A caller with such an input uploads with `upload_file` first and passes the resulting `pipelex-storage://` URI.
 
@@ -181,7 +185,7 @@ Under `allow_uploads=False`, the first row is refused with `UploadNotAllowedErro
 
 ## Rewritten-input shape: `url` carries the URI
 
-The runtime's canonical image/document content stores its reference in a **`url`** field. Preparation emits inputs the runtime interprets natively, so a rewritten input keeps the canonical content shape with `url` holding the `pipelex-storage://` value — exactly what the runtime's `input_normalizer` writes.
+The runtime's canonical image, document and audio content stores its reference in a **`url`** field. Preparation emits inputs the runtime interprets natively, so a rewritten input keeps the canonical content shape with `url` holding the `pipelex-storage://` value — exactly what the runtime's `input_normalizer` writes.
 
 The "uploaded reference is named `uri`" decision applies to the **upload surface**: the raw upload result and each upload record expose the storage reference as `uri`. Preparation must **not** invent a `uri` field inside rewritten inputs — that would produce inputs the runtime does not recognize.
 

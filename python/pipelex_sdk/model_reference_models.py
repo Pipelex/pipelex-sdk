@@ -50,6 +50,8 @@ class ModelCheckCategory(StrEnum):
     IMG_GEN = "img_gen"
     SEARCH = "search"
     JUDGMENT = "judgment"
+    TRANSCRIPTION = "transcription"
+    SPEECH_GEN = "speech_gen"
     DOC_GEN = "doc_gen"
 
 

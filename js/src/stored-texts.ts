@@ -72,9 +72,10 @@ const NATIVE_MEMBERS: Readonly<
   "native.TextAndImages": { text: "native.Text", images: ["native.Image"] },
 };
 
-const NATIVE_FILE_KINDS: Readonly<Record<string, "image" | "document">> = {
+const NATIVE_FILE_KINDS: Readonly<Record<string, "image" | "document" | "audio">> = {
   "native.Image": "image",
   "native.Document": "document",
+  "native.Audio": "audio",
 };
 
 // ── Concept tests ────────────────────────────────────────────────────

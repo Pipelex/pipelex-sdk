@@ -36,6 +36,8 @@ The returned **upload record** guarantees, beyond the source identity:
 
 The MIME type and size are known client-side, so the record is assembled from the grant's `uri` and what the client knows.
 
+**The content type of an audio file comes from the SDK's own table**, so a recording is described under the name the runtime and the form kernel give its format whatever the system would guess: `.m4a` is `audio/mp4`, `.mp3` `audio/mpeg`, `.wav` `audio/wav`, `.ogg`, `.oga` and `.opus` `audio/ogg`, `.flac` `audio/flac`, `.aac` `audio/aac`, `.aif` and `.aiff` `audio/aiff`, and the formats the runtime reads beyond the form kernel's, `.caf` as `audio/x-caf`, `.webm` and `.weba` as `audio/webm`, `.mka` as `audio/x-matroska`, `.wma` as `audio/x-ms-wma` and `.amr` as `audio/amr`. A `contentType` given in the options, or the `type` a `Blob` or `File` carries, still wins over the name.
+
 ### Uploading with a grant — `requestUploadGrant` / `uploadWithGrant`
 
 `uploadFile` runs both halves of a grant in one process. A browser page holds the bytes but must never hold the key, so there the work is split in two: the side holding the key requests a **grant** for one file, hands it to the page, and the page sends the file straight to storage with it. The bytes cross neither the credential-holding server nor the API gateway, so the gateway's request quota, which caps a base64 `/v1/upload` near 7.5 MiB, does not apply: the file may be as large as the service's own limit, which the grant reports as `max_bytes`.
@@ -218,7 +220,7 @@ The walk is discriminated on the node's `kind`:
 
 | Node kind | What the walk does |
 | --- | --- |
-| `document`, `image` | A **file position.** The caller's value there is resolved: a local path, `data:` URL, or bytes is uploaded and rewritten to canonical content carrying `pipelex-storage://` in `url`; an `http(s)` URL or an existing storage URI passes through; a canonical `{ url }` content dict has its `url` resolved and its other keys preserved. |
+| `document`, `image`, `audio` | A **file position.** The caller's value there is resolved: a local path, `data:` URL, or bytes is uploaded and rewritten to canonical content carrying `pipelex-storage://` in `url`; an `http(s)` URL or an existing storage URI passes through; a canonical `{ url }` content dict has its `url` resolved and its other keys preserved. |
 | `object` | Walks the declared `fields` by name against a plain-object value. Keys the descriptor does not name are copied through untouched. **Optional fields (`required: false`) are walked when present.** |
 | `list` | Walks `item` against each element of an array value, one element after another, so the files of a list upload one at a time and each has the whole link its time limit assumes. |
 | everything else (`text`, `prose`, `date`, `number`, `boolean`, `enum`, `unknown`) | Passes through at any depth. |
@@ -227,7 +229,7 @@ The table covers the standard's whole `kind` vocabulary at the `mthds` the SDK p
 
 Two consequences worth stating outright, because they are what the descriptor buys:
 
-- **Whether a concept is native or refines `Document` / `Image` is the descriptor's statement** (`refines`), never a shape test. A concept refining `native.Document` arrives as `kind: "document"` and is prepared as one.
+- **Whether a concept is native or refines `Document` / `Image` / `Audio` is the descriptor's statement** (`refines`), never a shape test. A concept refining `native.Document` arrives as `kind: "document"` and is prepared as one, and one refining `native.Audio` arrives as `kind: "audio"`. A `Transcript` is an `object` node, never an `audio` one, so nothing in it is uploaded.
 - **`unknown` is not interpreted.** It is the standard's escape hatch for a `Dynamic` / `Composite` input, and the walk does not enter it — including a canonical file dict nested inside one. The signature genuinely declares no file there, and uploading on the strength of a `url` key is precisely the guess this helper stopped making. A caller with such an input uploads with `uploadFile` first and passes the storage URI.
 
 A repeated reference to the **same source** within one preparation is uploaded once and rewritten consistently (within-preparation dedup by source identity). A caller value whose shape disagrees with the node — a scalar at an `object`, a non-array at a `list` — passes through for the run to reject; preparation never second-guesses the signature.
@@ -246,7 +248,7 @@ Under `allowUploads: false`, the first row is refused with `UploadNotAllowedErro
 
 ## Rewritten-input shape: `url` carries the URI
 
-The runtime's canonical image/document content stores its reference in a **`url`** field. Preparation emits inputs the runtime interprets natively, so a rewritten input keeps the canonical content shape with `url` holding the `pipelex-storage://` value — exactly what the runtime's `input_normalizer` writes.
+The runtime's canonical image, document and audio content stores its reference in a **`url`** field. Preparation emits inputs the runtime interprets natively, so a rewritten input keeps the canonical content shape with `url` holding the `pipelex-storage://` value — exactly what the runtime's `input_normalizer` writes.
 
 The "uploaded reference is named `uri`" decision applies to the **upload surface**: the raw upload result and each upload record expose the storage reference as `uri`. Preparation must **not** invent a `uri` field inside rewritten inputs — that would produce inputs the runtime does not recognize.
 

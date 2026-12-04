@@ -22,7 +22,7 @@
  *
  * **The descriptor is the classifier, never the value's shape.** `input_form`
  * (the MTHDS standard's artifact) states the kind at every depth — `document` /
- * `image` mark a file position, `object` recurses through `fields`, `list`
+ * `image` / `audio` mark a file position, `object` recurses through `fields`, `list`
  * through `item`, everything else passes through. That is what makes an
  * OPTIONAL nested file field prepare like a required one, and a `text` field
  * merely *named* `url` stay untouched: both were misread while the signature
@@ -82,6 +82,7 @@ const WALKED_KINDS = {
   enum: true,
   document: true,
   image: true,
+  audio: true,
   object: true,
   list: true,
   unknown: true,
@@ -235,7 +236,7 @@ function nonEmptyString(value: unknown): string | undefined {
 }
 
 /**
- * A canonical Image/Document content is a plain object carrying a `url` key.
+ * A canonical Image/Document/Audio content is a plain object carrying a `url` key.
  * A VALUE-shape helper only: it is consulted at a position the descriptor has
  * already declared a file, never as the signal that one is there.
  */
@@ -472,7 +473,7 @@ async function resolveFilePosition(
 /**
  * Descriptor-guided walk, discriminated on the node's `kind`:
  *
- * - `document` / `image` — a file position, whatever the value's shape;
+ * - `document` / `image` / `audio` — a file position, whatever the value's shape;
  * - `object` — walk the declared `fields` by name; keys the descriptor does not
  *   name are copied through untouched;
  * - `list` — walk `item` against each element;
@@ -502,6 +503,7 @@ async function resolveNode(
   switch (node.kind) {
     case "document":
     case "image":
+    case "audio":
       return resolveFilePosition(ctx, callerValue, at);
     case "object": {
       if (!isPlainObject(callerValue)) return callerValue;

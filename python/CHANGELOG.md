@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Audio inputs and the two audio model categories**: `prepare_inputs` uploads the value at an `audio` input, a `native.Audio` or a concept refining it, at any depth, as it does at a `document` or `image` one; `upload_file` and `prepare_inputs` send an M4A as `audio/mp4`, an MP3 as `audio/mpeg`, a WAV as `audio/wav`, an Ogg, `.oga` or `.opus` file as `audio/ogg`, FLAC, AAC and AIFF under `audio/flac`, `audio/aac` and `audio/aiff`, and CAF, WebM (`.webm`, `.weba`), Matroska audio, WMA and AMR under `audio/x-caf`, `audio/webm`, `audio/x-matroska`, `audio/x-ms-wma` and `audio/amr`, the names the runtime gives those formats, from the SDK's own table rather than the system's guess; `ModelCheckCategory` gains `TRANSCRIPTION` and `SPEECH_GEN`, the categories of `PipeTranscribe` and `PipeSpeechGen`, which `models` also takes through the `mthds` it is built on; a run's `native.Audio` output that no form describes is read as an `audio` node; and a recording downloaded from a key with no extension is named by its type (`.mp3`, `.ogg`, `.wav`, `.m4a`, …).
+
+### Changed
+
+- **The `mthds` dependency carries the `audio` form kind (Breaking)**: `FieldKind`, `InputFormItem` and `ModelCategory` now name `AUDIO`, `AudioItem` and `AudioField`, `TRANSCRIPTION` and `SPEECH_GEN`, so a `match` over them that names every case needs an arm for each.
+
 ## [v0.78.1] - 2026-11-30
 
 ### Changed

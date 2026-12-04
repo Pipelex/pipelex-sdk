@@ -766,11 +766,20 @@ export function bindOutput(
 export interface FileInput {
   /** Dotted, with `[]` for a list's items: `document`, `cvs[]`, `packet.scan`. */
   path: string;
-  kind: "document" | "image";
+  kind: "document" | "image" | "audio";
 }
 
+/**
+ * The kind of an `audio` node, the standard's recording, read as a string: the
+ * descriptor types this starter's SDK carries may predate it, and a method
+ * that takes a recording gets the same upload path as one that takes a file.
+ */
+const AUDIO_KIND = "audio";
+
 function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
-  if (node.kind === "document" || node.kind === "image") {
+  if ((node.kind as string) === AUDIO_KIND) {
+    out.push({ path: at, kind: "audio" });
+  } else if (node.kind === "document" || node.kind === "image") {
     out.push({ path: at, kind: node.kind });
   } else if (node.kind === "object") {
     for (const child of node.fields) collectFiles(child, `${at}.${child.name}`, out);
@@ -798,17 +807,41 @@ export function fileInputsOf(descriptor: PipeInputFormDescriptor): FileInput[] {
 }
 
 /**
+ * The recordings an audio input takes, each under the name the hosted runtime
+ * and the form kernel give its format: WAV, MP3, M4A, Ogg (Opus and Vorbis),
+ * FLAC, AAC and AIFF.
+ */
+const AUDIO_MIMES = [
+  "audio/wav",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/flac",
+  "audio/aac",
+  "audio/aiff",
+];
+
+/**
  * The media types a scaffolded action accepts, by the file kinds it declares. A
  * document takes every format the form kernel lists for one, which are the
  * formats the hosted runtime reads: PDF, Word, Excel and PowerPoint files,
- * CSV, JPG and PNG. An image takes PNG, JPEG and WebP.
+ * CSV, JPG and PNG. An image takes PNG, JPEG and WebP. A recording takes WAV,
+ * MP3, M4A, Ogg, FLAC, AAC and AIFF.
  */
 export function allowedMimesFor(files: FileInput[]): string[] {
   const mimes = new Set<string>();
   for (const field of files) {
-    if (field.kind === "document")
-      for (const format of DOCUMENT_FORMATS) mimes.add(format.mimeType);
-    else for (const mime of ["image/png", "image/jpeg", "image/webp"]) mimes.add(mime);
+    switch (field.kind) {
+      case "document":
+        for (const format of DOCUMENT_FORMATS) mimes.add(format.mimeType);
+        break;
+      case "image":
+        for (const mime of ["image/png", "image/jpeg", "image/webp"]) mimes.add(mime);
+        break;
+      case "audio":
+        for (const mime of AUDIO_MIMES) mimes.add(mime);
+        break;
+    }
   }
   return [...mimes];
 }

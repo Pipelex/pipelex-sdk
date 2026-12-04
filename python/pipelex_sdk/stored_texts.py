@@ -94,7 +94,7 @@ _NATIVE_MEMBERS: Final[dict[str, dict[str, str | tuple[str]]]] = {
     "native.TextAndImages": {"text": "native.Text", "images": ("native.Image",)},
 }
 
-_NATIVE_FILE_KINDS: Final[dict[str, str]] = {"native.Image": "image", "native.Document": "document"}
+_NATIVE_FILE_KINDS: Final[dict[str, str]] = {"native.Image": "image", "native.Document": "document", "native.Audio": "audio"}
 
 #: The standard's node union, owned by `mthds`: a node built here is validated into it, as a parsed one would be.
 _NODE_ADAPTER: Final[TypeAdapter[InputFormItem]] = TypeAdapter(InputFormItem)

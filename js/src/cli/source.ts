@@ -183,6 +183,7 @@ function templateReadableNode(node: Record<string, unknown>): boolean {
     case "boolean":
     case "document":
     case "image":
+    case "audio":
     case "unknown":
       return true;
     case "object":

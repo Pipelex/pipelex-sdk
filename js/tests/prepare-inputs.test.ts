@@ -45,6 +45,8 @@ import type { UploadGrantInput } from "../src/product-models.js";
 const document = (required = true, extra: Record<string, unknown> = {}): InputFormItem =>
   ({ kind: "document", required, ...extra }) as InputFormItem;
 const image = (required = true): InputFormItem => ({ kind: "image", required });
+const audio = (required = true, extra: Record<string, unknown> = {}): InputFormItem =>
+  ({ kind: "audio", required, ...extra }) as InputFormItem;
 const text = (required = true): InputFormItem => ({ kind: "text", required });
 const prose = (required = true): InputFormItem => ({ kind: "prose", required });
 const unknownKind = (required = true): InputFormItem => ({ kind: "unknown", required });
@@ -772,6 +774,116 @@ describe("prepareInputs classifies from the descriptor, not the value's shape", 
 
     expect(prepared.inputs).toEqual({ data: value });
     expect(client.uploadCalls).toHaveLength(0);
+  });
+});
+
+// ── Audio ────────────────────────────────────────────────────────────
+
+describe("prepareInputs at an audio input", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it.each([
+    ["call.m4a", "audio/mp4"],
+    ["call.mp3", "audio/mpeg"],
+    ["call.wav", "audio/wav"],
+    ["call.ogg", "audio/ogg"],
+  ])(
+    "uploads a local %s as %s and rewrites the input to its storage URI",
+    async (filename, contentType) => {
+      const dir = await mkdtemp(join(tmpdir(), "plx-prepare-"));
+      tempDirs.push(dir);
+      const path = join(dir, filename);
+      await writeFile(path, new Uint8Array([1, 2, 3, 4]));
+      const client = makeClient([topLevel("recording", audio())]);
+
+      const prepared = await prepareInputs(client, {
+        files: FILES,
+        inputs: { recording: path },
+      });
+
+      expect(prepared.inputs).toEqual({
+        recording: { url: "pipelex-storage://user/assets/1.bin" },
+      });
+      expect(client.uploadCalls).toHaveLength(1);
+      expect(client.uploadCalls[0]?.filename).toBe(filename);
+      expect(client.uploadCalls[0]?.content_type).toBe(contentType);
+      expect(prepared.uploads[0]?.contentType).toBe(contentType);
+    },
+  );
+
+  it("uploads a data: URL recording under the type it declares", async () => {
+    const client = makeClient([topLevel("recording", audio())]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { recording: "data:audio/ogg;base64,AQIDBA==" },
+    });
+
+    expect(prepared.inputs).toEqual({ recording: { url: "pipelex-storage://user/assets/1.bin" } });
+    expect(client.uploadCalls[0]?.content_type).toBe("audio/ogg");
+  });
+
+  it("passes an https recording through and keeps the content's other keys", async () => {
+    const client = makeClient([topLevel("recording", audio())]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { recording: { url: "https://example.com/call.mp3", title: "Monday call" } },
+    });
+
+    expect(prepared.inputs).toEqual({
+      recording: { url: "https://example.com/call.mp3", title: "Monday call" },
+    });
+    expect(client.uploadCalls).toHaveLength(0);
+  });
+
+  it("uploads each recording of a list, and one nested in a structured input", async () => {
+    const client = makeClient([
+      topLevel("calls", list(audio())),
+      topLevel("meeting", object([named("recording", audio(false)), named("title", text())])),
+    ]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: {
+        calls: [new Uint8Array([1]), new Uint8Array([2])],
+        meeting: { recording: new Uint8Array([3]), title: "Weekly" },
+      },
+    });
+
+    expect(prepared.inputs).toEqual({
+      calls: [
+        { url: "pipelex-storage://user/assets/1.bin" },
+        { url: "pipelex-storage://user/assets/2.bin" },
+      ],
+      meeting: { recording: { url: "pipelex-storage://user/assets/3.bin" }, title: "Weekly" },
+    });
+    expect(client.uploadCalls).toHaveLength(3);
+  });
+
+  it("treats a concept refining native.Audio as the recording it refines", async () => {
+    const client = makeClient([
+      topLevel(
+        "voicemail",
+        audio(true, { concept_ref: "support.Voicemail", refines: ["native.Audio"] }),
+      ),
+    ]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { voicemail: { concept: "support.Voicemail", content: new Uint8Array([1]) } },
+    });
+
+    expect(prepared.inputs).toEqual({
+      voicemail: {
+        concept: "support.Voicemail",
+        content: { url: "pipelex-storage://user/assets/1.bin" },
+      },
+    });
   });
 });
 
@@ -1742,7 +1854,7 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
 
   it("names what it found and, for an unknown kind, the remedy", async () => {
     const nullItem = malformedCase("a list node's item is null");
-    const audio = malformedCase("a top-level field's kind is not in the vocabulary");
+    const video = malformedCase("a top-level field's kind is not in the vocabulary");
 
     await expect(
       prepareInputs(makeClient([], { result: malformedAnswer(nullItem.entry) }), {
@@ -1754,13 +1866,13 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
         "at fields[3].item: expected a node with a string kind, got null.",
     );
     await expect(
-      prepareInputs(makeClient([], { result: malformedAnswer(audio.entry) }), {
+      prepareInputs(makeClient([], { result: malformedAnswer(video.entry) }), {
         files: FILES,
         inputs: {},
       }),
     ).rejects.toThrow(
-      'is malformed at fields[0].kind: "audio" is not a kind this version of @pipelex/sdk knows ' +
-        "(text, prose, date, number, boolean, enum, document, image, object, list, unknown); " +
+      'is malformed at fields[0].kind: "video" is not a kind this version of @pipelex/sdk knows ' +
+        "(text, prose, date, number, boolean, enum, document, image, audio, object, list, unknown); " +
         "a newer API may need a newer SDK.",
     );
   });
@@ -1769,7 +1881,7 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
     const entry = structuredClone(
       MALFORMED_FORMS.answer.input_form[MALFORMED_FORMS.pipe_ref],
     ) as unknown as { fields: Record<string, unknown>[] };
-    entry.fields[1] = { ...entry.fields[1], kind: "audio" };
+    entry.fields[1] = { ...entry.fields[1], kind: "video" };
     entry.fields[3] = { ...entry.fields[3], item: null };
     const client = makeClient([], { result: malformedAnswer(entry) });
 

@@ -149,6 +149,40 @@ describe("uploadFile", () => {
     expect(record.size).toBe(3);
   });
 
+  it.each([
+    ["interview.m4a", "audio/mp4"],
+    ["interview.mp3", "audio/mpeg"],
+    ["interview.wav", "audio/wav"],
+    ["interview.ogg", "audio/ogg"],
+    ["interview.opus", "audio/ogg"],
+    ["interview.oga", "audio/ogg"],
+    ["interview.flac", "audio/flac"],
+    ["interview.aac", "audio/aac"],
+    ["interview.aiff", "audio/aiff"],
+    ["interview.caf", "audio/x-caf"],
+    ["interview.webm", "audio/webm"],
+    ["interview.weba", "audio/webm"],
+    ["interview.mka", "audio/x-matroska"],
+    ["interview.wma", "audio/x-ms-wma"],
+    ["interview.amr", "audio/amr"],
+    ["INTERVIEW.M4A", "audio/mp4"],
+  ])(
+    "reads a local recording %s and sends it as %s, the runtime's name for its format",
+    async (filename, contentType) => {
+      const dir = await mkdtemp(join(tmpdir(), "plx-upload-"));
+      tempDirs.push(dir);
+      const path = join(dir, filename);
+      await writeFile(path, new Uint8Array([1, 2, 3]));
+      const { client, calls } = capturingClient();
+
+      const record = await uploadFile(client, path);
+
+      expect(calls[0]?.filename).toBe(filename);
+      expect(calls[0]?.content_type).toBe(contentType);
+      expect(record.contentType).toBe(contentType);
+    },
+  );
+
   it("raises InvalidLocalSourceError for a missing path", async () => {
     const { client } = capturingClient();
     await expect(uploadFile(client, "/no/such/file.png")).rejects.toBeInstanceOf(

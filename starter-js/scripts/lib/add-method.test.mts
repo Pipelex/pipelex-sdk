@@ -594,6 +594,50 @@ describe("fileInputsOf", () => {
   });
 });
 
+describe("an audio input", () => {
+  it("is a file position, at the top level or inside a list", () => {
+    const files = fileInputsOf({
+      fields: [
+        {
+          kind: "audio",
+          name: "recording",
+          concept_ref: "native.Audio",
+          description: null,
+          required: true,
+          presence: "plain",
+          gating: true,
+        },
+        {
+          kind: "list",
+          name: "calls",
+          concept_ref: "native.Audio",
+          description: null,
+          required: true,
+          presence: "plain",
+          gating: false,
+          item: { kind: "audio", concept_ref: "native.Audio", description: null },
+        },
+      ],
+    } as never);
+    expect(files).toEqual([
+      { path: "recording", kind: "audio" },
+      { path: "calls[]", kind: "audio" },
+    ]);
+  });
+
+  it("takes the recordings the runtime reads, each under its one type", () => {
+    expect(allowedMimesFor([{ path: "recording", kind: "audio" }])).toEqual([
+      "audio/wav",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/flac",
+      "audio/aac",
+      "audio/aiff",
+    ]);
+  });
+});
+
 describe("allowedMimesFor", () => {
   it("maps each file kind to the types the action accepts", () => {
     // A document takes the form kernel's whole list, images included.
