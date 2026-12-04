@@ -9,6 +9,7 @@
 ### Changed
 
 - **The `mthds` dependency carries the `audio` form kind (Breaking)**: `FieldKind`, `InputFormItem` and `MODEL_CATEGORIES`, re-exported from `mthds/protocol`, now name `audio`, `AudioFieldNode`, `transcription` and `speech_gen`, so a `switch` over them that names every case needs an arm for each.
+- **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.7.2**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.7.2, whose MTHDS schema knows the audio pipes, so the hook no longer blocks with a schema error a `PipeTranscribe` or a `PipeSpeechGen` step, and blocks no form it passed before. The published package is unchanged, since the engine is a development dependency.
 
 ## [v0.78.1] - 2026-11-30
 
