@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v0.79.0] - 2026-12-04
 
 ### Added
 
@@ -8,7 +8,7 @@
 
 ### Changed
 
-- **The `mthds` dependency carries the `audio` form kind (Breaking)**: `FieldKind`, `InputFormItem` and `ModelCategory` now name `AUDIO`, `AudioItem` and `AudioField`, `TRANSCRIPTION` and `SPEECH_GEN`, so a `match` over them that names every case needs an arm for each.
+- **The `mthds` dependency moves to `mthds==0.30.0`, which carries the `audio` form kind (Breaking)**: `FieldKind`, `InputFormItem` and `ModelCategory` now name `AUDIO`, `AudioItem` and `AudioField`, `TRANSCRIPTION` and `SPEECH_GEN`, so a `match` over them that names every case needs an arm for each.
 
 ## [v0.78.1] - 2026-11-30
 
