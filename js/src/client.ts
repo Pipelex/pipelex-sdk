@@ -3302,7 +3302,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   // ── Pipelex product surface (hosted management routes) ─────────────────
   //
-  // The hosted catalog/account routes the webapp drives. Every one rides the
+  // The hosted catalog/account routes the Pipelex Studio drives. Every one rides the
   // same `{base}/v1/*` surface, `Authorization: Bearer`, org-from-JWT contract
   // as the protocol routes, and maps a non-2xx `problem+json` to a typed
   // `ApiResponseError` (branch on its problem's `code`, not the status).
@@ -6424,7 +6424,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    *
    * **The answer is always a `200`: branch on `state`.** The platform never waits on a conversion:
    * the first ask queues one and answers `preparing` at once, and asking again queues nothing more,
-   * so polling is safe (the app polls for up to three minutes). `ready` carries `url`, a presigned
+   * so polling is safe (the Pipelex Studio polls for up to three minutes). `ready` carries `url`, a presigned
    * `GET` of the PDF signed fresh on each read and valid for fifteen minutes, with its
    * `url_expires_at`; it is a bearer capability, so keep it out of logs. `failed` carries
    * `failure`, `{ code, detail }`, which stands for a day from when it failed, asking again within

@@ -5,7 +5,7 @@
  *
  * The bodies are the platform's own `BrandingKitResponse`, `BrandingKitListResponse`,
  * `DeleteBrandingKitResponse`, `MethodBrandingKitResponse` and problem documents, so these tests pin
- * the wire shape the webapp's kit picker reads. The Python twin is
+ * the wire shape the Pipelex Studio's kit picker reads. The Python twin is
  * `python/tests/unit/test_client_branding_kits.py`.
  */
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";

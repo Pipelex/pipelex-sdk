@@ -109,5 +109,5 @@ The report is printed, never saved to a file: a saved report is the ad hoc follo
 ## Notes
 
 - **Specs and conformance are a linked pair.** If a finding's resolution is to edit a spec, the matching test in `conformance/tests/` changes in the same `conformance` pull request, and `make check-spec-links` there must pass — it enforces the bidirectional `> Verified by:` ↔ `pytestmark = pytest.mark.spec(...)` links.
-- The most critical surface is the protocol wire shape, because AI agents, the plugin, and `pipelex-app` depend on its exact format.
+- The most critical surface is the protocol wire shape, because AI agents, the plugin, and the Pipelex Studio (`pipelex-studio`) depend on its exact format.
 - This skill detects discrepancies — it does not assign blame. Code, spec, or both may need updating. That's a human decision.

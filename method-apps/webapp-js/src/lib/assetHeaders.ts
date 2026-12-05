@@ -27,7 +27,7 @@
  * Plus private caching: these bytes are authorized by the server's API key, so
  * a shared cache must never hold them, and a browser may keep them briefly.
  *
- * Ported from the webapp's `asset-headers.ts`, minus the range and conditional
+ * Ported from the Pipelex Studio's `asset-headers.ts`, minus the range and conditional
  * request relay: `fetchArtifact` forwards no request header to the store, so
  * this route always answers the whole object and advertises nothing else. The
  * store's validators are still handed on — they describe the bytes — but a

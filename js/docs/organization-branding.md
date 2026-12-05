@@ -1,6 +1,6 @@
 # An organization's branding
 
-An organization may carry brands, its branding kits, and keeps one of them as its default, which its apps wear unless a method names another kit ([below](#several-kits)). A kit is a name, a square logo and a wide one, each with an optional dark-mode variant, two colour sets of three colours, the light set and an optional dark one, a preset, a page shell, a typeface and a design system. The webapp shows it on the organization's menu and on the apps of its methods, and an app scaffolded from the method-app template reads it with its API key to wear the same brand. A personal workspace never has one. Beside the brand, the branding says whether the organization holds the white-label entitlement, which Pipelex staff grant. A kit also holds the team's document templates ([below](#a-kits-document-templates)). The client reaches the default kit on two routes of the hosted API and the kits and their templates on their own, and the types are in `src/product-models.ts`.
+An organization may carry brands, its branding kits, and keeps one of them as its default, which its apps wear unless a method names another kit ([below](#several-kits)). A kit is a name, a square logo and a wide one, each with an optional dark-mode variant, two colour sets of three colours, the light set and an optional dark one, a preset, a page shell, a typeface and a design system. The Pipelex Studio shows it on the organization's menu and on the apps of its methods, and an app scaffolded from the method-app template reads it with its API key to wear the same brand. A personal workspace never has one. Beside the brand, the branding says whether the organization holds the white-label entitlement, which Pipelex staff grant. A kit also holds the team's document templates ([below](#a-kits-document-templates)). The client reaches the default kit on two routes of the hosted API and the kits and their templates on their own, and the types are in `src/product-models.ts`.
 
 ## The methods
 
@@ -48,7 +48,7 @@ A `LogoDescriptor` is what the platform recorded when it accepted the logo:
 
 | Field | Meaning |
 |---|---|
-| `uri` | The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never the upload URI the write sent: the platform copies every logo it accepts, under a fresh uuid each time, so the same bytes attached again get a new URI. Sending it back unchanged in its slot keeps the logo ([below](#writing-it)). `resolveStorageUrl` turns it into a short-lived link to its bytes; the webapp serves it through its asset proxy instead. |
+| `uri` | The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never the upload URI the write sent: the platform copies every logo it accepts, under a fresh uuid each time, so the same bytes attached again get a new URI. Sending it back unchanged in its slot keeps the logo ([below](#writing-it)). `resolveStorageUrl` turns it into a short-lived link to its bytes; the Pipelex Studio serves it through its asset proxy instead. |
 | `sha256` | The SHA-256 of the logo's bytes, 64 lower-case hexadecimal digits, which serves as a cache key for them. |
 | `content_type` | The type the platform read from the file's own bytes: `image/png`, `image/jpeg`, `image/webp` or `image/svg+xml`. |
 | `width`, `height` | The size in pixels for a raster, oriented as a browser draws it; for an SVG, its `width` and `height` in pixels when both are in absolute units, which is the size a browser draws it at, else the width and height of its `viewBox`; an SVG's may be fractional. Their ratio sizes the logo's box before the image loads. |
@@ -191,7 +191,7 @@ Each kit write is held to `updateOrganizationBranding`'s guards and refusals, in
 
 ## A kit's document templates
 
-A kit holds the team's document templates beside its logos: Word documents, Excel workbooks, PowerPoint presentations and HTML templates, the formats a `PipeDocGen` step takes a template in, each under a role. pipelex-app's build assistant copies the template whose role fits into a method it builds, as a file of the method, and a hosted run binds the running organization's kit templates by role ([below](#templates-bound-at-run-time)). `getBranding` answers no template: a program reads a kit's templates with `listBrandingTemplates`, which an API key reaches too.
+A kit holds the team's document templates beside its logos: Word documents, Excel workbooks, PowerPoint presentations and HTML templates, the formats a `PipeDocGen` step takes a template in, each under a role. The Studio's build assistant copies the template whose role fits into a method it builds, as a file of the method, and a hosted run binds the running organization's kit templates by role ([below](#templates-bound-at-run-time)). `getBranding` answers no template: a program reads a kit's templates with `listBrandingTemplates`, which an API key reaches too.
 
 | Method | Route | Who may call it | Answer |
 |---|---|---|---|
