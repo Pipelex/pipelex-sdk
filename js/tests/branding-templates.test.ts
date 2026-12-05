@@ -4,7 +4,7 @@
  *
  * The bodies are the platform's own `DocumentTemplateResponse`, `DocumentTemplateListResponse`,
  * `DeleteDocumentTemplateResponse` and problem documents, so these tests pin the wire shape the
- * webapp's template manager and its build assistant read. The Python twin is
+ * Pipelex Studio's template manager and its build assistant read. The Python twin is
  * `python/tests/unit/test_client_branding_templates.py`.
  */
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";

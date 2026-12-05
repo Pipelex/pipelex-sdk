@@ -260,7 +260,7 @@ Beyond those two the verdicts match, including the drift sentences. One differen
 
 ## Pipelex product surface (hosted management routes)
 
-The hosted catalog/account routes the webapp drives (`pipelex_sdk/product_models.py` + the client's product methods). Every route rides the same `{base}/v1/*` surface, `Authorization: Bearer`, org-from-JWT contract as the protocol routes, and goes through `_request_product`, which maps a non-2xx problem document to a typed `ApiResponseError` — **consumers branch on `.problem.code`, never the HTTP status** (see Error regimes above).
+The hosted catalog/account routes the Pipelex Studio drives (`pipelex_sdk/product_models.py` + the client's product methods). Every route rides the same `{base}/v1/*` surface, `Authorization: Bearer`, org-from-JWT contract as the protocol routes, and goes through `_request_product`, which maps a non-2xx problem document to a typed `ApiResponseError` — **consumers branch on `.problem.code`, never the HTTP status** (see Error regimes above).
 
 The wire models are snake_case Pydantic v2. Response models are extension-open (`extra="allow"`) so a newly-added server field is preserved, not rejected; input models name exactly what each route accepts. `RunHistoryItem.status` and `PipelineRun.status` reuse the run-lifecycle `RunStatus`; `OrgRole` and the onboarding fields are `StrEnum`s. `Membership.role_in_org` reads its `OrgRole` open, as `RunDegradation.reason` and the model check's categories do: a role this SDK knows (`admin`, `member`, `runner`) reads as its member, and one a later platform adds keeps its raw string rather than failing the whole memberships response.
 
