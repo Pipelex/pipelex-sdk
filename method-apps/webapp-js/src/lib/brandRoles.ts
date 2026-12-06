@@ -5,7 +5,7 @@
  * exported from its `./brand` entry up to 0.42.3, taken when the kernel gave
  * branding back to its hosts. It is the kernel's v0.42.3 derivation, narrowed
  * to what this app calls (no extra surfaces under the accent ink), and the
- * Pipelex app's own derivation has since diverged from it (neutrals tinted by
+ * Pipelex Studio's own derivation has since diverged from it (neutrals tinted by
  * the brand's hue and the design-system checker's repairs), which a template
  * does not need. `brandStyle.ts` maps the roles onto this app's tokens;
  * `docs/branding.md` says where the colours come from.

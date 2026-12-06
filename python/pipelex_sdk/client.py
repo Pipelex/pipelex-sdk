@@ -2287,7 +2287,7 @@ class PipelexAPIClient(MthdsAPIClient):
 
     # ── Pipelex product surface (hosted management routes) ─────────────────
     #
-    # The hosted catalog/account routes the webapp drives. Every one rides the same
+    # The hosted catalog/account routes the Pipelex Studio drives. Every one rides the same
     # `{base}/v1/*` surface, `Authorization: Bearer`, org-from-JWT contract as the protocol
     # routes, and goes through `_request_product`, which maps a non-2xx `problem+json` to a
     # typed `ApiResponseError` — branch on `.code`, never the HTTP status.
@@ -4966,7 +4966,7 @@ class PipelexAPIClient(MthdsAPIClient):
     ) -> DraftFileFromFileResult:
         """Copy one of the organization's files into a method's draft — `POST /v1/methods/{id}/draft/files/from-file`.
 
-        The file becomes a file of the draft at `path`, replacing a file already there: the app's "Add to method
+        The file becomes a file of the draft at `path`, replacing a file already there: the Pipelex Studio's "Add to method
         files". Its bytes are copied by the storage service itself, so they never cross the client or the API
         whatever their size, and the method file then lives apart from its source.
 

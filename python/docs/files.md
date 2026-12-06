@@ -247,7 +247,7 @@ for entry in page.outputs:
 
 ## Adding a file to a method's draft
 
-`copy_file_into_draft` copies one of the organization's files into a method's draft at `path`, such as `assets/logo.png`, replacing a file already there: the app's "Add to method files". The bytes are copied by the storage service itself, so they never cross the client or the API whatever their size, and the method file then lives apart from its source: erasing the file's record, the run that made it or the method it came from leaves it readable.
+`copy_file_into_draft` copies one of the organization's files into a method's draft at `path`, such as `assets/logo.png`, replacing a file already there: the Pipelex Studio's "Add to method files". The bytes are copied by the storage service itself, so they never cross the client or the API whatever their size, and the method file then lives apart from its source: erasing the file's record, the run that made it or the method it came from leaves it readable.
 
 The answer is a `DraftFileFromFileResult`, a `200` discriminated on `blob`, a `DraftFileBlob`: `copied`, or `already_held` when the organization's blob store already held the bytes and nothing was copied. Both carry the `file` as the draft's tree now names it, a `DraftFileAdded` with its `path`, `sha256` and `size`, and the `method` as the draft write stored it, a `MethodData` whose `updated_at` is the new draft token.
 

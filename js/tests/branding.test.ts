@@ -3,7 +3,7 @@
  * `updateOrganizationBranding` (`PATCH /v1/organizations/{org_id}/branding`).
  *
  * The bodies are the platform's own `BrandingResponse` and problem documents, so these tests pin
- * the wire shape the webapp and the method-app template read. The Python twin is
+ * the wire shape the Pipelex Studio and the method-app template read. The Python twin is
  * `python/tests/unit/test_client_branding.py`.
  */
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";

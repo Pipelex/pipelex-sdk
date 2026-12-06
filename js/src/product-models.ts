@@ -4,7 +4,7 @@
  * `/v1/pipelex-api-keys`, `/v1/onboarding/submit`,
  * `/v1/resolve-storage-url`, `/v1/upload`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) speak.
  *
- * These are the management surface a consumer (today `pipelex-app`) hand-rolls.
+ * These are the management surface a consumer (today the Pipelex Studio, `pipelex-studio`) hand-rolls.
  * The wire is snake_case; any camelCase remap is a consumer's UI concern and
  * stays in the consumer. Each model holds only the fields the product actually
  * consumes — not a speculative mirror of every server field.

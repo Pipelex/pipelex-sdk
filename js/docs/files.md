@@ -203,7 +203,7 @@ The other refusals of a request: `422` `request.invalid` for more than 1,000 ids
 
 A browser cannot draw a Word, Excel or PowerPoint file, so the platform keeps a PDF of it. `getFilePreview` asks where that PDF stands, naming the file by its `pipelex-storage://` address. The platform converts the files whose address ends in `docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`, `odt`, `ods` or `odp`.
 
-**The answer is always a `200`: branch on `state`.** The platform never waits on a conversion: the first ask queues one and answers `preparing` at once, and asking again queues nothing more, so polling is safe; the app polls for up to three minutes. The SDK has no waiting helper, since how long to wait and how to show it is the caller's.
+**The answer is always a `200`: branch on `state`.** The platform never waits on a conversion: the first ask queues one and answers `preparing` at once, and asking again queues nothing more, so polling is safe; the Pipelex Studio polls for up to three minutes. The SDK has no waiting helper, since how long to wait and how to show it is the caller's.
 
 ```ts
 let preview = await client.getFilePreview(output.uri);
@@ -265,7 +265,7 @@ for (const entry of page.outputs) console.log(entry.file?.name ?? entry.uri);
 
 ## Adding a file to a method's draft
 
-`copyFileIntoDraft` copies one of the organization's files into a method's draft at `path`, such as `assets/logo.png`, replacing a file already there: the app's "Add to method files". The bytes are copied by the storage service itself, so they never cross the client or the API whatever their size, and the method file then lives apart from its source: erasing the file's record, the run that made it or the method it came from leaves it readable.
+`copyFileIntoDraft` copies one of the organization's files into a method's draft at `path`, such as `assets/logo.png`, replacing a file already there: the Pipelex Studio's "Add to method files". The bytes are copied by the storage service itself, so they never cross the client or the API whatever their size, and the method file then lives apart from its source: erasing the file's record, the run that made it or the method it came from leaves it readable.
 
 The answer is a `DraftFileFromFileResult`, a `200` discriminated on `blob`: `copied`, or `already_held` when the organization's blob store already held the bytes and nothing was copied. Both carry the `file` as the draft's tree now names it, `{ path, sha256, size }`, and the `method` as the draft write stored it, a `MethodData` whose `updated_at` is the new draft token.
 
