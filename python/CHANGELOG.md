@@ -2,9 +2,9 @@
 
 ## [Unreleased]
 
-### Fixed
+### Changed
 
-- **The `mthds` dependency moves to `mthds==0.30.1`**: a method tree's `.gitignore` and `[package] exclude` patterns holding `**/` are matched with less work, and every pattern still matches exactly as git matches it.
+- **Requires `mthds` 0.30.1 (Breaking)**: the exact pin moves from `mthds==0.30.0` to `mthds==0.30.1`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `mthds` 0.30.1 matches a method tree's `.gitignore` and `[package] exclude` patterns holding `**/` with less work, every pattern still matching exactly as git matches it; nothing in `pipelex-sdk`'s own surface moves.
 
 ## [v0.79.0] - 2026-12-04
 
