@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **The `mthds` dependency moves to `mthds==0.30.1`**: a method tree's `.gitignore` and `[package] exclude` patterns holding `**/` are matched with less work, and every pattern still matches exactly as git matches it.
+
 ## [v0.79.0] - 2026-12-04
 
 ### Added
