@@ -531,8 +531,9 @@ export type UploadTransportReason =
  * so it is undefined only on one a caller constructs without it. `status` is the HTTP
  * status when a response produced it, and undefined when none did. From `uploadFile` the
  * wrapped `ApiResponseError` is also reachable via `cause`, and `filename` is the file it
- * was sending; `uploadWithGrant` wraps no response,
- * because storage's error body can echo the grant's credential, and leaves `filename` undefined.
+ * was sending; `uploadWithGrant` wraps no response, because storage's error body can echo the
+ * grant's credential, and sets `filename` to the file's label: the `File`'s own name, else the
+ * last segment of the grant's `uri`.
  *
  * Its problem is `options.problem` when given, else the wrapped error's when `cause` carries one:
  * `uploadFile` wraps the `ApiResponseError` or `ApiUnreachableError` the client's
