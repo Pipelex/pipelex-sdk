@@ -523,7 +523,7 @@ export interface FormatResponse {
  * - `tree`, a `MethodTreeSource`, such as the `MethodTree` the `mthds` package's
  *   `listMethodTree` returns;
  * - `files`, the map itself, each value the file's text, `{ base64 }` or `{ sha256, size }` for
- *   bytes the runner already holds, sent as given.
+ *   bytes the runner already holds, its inline entries sent by hash past 256 KiB.
  *
  * The client sends a `directory`, `contents` or `tree` inline when its inline map weighs 256 KiB
  * or less and no more than the inline limit the API announces, or whatever its weight when the
@@ -570,7 +570,7 @@ export interface CrateRequestBase {
   contents?: Readonly<Record<string, Uint8Array | string>> | null;
   /** The method's tree as a listed source, sent inline when small and by hash otherwise. */
   tree?: MethodTreeSource | null;
-  /** The method's tree as the protocol's map of file entries, sent as given. */
+  /** The method's tree as the protocol's map of file entries, its inline entries by hash past 256 KiB. */
   files?: MethodFiles | null;
   /** The method packages the tree calls by address, each a map of file entries keyed by its address. */
   dependencies?: Record<string, MethodFiles>;
