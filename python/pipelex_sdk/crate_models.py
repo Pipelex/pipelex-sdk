@@ -48,7 +48,7 @@ class CrateRequestBase(BaseModel):
 
     - `files`, the map itself, each value the file's text, `{"base64": …}` or `{"sha256": …,
       "size": …}` for bytes the runner already holds, sent as given, its inline entries by hash once
-      they pass 256 KiB;
+      they pass 256 KiB and the API keeps a blob store (`PipelexAPIClient.prepare_files_map`);
     - `tree`, a tree listed from a directory (`PipelexAPIClient.list_method_tree`), or the `Path`
       of a directory or of a `.mthds` file, which the client lists the same way when it sends the
       request;

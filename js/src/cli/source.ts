@@ -2,8 +2,8 @@
  * The method as each route names it, and the one pipe I/O call that checks it.
  *
  * A bundle read from disk travels to the pipe I/O route as the method's tree, given as the `files`
- * map, each file's text under its name in the bundle, sent as given (its entries by hash past
- * 256 KiB); and to the run as the runner's
+ * map, each file's text under its name in the bundle, sent as `prepareFilesMap` prepares
+ * it (by hash past 256 KiB when the API keeps a blob store); and to the run as the runner's
  * `mthds_contents`, in the bundle's order, through the client's `extra` passthrough, as the Python
  * CLI sends it: the client names only the method's tree on a run. The case files both CLIs run pin
  * both bodies, the whole bundle inline with no version handshake before it, until the command

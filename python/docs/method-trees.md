@@ -67,13 +67,13 @@ results = await client.start_and_wait(tree=method_dir, inputs={"topic": "quantum
 The platform holds what a request carries inline to its `max_inline_bytes`, announced on `GET /v1/version` (256 KiB on the hosted platform), and refuses a request past it with `413` `request.too_large`; hash entries do not count. Every call taking `files` weighs the map's inline entries exactly as the platform counts them: the map as the request writes it, JSON with no whitespace in UTF-8, less each hash entry from its key to the end of its value (the comma beside a hash entry stays in the count).
 
 - **At 256 KiB or less** (`DEFAULT_INLINE_TREE_MAX_BYTES`), and for a map carrying no inline entry at all, the map is sent as given, with no round trip, as `contents` is. A deployment announcing a `max_inline_bytes` below 256 KiB would refuse such a map; the hosted platform announces 256 KiB.
-- **Past 256 KiB**, the client asks the handshake. When the platform keeps a blob store, each inline entry is hashed, `POST /v1/blobs/missing` is asked which of those blobs the organization lacks (under the request's `read_scope` on a crate route), each one it lacks is uploaded once through `mthds`'s own uploader, and each inline entry is sent as its `HashFileEntry`, in the map's own order. When it keeps none, the map is sent as given.
+- **Past 256 KiB**, the client asks the handshake. When the platform keeps a blob store, each inline entry the client can read as bytes is hashed, `POST /v1/blobs/missing` is asked which of those blobs the organization lacks (under the request's `read_scope` on a crate route), each one it lacks is uploaded once through `mthds`'s own uploader, and each of those is sent as its `HashFileEntry`, in the map's own order. When it keeps none, the map is sent as given.
 - **A hash entry is never read.** It is sent as given and its file is never downloaded, since the organization holds it already.
 - **An entry the client cannot read as bytes** — a text holding a lone surrogate, Base64 that is not canonical, or any other shape — stays as given, for the platform to refuse naming its path.
 
 An upload that fails raises `MethodFileTransferError`, as for a tree. Hashing is deterministic, so the same map is sent the same way every time.
 
-**A route of the caller's own.** `prepare_files_map(files, read_scope=None)` returns the map to send, prepared by the same rule, for a caller posting a `files` map to a route the client does not call, such as the build assistant's `POST /v1/build-assistant/sessions/{id}/runs`. It refuses a `files` that is not a map with a `RequestArgumentError` before any request. It is the twin of `@pipelex/sdk`'s `prepareFilesMap`.
+**A route of the caller's own.** `prepare_files_map(files, *, read_scope=None)` returns the map to send, prepared by the same rule, for a caller posting a `files` map to a route the client does not call, such as the build assistant's `POST /v1/build-assistant/sessions/{id}/runs`. It refuses a `files` that is not a map with a `RequestArgumentError` before any request. It is the twin of `@pipelex/sdk`'s `prepareFilesMap`.
 
 ```python
 files = await client.prepare_files_map(workspace_files)

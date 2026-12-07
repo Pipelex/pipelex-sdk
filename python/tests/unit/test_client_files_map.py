@@ -170,6 +170,7 @@ class TestFilesMap:
         assert sent["logo.png"] == HashFileEntry(sha256=_sha256(_BINARY), size=len(_BINARY))
         assert sent["raw.png"] == HashFileEntry(sha256=_sha256(_BINARY[:3]), size=3)
         assert platform.uploads[_sha256(_BINARY)] == _BINARY
+        assert platform.uploads[_sha256(_BINARY[:3])] == _BINARY[:3]
 
     def test_an_entry_the_client_cannot_read_is_left_as_given(self, mocker: MockerFixture) -> None:
         platform = _Platform()
