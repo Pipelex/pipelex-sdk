@@ -323,8 +323,8 @@ class TestPresentError:
         assert "start it again" in presentation.hint.lower()
 
     def test_unsupported_upload_capability_hints_the_hosted_api(self):
-        presentation = present_error(UnsupportedUploadCapabilityError("no /v1/upload route here"))
-        assert presentation.message == "no /v1/upload route here"
+        presentation = present_error(UnsupportedUploadCapabilityError("no upload grant route here"))
+        assert presentation.message == "no upload grant route here"
         assert presentation.hint is not None
         assert "PIPELEX_BASE_URL" in presentation.hint
 

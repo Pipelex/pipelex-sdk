@@ -85,7 +85,7 @@ uv run widget blocking extract-entities --file notes.txt          # or read the 
 { "people": ["Alice", "Bob"], "orgs": ["Acme"], "dates": ["May 3rd, 2026"] }
 ```
 
-**Summarize a PDF** — a *file* goes in; `widget` base64-encodes it into a `Document` envelope for you, so you never host the file yourself.
+**Summarize a PDF** — a *file* goes in; `widget` uploads it to Pipelex storage and wraps its reference in a `Document` envelope for you, so you never host the file yourself and the run request never carries its bytes.
 
 ```bash
 uv run widget blocking summarize-pdf samples/sample-invoice.pdf

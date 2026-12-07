@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The starter runs on `pipelex-sdk` 0.80.0, with `mthds` 0.30.1**: moved from 0.69.5 and `mthds` 0.28.0. `summarize-pdf` uploads its document through an upload grant, describing the file by its size and SHA-256 so nothing is sent when the organization already holds those bytes and otherwise sending them straight to storage under a time limit that grows with the file, where it sent them base64 through `POST /v1/upload`, a route the platform retires, so a run on a local file keeps working once that route is gone. `mthds` 0.30.1 follows MTHDS standard 10.0.0, so a manifest whose `mthds_version` reads an exact `9.2.0` or `^9.0.0` no longer passes while `>=10.0.0` does. The SDK's other changes in between, branding kits, fixed inputs and artifacts handed back by reference among them, reach nothing the starter calls.
+
 ## [v0.71.0] - 2026-11-26
 
 ### Fixed

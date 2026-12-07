@@ -111,12 +111,8 @@ _DECIMAL = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 #: The spellings `float()` reads as a number that is not finite, refused as such rather than as no number.
 _NON_FINITE = frozenset({"inf", "infinity", "nan"})
 
-#: The kind of an `audio` node, the standard's recording, spelled as its wire string: the `mthds` this template
-#: installs may predate it, and `FieldKind` is a `StrEnum`, so its member equals this string wherever it exists.
-_AUDIO_KIND = "audio"
-
 #: The field kinds whose value is a file: a local path or a URL, which `prepare_inputs` uploads or passes on.
-_FILE_KINDS: frozenset[str] = frozenset({FieldKind.DOCUMENT, FieldKind.IMAGE, _AUDIO_KIND})
+_FILE_KINDS: frozenset[str] = frozenset({FieldKind.DOCUMENT, FieldKind.IMAGE, FieldKind.AUDIO})
 
 #: The field kinds a single value on the command line can carry, each in its own style.
 _SCALAR_KINDS: frozenset[str] = frozenset(
@@ -173,7 +169,7 @@ _STYLE_BY_KIND: dict[str, OptionStyle] = {
     FieldKind.ENUM: OptionStyle.CHOICE,
     FieldKind.DOCUMENT: OptionStyle.FILE,
     FieldKind.IMAGE: OptionStyle.FILE,
-    _AUDIO_KIND: OptionStyle.FILE,
+    FieldKind.AUDIO: OptionStyle.FILE,
 }
 
 #: What `--help` shows for the value of an option of each style; Click names a choice's values itself.

@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mthds.protocol.input_form import FieldKind
 
 from pipelex_method_cli_python.lib.contracts import PipeContracts, contracts_for_pipe
 from pipelex_method_cli_python.lib.inputs import (
@@ -355,10 +354,6 @@ class TestTemplateAndFiles:
         assert not declares_files(BARE.input_form)
 
 
-#: Whether the installed `mthds` reads an `audio` node. The release that does is the one the audio sprint's train
-#: moves this template onto; until then an audio input form cannot be parsed here, and these cases wait for it.
-_MTHDS_READS_AUDIO = "audio" in {kind.value for kind in FieldKind}
-
 #: An `Audio` input's content as its contract states it: a `url`, the one field a recording requires.
 _AUDIO_SCHEMA: dict[str, Any] = {
     "title": "native.Audio",
@@ -406,7 +401,6 @@ def _audio_contracts() -> PipeContracts:
     )
 
 
-@pytest.mark.skipif(not _MTHDS_READS_AUDIO, reason="the installed mthds predates the audio form kind; the audio release train moves it")
 class TestAudioInputs:
     def test_a_recording_is_a_file_option_and_a_list_of_them_repeats(self):
         options = {option.name: option for option in derive_options(_audio_contracts(), reserved=frozenset({"--help"}))}
