@@ -731,8 +731,18 @@ def _wire_filled(wire: object) -> bool:
 
 
 def inputs_template(contracts: PipeContracts) -> str:
-    """The bound pipe's inputs template, the JSON object `--inputs` takes, with a placeholder for every input."""
-    return render_inputs_template(descriptor=contracts.input_form, explicit=False, output_format=InputsTemplateFormat.JSON)
+    """The bound pipe's inputs template, the JSON object `--inputs` takes, with a placeholder for every input.
+
+    Raises:
+        InputOptionsError: The committed input form describes an input in a shape `mthds` cannot render, such as
+            a `JSON` input described as anything but an object carrying `json_obj`, which an engine older than the
+            tree's regeneration wrote.
+    """
+    try:
+        return render_inputs_template(descriptor=contracts.input_form, explicit=False, output_format=InputsTemplateFormat.JSON)
+    except ValueError as exc:
+        msg = f"The committed input form of {contracts.pipe_ref} cannot be rendered as an inputs template: {exc}."
+        raise InputOptionsError(msg, hint=REGENERATE_HINT) from exc
 
 
 def declares_files(descriptor: PipeInputFormDescriptor) -> bool:

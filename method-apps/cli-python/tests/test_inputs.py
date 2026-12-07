@@ -349,6 +349,14 @@ class TestTemplateAndFiles:
         template = json.loads(inputs_template(BARE))
         assert set(template) == {"level", "levels", "day", "moment"}
 
+    def test_a_json_input_the_template_cannot_render_is_refused_with_the_regeneration_hint(self):
+        # The recorded form describes its `JSON` input as an `unknown` node, as an engine that predates the
+        # `json_obj` object wrote it; `mthds` renders only the object, so the command asks for a fresh tree.
+        with pytest.raises(InputOptionsError) as caught:
+            inputs_template(contracts_for_pipe(wire_contracts("every-kind"), "every_kind.take_json"))
+        assert "every_kind.take_json" in caught.value.message
+        assert caught.value.hint is not None and "make codegen" in caught.value.hint
+
     def test_a_form_declaring_a_file_at_any_depth_is_prepared(self):
         assert declares_files(EVERYTHING.input_form)
         assert not declares_files(BARE.input_form)

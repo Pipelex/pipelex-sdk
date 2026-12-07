@@ -252,6 +252,16 @@ class TestInputsTemplate:
         assert set(json.loads(result.stdout)) == {"name"}
         assert fake_client.entered == 0
 
+    def test_a_form_it_cannot_render_is_presented_with_the_regeneration_hint(self, fake_client: FakeClient):
+        # The recorded form describes its `JSON` input as an `unknown` node, which `mthds` renders no template for.
+        contracts = contracts_for_pipe(wire_contracts("every-kind"), "every_kind.take_json")
+        result = invoke(make_binding(contracts=contracts), ["--inputs-template"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert "cannot be rendered as an inputs template" in result.stderr
+        assert "make codegen" in result.stderr
+        assert fake_client.entered == 0
+
     @pytest.mark.parametrize("other", [["--blocking"], ["--name", "Marie"], ["--out", "files"]])
     def test_is_refused_with_anything_else(self, fake_client: FakeClient, other: list[str]):
         result = invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--inputs-template", *other])
