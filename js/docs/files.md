@@ -284,7 +284,7 @@ let draftToken = added.method.updated_at;
 
 ## Uploading a test file
 
-What an upload is recorded as travels with it to `POST /v1/upload` or `POST /v1/upload/grant`: its `kind`, `uploaded` when omitted, `attachment` for a file attached to a conversation that is not yet an input, and for a `test` file the bare catalog id of the method it is for, `method_id`. A test file is a statement about a method, so the platform holds it to what changing that method takes. The pair is spelled the same on every surface that sends it: `UploadInput` (the raw `upload`), `UploadGrantInput` (`requestUploadGrant`, [input-preparation.md](./input-preparation.md#uploading-with-a-grant--requestuploadgrant--uploadwithgrant)), `UploadFileOptions` (`uploadFile`) and `prepareInputs`' nested `upload` member, which applies to every file the preparation uploads. `UploadKind` names the three kinds, and `UploadKindOptions` the pair.
+What an upload is recorded as travels with it to `POST /v1/upload/grant`: its `kind`, `uploaded` when omitted, `attachment` for a file attached to a conversation that is not yet an input, and for a `test` file the bare catalog id of the method it is for, `method_id`. A test file is a statement about a method, so the platform holds it to what changing that method takes. The pair is spelled the same on every surface that sends it: `UploadGrantInput` (`requestUploadGrant`, [input-preparation.md](./input-preparation.md#uploading-with-a-grant--requestuploadgrant--uploadwithgrant)), `UploadFileOptions` (`uploadFile`) and `prepareInputs`' nested `upload` member, which applies to every file the preparation uploads. `UploadKind` names the three kinds, and `UploadKindOptions` the pair.
 
 ```ts
 // One file the build assistant made to try a method:

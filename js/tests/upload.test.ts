@@ -65,7 +65,7 @@ function throwingClient(error: unknown): UploadCapableClient {
 function apiError(status: number): ApiResponseError {
   return new ApiResponseError(
     `HTTP ${status}`,
-    "https://api.pipelex.com/v1/upload",
+    "https://api.pipelex.com/v1/upload/grant",
     status,
     "Error",
     "",
@@ -217,7 +217,7 @@ describe("uploadFile", () => {
   it("reads a refused credential's problem from the server's problem document, else from the status", async () => {
     const answered = new ApiResponseError(
       "HTTP 403",
-      "https://api.pipelex.com/v1/upload",
+      "https://api.pipelex.com/v1/upload/grant",
       403,
       "Forbidden",
       JSON.stringify(problemDocument("auth.forbidden", 403, { domain: "account" })),
@@ -486,8 +486,8 @@ function platformRefusal(
   detail: string,
 ): ApiResponseError {
   return new ApiResponseError(
-    `API POST /v1/upload failed (${status}): ${detail}`,
-    "https://api.pipelex.com/v1/upload",
+    `API POST /v1/upload/grant failed (${status}): ${detail}`,
+    "https://api.pipelex.com/v1/upload/grant",
     status,
     "Error",
     JSON.stringify(problemDocument(code, status, { domain, detail })),

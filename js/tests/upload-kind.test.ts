@@ -1,6 +1,6 @@
 /**
- * What an upload is recorded as on `POST /v1/upload`: an upload carrying its `kind` and
- * `method_id` through `upload`, `uploadFile` and `prepareInputs`, and the upload route's
+ * What an upload is recorded as on `POST /v1/upload/grant`: an upload carrying its `kind` and
+ * `method_id` through `requestUploadGrant`, `uploadFile` and `prepareInputs`, and the grant route's
  * refusals of a test file, each read as the typed error it is while the refusals that only
  * share its status keep their old reading. The fetch boundary is mocked, so the client's real
  * request pipeline and problem parsing run.
@@ -16,7 +16,7 @@ import {
   UploadAuthenticationError,
   UploadTransportError,
 } from "../src/errors.js";
-import type { UploadInput, UploadKind } from "../src/index.js";
+import type { UploadGrantInput, UploadKind } from "../src/index.js";
 import { problemResponse } from "./helpers/problems.js";
 
 const BASE_URL = "http://localhost:8081";
@@ -34,7 +34,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 /** A platform refusal as the platform serializes one: a problem document with its code and domain. */
 function problem(status: number, code: string, domain: string, detail: string): Response {
-  return problemResponse(code, status, { domain, detail, instance: "/v1/upload" });
+  return problemResponse(code, status, { domain, detail, instance: "/v1/upload/grant" });
 }
 
 /** The JSON body of the spy's only call. */
@@ -52,33 +52,6 @@ afterEach(() => {
 });
 
 describe("an upload's kind and method", () => {
-  it("upload sends kind and method_id in the body as given", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/a.pdf", filename: "a.pdf" }),
-      );
-
-    await client.upload({
-      filename: "a.pdf",
-      data: "Zm9v",
-      content_type: "application/pdf",
-      kind: "test",
-      method_id: "mt_abc",
-    });
-
-    expect(sentBody(spy)).toEqual({
-      filename: "a.pdf",
-      data: "Zm9v",
-      content_type: "application/pdf",
-      kind: "test",
-      method_id: "mt_abc",
-    });
-    expectTypeOf<UploadInput["kind"]>().toEqualTypeOf<UploadKind | undefined>();
-    expectTypeOf<UploadKind>().toEqualTypeOf<"uploaded" | "attachment" | "test">();
-  });
-
   it("uploadFile sends a test file's kind and method with its bytes", async () => {
     const client = makeClient();
     const spy = vi
@@ -104,6 +77,8 @@ describe("an upload's kind and method", () => {
       method_id: "mt_abc",
     });
     expect(record.uri).toBe("pipelex-storage://org_1/assets/b.png");
+    expectTypeOf<UploadGrantInput["kind"]>().toEqualTypeOf<UploadKind | undefined>();
+    expectTypeOf<UploadKind>().toEqualTypeOf<"uploaded" | "attachment" | "test">();
   });
 
   it("uploadFile sends neither member when neither is given", async () => {

@@ -54,7 +54,7 @@ class _FakeUploadClient:
 def _api_error(status: int, detail: str | None = None) -> ApiResponseError:
     """The `ApiResponseError` of an upload answer: a problem document saying `detail`, or an empty body, as an edge may give."""
     body = "" if detail is None else json.dumps(problem_document("runtime.unexpected", status, detail=detail))
-    return ApiResponseError(f"HTTP {status}", api_url=f"{_BASE_URL}/v1/upload", status=status, status_text="Error", response_body=body)
+    return ApiResponseError(f"HTTP {status}", api_url=f"{_BASE_URL}/v1/upload/grant", status=status, status_text="Error", response_body=body)
 
 
 class TestUploadFile:

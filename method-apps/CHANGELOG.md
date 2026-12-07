@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.81.0] - 2026-12-07
+
+### Changed
+
+- **The command-line template runs on `pipelex-sdk` 0.80.0, with `mthds` 0.30.1**: moved from 0.69.5 and `mthds` 0.28.0. A local file given to a file input is uploaded through an upload grant, described by its size and SHA-256 so nothing is sent when the organization already holds those bytes, where it went base64 through `POST /v1/upload`, a route the platform retires, so a run on a local file keeps working once that route is gone; an `audio` input takes a recording as a `PATH|URL` option in every project made from the template; `--inputs-template` writes a `JSON` input as the bare object it carries, `{}`, and reports a committed input form it cannot render a template from, such as one an older engine wrote, with the hint to run `make codegen`, where it would end in a traceback; and a manifest whose `mthds_version` reads an exact `9.2.0` or `^9.0.0` no longer passes, since `mthds` 0.30.1 follows MTHDS standard 10.0.0. The fake client in `tests/support.py` answers the grant route alone, no longer the raw upload.
+
 ## [v0.79.0] - 2026-12-04
 
 ### Added

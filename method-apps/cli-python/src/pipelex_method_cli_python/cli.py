@@ -234,17 +234,18 @@ def run_command(binding: MethodBinding, options: tuple[InputOption, ...], values
     """
     flags = read_flags(values)
     given = given_options(options, values)
+    refusal: str | None
     if flags.inputs_template:
         refusal = template_refusal(flags, given)
-        if refusal is not None:
-            refuse_usage(refusal)
-        typer.echo(inputs_template(binding.contracts))
-        return
-    refusal = combination_refusal(flags) or inputs_refusal(flags, given)
+    else:
+        refusal = combination_refusal(flags) or inputs_refusal(flags, given)
     if refusal is not None:
         refuse_usage(refusal)
     stderr = Console(stderr=True, soft_wrap=True)
     try:
+        if flags.inputs_template:
+            typer.echo(inputs_template(binding.contracts))
+            return
         try:
             plan = plan_from(flags, binding=binding, options=options, values=values)
         except InputUsageError as exc:

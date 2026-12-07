@@ -996,7 +996,7 @@ class TestFileRefusedError(InputPreparationError):
     `@pipelex/sdk`'s class of the same name, whose `methodId` is `method_id` here.
 
     Its `problem` is the wrapped error's when `cause` carries one, the server's own: `upload_file` passes the error
-    the client's `upload()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise it is
+    the client's `request_upload_grant()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise it is
     `auth.forbidden` for `role_not_permitted`, naming a role that may change methods as the requirement, and
     `client.argument_invalid` naming `method_id` for the other two, the reason as the reason.
     """
@@ -1074,7 +1074,7 @@ class UploadTransportError(InputPreparationError):
     `ApiUnreachableError` the client raised is its `__cause__`.
 
     Its `problem` is `problem` when given, else the wrapped error's when `cause` carries one: `upload_file` passes
-    the error the client's `upload()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise
+    the error the client's `request_upload_grant()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise
     `reason` decides (`upload_transport_problem`).
     """
 

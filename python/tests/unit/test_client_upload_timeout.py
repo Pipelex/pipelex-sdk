@@ -2,14 +2,12 @@
 
 An upload carries its whole file, so on a slow link a file of a few megabytes needs far more than the 30 seconds a
 status read gets; cut off there, it surfaced as an unreachable API. The rule (`upload_timeout_seconds`) bounds a
-grant's `PUT` to storage and the raw base64 `POST /v1/upload`; the grant request itself is a small JSON call and keeps
-the poll budget.
+grant's `PUT` to storage; the grant request itself is a small JSON call and keeps the poll budget.
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
 from typing import TYPE_CHECKING, cast
 
 import httpx
@@ -17,14 +15,12 @@ import pytest
 
 from pipelex_sdk.client import _POLL_REQUEST_TIMEOUT_SECONDS, PipelexAPIClient
 from pipelex_sdk.errors import ApiUnreachableError, UploadTransportError, UploadTransportReason
-from pipelex_sdk.product_models import UploadInput
 from pipelex_sdk.upload_grant import upload_timeout_seconds
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 _BASE_URL = "http://localhost:8081"
-_UPLOADED: dict[str, object] = {"uri": "pipelex-storage://org/uploads/scan.png", "filename": "scan.png", "file_id": "file_1"}
 # The scan that could not be uploaded over a 50 to 70 KB/s link, cut off at the 30-second poll budget.
 _SCAN_BYTES = 4_225_881
 
@@ -63,18 +59,9 @@ class TestClientUploadTimeout:
     def test_the_limit_is_never_below_the_poll_budget(self) -> None:
         assert upload_timeout_seconds(0) > _POLL_REQUEST_TIMEOUT_SECONDS
 
-    @pytest.mark.parametrize("sent", ["raw", "base64"])
-    def test_the_scan_that_was_cut_off_gets_room_for_a_50_kb_per_second_link(self, sent: str) -> None:
-        sent_bytes = _SCAN_BYTES if sent == "raw" else len(base64.b64encode(bytes(_SCAN_BYTES)))
-        seconds_at_50_kb_per_second = sent_bytes / 50_000
-        assert upload_timeout_seconds(sent_bytes) > 1.5 * seconds_at_50_kb_per_second
-
-    def test_the_raw_upload_sends_with_the_limit_of_its_base64_text(self) -> None:
-        server = _Server(_UPLOADED)
-        data = "A" * (3 * 32 * 1024 + 5)
-        uploaded = asyncio.run(server.client().upload(UploadInput(filename="scan.png", data=data, content_type="image/png")))
-        assert uploaded.uri == _UPLOADED["uri"]
-        assert server.timeouts == [{"connect": 64.0, "read": 64.0, "write": 64.0, "pool": 64.0}]
+    def test_the_scan_that_was_cut_off_gets_room_for_a_50_kb_per_second_link(self) -> None:
+        seconds_at_50_kb_per_second = _SCAN_BYTES / 50_000
+        assert upload_timeout_seconds(_SCAN_BYTES) > 1.5 * seconds_at_50_kb_per_second
 
     def test_the_grant_request_keeps_the_poll_budget(self) -> None:
         server = _Server({"uri": "pipelex-storage://org/assets/a.png", "stored": True, "url": None, "headers": None})

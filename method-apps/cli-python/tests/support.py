@@ -6,7 +6,6 @@ package itself is never mocked: the results, the errors and the verdicts the fak
 SDK's own types, built the way the SDK builds them.
 """
 
-import importlib
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,7 @@ from pipelex_sdk.crate_models import PipeIORequest, PipeIOValidReport
 from pipelex_sdk.execute_result import PipelexExecuteResult
 from pipelex_sdk.prepare_inputs import PreparedInputs
 from pipelex_sdk.prepare_inputs import prepare_inputs as sdk_prepare_inputs
-from pipelex_sdk.product_models import UploadedFile, UploadInput
+from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 from pipelex_sdk.runs import PipelexRunResultStart, PollInfo, RunResults, WaitForResultOptions
 from pydantic import BaseModel, ConfigDict
 from typer.testing import CliRunner, Result
@@ -311,21 +310,14 @@ class FakeClient:
             raise AssertionError(msg)
         return self.pipe_io_answer.model_copy(update={"pipe_ref": request.pipe_ref})
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
-        self.uploaded.append(upload_input.filename)
-        uri = self.upload_uris.get(upload_input.filename, f"pipelex-storage://uploads/{upload_input.filename}")
-        return UploadedFile(uri=uri, filename=upload_input.filename)
-
-    async def request_upload_grant(self, grant_input: Any) -> Any:
-        """The grant route, which `pipelex-sdk` uploads through from 0.77.0: every file is answered as stored already,
-        so nothing goes to storage. The grant's model is looked up at run time, since the SDK `uv.lock` pins predates
-        it and uploads through `upload` instead.
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
+        """The grant route, which the SDK's `prepare_inputs` uploads every local file through: each file is answered
+        as stored already, so nothing goes to storage.
         """
-        filename: str = grant_input.filename
+        filename = grant_input.filename
         self.uploaded.append(filename)
         uri = self.upload_uris.get(filename, f"pipelex-storage://uploads/{filename}")
-        upload_grant = importlib.import_module("pipelex_sdk.product_models").UploadGrant
-        return upload_grant(uri=uri, stored=True, file_id=f"fl_{len(self.uploaded)}")
+        return UploadGrant(uri=uri, stored=True, file_id=f"fl_{len(self.uploaded)}")
 
     async def prepare_inputs(self, **kwargs: Any) -> PreparedInputs:
         """The SDK's own preparation, over this fake's `pipe_io` and its upload routes."""

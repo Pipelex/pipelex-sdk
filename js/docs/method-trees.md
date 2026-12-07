@@ -13,7 +13,7 @@ A call takes the tree in exactly one of four forms (`MethodTreeForms`):
 | `directory` | The method's directory on disk. **Node only.** | Listed, then inline when small and by hash otherwise (below). |
 | `contents` | Each file's bytes (`Uint8Array`) or its text, by tree path, a map held in memory. | Inline when small, by hash otherwise. |
 | `tree` | A `MethodTreeSource`: a tree's `files` (each with its `path`, `size` and `sha256`), its `digest`, and `readFile(path)` giving each file's bytes. The `MethodTree` the `mthds` package's `listMethodTree` returns is one. | Inline when small, by hash otherwise. |
-| `files` | The protocol's map of file entries (`MethodFiles` from `mthds/protocol`). | As given. |
+| `files` | The protocol's map of file entries (`MethodFiles` from `mthds/protocol`), inline entries and hash entries mixed as the caller likes. | As given while its inline entries weigh 256 KiB or less; past that, its inline entries by hash and its hash entries as given ([below](#a-files-map)). |
 
 ```ts
 // A run of the method in a directory: the client lists it, and sends what the API lacks.
@@ -44,11 +44,11 @@ A tree given as a `directory`, `contents` or `tree` is sent by the rule the `mth
 - **When the API keeps a blob store** (`blob_store: true`), a tree whose inline map weighs no more than the inline threshold travels **inline**, with no further round trip. The map is weighed as the request spends it, its JSON with no whitespace, in UTF-8, and the threshold is the lower of `INLINE_TREE_MAX_BYTES` (256 KiB) and the `max_inline_bytes` the handshake announces. Inline, a file whose bytes are UTF-8 travels as its text and any other as `{ base64 }`, so a binary file weighs its Base64. A heavier tree travels **by hash**: the client asks `POST /v1/blobs/missing` which files the receiver lacks, naming the tree's digest, uploads each one it lacks once, at most eight at a time, straight to the upload target the platform names, under the client's request time limit (`requestTimeoutMs`, twenty minutes unless the client was built with another), and sends every file as `{ sha256, size }`. A file uploaded once is never uploaded again, by this method or any other of the organization. A `404` from the blob route says the kept handshake is stale, the API having lost its blob store since it was read: the client forgets the handshake and prepares the tree once more on a fresh one.
 - **When the API keeps no blob store**, which a bare runner usually does, the whole tree travels inline whatever its weight, held to the `max_inline_bytes` the handshake announces: a heavier tree is refused with a `RequestArgumentError` before anything is sent, since the API would refuse it. The files' listed sizes are checked first, since the inline map weighs at least that much, so a tree whose files alone pass the limit is refused before any of them is read; the message says which was measured, the files alone or the inline map, with its weight and the limit.
 
-A `files` map is sent as given, with no handshake. A run's `start` carrying a tree, a run that names a `method_ref`, and a start whose `extra` carries a method bundle (`mthds_contents` or `bundle_b64`, as the `pipelex-sdk` command sends one) get the client's request ceiling rather than the 30-second start budget, since the body can be large. On the crate routes, a request whose `files` carry more than `INLINE_TREE_MAX_BYTES` inline, as a tree sent to an API keeping no blob store or a `files` map given as is may, gets the request ceiling too rather than the 30-second budget of a static route ([crate-routes.md](./crate-routes.md)). A save carrying a tree (`createMethod`, `writeDraft`), inline or by hash, gets the request ceiling as well, rather than the 30-second budget of a save sending none, since a tree sent inline to an API keeping no blob store can be large and its whole upload is charged against the budget.
+A `files` map is sent as [the next section](#a-files-map) says. A run's `start` carrying a tree, a run that names a `method_ref`, and a start whose `extra` carries a method bundle (`mthds_contents` or `bundle_b64`, as the `pipelex-sdk` command sends one) get the client's request ceiling rather than the 30-second start budget, since the body can be large. On the crate routes, a request whose `files` carry more than `INLINE_TREE_MAX_BYTES` inline, as a tree or a `files` map sent to an API keeping no blob store may, gets the request ceiling too rather than the 30-second budget of a static route ([crate-routes.md](./crate-routes.md)). A save carrying a tree (`createMethod`, `writeDraft`), inline or by hash, gets the request ceiling as well, rather than the 30-second budget of a save sending none, since a tree sent inline to an API keeping no blob store can be large and its whole upload is charged against the budget.
 
-**A refusal of the tree's size is sent once more.** When the API refuses a tree the client prepared, a `directory`, `contents` or `tree`, as past one of its limits (a `422` `method.package_invalid` whose `params` carry `reason` `too_large` and an integer `limit`), the handshake that announced the limits may be stale: the client forgets it, prepares the tree again on a fresh one and sends the request once more, as `mthds`'s client does. A `files` map given as is was not prepared from the handshake, so it is not sent again, and neither is a `start` under an idempotency key, since the platform binds the key to the refusal it stores.
+**A refusal of the tree's size is sent once more.** When the API refuses a tree the client prepared, a `directory`, `contents` or `tree`, as past one of its limits (a `422` `method.package_invalid` whose `params` carry `reason` `too_large` and an integer `limit`), the handshake that announced the limits may be stale: the client forgets it, prepares the tree again on a fresh one and sends the request once more, as `mthds`'s client does. A `files` map is not sent again, since what decides how it travels is its own weight against 256 KiB, which no fresh handshake changes, and neither is a `start` under an idempotency key, since the platform binds the key to the refusal it stores.
 
-**Stopping a call.** A call that takes a `signal` (`validate`, `startAndWaitForResult`, the crate routes, `prepareInputs`) reads it before each step a `directory`, `contents` or `tree` costs and hands it to the step's request, so an abort stops the version handshake, the directory's listing, the blob route, a file's read and an upload already under way, and nothing further starts.
+**Stopping a call.** A call that takes a `signal` (`validate`, `startAndWaitForResult`, the crate routes, `prepareInputs`, `prepareFilesMap`, and the saves `createMethod` and `writeDraft` as their last argument) reads it before each step a tree costs and hands it to the step's request, so an abort stops the version handshake, the directory's listing, the blob route, a file's read and an upload already under way, and nothing further starts.
 
 A `MethodTree` reads a file again whenever its bytes are sent, inline or as an upload, and checks it against the hash its listing recorded, so a file changed since the listing is refused by `mthds` rather than sent as another tree than the one listed. Apart from listing a directory, sending a tree reads no Node module: hashing is Web Crypto's, and Base64 is written by the SDK.
 
@@ -57,6 +57,29 @@ A `MethodTree` reads a file again whenever its bytes are sent, inline or as an u
 **A blob that went missing.** A request whose hash entries name a blob the API does not hold is refused with a `422` `request.blobs_missing` whose `params.missing_blobs` lists them all, which also releases a start's idempotency key. A request built from a `directory`, `contents` or `tree` uploads every blob it names first, so it meets this only if a blob was removed between the upload and the request. The client answers it as `mthds`'s client does: when the listed blobs are ones the tree holds, it asks the blob route for them again, uploads them and sends the request once more; any other answer is thrown, so sending the same call again asks the blob route afresh and uploads what is missing.
 
 On the crate routes, `read_scope` is the scope the blob route is asked under, so the blobs are uploaded into the store the request's hash entries are read from; the hosted platform reads the caller's organization whatever the request says ([crate-routes.md](./crate-routes.md#the-shared-envelope)).
+
+### A `files` map
+
+A `files` map may carry its files inline (a text, `{ base64 }`) and by hash (`{ sha256, size }`, bytes the organization already holds) side by side. The platform holds what a request carries inline to its `max_inline_bytes`, announced on `GET /v1/version` (256 KiB on the hosted platform), and refuses a request past it with `413` `request.too_large`; hash entries do not count. The client weighs a map's inline entries exactly as the platform counts them: the map as JSON with no whitespace, in UTF-8, less each hash entry from its key to the end of its value (the comma beside a hash entry stays in the count).
+
+- **At 256 KiB or less** (`INLINE_TREE_MAX_BYTES`), and for a map carrying no inline entry at all, the map is sent as given, with no handshake, as `mthds`'s clients send a small tree. A deployment announcing a `max_inline_bytes` below 256 KiB would refuse such a map; the hosted platform announces 256 KiB.
+- **Past 256 KiB**, the client reads the handshake it keeps. When the API keeps a blob store, each inline entry is hashed, `POST /v1/blobs/missing` is asked which of those blobs the organization lacks (under the request's `read_scope` on a crate route), each one it lacks is uploaded once, and each inline entry is sent as its hash entry, in the map's own order. When it keeps none, the map is sent as given.
+- **A hash entry is never read.** It is sent as given, the very object the caller gave, and its file is never downloaded, since the organization holds it already. A `422` `request.blobs_missing` naming one of the map's own inline blobs uploads it again and sends the request once more, as for a tree; one naming a held blob is thrown as it came.
+- **An entry the client cannot read as bytes** — a text holding a lone surrogate, Base64 that is not canonical, or any other shape — stays as given, for the platform to refuse naming its path.
+
+Hashing is deterministic, so the same map is sent the same way every time, which a `start` under an idempotency key relies on. `startAndWaitForResult` prepares the map once and sends what it prepared to the start and, against a bare runner, to the blocking execute.
+
+**A route of the caller's own.** `prepareFilesMap(files, { signal, readScope })` answers the map to send, prepared by the same rule, for a caller posting a `files` map to a route the client does not call, such as the build assistant's `POST /v1/build-assistant/sessions/{id}/runs`. It refuses a `files` that is not a map with a `RequestArgumentError` before any request, and throws `MethodFileTransferError` when an upload fails.
+
+```ts
+const files = await client.prepareFilesMap(workspaceFiles, { signal });
+await fetch(`${baseUrl}/v1/build-assistant/sessions/${sessionId}/runs`, {
+  method: "POST",
+  headers,
+  body: JSON.stringify({ files, inputs }),
+  signal,
+});
+```
 
 ## The files a step reads
 
@@ -109,7 +132,7 @@ if (verdict.is_valid && verdict.tree_file_readers) {
 
 ## Saving a tree
 
-`createMethod(input)` and `writeDraft(methodId, input)` take the tree in the four forms (`MethodTreeInput`), and send it by the rule above.
+`createMethod(input, { signal })` and `writeDraft(methodId, input, { signal })` take the tree in the four forms (`MethodTreeInput`), and send it by the rule above. The optional `signal` (`MethodSaveOptions`) stops the version handshake, the blob route, an upload and the save itself; a save already under way when it aborts may still have been written.
 
 ```ts
 const method = await client.createMethod({ name: "Receipts", directory: "methods/receipts" });

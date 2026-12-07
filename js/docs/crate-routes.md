@@ -32,7 +32,7 @@ interface PipelexHostedToolingExtensions {
 
 **The tree is the MTHDS protocol's `files` map**, the shape `validate`, the runs and the method catalog take: each key a tree path, each value the file's text, `{ base64 }` for bytes that are not text, or `{ sha256, size }` naming a blob the organization already holds. The runner writes the tree whole and loads it as the method's library directory, so every `.mthds` bundle is named by its tree path and every other file, a `PipeDocGen` template beside its bundle for instance, is one a step may read. The tree is given in exactly one of four forms, as a run, a validation and a save take it ([method-trees.md](./method-trees.md)):
 
-- `files`, the map, posted as given with no round trip;
+- `files`, the map, posted as given with no round trip while its inline entries weigh 256 KiB or less; past that, when the API keeps a blob store, the entries the client can read as bytes go by hash, and otherwise the map is posted as given ([method-trees.md](./method-trees.md#a-files-map));
 - `directory`, a directory on disk, listed by the `mthds` package's lister under the standard's membership rule and the deployment's limits, in Node only;
 - `tree`, a listed source such as the `MethodTree` the `mthds` package's `listMethodTree` returns;
 - `contents`, each file's bytes or text keyed by its tree path.
@@ -61,7 +61,7 @@ A caller facing a bare runner, which has no catalog to resolve an id against, ex
 
 The files the closure's steps read, such as a `PipeDocGen` step's `template_file`, are files of the tree like any other, at the tree path the step names. A step whose template file the tree does not hold makes the closure invalid, a `200` verdict saying so ([method-trees.md](./method-trees.md#the-files-a-step-reads)).
 
-A `method_ref` makes the server fetch the repository before it answers, so the client gives a call carrying one a fetch-sized budget (three minutes) instead of the 30-second default. A call whose `files` carry more than `INLINE_TREE_MAX_BYTES` (256 KiB) inline, as a tree sent to an API keeping no blob store does whatever its weight, and as a `files` map given as is may, gets the client's request ceiling (`requestTimeoutMs`) instead, since uploading the body is charged against the budget; a tree sent by hash keeps the default, its files uploaded before the request. On the hosted API the gateway caps every request at about 30 seconds whatever the client allows, so a cold `method_ref` clone can answer a `502`; retrying clears it once the runner has cached the clone.
+A `method_ref` makes the server fetch the repository before it answers, so the client gives a call carrying one a fetch-sized budget (three minutes) instead of the 30-second default. A call whose `files` carry more than `INLINE_TREE_MAX_BYTES` (256 KiB) inline, as a tree or a `files` map sent to an API keeping no blob store does whatever its weight, gets the client's request ceiling (`requestTimeoutMs`) instead, since uploading the body is charged against the budget; a tree sent by hash keeps the default, its files uploaded before the request. On the hosted API the gateway caps every request at about 30 seconds whatever the client allows, so a cold `method_ref` clone can answer a `502`; retrying clears it once the runner has cached the clone.
 
 ## `resolve` — the normalized crate
 

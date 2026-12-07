@@ -840,7 +840,9 @@ class TestPrepareInputs:
         assert client.upload_calls == []
 
     def test_surfaces_rejected_asset_before_returning(self) -> None:
-        error = ApiResponseError("HTTP 413", api_url=f"{_BASE_URL}/v1/upload", status=413, status_text="Payload Too Large", response_body="too big")
+        error = ApiResponseError(
+            "HTTP 413", api_url=f"{_BASE_URL}/v1/upload/grant", status=413, status_text="Payload Too Large", response_body="too big"
+        )
         client = _image_client(upload_error=error)
 
         with pytest.raises(RejectedAssetError):

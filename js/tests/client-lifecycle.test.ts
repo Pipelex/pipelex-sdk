@@ -1125,12 +1125,6 @@ describe("PipelexApiClient answers it cannot read", () => {
       "GET /v1/runs?method_id=m1",
     ],
     [
-      "upload",
-      (client: PipelexApiClient) =>
-        client.upload({ filename: "a.txt", data: "eA==", content_type: "text/plain" }),
-      "POST /v1/upload",
-    ],
-    [
       "resolveStorageUrls",
       (client: PipelexApiClient) => client.resolveStorageUrls({ uris: ["pipelex-storage://a"] }),
       "POST /v1/resolve-storage-url/bulk",

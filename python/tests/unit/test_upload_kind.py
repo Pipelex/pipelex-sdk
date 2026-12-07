@@ -1,5 +1,5 @@
-"""What an upload is recorded as on `POST /v1/upload`: the `kind` and `method_id` carried through `upload`,
-`upload_file` and `prepare_inputs`, the pair checked before any file is read, and the upload route's
+"""What an upload is recorded as on `POST /v1/upload/grant`: the `kind` and `method_id` carried through
+`request_upload_grant`, `upload_file` and `prepare_inputs`, the pair checked before any file is read, and the grant route's
 refusals of a test file, each read as the `TestFileRefusedError` it is while the refusals that only share
 its status keep their old reading.
 
@@ -28,7 +28,7 @@ from pipelex_sdk.errors import (
     UploadAuthenticationError,
     UploadTransportError,
 )
-from pipelex_sdk.product_models import FileKind, UploadGrant, UploadGrantInput, UploadInput, UploadKind
+from pipelex_sdk.product_models import FileKind, UploadGrant, UploadGrantInput, UploadKind
 from pipelex_sdk.upload import UploadKindOptions, upload_file
 from tests.unit.conftest import problem_document, refused_argument
 from tests.unit.test_data import PipeIOBodies
@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _BASE_URL = "http://localhost:8081"
-_STORED = {"uri": "pipelex-storage://org_1/assets/a.pdf", "filename": "case.pdf"}
 # A grant answering that the organization already holds the bytes, so nothing goes to storage.
 _GRANTED = {"uri": "pipelex-storage://org_1/assets/a.pdf", "stored": True, "url": None, "headers": None, "file_id": "fl_1"}
 
@@ -105,16 +104,6 @@ def _refused_test_file(status: int, body: dict[str, Any], *, method_id: str = "m
 
 class TestUploadKind:
     # ── The pair on the wire ──
-
-    def test_upload_sends_kind_and_method_id_in_the_body_as_given(self) -> None:
-        sent: list[httpx.Request] = []
-        client = _client_answering(200, _STORED, sent)
-
-        asyncio.run(
-            client.upload(UploadInput(filename="a.pdf", data="Zm9v", content_type="application/pdf", kind=UploadKind.TEST, method_id="mt_abc"))
-        )
-
-        assert _body_of(sent[0]) == {"filename": "a.pdf", "data": "Zm9v", "content_type": "application/pdf", "kind": "test", "method_id": "mt_abc"}
 
     def test_upload_file_sends_a_test_file_s_kind_and_method_with_its_bytes(self) -> None:
         sent: list[httpx.Request] = []

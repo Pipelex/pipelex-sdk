@@ -171,8 +171,6 @@ import type {
   UpdateRunInput,
   UploadGrant,
   UploadGrantInput,
-  UploadInput,
-  UploadedFile,
   UserProfile,
 } from "./product-models.js";
 import {
@@ -199,12 +197,15 @@ import {
   REQUEST_SENDING,
   SAVE_SENDING,
   announcedTreeLimits,
+  carriesInlineEntry,
   contentsTreeSource,
   declaresBlobStore,
   emptyTreeRefusal,
   fileByBlob,
   forEachConcurrently,
   hashMethodFiles,
+  inlineEntriesBytes,
+  inlineEntriesTree,
   inlineFilesOf,
   inlineMapBytes,
   inlineThreshold,
@@ -221,9 +222,11 @@ import {
   treeTotalSize,
   uniqueBlobs,
   uploadBlob,
+  withEntriesByHash,
   writeMethodTreeTo,
 } from "./method-trees.js";
 import type {
+  MethodSaveOptions,
   MethodTreeForms,
   MethodTreeLimits,
   TreeSending,
@@ -278,9 +281,6 @@ import { PipelexExecuteResult, resultsFromExecute } from "./execute-result.js";
 import { ExactJsonUnsupportedError, parseExactJson, stringifyExactJson } from "./exact-json.js";
 import { eitherSignal } from "./signals.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
-import { uploadTimeoutMs } from "./upload-grant.js";
-import { boundedDispatcher } from "./node-host.js";
-import type { Dispatcher } from "undici";
 
 // A pure RUNAWAY guard on the paged-list iterators (`iterateMethods`,
 // `iterateRuns`, `iterateMethodExamples`, `iterateFiles`), deliberately not a coverage limit.
@@ -456,7 +456,9 @@ export interface PipelexHostedRunExtensions {
  * of `MethodTreeForms` (the protocol's `files` and `tree`, and this client's `directory` and
  * `contents`), and the Pipelex API and hosted extensions.
  *
- * The tree is given in at most one form. `files` is sent as given; a `directory`, `contents` or
+ * The tree is given in at most one form. `files` is sent as given while its inline entries weigh
+ * 256 KiB or less, and otherwise with its inline entries by hash, after uploading the ones the API
+ * lacks, its hash entries never read (`prepareFilesMap`); a `directory`, `contents` or
  * `tree` is sent as the `files` map, inline when its inline map weighs 256 KiB or less and no more
  * than the inline limit the API announces, or whatever its weight when the API keeps no blob store,
  * and otherwise every file by hash, after uploading the files the API lacks (see
@@ -1564,11 +1566,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs?: number;
       signal?: AbortSignal;
       idempotencyKey?: string;
-      /**
-       * The body may take longer to send than undici's default headers timeout, so in Node the
-       * request runs on a dispatcher bounded by its own time limit (`boundedDispatcher`).
-       */
-      longBody?: boolean;
     } & RunCreation = {},
   ): Promise<RawResponse> {
     const hasBody = options.body !== undefined;
@@ -1585,8 +1582,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
           `${String(timeoutMs)}.`,
       );
     }
-    // Had before the timer starts, so loading it never counts against the request's limit.
-    const dispatcher = options.longBody === true ? await boundedDispatcher(timeoutMs) : null;
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(new DOMException("Request timed out.", "TimeoutError")),
@@ -1602,14 +1597,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
     let response: Response | undefined;
     let bytes: Uint8Array;
     try {
-      const init: RequestInit & { dispatcher?: Dispatcher } = {
+      response = await fetch(url, {
         method,
         headers,
         body: bodyText,
         signal: controller.signal,
-      };
-      if (dispatcher !== null) init.dispatcher = dispatcher;
-      response = await fetch(url, init);
+      });
       // The body streams after the headers; keep the timer/abort armed until it
       // has fully arrived, or a stalled body would hang past the advertised
       // timeout with no way to cancel.
@@ -1931,7 +1924,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
       signal?: AbortSignal;
       timeoutMs?: number;
       idempotencyKey?: string;
-      longBody?: boolean;
     } = {},
   ): Promise<RawResponse> {
     const res = await this.requestRaw(method, this.url(endpoint), {
@@ -1939,7 +1931,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs: options.timeoutMs ?? POLL_REQUEST_TIMEOUT_MS,
       signal: options.signal,
       idempotencyKey: options.idempotencyKey,
-      ...(options.longBody === true ? { longBody: true } : {}),
     });
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError(method, endpoint, res);
@@ -2408,7 +2399,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * - **the method's tree**, in one of the four forms of `MethodTreeForms`: a
    *   `directory` the `mthds` package's lister lists under the standard's
    *   membership rule (Node only), `contents` by tree path, a listed `tree`, or the
-   *   protocol's `files` map, sent as given. A `directory`, `contents` or `tree` is
+   *   protocol's `files` map, its inline entries by hash past 256 KiB
+   *   (`prepareFilesMap`). A `directory`, `contents` or `tree` is
    *   sent as the `files` map, inline or by hash, exactly as a run sends it (see
    *   `PipelexRunOptions`). Every `.mthds` file of the tree is judged, named by its
    *   tree path in the diagnostics' `source`, and every other file is one a step may
@@ -2901,7 +2893,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * repository first and gets the fetch-sized budget, or its `files` carry more inline than
    * `INLINE_TREE_MAX_BYTES`, which gets the client's request ceiling (`requestTimeoutMs`): a tree
    * sent to an API keeping no blob store travels inline whatever its weight, and so does a `files`
-   * map given as is, and the upload of the body is charged against the budget. A tree sent by
+   * map, and the upload of the body is charged against the budget. A tree sent by
    * hash keeps the default, its files uploaded before the request under the client's own ceiling.
    */
   private crateRequestTimeoutMs(
@@ -3285,7 +3277,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * A run's tree prepared once for `startAndWaitForResult`, under `call`'s refusals: the run's
    * arguments checked, the tree listed or read, and its `files` prepared, uploads included, under
-   * `signal`. A `files` map given as is, or no tree, needs no preparation.
+   * `signal`, a `files` map given as a tree is (`prepareFilesMap`). No tree needs no preparation.
    */
   private async prepareRunTree(
     call: "execute" | "start",
@@ -3294,9 +3286,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
   ): Promise<PreparedRunTree> {
     const parts = this.runParts(call, options);
     const source = await this.treeToSend(call, parts.forms, REQUEST_SENDING, signal);
-    if (source === undefined || !("tree" in source)) return { source, initial: undefined };
+    if (source === undefined) return { source, initial: undefined };
     const read = new Map<string, Uint8Array>();
-    const prepared = await this.prepareFiles(source, call, REQUEST_SENDING, { signal }, read);
+    const prepared = await this.preparedFilesOf(source, call, REQUEST_SENDING, { signal }, read);
     return { source, initial: { prepared, read } };
   }
 
@@ -3554,7 +3546,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * published version, so its bare id answers `409` `pipelex.catalog.not_published` on the run and
    * tooling routes until its first `publishMethod`; its draft runs as `mt_…@draft` at once.
    *
-   * The tree is `files`, sent as given, or `tree` or `contents`, which the client sends inline
+   * The tree is `files`, sent as given, its inline entries by hash past 256 KiB
+   * (`prepareFilesMap`), or `tree` or `contents`, which the client sends inline
    * when its inline map weighs 256 KiB or less, or when the platform keeps no blob store, and
    * otherwise every file by hash, after asking `POST /v1/blobs/missing` which files the
    * organization lacks and uploading those: a file uploaded once is never uploaded again. With
@@ -3569,9 +3562,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `request.blobs_missing` for a hash entry whose bytes the organization does not hold; `413`
    * `request.too_large` for a method that would leave no room for a publish.
    */
-  async createMethod(input: MethodWriteInput): Promise<MethodData> {
-    const source = await this.treeToSend("createMethod", input, SAVE_SENDING);
-    return this.saveMethodTree("POST", "methods", "createMethod", source, (files) => {
+  async createMethod(
+    input: MethodWriteInput,
+    options: MethodSaveOptions = {},
+  ): Promise<MethodData> {
+    const { signal } = options;
+    const source = await this.treeToSend("createMethod", input, SAVE_SENDING, signal);
+    return this.saveMethodTree("POST", "methods", "createMethod", source, signal, (files) => {
       const body: Record<string, unknown> = { name: input.name };
       if (files != null) body.files = files;
       if (input.input_data !== undefined) body.input_data = input.input_data;
@@ -3585,8 +3582,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    *
    * The draft is never validated on write, and writing it changes nothing for the callers of
    * the method's bare id, who run the latest published version until the next `publishMethod`.
-   * The write replaces the draft's whole tree, given in exactly one form: `files`, sent as given,
-   * `files: null` emptying the draft, or `tree` or `contents`, sent inline or by hash as
+   * The write replaces the draft's whole tree, given in exactly one form: `files`, sent as
+   * `createMethod` sends it, `files: null` emptying the draft, or `tree` or `contents`, sent inline or by hash as
    * `createMethod` sends them. `input_data` is three-way (see `MethodDraftInput`). With
    * `expected_updated_at`, the write is a compare-and-swap on the draft token: a draft that
    * moved since is refused with a `409` whose `code` is `pipelex.catalog.update_conflict`, and nothing is
@@ -3601,7 +3598,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * room a publish needs, `403` for a read-only key, and a `503` that wrote nothing, safe to retry,
    * when the method kept changing under the write.
    */
-  async writeDraft(methodId: string, input: MethodDraftInput): Promise<MethodData> {
+  async writeDraft(
+    methodId: string,
+    input: MethodDraftInput,
+    options: MethodSaveOptions = {},
+  ): Promise<MethodData> {
+    const { signal } = options;
     const endpoint = `${methodPath(methodId, "writeDraft")}/draft`;
     if (treeFormsGiven(input).length === 0) {
       throw new RequestArgumentError(
@@ -3610,8 +3612,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
         { problem: argumentInvalidProblem("files", "missing") },
       );
     }
-    const source = await this.treeToSend("writeDraft", input, SAVE_SENDING);
-    return this.saveMethodTree("PUT", endpoint, "writeDraft", source, (files) => {
+    const source = await this.treeToSend("writeDraft", input, SAVE_SENDING, signal);
+    return this.saveMethodTree("PUT", endpoint, "writeDraft", source, signal, (files) => {
       const body: Record<string, unknown> = { files: files ?? null };
       if (input.input_data !== undefined) body.input_data = input.input_data;
       if (input.expected_updated_at !== undefined) {
@@ -3625,19 +3627,23 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Send a save carrying a method's tree (`createMethod`, `writeDraft`) through the path every
    * request sends a tree by (`postMethodRequest`), its body built by `bodyOf` from the `files`
    * prepared, under `saveTimeoutMs`, and read the stored method it answers as
-   * `requestMethodData` reads it.
+   * `requestMethodData` reads it. `signal` is read before each step of the tree's preparation and
+   * reaches the save itself, so an abort stops the handshake, the blob route, an upload or the save
+   * under way and is thrown as is.
    */
   private async saveMethodTree(
     method: HttpMethod,
     endpoint: string,
     call: string,
     source: TreeToSend,
+    signal: AbortSignal | undefined,
     bodyOf: (files: MethodFiles | null | undefined) => Record<string, unknown>,
   ): Promise<MethodData> {
-    const res = await this.postMethodRequest(source, call, SAVE_SENDING, {}, (files) =>
+    const res = await this.postMethodRequest(source, call, SAVE_SENDING, { signal }, (files) =>
       this.requestRaw(method, this.url(endpoint), {
         body: bodyOf(files),
         timeoutMs: this.saveTimeoutMs(files),
+        signal,
       }),
     );
     if (res.status < 200 || res.status >= 300) {
@@ -3649,7 +3655,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * The time limit of a save carrying `files`: the client's request ceiling, as for a `start`
    * carrying its method, since a tree sent inline to a deployment with no blob store weighs up to
-   * its `max_inline_bytes`, a `files` map given as is whatever it weighs, and the whole upload is
+   * its `max_inline_bytes`, a `files` map whatever it weighs, and the whole upload is
    * charged against the limit; the poll timeout for a save sending no tree.
    */
   private saveTimeoutMs(files: MethodFiles | null | undefined): number {
@@ -3775,7 +3781,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Post a request carrying a method's tree, by `mthds`'s `MthdsApiClient` rule: prepare the
-   * tree's `files` (`prepareFiles`), hand them to `post`, which builds the body and sends it, and
+   * tree's `files` (`preparedFilesOf`), hand them to `post`, which builds the body and sends it, and
    * answer the two refusals that call for sending the same request once more, as `mthds` does.
    *
    * - A `422` coded `request.blobs_missing` whose `missing_blobs` the tree sent by hash holds, such
@@ -3783,10 +3789,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    *   uploaded, and the request is sent once more (`postWithBlobRetry`).
    * - A `422` refusing a tree the client prepared as past one of the receiver's limits
    *   (`isMethodTreeTooLarge`): the handshake that announced the limits may be stale, so it is
-   *   forgotten, and the tree prepared again on a fresh one and sent once more. A `files` map
-   *   given as is was not prepared, so it is never sent again; nor is a request whose
-   *   `options.retryTooLarge` is `false`, a start under an idempotency key, which the platform
-   *   binds to the refusal it stores.
+   *   forgotten, and the tree prepared again on a fresh one and sent once more. A `files` map is
+   *   held to 256 KiB alone, never to an announced limit, so it is never sent again; nor is a
+   *   request whose `options.retryTooLarge` is `false`, a start under an idempotency key, which
+   *   the platform binds to the refusal it stores.
    *
    * A `422` created nothing, so the request sent again is no repeat of one whose outcome is
    * unknown. `initial`, when given, is the tree already prepared for the first send, with the
@@ -3805,7 +3811,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const read = initial?.read ?? new Map<string, Uint8Array>();
     let ready = initial?.prepared;
     const send = async (): Promise<RawResponse> => {
-      const prepared = ready ?? (await this.prepareFiles(source, call, sending, options, read));
+      const prepared = ready ?? (await this.preparedFilesOf(source, call, sending, options, read));
       ready = undefined;
       throwIfAborted(options.signal);
       return this.postWithBlobRetry(prepared, read, post, sending, options);
@@ -3857,10 +3863,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * The `files` a request or a save sends for `source`: a `files` map as given, a tree prepared
-   * (`prepareTree`), or none.
+   * The `files` a request or a save sends for `source`: a `files` map prepared (`prepareMap`), a
+   * tree prepared (`prepareTree`), or none. A `files: null`, which empties a draft, is sent as is.
    */
-  private async prepareFiles(
+  private async preparedFilesOf(
     source: TreeToSend,
     call: string,
     sending: TreeSending,
@@ -3868,8 +3874,103 @@ export class PipelexApiClient implements HostedProtocolSurface {
     read: Map<string, Uint8Array>,
   ): Promise<PreparedFiles> {
     if (source === undefined) return { files: undefined, byHashTree: undefined };
-    if ("files" in source) return { files: source.files, byHashTree: undefined };
+    if ("files" in source) {
+      return source.files === null
+        ? { files: null, byHashTree: undefined }
+        : this.prepareMap(source.files, sending, options, read);
+    }
     return this.prepareTree(source.tree, call, sending, options, read);
+  }
+
+  /**
+   * Make a `files` map one the platform takes inline — for a caller posting a map to a route of
+   * its own, such as the build assistant's `POST /v1/build-assistant/sessions/{id}/runs`, that the
+   * client's own calls do not send. It answers the map to send, which every call taking a `files`
+   * map prepares the same way.
+   *
+   * A map whose inline entries (a text, a `{ base64 }`) weigh no more than 256 KiB
+   * (`INLINE_TREE_MAX_BYTES`) is answered as given, with no request; a map carrying no inline
+   * entry too. The weight is counted as the platform counts it against its `max_inline_bytes`: the
+   * map as JSON with no whitespace, in UTF-8, less each hash entry. Past 256 KiB, the version
+   * handshake is read, kept as for a tree: when the platform keeps a blob store, each inline entry
+   * is hashed, `POST /v1/blobs/missing` is asked which of them the organization lacks, those are
+   * uploaded, and each inline entry is answered as its hash entry; when it keeps none, the map is
+   * answered as given. A hash entry given (`{ sha256, size }`) is answered as given and its file
+   * never read or downloaded, since the organization holds it already. An inline entry whose bytes
+   * the client cannot read — a text holding a lone surrogate, Base64 that is not canonical, any
+   * other shape — stays as given, for the platform to refuse naming its path. The answer keeps the
+   * map's order. Hashing is deterministic, so a map prepared again answers the same map, and a
+   * caller resending one request under an idempotency key may prepare it again or resend the map
+   * it was answered.
+   *
+   * `options.signal` is read before the handshake, the blob route and each upload, and reaches each
+   * of them, so an abort stops a request or an upload under way and is thrown as is.
+   * `options.readScope` is the `read_scope` the blob route is asked under, for a request carrying
+   * one.
+   *
+   * Throws `RequestArgumentError` for a `files` that is not a map, before any request;
+   * `MethodFileTransferError` when a file the organization lacks could not be uploaded;
+   * `ApiResponseError` and `ApiUnreachableError` from the handshake and the blob route.
+   */
+  async prepareFilesMap(files: MethodFiles, options: TreeSendOptions = {}): Promise<MethodFiles> {
+    if (
+      files === null ||
+      typeof files !== "object" ||
+      Array.isArray(files) ||
+      Object.prototype.toString.call(files) !== "[object Object]"
+    ) {
+      throw new RequestArgumentError(
+        "prepareFilesMap() takes the method's tree as a files map, from tree path to file entry.",
+        { problem: argumentInvalidProblem("files", "not_a_map") },
+      );
+    }
+    const prepared = await this.prepareMap(files, REQUEST_SENDING, options, new Map());
+    return prepared.files as MethodFiles;
+  }
+
+  /**
+   * The `files` map that sends `files` (see `prepareFilesMap`), and, when its inline entries went
+   * by hash, the tree of those entries, which reads their bytes from memory, so a blob a refusal
+   * names as missing can be uploaded again (`postWithBlobRetry`); a hash entry given is in no tree,
+   * so a refusal naming one is answered as it came. A `404` from the blob route
+   * says the handshake that declared the store is stale, so it is forgotten and the map prepared
+   * once more on a fresh one, as `prepareTree` does.
+   */
+  private async prepareMap(
+    files: MethodFiles,
+    sending: TreeSending,
+    options: TreeSendOptions,
+    read: Map<string, Uint8Array>,
+    retried = false,
+  ): Promise<PreparedFiles> {
+    const { signal, readScope } = options;
+    const asGiven: PreparedFiles = { files, byHashTree: undefined };
+    // A value that is not a map, such as a list, is posted as given for the server to refuse.
+    if (!isPlainObject(files) || !carriesInlineEntry(files)) return asGiven;
+    // Past 256 KiB no announced limit lets the map travel inline, and below it the map is sent with
+    // no round trip, as the `mthds` clients send a small tree. A map JSON cannot write, such as one
+    // holding a cycle, or one only the request writer writes, such as one holding a `bigint`, is
+    // sent as given, so the request writer refuses it or writes it as it always has.
+    if ((inlineEntriesBytesOrUndefined(files) ?? 0) <= INLINE_TREE_MAX_BYTES) return asGiven;
+    throwIfAborted(signal);
+    const version = await this.cachedVersion(signal);
+    throwIfAborted(signal);
+    if (!declaresBlobStore(version)) return asGiven;
+    const tree = await inlineEntriesTree(files);
+    if (tree === undefined) return asGiven;
+    throwIfAborted(signal);
+    let asked: { result: MissingBlobsResult; res: RawResponse };
+    try {
+      asked = await this.findMissingBlobs({ blobs: uniqueBlobs(tree) }, readScope, signal);
+    } catch (err) {
+      if (!retried && err instanceof ApiResponseError && err.status === 404) {
+        this.forgetHandshake();
+        return this.prepareMap(files, sending, options, read, true);
+      }
+      throw err;
+    }
+    await this.uploadMissing(tree, asked, read, sending, signal);
+    return { files: withEntriesByHash(files, tree), byHashTree: tree };
   }
 
   /**
@@ -5896,44 +5997,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * Upload a base64 file — `POST /v1/upload`, answering the file's `uri`, the `filename` as sent
-   * and the `file_id` of its record. An answer with no non-empty string `uri` names no
-   * stored file, so it is an answer the SDK cannot read: an `ApiResponseError` whose problem is
-   * `client.response_unreadable`, which `uploadFile` wraps as an `UploadTransportError` with the
-   * reason `unexpected`. The raw base64 route, which `uploadFile` no longer uses: it uploads
-   * through `requestUploadGrant` and `uploadWithGrant`, straight to storage. The request's
-   * time limit grows with the base64 text it sends (`uploadTimeoutMs`): a minute plus one
-   * second for every started 32 KiB, never the poll timeout of the other product routes.
-   */
-  async upload(input: UploadInput): Promise<UploadedFile> {
-    // The whole base64 body must be sent before the API can answer, so its time limit grows
-    // with it, never the poll timeout. A `data` that is no string is the caller's to answer
-    // for; the route refuses it.
-    const encodedBytes = typeof input.data === "string" ? input.data.length : 0;
-    const res = await this.requestProductAnswer("POST", "upload", input, {
-      timeoutMs: uploadTimeoutMs(encodedBytes),
-      longBody: true,
-    });
-    const uploaded = this.readObjectAnswer<Partial<Record<keyof UploadedFile, unknown>>>(
-      "POST",
-      "upload",
-      res,
-    );
-    if (typeof uploaded.uri !== "string" || uploaded.uri === "") {
-      throw this.unreadableAnswer(
-        "POST",
-        `/${API_PREFIX}/upload`,
-        res,
-        "an answer with no string `uri`",
-      );
-    }
-    return uploaded as UploadedFile;
-  }
-
-  /**
    * Request a grant to upload one file straight to storage — `POST /v1/upload/grant`.
-   * `upload` for a caller that holds the bytes but not this client's credential, such
-   * as a browser page: the holder of the bytes describes the file with `describeUpload`,
+   * For a caller that holds the bytes but not this client's credential, such as a
+   * browser page: the holder of the bytes describes the file with `describeUpload`,
    * its SHA-256 included, the credential-holding side asks for the grant with that
    * description and hands the grant over, and the holder of the bytes sends them with
    * `uploadWithGrant`. Both are on the browser-safe `@pipelex/sdk/upload` entry. The
@@ -5981,7 +6047,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Upload one local asset and return its {@link UploadRecord} — the single-asset
-   * convenience over {@link upload}. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
+   * convenience over {@link requestUploadGrant} and `uploadWithGrant`. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
    * in every runtime; a path string is Node-only (it fails instructively elsewhere).
    * The record guarantees `uri`, `contentType`, `size`, and `filename`. A `kind` and its
    * `method_id` in the options record the upload as a method's test file, checked before the
@@ -7076,10 +7142,23 @@ const METHOD_REF_FETCH_TIMEOUT_MS = 180_000; // 3 min — covers the server's cl
 
 /**
  * Whether a crate request's `files` carry more inline than `INLINE_TREE_MAX_BYTES`, weighed as the
- * request spends them: a tree sent inline to an API keeping no blob store, whatever its weight, or
- * a `files` map given as is. A map of hash entries weighs little, and a value that is not a map
+ * request spends them: a tree or a `files` map sent inline to an API keeping no blob store,
+ * whatever its weight. A map of hash entries weighs little, and a value that is not a map
  * is not weighed.
  */
+/**
+ * What a `files` map's inline entries weigh (`inlineEntriesBytes`), or `undefined` for a map JSON
+ * cannot write, which the request writer refuses as the caller's argument or, for a `bigint`,
+ * writes as it always has.
+ */
+function inlineEntriesBytesOrUndefined(files: MethodFiles): number | undefined {
+  try {
+    return inlineEntriesBytes(files);
+  } catch {
+    return undefined;
+  }
+}
+
 function carriesLargeInlineTree(files: MethodFiles | null | undefined): boolean {
   if (files === null || files === undefined || !isPlainObject(files)) return false;
   try {
@@ -7092,7 +7171,7 @@ function carriesLargeInlineTree(files: MethodFiles | null | undefined): boolean 
 
 /**
  * A method's tree as a call gave it, ready to send: a tree to prepare (listed from a `directory`,
- * built from `contents`, or given), a `files` map sent as given (`null` emptying a draft), or
+ * built from `contents`, or given), a `files` map to prepare (`null` emptying a draft), or
  * `undefined` for a call that gives none.
  */
 type TreeToSend =

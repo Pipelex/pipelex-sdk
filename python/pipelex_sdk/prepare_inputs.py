@@ -683,7 +683,8 @@ async def prepare_inputs(
 
     Args:
         client: The client supplying `upload` and `pipe_io`.
-        files: The method's tree as the protocol's map of file entries, sent as given. The tree
+        files: The method's tree as the protocol's map of file entries, sent as given, its inline
+            entries by hash once they pass 256 KiB. The tree
             is given in at most one of `files`, `tree` and `contents`, and is exactly one of the
             three selectors with `method_ref` and `method_id`.
         tree: The method's tree, listed from a directory (`PipelexAPIClient.list_method_tree`), or

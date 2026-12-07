@@ -2,7 +2,7 @@
  * Pipelex-product wire models — the snake_case JSON shapes the hosted-product
  * routes (`/v1/me`, `/v1/methods` and its examples, `/v1/method-templates`, `/v1/organizations`, `/v1/branding`, `/v1/billing/*`,
  * `/v1/pipelex-api-keys`, `/v1/onboarding/submit`,
- * `/v1/resolve-storage-url`, `/v1/upload`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) speak.
+ * `/v1/resolve-storage-url`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) speak.
  *
  * These are the management surface a consumer (today the Pipelex Studio, `pipelex-studio`) hand-rolls.
  * The wire is snake_case; any camelCase remap is a consumer's UI concern and
@@ -1303,7 +1303,7 @@ export interface BrandingColorsUpdate {
  *   colours of that set.
  * - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the
  *   `pipelex-storage://` URI of a file the organization uploaded on its own (`requestUploadGrant`
- *   or `upload`) or of a logo of one of its kits, such as the other slot's or another kit's, to set
+ *   or `uploadFile`) or of a logo of one of its kits, such as the other slot's or another kit's, to set
  *   a new logo, the `uri` the branding answers for that slot to keep it, or `null` to remove it; a
  *   dark logo is held to its slot's rules, as the light one is. Any other URI, a run's or a
  *   method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any
@@ -1601,39 +1601,12 @@ export interface OnboardingSubmission {
   heard_from: OnboardingHeardFrom;
 }
 
-// ── Storage (`/v1/resolve-storage-url`, `/v1/upload`, `/v1/upload/grant`) ──
+// ── Storage (`/v1/resolve-storage-url`, `/v1/upload/grant`) ──
 
 export interface ResolvedStorageUrl {
   url: string;
   expires_at: string;
   content_type: string | null;
-}
-
-/** Upload payload — base64 `data` (the multipart hop is browser→BFF only). */
-export interface UploadInput {
-  filename: string;
-  data: string;
-  content_type: string;
-  /** What the upload is recorded as; `uploaded` when omitted. */
-  kind?: UploadKind;
-  /**
-   * The bare catalog id of the method a `test` file is for, required with `kind: "test"`
-   * and refused without it.
-   */
-  method_id?: string;
-}
-
-/** The answer to `POST /v1/upload`: the stored file's reference, its name and its record. */
-export interface UploadedFile {
-  /** The file's `pipelex-storage://` reference. */
-  uri: string;
-  /** The name as sent. */
-  filename: string;
-  /**
-   * The file's record, `fl_<uuid7>`, written `stored`, as an upload grant's `file_id` is.
-   * Absent from a deployment that predates file records, which answers none.
-   */
-  file_id?: string;
 }
 
 /**
