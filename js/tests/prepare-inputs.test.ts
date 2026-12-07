@@ -532,7 +532,7 @@ describe("prepareInputs", () => {
     const client = makeClient([topLevel("photo", image())], {
       uploadError: new ApiResponseError(
         "HTTP 413",
-        "https://api.pipelex.com/v1/upload",
+        "https://api.pipelex.com/v1/upload/grant",
         413,
         "Payload Too Large",
         "too big",

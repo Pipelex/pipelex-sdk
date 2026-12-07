@@ -527,17 +527,18 @@ export type UploadTransportReason =
  * A network or server fault reaching the upload route or storage — an unreachable
  * host, a timeout, a `5xx`, a refused redirect, storage timing out on the body,
  * storage timing out or throttling the request (a `408` or a `429`), or any other
- * unexpected `upload()` failure. `reason` says which: the SDK sets it on
- * every one it raises, so it is undefined only on one a caller constructs without
- * it. `status` is the HTTP status when a response produced it, and undefined when
- * none did. From `uploadFile` the wrapped `ApiResponseError` is also reachable via
- * `cause`, and `filename` is the file it was sending; `uploadWithGrant` wraps no response,
- * because storage's error body can echo the grant's credential, and leaves `filename` undefined.
+ * unexpected failure. `reason` says which: the SDK sets it on every one it raises,
+ * so it is undefined only on one a caller constructs without it. `status` is the HTTP
+ * status when a response produced it, and undefined when none did. From `uploadFile` the
+ * wrapped `ApiResponseError` is also reachable via `cause`, and `filename` is the file it
+ * was sending; `uploadWithGrant` wraps no response, because storage's error body can echo the
+ * grant's credential, and sets `filename` to the file's label: the `File`'s own name, else the
+ * last segment of the grant's `uri`.
  *
  * Its problem is `options.problem` when given, else the wrapped error's when `cause` carries one:
- * `uploadFile` wraps the `ApiResponseError` or `ApiUnreachableError` the client's `upload()`
- * threw. Otherwise — always the case from `uploadWithGrant`, which wraps no response — `reason`
- * decides (`uploadTransportProblem`).
+ * `uploadFile` wraps the `ApiResponseError` or `ApiUnreachableError` the client's
+ * `requestUploadGrant()` threw. Otherwise — always the case from `uploadWithGrant`, which wraps
+ * no response — `reason` decides (`uploadTransportProblem`).
  */
 export class UploadTransportError extends InputPreparationError {
   public readonly status: number | undefined;

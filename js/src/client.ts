@@ -171,8 +171,6 @@ import type {
   UpdateRunInput,
   UploadGrant,
   UploadGrantInput,
-  UploadInput,
-  UploadedFile,
   UserProfile,
 } from "./product-models.js";
 import {
@@ -278,9 +276,6 @@ import { PipelexExecuteResult, resultsFromExecute } from "./execute-result.js";
 import { ExactJsonUnsupportedError, parseExactJson, stringifyExactJson } from "./exact-json.js";
 import { eitherSignal } from "./signals.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
-import { uploadTimeoutMs } from "./upload-grant.js";
-import { boundedDispatcher } from "./node-host.js";
-import type { Dispatcher } from "undici";
 
 // A pure RUNAWAY guard on the paged-list iterators (`iterateMethods`,
 // `iterateRuns`, `iterateMethodExamples`, `iterateFiles`), deliberately not a coverage limit.
@@ -1564,11 +1559,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs?: number;
       signal?: AbortSignal;
       idempotencyKey?: string;
-      /**
-       * The body may take longer to send than undici's default headers timeout, so in Node the
-       * request runs on a dispatcher bounded by its own time limit (`boundedDispatcher`).
-       */
-      longBody?: boolean;
     } & RunCreation = {},
   ): Promise<RawResponse> {
     const hasBody = options.body !== undefined;
@@ -1585,8 +1575,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
           `${String(timeoutMs)}.`,
       );
     }
-    // Had before the timer starts, so loading it never counts against the request's limit.
-    const dispatcher = options.longBody === true ? await boundedDispatcher(timeoutMs) : null;
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(new DOMException("Request timed out.", "TimeoutError")),
@@ -1602,14 +1590,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
     let response: Response | undefined;
     let bytes: Uint8Array;
     try {
-      const init: RequestInit & { dispatcher?: Dispatcher } = {
+      response = await fetch(url, {
         method,
         headers,
         body: bodyText,
         signal: controller.signal,
-      };
-      if (dispatcher !== null) init.dispatcher = dispatcher;
-      response = await fetch(url, init);
+      });
       // The body streams after the headers; keep the timer/abort armed until it
       // has fully arrived, or a stalled body would hang past the advertised
       // timeout with no way to cancel.
@@ -1931,7 +1917,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
       signal?: AbortSignal;
       timeoutMs?: number;
       idempotencyKey?: string;
-      longBody?: boolean;
     } = {},
   ): Promise<RawResponse> {
     const res = await this.requestRaw(method, this.url(endpoint), {
@@ -1939,7 +1924,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs: options.timeoutMs ?? POLL_REQUEST_TIMEOUT_MS,
       signal: options.signal,
       idempotencyKey: options.idempotencyKey,
-      ...(options.longBody === true ? { longBody: true } : {}),
     });
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError(method, endpoint, res);
@@ -5896,44 +5880,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * Upload a base64 file — `POST /v1/upload`, answering the file's `uri`, the `filename` as sent
-   * and the `file_id` of its record. An answer with no non-empty string `uri` names no
-   * stored file, so it is an answer the SDK cannot read: an `ApiResponseError` whose problem is
-   * `client.response_unreadable`, which `uploadFile` wraps as an `UploadTransportError` with the
-   * reason `unexpected`. The raw base64 route, which `uploadFile` no longer uses: it uploads
-   * through `requestUploadGrant` and `uploadWithGrant`, straight to storage. The request's
-   * time limit grows with the base64 text it sends (`uploadTimeoutMs`): a minute plus one
-   * second for every started 32 KiB, never the poll timeout of the other product routes.
-   */
-  async upload(input: UploadInput): Promise<UploadedFile> {
-    // The whole base64 body must be sent before the API can answer, so its time limit grows
-    // with it, never the poll timeout. A `data` that is no string is the caller's to answer
-    // for; the route refuses it.
-    const encodedBytes = typeof input.data === "string" ? input.data.length : 0;
-    const res = await this.requestProductAnswer("POST", "upload", input, {
-      timeoutMs: uploadTimeoutMs(encodedBytes),
-      longBody: true,
-    });
-    const uploaded = this.readObjectAnswer<Partial<Record<keyof UploadedFile, unknown>>>(
-      "POST",
-      "upload",
-      res,
-    );
-    if (typeof uploaded.uri !== "string" || uploaded.uri === "") {
-      throw this.unreadableAnswer(
-        "POST",
-        `/${API_PREFIX}/upload`,
-        res,
-        "an answer with no string `uri`",
-      );
-    }
-    return uploaded as UploadedFile;
-  }
-
-  /**
    * Request a grant to upload one file straight to storage — `POST /v1/upload/grant`.
-   * `upload` for a caller that holds the bytes but not this client's credential, such
-   * as a browser page: the holder of the bytes describes the file with `describeUpload`,
+   * For a caller that holds the bytes but not this client's credential, such as a
+   * browser page: the holder of the bytes describes the file with `describeUpload`,
    * its SHA-256 included, the credential-holding side asks for the grant with that
    * description and hands the grant over, and the holder of the bytes sends them with
    * `uploadWithGrant`. Both are on the browser-safe `@pipelex/sdk/upload` entry. The
@@ -5981,7 +5930,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Upload one local asset and return its {@link UploadRecord} — the single-asset
-   * convenience over {@link upload}. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
+   * convenience over {@link requestUploadGrant} and `uploadWithGrant`. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
    * in every runtime; a path string is Node-only (it fails instructively elsewhere).
    * The record guarantees `uri`, `contentType`, `size`, and `filename`. A `kind` and its
    * `method_id` in the options record the upload as a method's test file, checked before the

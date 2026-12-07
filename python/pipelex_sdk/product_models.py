@@ -3,7 +3,7 @@
 These mirror `pipelex-sdk-js/src/product-models.ts`. They are the management surface
 the hosted product (`/v1/me`, `/v1/methods` and its examples, `/v1/method-templates`, `/v1/organizations`, `/v1/branding`, `/v1/billing/*`,
 `/v1/pipelex-api-keys`, `/v1/onboarding/submit`,
-`/v1/resolve-storage-url`, `/v1/upload`, `/v1/files`, `/v1/runs`) drives.
+`/v1/resolve-storage-url`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) drives.
 
 The wire is snake_case. Each model holds only the fields the product actually
 consumes — not a speculative mirror of every server field. Response models are
@@ -1369,7 +1369,7 @@ class BrandingFieldsUpdate(BaseModel):
     - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `None` to clear all three colours of
       that set.
     - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the `pipelex-storage://` URI
-      of a file the organization uploaded on its own (`upload`) or of a logo of one of its kits, such as the
+      of a file the organization uploaded on its own (`upload_file`) or of a logo of one of its kits, such as the
       other slot's or another kit's, to set a new logo, the `uri` the branding answers for that slot to keep
       it, or `None` to remove it; a dark logo is held to its slot's rules, as the light one is. Any other URI,
       a run's or a method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any
@@ -1797,7 +1797,7 @@ class OnboardingSubmission(BaseModel):
     heard_from: OnboardingHeardFrom
 
 
-# ── Storage (`/v1/resolve-storage-url`, `/v1/upload`) ────────────────────
+# ── Storage (`/v1/resolve-storage-url`, `/v1/upload/grant`) ──────────────
 
 
 class ResolvedStorageUrl(BaseModel):
@@ -1811,7 +1811,7 @@ class ResolvedStorageUrl(BaseModel):
 
 
 class UploadKind(StrEnum):
-    """What an upload is recorded as, sent with it to `POST /v1/upload` — the kinds a caller may claim.
+    """What an upload is recorded as, sent with it to `POST /v1/upload/grant` — the kinds a caller may claim.
 
     A subset of `FileKind`: no caller may claim to have generated a file, which only a run does, so
     `generated` is not a kind an upload carries.
@@ -1829,49 +1829,16 @@ class UploadKind(StrEnum):
     names that method in `method_id`."""
 
 
-class UploadInput(BaseModel):
-    """Upload payload — base64 `data` (the multipart hop is browser→BFF only).
-
-    `kind` and `method_id` say what the upload is recorded as and are sent only when given. `upload`
-    sends them as they are and the upload route checks them, refusing with a `422` a `kind="test"`
-    without a `method_id`, a `method_id` without `kind="test"`, and a `method_id` that is not a bare
-    catalog id; `upload_file` and `prepare_inputs` check them first, before any file is read.
-    """
-
-    filename: str
-    data: str
-    content_type: str
-    kind: UploadKind | None = None
-    """What the upload is recorded as; the platform records `uploaded` when it is `None`."""
-    method_id: str | None = None
-    """The bare catalog id of the method a `test` file is for, required with `kind="test"` and refused
-    without it."""
-
-
-class UploadedFile(BaseModel):
-    """An uploaded file's storage handle — `POST /v1/upload`: its reference, the name as sent and
-    the `file_id` of the record the platform wrote for it.
-
-    An answer with no non-empty `uri` names no stored file, so it does not validate, and `upload`
-    raises the `ApiResponseError` of an answer the SDK cannot read, as `@pipelex/sdk` does.
-    `file_id` is `None` only from a deployment that predates file records, which answers none.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    uri: str = Field(min_length=1)
-    filename: str
-    file_id: str | None = None
-
-
 class UploadGrantInput(BaseModel):
     """A grant request — `POST /v1/upload/grant`: the file described by its name, its exact size and the SHA-256
     of its bytes, and what it is recorded as.
 
     With `sha256` the object is named after the bytes, so a file the organization already holds is answered
     `stored: true` and never sent again, and storage refuses a body whose bytes differ. Without it, the grant always
-    names a new object and asks for the bytes. `kind` and `method_id` are sent only when given and are checked as
-    `UploadInput`'s are. `content_type` is the type the file is declared as; the platform types the stored object by
+    names a new object and asks for the bytes. `kind` and `method_id` say what the upload is recorded as and are sent
+    only when given: the route refuses with a `422` a `kind="test"` without a `method_id`, a `method_id` without
+    `kind="test"`, and a `method_id` that is not a bare catalog id, and `upload_file` and `prepare_inputs` check them
+    first, before any file is read. `content_type` is the type the file is declared as; the platform types the stored object by
     the name's extension and uses the declared type only for a name with none.
     """
 

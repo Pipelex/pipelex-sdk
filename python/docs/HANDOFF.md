@@ -37,7 +37,7 @@ Source of truth for the Python lifecycle code being moved: `mthds-python/mthds/r
 - billing `/v1/billing/*`
 - API keys `/v1/pipelex-api-keys/*`
 - onboarding `/v1/onboarding/submit`
-- storage `/v1/resolve-storage-url`, `/v1/upload`
+- storage `/v1/resolve-storage-url`, `/v1/upload/grant`
 - run records `/v1/runs` (list, by method_id), `PUT /v1/runs/{id}`
 
 These need the `PUT/PATCH/DELETE` verbs and a `problem+json` → typed error mapping (`.code` discriminant), like the TS client.

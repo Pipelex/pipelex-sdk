@@ -52,7 +52,7 @@ One call to the server's bulk route for the whole list, chunked at the route's b
 
 Only what is not about a reference raises: the route's whole-request refusals (a caller with no organization, a request over the bound or with an unknown field, a signing failure, a deployment without the route) as `ApiResponseError`, and an unreachable host as `ApiUnreachableError`. An empty list resolves to an empty list with no request made. A link lives as long as the server signs it for, about fifteen minutes on the hosted platform and `STORAGE_LINK_TTL_SECONDS` on a self-hosted runner; resolve close to the moment of use.
 
-This is where every browser-side or server-rendering consumer stops: it mints links on the server and hands each one to a client that uses it immediately. `resolve_storage_urls_bulk` is the raw wire call underneath it (one request, at most the bound), the way `upload` sits under `upload_file`.
+This is where every browser-side or server-rendering consumer stops: it mints links on the server and hands each one to a client that uses it immediately. `resolve_storage_urls_bulk` is the raw wire call underneath it (one request, at most the bound), the way `request_upload_grant` sits under `upload_file`.
 
 ### `fetch_artifact(uri)` — one bounded stream
 

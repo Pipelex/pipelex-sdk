@@ -512,9 +512,8 @@ function pause(ms: number, abort: AbortSignal): Promise<void> {
 }
 
 /**
- * The time limit of an upload sending `sentBytes` — the file itself in a grant's `PUT`, its
- * base64 text in `POST /v1/upload` — a minute plus a second for every started 32 KiB, capped
- * at what a timer honours.
+ * The time limit of an upload sending `sentBytes`, the file itself in a grant's `PUT`: a minute
+ * plus a second for every started 32 KiB, capped at what a timer honours.
  */
 export function uploadTimeoutMs(sentBytes: number): number {
   const seconds = Math.ceil(sentBytes / UPLOAD_TIMEOUT_BYTES_PER_SECOND);
