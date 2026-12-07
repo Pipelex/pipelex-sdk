@@ -32,7 +32,7 @@ interface PipelexHostedToolingExtensions {
 
 **The tree is the MTHDS protocol's `files` map**, the shape `validate`, the runs and the method catalog take: each key a tree path, each value the file's text, `{ base64 }` for bytes that are not text, or `{ sha256, size }` naming a blob the organization already holds. The runner writes the tree whole and loads it as the method's library directory, so every `.mthds` bundle is named by its tree path and every other file, a `PipeDocGen` template beside its bundle for instance, is one a step may read. The tree is given in exactly one of four forms, as a run, a validation and a save take it ([method-trees.md](./method-trees.md)):
 
-- `files`, the map, posted as given with no round trip;
+- `files`, the map, posted as given with no round trip while its inline entries weigh 256 KiB or less, and past that with those entries by hash ([method-trees.md](./method-trees.md));
 - `directory`, a directory on disk, listed by the `mthds` package's lister under the standard's membership rule and the deployment's limits, in Node only;
 - `tree`, a listed source such as the `MethodTree` the `mthds` package's `listMethodTree` returns;
 - `contents`, each file's bytes or text keyed by its tree path.

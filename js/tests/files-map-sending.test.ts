@@ -385,6 +385,29 @@ describe("the calls taking a files map", () => {
     expect((platform.body("/v1/methods/m1/draft") as { files: MethodFiles }).files).toEqual(files);
   });
 
+  it("writeDraft posts a heavy list given as files as it came, for the server to refuse", async () => {
+    const platform = playPlatform();
+    const files = [text(INLINE_TREE_MAX_BYTES + 1), "z"] as unknown as MethodFiles;
+
+    await makeClient().writeDraft("m1", { files });
+
+    expect(platform.paths()).toEqual(["PUT /v1/methods/m1/draft"]);
+    expect((platform.body("/v1/methods/m1/draft") as { files: unknown }).files).toEqual(files);
+    expect(platform.uploads).toEqual([]);
+  });
+
+  it("writeDraft refuses a map JSON cannot write as the caller's argument, sending nothing", async () => {
+    const platform = playPlatform();
+    const cycle: Record<string, unknown> = { base64: "AA==" };
+    cycle.self = cycle;
+    const files = { "main.mthds": MAIN, "a.bin": cycle } as unknown as MethodFiles;
+
+    await expect(makeClient().writeDraft("m1", { files })).rejects.toBeInstanceOf(
+      RequestArgumentError,
+    );
+    expect(platform.api).toEqual([]);
+  });
+
   it("writeDraft stops at its signal, and nothing is written", async () => {
     const controller = new AbortController();
     const platform = playPlatform({

@@ -3789,10 +3789,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    *   uploaded, and the request is sent once more (`postWithBlobRetry`).
    * - A `422` refusing a tree the client prepared as past one of the receiver's limits
    *   (`isMethodTreeTooLarge`): the handshake that announced the limits may be stale, so it is
-   *   forgotten, and the tree prepared again on a fresh one and sent once more. A `files` map
-   *   given as is was not prepared, so it is never sent again; nor is a request whose
-   *   `options.retryTooLarge` is `false`, a start under an idempotency key, which the platform
-   *   binds to the refusal it stores.
+   *   forgotten, and the tree prepared again on a fresh one and sent once more. A `files` map is
+   *   held to 256 KiB alone, never to an announced limit, so it is never sent again; nor is a
+   *   request whose `options.retryTooLarge` is `false`, a start under an idempotency key, which
+   *   the platform binds to the refusal it stores.
    *
    * A `422` created nothing, so the request sent again is no repeat of one whose outcome is
    * unknown. `initial`, when given, is the tree already prepared for the first send, with the
@@ -3945,11 +3945,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
   ): Promise<PreparedFiles> {
     const { signal, readScope } = options;
     const asGiven: PreparedFiles = { files, byHashTree: undefined };
+    // A value that is not a map, such as a list, is posted as given for the server to refuse.
+    if (!isPlainObject(files) || !carriesInlineEntry(files)) return asGiven;
     // Past 256 KiB no announced limit lets the map travel inline, and below it the map is sent with
-    // no round trip, as the `mthds` clients send a small tree.
-    if (!carriesInlineEntry(files) || inlineEntriesBytes(files) <= INLINE_TREE_MAX_BYTES) {
-      return asGiven;
-    }
+    // no round trip, as the `mthds` clients send a small tree. A map JSON cannot write, such as one
+    // holding a cycle, or one only the request writer writes, such as one holding a `bigint`, is
+    // sent as given, so the request writer refuses it or writes it as it always has.
+    if ((inlineEntriesBytesOrUndefined(files) ?? 0) <= INLINE_TREE_MAX_BYTES) return asGiven;
     throwIfAborted(signal);
     const version = await this.cachedVersion(signal);
     throwIfAborted(signal);
@@ -7144,6 +7146,19 @@ const METHOD_REF_FETCH_TIMEOUT_MS = 180_000; // 3 min — covers the server's cl
  * whatever its weight. A map of hash entries weighs little, and a value that is not a map
  * is not weighed.
  */
+/**
+ * What a `files` map's inline entries weigh (`inlineEntriesBytes`), or `undefined` for a map JSON
+ * cannot write, which the request writer refuses as the caller's argument or, for a `bigint`,
+ * writes as it always has.
+ */
+function inlineEntriesBytesOrUndefined(files: MethodFiles): number | undefined {
+  try {
+    return inlineEntriesBytes(files);
+  } catch {
+    return undefined;
+  }
+}
+
 function carriesLargeInlineTree(files: MethodFiles | null | undefined): boolean {
   if (files === null || files === undefined || !isPlainObject(files)) return false;
   try {

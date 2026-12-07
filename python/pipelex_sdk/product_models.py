@@ -412,7 +412,8 @@ class MethodWriteInput(BaseModel):
     The tree is given in one of three forms, or in none for an empty draft, and the client refuses two
     together before anything is sent:
 
-    - `files`, the MTHDS standard's map of file entries, the same `files` a run takes, sent as given;
+    - `files`, the MTHDS standard's map of file entries, the same `files` a run takes, sent as given,
+      its inline entries by hash once they pass 256 KiB;
     - `tree`, a tree listed from a directory (`PipelexAPIClient.list_method_tree`), or the `Path` of
       a directory or of a `.mthds` file, which the client lists the same way, or
     - `contents`, each file's bytes or text by tree path,
@@ -443,7 +444,8 @@ class MethodDraftInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     files: dict[str, FileEntry] | None = None
-    """The draft's tree as a map of file entries, sent as given. Set to `None`, the draft is emptied."""
+    """The draft's tree as a map of file entries, sent as given, its inline entries by hash once they pass 256 KiB.
+    Set to `None`, the draft is emptied."""
 
     tree: MethodTree | Path | None = None
     """The draft's tree, listed from a directory, or the `Path` of a directory or of a `.mthds` file, which the client lists."""

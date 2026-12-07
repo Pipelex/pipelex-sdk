@@ -239,3 +239,28 @@ class TestFilesMap:
         sent = platform.body("/v1/start")["files"]
         assert sent["main.mthds"] == {"sha256": _sha256(_MAIN.encode()), "size": len(_MAIN.encode())}
         assert sent["data/big.bin"] == _OTHER_HELD
+
+    def test_start_and_wait_sends_the_map_it_prepared_with_no_handshake_after_on_starting(self, mocker: MockerFixture) -> None:
+        platform = _Platform(blob_store=False)
+        files = _mixed_map_weighing(DEFAULT_INLINE_TREE_MAX_BYTES + 1)
+        asked_before_starting: list[int] = []
+
+        class _StartedError(Exception):
+            pass
+
+        def on_started(_started: object) -> None:
+            raise _StartedError
+
+        with pytest.raises(_StartedError):
+            asyncio.run(
+                _client(platform, mocker).start_and_wait(
+                    pipe_code="review_receipt",
+                    files=files,
+                    on_starting=lambda: asked_before_starting.append(len(platform.api_requests)),
+                    on_started=on_started,
+                )
+            )
+
+        (asked,) = asked_before_starting
+        assert platform.paths()[asked:] == ["POST /v1/start"]
+        assert platform.body("/v1/start")["files"]["data/notes.md"] == files["data/notes.md"]

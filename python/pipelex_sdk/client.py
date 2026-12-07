@@ -345,6 +345,16 @@ def _sending_webhooks(callback_urls: list[str] | None) -> Generator[None, None, 
         _RUN_WEBHOOKS.reset(token)
 
 
+@contextmanager
+def _files_map_prepared() -> Generator[None, None, None]:
+    """Have the run route sent in this block send its `files` map as it stands (`_FILES_MAP_PREPARED`)."""
+    token = _FILES_MAP_PREPARED.set(True)
+    try:
+        yield
+    finally:
+        _FILES_MAP_PREPARED.reset(token)
+
+
 class _ExecuteAcceptance(RunResultStart):
     """What an `execute` `202` must carry to be a run the caller can follow: the protocol's acknowledgement
     with a run id that is not empty. Its extensions are not read, since the `RunStillRunningError` it becomes
@@ -382,6 +392,10 @@ _TREE_READ_SCOPE: ContextVar[str | None] = ContextVar("_TREE_READ_SCOPE", defaul
 # answers the base's own handshake with while the base prepares that tree, so a tree past the inline threshold
 # costs one handshake, not two. A context variable, as above, because the base asks `version()` itself.
 _TREE_HANDSHAKE: ContextVar[VersionInfo | None] = ContextVar("_TREE_HANDSHAKE", default=None)
+
+# Set while `start_and_wait` hands the `files` map it prepared to `start` or `execute`, so that map is sent as
+# it stands rather than weighed and prepared again: no second handshake goes out once `on_starting` has fired.
+_FILES_MAP_PREPARED: ContextVar[bool] = ContextVar("_FILES_MAP_PREPARED", default=False)
 
 # What a failed upload of a tree's file prevented, as its error says it: a save's, a run's, and a crate
 # request's or a validation's.
@@ -1210,7 +1224,8 @@ class PipelexAPIClient(MthdsAPIClient):
             pipe_code: The code identifying the pipe to execute. Beside a `method_ref` it
                 overrides the fetched manifest's `main_pipe`.
             files: The method to load as its whole tree, the protocol's own run source: a map
-                from tree path to file entry, holding at least one file, sent as given.
+                from tree path to file entry, holding at least one file, sent as given, its inline
+                entries by hash once they pass 256 KiB (`prepare_files_map`).
             inputs: Inputs passed to the method.
             output_name: Name of the output slot to write to.
             output_multiplicity: Output multiplicity setting.
@@ -1511,7 +1526,8 @@ class PipelexAPIClient(MthdsAPIClient):
 
         Args:
             files: The method's tree as the protocol's `files` map, from tree path to file
-                entry, holding at least one file, sent as given.
+                entry, holding at least one file, sent as given, its inline entries by hash once
+                they pass 256 KiB (`prepare_files_map`).
             allow_signatures: Tolerate unimplemented pipe signatures (strict by default).
             tree: The method's tree, a `MethodTree` or the `Path` of a directory or a `.mthds`
                 file, as on `execute`.
@@ -2164,70 +2180,72 @@ class PipelexAPIClient(MthdsAPIClient):
         method_files = await self._method_tree_files(
             call="start_and_wait", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
-        if await self._supports_run_lifecycle():
-            # A cancellation that landed while the handshake's answer was read stops here, before
-            # the start is sent, rather than at the start's own first wait.
-            await asyncio.sleep(0)
-            try:
-                if on_starting is not None:
-                    on_starting()
-                started = await self.start(
-                    pipe_code=pipe_code,
-                    files=method_files,
-                    inputs=inputs,
-                    output_name=output_name,
-                    output_multiplicity=output_multiplicity,
-                    dynamic_output_concept_ref=dynamic_output_concept_ref,
-                    extra=extra,
-                    method_ref=method_ref,
-                    method_id=method_id,
-                    callback_urls=callback_urls,
-                    idempotency_key=idempotency_key,
-                )
-            except RunLifecycleUnavailableError:
-                self._lifecycle_available = False
+        # The map is prepared: the start, or the execute it falls back to, sends it as it stands.
+        with _files_map_prepared():
+            if await self._supports_run_lifecycle():
+                # A cancellation that landed while the handshake's answer was read stops here, before
+                # the start is sent, rather than at the start's own first wait.
                 await asyncio.sleep(0)
-                if on_starting is not None:
-                    on_starting()
-                return await self._execute_blocking(
-                    pipe_code=pipe_code,
-                    files=method_files,
-                    inputs=inputs,
-                    output_name=output_name,
-                    output_multiplicity=output_multiplicity,
-                    dynamic_output_concept_ref=dynamic_output_concept_ref,
-                    extra=extra,
-                    method_ref=method_ref,
-                    method_id=method_id,
-                    callback_urls=callback_urls,
+                try:
+                    if on_starting is not None:
+                        on_starting()
+                    started = await self.start(
+                        pipe_code=pipe_code,
+                        files=method_files,
+                        inputs=inputs,
+                        output_name=output_name,
+                        output_multiplicity=output_multiplicity,
+                        dynamic_output_concept_ref=dynamic_output_concept_ref,
+                        extra=extra,
+                        method_ref=method_ref,
+                        method_id=method_id,
+                        callback_urls=callback_urls,
+                        idempotency_key=idempotency_key,
+                    )
+                except RunLifecycleUnavailableError:
+                    self._lifecycle_available = False
+                    await asyncio.sleep(0)
+                    if on_starting is not None:
+                        on_starting()
+                    return await self._execute_blocking(
+                        pipe_code=pipe_code,
+                        files=method_files,
+                        inputs=inputs,
+                        output_name=output_name,
+                        output_multiplicity=output_multiplicity,
+                        dynamic_output_concept_ref=dynamic_output_concept_ref,
+                        extra=extra,
+                        method_ref=method_ref,
+                        method_id=method_id,
+                        callback_urls=callback_urls,
+                        load_stored_texts=load_stored_texts,
+                    )
+                if on_started is not None:
+                    on_started(started)
+                return await self.wait_for_result(
+                    started.pipeline_run_id,
+                    options=wait_options,
+                    artifacts=artifacts,
                     load_stored_texts=load_stored_texts,
+                    follow_artifact_links=follow_artifact_links,
                 )
-            if on_started is not None:
-                on_started(started)
-            return await self.wait_for_result(
-                started.pipeline_run_id,
-                options=wait_options,
-                artifacts=artifacts,
-                load_stored_texts=load_stored_texts,
-                follow_artifact_links=follow_artifact_links,
-            )
 
-        await asyncio.sleep(0)
-        if on_starting is not None:
-            on_starting()
-        return await self._execute_blocking(
-            pipe_code=pipe_code,
-            files=method_files,
-            inputs=inputs,
-            output_name=output_name,
-            output_multiplicity=output_multiplicity,
-            dynamic_output_concept_ref=dynamic_output_concept_ref,
-            extra=extra,
-            method_ref=method_ref,
-            method_id=method_id,
-            callback_urls=callback_urls,
-            load_stored_texts=load_stored_texts,
-        )
+            await asyncio.sleep(0)
+            if on_starting is not None:
+                on_starting()
+            return await self._execute_blocking(
+                pipe_code=pipe_code,
+                files=method_files,
+                inputs=inputs,
+                output_name=output_name,
+                output_multiplicity=output_multiplicity,
+                dynamic_output_concept_ref=dynamic_output_concept_ref,
+                extra=extra,
+                method_ref=method_ref,
+                method_id=method_id,
+                callback_urls=callback_urls,
+                load_stored_texts=load_stored_texts,
+            )
 
     async def _execute_blocking(
         self,
@@ -2490,7 +2508,7 @@ class PipelexAPIClient(MthdsAPIClient):
         answers `409 pipelex.catalog.not_published` on the run and tooling routes until its first
         `publish_method`; its draft runs as `mt_…@draft` at once.
 
-        The tree is `write_input.files`, sent as given, or `tree` or `contents`, which the client
+        The tree is `write_input.files`, sent as `prepare_files_map` prepares it, or `tree` or `contents`, which the client
         sends inline when its inline map weighs 256 KiB or less, and for a `tree` no more than the
         platform's version handshake announces it takes inline, or when the platform keeps no blob
         store, and otherwise every file by hash, after asking `POST /v1/blobs/missing` which files the
@@ -2534,7 +2552,7 @@ class PipelexAPIClient(MthdsAPIClient):
 
         The draft is never validated on write, and writing it changes nothing for the callers of the
         method's bare id, who run the latest published version until the next `publish_method`.
-        The write replaces the draft's whole tree, given in exactly one form: `files`, sent as given,
+        The write replaces the draft's whole tree, given in exactly one form: `files`, sent as `prepare_files_map` prepares it,
         an explicit `files=None` emptying the draft, or `tree` or `contents`, sent inline or by hash as
         `create_method` sends them. `input_data` left unset keeps the stored form inputs, and an
         explicit `input_data=None` clears them (see `MethodDraftInput`). With `expected_updated_at`,
@@ -2635,8 +2653,8 @@ class PipelexAPIClient(MthdsAPIClient):
         given_files = _given_files(files, call=call)
         data = _contents_as_bytes(contents, call=call, remedy=empty_draft) if contents is not None else None
         if given_tree is None and data is None:
-            if given_files is None:
-                return None
+            if given_files is None or _FILES_MAP_PREPARED.get():
+                return given_files
             return await self._files_map_to_send(given_files, unsent=unsent, read_scope=read_scope)
         listed_tree: MethodTree | None = None
         version_info: VersionInfo | None = None
@@ -5089,7 +5107,7 @@ class PipelexAPIClient(MthdsAPIClient):
         The method arrives in exactly one of three forms — its tree, an address-form
         `method_ref` (server-resolved; the registry form a `422` `request.unsupported`), or a hosted `method_id`
         (platform-resolved) — enforced at request construction and by the server alike. The
-        tree is the protocol's `files` map: `files` is sent as given, and a `tree` or `contents`
+        tree is the protocol's `files` map: `files` is sent as `prepare_files_map` prepares it, and a `tree` or `contents`
         inline when small and by hash otherwise, after uploading the files the API lacks, as
         `create_method` sends it.
 
@@ -5207,7 +5225,7 @@ class PipelexAPIClient(MthdsAPIClient):
         A `tree` or `contents` is prepared here, inline when small and by hash otherwise, uploading the
         files the API lacks first, through the helper `create_method` and `write_draft` send a tree
         with, so the three routes and a save send one tree the same way, the blob route asked under the
-        request's `read_scope`. `files` and `dependencies` travel as given; a member left unset, or an
+        request's `read_scope`. `files` travels as `prepare_files_map` prepares it and `dependencies` as given; a member left unset, or an
         empty map, is not sent.
         """
         body = request.model_dump(

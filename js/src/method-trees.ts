@@ -194,8 +194,9 @@ export const REQUEST_SENDING: TreeSending = { unsent: "the request was not sent"
 export interface TreeSendOptions {
   /**
    * Read before each step the tree costs: each file read, the version handshake's use, the blob
-   * route and each upload. Once it has aborted, none of them starts and the abort is thrown; a
-   * request already sent runs to its end.
+   * route and each upload. Once it has aborted, none of them starts and the abort is thrown. A run
+   * or a crate request lets a request already sent run to its end; `prepareFilesMap` passes the
+   * signal to the handshake, the blob route and each upload too, so one under way is stopped.
    */
   readonly signal?: AbortSignal | undefined;
   /**
