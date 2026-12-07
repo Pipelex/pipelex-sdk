@@ -327,11 +327,18 @@ describe("the budget of a request carrying a tree", () => {
     expect(lastTimer(timer)).toBe(BLOCKING_CEILING_MS);
   });
 
-  it("gives the blocking ceiling to a crate request given a large files map as is", async () => {
-    playApi();
+  it("gives the blocking ceiling to a crate request sending a large files map inline", async () => {
+    playApi({ version: () => ({ blob_store: false }) });
     const timer = vi.spyOn(globalThis, "setTimeout");
     await makeClient().pipeIo({ files: { "data/big.txt": "x".repeat(LARGE.length) } });
     expect(lastTimer(timer)).toBe(BLOCKING_CEILING_MS);
+  });
+
+  it("keeps the static-route budget for a crate request whose large files map went by hash", async () => {
+    playApi();
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    await makeClient().pipeIo({ files: { "data/big.txt": "x".repeat(LARGE.length) } });
+    expect(lastTimer(timer)).toBe(POLL_BUDGET_MS);
   });
 
   it("keeps the static-route budget for a crate request whose tree went by hash", async () => {

@@ -53,10 +53,13 @@ import { throwIfAborted } from "./runs.js";
  *   named alone is a one-file tree unless a `METHODS.toml` above it roots a larger one. Node only.
  * - `contents`, each file's bytes or its text by tree path, a map held in memory.
  * - `tree`, a listed source such as the `MethodTree` `listMethodTree` returns.
- * - `files`, the protocol's map of file entries, sent as given.
+ * - `files`, the protocol's map of file entries: inline entries (a text, `{ base64 }`) and hash
+ *   entries (`{ sha256, size }`) of files the organization holds, mixed as the caller likes.
  *
  * A `directory`, `contents` or `tree` travels inline when small and by hash otherwise, after the
- * files the receiver lacks are uploaded (`docs/method-trees.md`).
+ * files the receiver lacks are uploaded. A `files` map travels as given while its inline entries
+ * weigh no more than 256 KiB; past that, its inline entries travel by hash after the same upload,
+ * and its hash entries as given, never read (`docs/method-trees.md`).
  */
 export interface MethodTreeForms {
   /** The method's directory, listed by the standard's lister. Node only. */
@@ -65,7 +68,7 @@ export interface MethodTreeForms {
   contents?: Readonly<Record<string, Uint8Array | string>> | null;
   /** A listed tree, such as the `MethodTree` `listMethodTree` returns. */
   tree?: MethodTreeSource | null;
-  /** The protocol's map of file entries, sent as given. */
+  /** The protocol's map of file entries, its inline entries sent by hash past 256 KiB. */
   files?: MethodFiles | null;
 }
 
@@ -184,12 +187,16 @@ export const SAVE_SENDING: TreeSending = {
 /** A request's: a method has at least one file, so there is nothing to give instead. */
 export const REQUEST_SENDING: TreeSending = { unsent: "the request was not sent" };
 
-/** How a request prepares its tree, beyond what a save needs. */
+/**
+ * How a request prepares its tree, beyond what a save needs, and what `prepareFilesMap` takes for
+ * a map a caller posts to a route of its own.
+ */
 export interface TreeSendOptions {
   /**
    * Read before each step the tree costs: each file read, the version handshake's use, the blob
-   * route and each upload. Once it has aborted, none of them starts and the abort is thrown; a
-   * request already sent runs to its end.
+   * route and each upload. Once it has aborted, none of them starts and the abort is thrown. A run
+   * or a crate request lets a request already sent run to its end; `prepareFilesMap` passes the
+   * signal to the handshake, the blob route and each upload too, so one under way is stopped.
    */
   readonly signal?: AbortSignal | undefined;
   /**
@@ -198,6 +205,17 @@ export interface TreeSendOptions {
    * targets the route names are signed for that scope already.
    */
   readonly readScope?: string | undefined;
+}
+
+/** How a save of a method's tree (`createMethod`, `writeDraft`) can be stopped. */
+export interface MethodSaveOptions {
+  /**
+   * Read before each step the tree costs — each file read, the version handshake, the blob route,
+   * each upload — and passed to each and to the save itself: once it has aborted, no further step
+   * starts, a request or an upload under way is stopped, and the abort is thrown as is. A save
+   * stopped while under way may still have been written.
+   */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -468,6 +486,13 @@ export async function contentsTreeSource(
     }
   }
   if (bytesByPath.size === 0) throw emptyTreeRefusal(call, "contents", sending);
+  return treeSourceOfBytes(bytesByPath);
+}
+
+/** The tree whose files are `bytesByPath`'s bytes by tree path, each hashed, read from memory. */
+async function treeSourceOfBytes(
+  bytesByPath: ReadonlyMap<string, Uint8Array>,
+): Promise<MethodTreeSource> {
   const files: MethodTreeSourceFile[] = [];
   for (const [treePath, bytes] of bytesByPath) {
     files.push({ path: treePath, size: bytes.length, sha256: await sha256Hex(bytes) });
@@ -483,6 +508,118 @@ export async function contentsTreeSource(
       return bytes;
     },
   };
+}
+
+// ── A `files` map's inline entries by hash ───────────────────────────
+
+/**
+ * Whether a file entry names its bytes by hash rather than carrying them, as the platform reads
+ * one: an object holding a `sha256` member and no `base64` member. Every other entry is inline.
+ */
+export function isHashEntry(entry: unknown): boolean {
+  return (
+    entry !== null &&
+    typeof entry === "object" &&
+    !Array.isArray(entry) &&
+    Object.hasOwn(entry, "sha256") &&
+    !Object.hasOwn(entry, "base64")
+  );
+}
+
+/**
+ * What a `files` map's inline entries take in a request, as the platform counts them against its
+ * `max_inline_bytes` (pipelex-server's `inline_bytes_of`): the map as JSON with no whitespace, in
+ * UTF-8, less each hash entry from its key to the end of its value. The comma beside a hash entry
+ * stays in the count. A map sent whole inline weighs what `inlineMapBytes` says.
+ */
+export function inlineEntriesBytes(files: MethodFiles): number {
+  let bytes = UTF8_ENCODER.encode(JSON.stringify(files)).length;
+  for (const [treePath, entry] of Object.entries(files)) {
+    if (isHashEntry(entry)) {
+      bytes -= UTF8_ENCODER.encode(`${JSON.stringify(treePath)}:${JSON.stringify(entry)}`).length;
+    }
+  }
+  return bytes;
+}
+
+/** Whether a `files` map carries at least one inline entry. */
+export function carriesInlineEntry(files: MethodFiles): boolean {
+  return Object.values(files).some((entry) => !isHashEntry(entry));
+}
+
+/**
+ * The tree of a `files` map's inline entries whose bytes the client can read: a text, encoded in
+ * UTF-8, and a `{ base64 }` entry in canonical padded Base64, decoded. A hash entry is never part
+ * of it, so a file the map holds by hash is never read. An entry the client cannot read as bytes
+ * (a text holding a lone surrogate, Base64 that is not canonical, any other shape) is left out
+ * too, to travel as given and be refused by the platform naming its path. `undefined` when no
+ * entry is readable.
+ */
+export async function inlineEntriesTree(files: MethodFiles): Promise<MethodTreeSource | undefined> {
+  const bytesByPath = new Map<string, Uint8Array>();
+  for (const [treePath, entry] of Object.entries(files)) {
+    const bytes = inlineEntryBytes(entry);
+    if (bytes !== undefined) bytesByPath.set(treePath, bytes);
+  }
+  return bytesByPath.size === 0 ? undefined : treeSourceOfBytes(bytesByPath);
+}
+
+/**
+ * `files` with each entry `tree` holds replaced by its hash entry, in the map's own order, every
+ * other entry, a hash entry given included, kept as given.
+ */
+export function withEntriesByHash(files: MethodFiles, tree: MethodTreeSource): MethodFiles {
+  const byPath = new Map(tree.files.map((file) => [file.path, file]));
+  const sent: MethodFiles = {};
+  for (const [treePath, entry] of Object.entries(files)) {
+    const file = byPath.get(treePath);
+    defineFileEntry(
+      sent,
+      treePath,
+      file === undefined ? entry : { sha256: file.sha256, size: file.size },
+    );
+  }
+  return sent;
+}
+
+/** An inline entry's bytes, or `undefined` for an entry the client cannot read as bytes. */
+function inlineEntryBytes(entry: unknown): Uint8Array | undefined {
+  if (typeof entry === "string") {
+    return LONE_SURROGATE.test(entry) ? undefined : UTF8_ENCODER.encode(entry);
+  }
+  if (
+    entry === null ||
+    typeof entry !== "object" ||
+    Array.isArray(entry) ||
+    Object.keys(entry).length !== 1
+  ) {
+    return undefined;
+  }
+  const encoded = (entry as { base64?: unknown }).base64;
+  return typeof encoded === "string" ? decodeCanonicalBase64(encoded) : undefined;
+}
+
+/**
+ * The bytes of canonical padded standard Base64 (RFC 4648), with no line break and its pad bits
+ * zero, the only Base64 a file entry may carry; `undefined` for any other text.
+ */
+export function decodeCanonicalBase64(encoded: string): Uint8Array | undefined {
+  if (encoded.length % 4 !== 0 || !CANONICAL_BASE64_SHAPE.test(encoded)) return undefined;
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  const bytes = new Uint8Array((encoded.length / 4) * 3 - padding);
+  let written = 0;
+  for (let index = 0; index < encoded.length; index += 4) {
+    const quad =
+      (BASE64_VALUE[encoded.charCodeAt(index)]! << 18) |
+      (BASE64_VALUE[encoded.charCodeAt(index + 1)]! << 12) |
+      ((BASE64_VALUE[encoded.charCodeAt(index + 2)] ?? 0) << 6) |
+      (BASE64_VALUE[encoded.charCodeAt(index + 3)] ?? 0);
+    for (const shift of [16, 8, 0]) {
+      if (written < bytes.length) bytes[written++] = (quad >> shift) & 0xff;
+    }
+  }
+  // A pad bit set reads as the same bytes, but is not their one encoding.
+  return encodeBase64(bytes) === encoded ? bytes : undefined;
 }
 
 /** A tree listed from the file system: its files, and the absolute path of its root. */
@@ -1030,6 +1167,11 @@ const UTF8_ENCODER = new TextEncoder();
 // `ignoreBOM` keeps a leading byte order mark in the text, so the entry gives back every byte.
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// Each Base64 character's value, by its character code; `=` has none.
+const BASE64_VALUE: Record<number, number> = Object.fromEntries(
+  Array.from(BASE64_ALPHABET, (character, value) => [character.charCodeAt(0), value]),
+);
+const CANONICAL_BASE64_SHAPE = /^[A-Za-z0-9+/]*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 // With the `u` flag a surrogate pair is one code point, so only a lone surrogate matches.
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 const CONTROL_CHARACTER = /\p{Cc}/u;

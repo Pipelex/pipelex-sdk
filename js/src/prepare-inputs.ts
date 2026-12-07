@@ -153,8 +153,9 @@ export interface PrepareInputsBase {
  * `directory`, the method's directory on disk, listed by the `mthds` package's lister (Node only);
  * `contents`, each file's bytes or text by tree path; `tree`, a listed source such as the
  * `MethodTree` the `mthds` package's `listMethodTree` returns; or `files`, the protocol's map of
- * file entries, sent as given. The client sends a `directory`, `contents` or `tree` inline when
- * small and by hash otherwise.
+ * file entries, sent as `prepareFilesMap` prepares it: as given, or past 256 KiB, when the API
+ * keeps a blob store, with the entries it can read as bytes by hash. The client sends a
+ * `directory`, `contents` or `tree` inline when small and by hash otherwise.
  */
 export type PrepareInputsTree = MethodTreeForm;
 

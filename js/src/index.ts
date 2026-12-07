@@ -47,11 +47,17 @@ export type {
 } from "./client.js";
 
 // A method's tree: the four forms every method-taking route takes it in, the limits
-// `methodTreeLimits` reports, and the inline threshold below which a tree travels whole. The
+// `methodTreeLimits` reports, the inline threshold below which a tree travels whole, the options
+// `prepareFilesMap` takes and the signal a save takes. The
 // standard's own tree types (`MethodTreeSource`, `BlobRef`, `MissingBlobsResult` and the rest)
 // come with the `mthds/protocol` re-export above.
 export { INLINE_TREE_MAX_BYTES } from "./method-trees.js";
-export type { MethodTreeForms, MethodTreeLimits } from "./method-trees.js";
+export type {
+  MethodSaveOptions,
+  MethodTreeForms,
+  MethodTreeLimits,
+  TreeSendOptions,
+} from "./method-trees.js";
 // A method selector (`mt_…`, `mt_…@<n>`, `mt_…@draft`) → its bare id and the version it names.
 export { parseMethodSelector } from "./method-selector.js";
 export type { ParsedMethodSelector } from "./method-selector.js";

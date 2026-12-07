@@ -282,7 +282,7 @@ if isinstance(report, PipeIOValidReport) and report.pipe_ref is not None:
 
 `all_pipes=True` keys the three maps by every pipe instead, and `include_files=True` echoes the text of the method's own `.mthds` bundles as `files`, keyed by tree path. `prepare_inputs` reads its signature from this route, so it needs an API that serves `POST /v1/pipe-io`.
 
-The crate routes take a method you hold as its tree, as a save does: `files`, the protocol's map from tree path to file entry, sent as given; `tree`, a `MethodTree` listed with `list_method_tree`; or `contents`, each file's bytes or text by tree path. A `tree` or `contents` too large to send inline is uploaded by hash first. `dependencies` carries the method packages the tree calls by address:
+The crate routes take a method you hold as its tree, as a save does: `files`, the protocol's map from tree path to file entry, sent as given while its inline entries weigh 256 KiB or less in all, and past that, when the API keeps a blob store, with the entries the client can read as bytes by hash, its hash entries and any entry it cannot read left as given; `tree`, a `MethodTree` listed with `list_method_tree`; or `contents`, each file's bytes or text by tree path. A `tree` or `contents` too large to send inline is uploaded by hash first. `dependencies` carries the method packages the tree calls by address:
 
 ```python
 tree = await client.list_method_tree(Path("methods/receipts"))

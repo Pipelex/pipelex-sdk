@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A `files` map's inline entries travel by hash past 256 KiB, and `prepare_files_map` prepares one for a route of the caller's own**: every call taking `files` weighs its inline entries as the platform counts them against its `max_inline_bytes`, hash entries left out, and past 256 KiB, against an API keeping a blob store, hashes the ones it can read as bytes, asks `POST /v1/blobs/missing` which of those the organization lacks, uploads their bytes to the targets it answers and sends them as `HashFileEntry`s, passing the map's own hash entries through unread, where it was sent as given and refused `413` `request.too_large`. A map at or under 256 KiB is still sent as given with no handshake, so a deployment announcing a `max_inline_bytes` below 256 KiB can still refuse one; the hosted platform announces 256 KiB. `prepare_files_map(files, *, read_scope=None)` returns that map for a caller posting to a route the client does not call, such as the build assistant's session runs (`docs/method-trees.md`, "A `files` map").
+
 ### Removed
 
 - **`PipelexAPIClient.upload`, the raw base64 upload to `POST /v1/upload` (Breaking)**: the platform retires that route, so the client no longer offers the method, and `pipelex_sdk.product_models` no longer has `UploadInput` or `UploadedFile`; store a file with `upload_file` or `prepare_inputs`, or with `request_upload_grant` and `upload_with_grant` where the bytes and the credential sit apart.

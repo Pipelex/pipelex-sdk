@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A `files` map's inline entries travel by hash past 256 KiB, and `prepareFilesMap` prepares one for a route of the caller's own**: every call taking a `files` map weighs its inline entries as the platform counts them against its `max_inline_bytes`, hash entries left out, and past 256 KiB, against an API keeping a blob store, hashes the ones it can read as bytes, asks `POST /v1/blobs/missing` which of those the organization lacks, uploads their bytes to the targets it answers and sends them as hash entries, passing the map's own hash entries through unread, where it was sent as given and refused `413` `request.too_large`. A map at or under 256 KiB is still sent as given with no handshake, so a deployment announcing a `max_inline_bytes` below 256 KiB can still refuse one; the hosted platform announces 256 KiB; `prepareFilesMap(files, { signal, readScope })` answers that map for a caller posting to a route the client does not call, such as the build assistant's session runs (`docs/method-trees.md`, "A `files` map").
+- **`createMethod` and `writeDraft` take a `signal`**: an optional last argument, `MethodSaveOptions`, whose abort stops the version handshake, the blob route, an upload or the save under way, so a caller can bound a save that sends its tree by hash. A save stopped while its request was under way may still have been written, so read the method back before saving again.
+
 ### Removed
 
 - **`PipelexApiClient.upload`, the raw base64 upload to `POST /v1/upload` (Breaking)**: the platform retires that route, so the client no longer offers the method, and its `UploadInput` and `UploadedFile` types are gone; store a file with `uploadFile` or `prepareInputs`, or with `requestUploadGrant` and `uploadWithGrant` where the bytes and the credential sit apart.
