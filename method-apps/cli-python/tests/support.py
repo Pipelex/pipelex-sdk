@@ -311,9 +311,9 @@ class FakeClient:
         return self.pipe_io_answer.model_copy(update={"pipe_ref": request.pipe_ref})
 
     async def upload(self, upload_input: Any) -> Any:
-        """The raw base64 route, which `pipelex-sdk` uploads through before 0.77.0, the version the SDK `uv.lock` pins.
-        Its models are looked up at run time, since the release after 0.80.0 removes them with the method; drop this
-        once the pin has moved past 0.77.0.
+        """The raw base64 route, which `pipelex-sdk` uploads through before 0.77.0, and so at the 0.69.5 the SDK
+        `uv.lock` pins. Its models are looked up at run time, since the release after 0.80.0 removes them with the
+        method; drop this once the pin has moved past 0.77.0.
         """
         filename: str = upload_input.filename
         self.uploaded.append(filename)

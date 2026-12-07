@@ -1303,7 +1303,7 @@ export interface BrandingColorsUpdate {
  *   colours of that set.
  * - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the
  *   `pipelex-storage://` URI of a file the organization uploaded on its own (`requestUploadGrant`
- *   or `upload`) or of a logo of one of its kits, such as the other slot's or another kit's, to set
+ *   or `uploadFile`) or of a logo of one of its kits, such as the other slot's or another kit's, to set
  *   a new logo, the `uri` the branding answers for that slot to keep it, or `null` to remove it; a
  *   dark logo is held to its slot's rules, as the light one is. Any other URI, a run's or a
  *   method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any

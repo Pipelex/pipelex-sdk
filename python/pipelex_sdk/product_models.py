@@ -1369,7 +1369,7 @@ class BrandingFieldsUpdate(BaseModel):
     - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `None` to clear all three colours of
       that set.
     - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the `pipelex-storage://` URI
-      of a file the organization uploaded on its own (`upload`) or of a logo of one of its kits, such as the
+      of a file the organization uploaded on its own (`upload_file`) or of a logo of one of its kits, such as the
       other slot's or another kit's, to set a new logo, the `uri` the branding answers for that slot to keep
       it, or `None` to remove it; a dark logo is held to its slot's rules, as the light one is. Any other URI,
       a run's or a method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any

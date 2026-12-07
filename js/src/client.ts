@@ -5930,7 +5930,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Upload one local asset and return its {@link UploadRecord} — the single-asset
-   * convenience over {@link upload}. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
+   * convenience over {@link requestUploadGrant} and `uploadWithGrant`. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
    * in every runtime; a path string is Node-only (it fails instructively elsewhere).
    * The record guarantees `uri`, `contentType`, `size`, and `filename`. A `kind` and its
    * `method_id` in the options record the upload as a method's test file, checked before the
