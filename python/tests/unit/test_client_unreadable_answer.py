@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.crate_models import PipeIORequest
 from pipelex_sdk.errors import ApiResponseError, UploadTransportError, UploadTransportReason
-from pipelex_sdk.product_models import UpdateRunInput, UploadedFile, UploadInput
+from pipelex_sdk.product_models import UpdateRunInput, UploadGrantInput
 from tests.unit.conftest import BASE_URL
 
 if TYPE_CHECKING:
@@ -59,11 +59,6 @@ _ROUTES: list[tuple[str, _Call, str]] = [
         "check_model_reference",
         lambda client: client.check_model_reference("$writing-factual"),
         "GET /v1/models/check?reference=%24writing-factual",
-    ),
-    (
-        "upload",
-        lambda client: client.upload(UploadInput(filename="a.txt", data="eA==", content_type="text/plain")),
-        "POST /v1/upload",
     ),
     (
         "resolve_storage_urls_bulk",
@@ -347,7 +342,7 @@ class TestClientUnreadableAnswer:
         client = PipelexAPIClient(api_key="test-token", base_url=BASE_URL)
 
         with pytest.raises(ValidationError), client._reading_inherited_answer(method="POST", endpoint="execute"):
-            UploadedFile.model_validate({})
+            UploadGrantInput.model_validate({})
 
     @pytest.mark.parametrize(
         "body",

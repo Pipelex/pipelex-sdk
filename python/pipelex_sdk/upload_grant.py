@@ -4,8 +4,8 @@ grant says the organization already holds them. Python counterpart of `@pipelex/
 same answers, reasons and words. `upload_file` and `prepare_inputs` upload every file this way. See
 `docs/input-preparation.md`.
 
-Also the one source of an upload's time limit (`upload_timeout_seconds`), which grows with the bytes it sends: the
-`PUT` here, and the raw base64 `POST /v1/upload` the client still offers.
+Also the one source of an upload's time limit (`upload_timeout_seconds`), which grows with the bytes the `PUT` here
+sends.
 
 The grant is a bearer capability: nothing here logs it, and no error this raises carries its URL, storage's error
 body or an httpx error that could hold either.
@@ -59,7 +59,7 @@ def upload_timeout_seconds(sent_bytes: int) -> float:
     """The time limit of an upload sending `sent_bytes`: a minute plus one second for every started 32 KiB.
 
     Args:
-        sent_bytes: What the request carries: the file itself in a grant's `PUT`, its base64 text in `POST /v1/upload`.
+        sent_bytes: What the request carries: the file itself in a grant's `PUT`.
 
     Returns:
         The limit in seconds, never below the minute.

@@ -404,8 +404,6 @@ export type {
   RunFilesState,
   RunInputLink,
   ResolvedStorageUrl,
-  UploadInput,
-  UploadedFile,
   UploadGrantInput,
   UploadGrant,
   UploadKind,

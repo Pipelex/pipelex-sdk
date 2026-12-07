@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Removed
+
+- **`PipelexApiClient.upload`, the raw base64 upload to `POST /v1/upload` (Breaking)**: the platform retires that route, so the client no longer offers the method, and its `UploadInput` and `UploadedFile` types are gone; store a file with `uploadFile` or `prepareInputs`, or with `requestUploadGrant` and `uploadWithGrant` where the bytes and the credential sit apart.
+
 ## [v0.79.0] - 2026-12-04
 
 ### Added

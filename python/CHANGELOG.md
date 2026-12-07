@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Removed
+
+- **`PipelexAPIClient.upload`, the raw base64 upload to `POST /v1/upload` (Breaking)**: the platform retires that route, so the client no longer offers the method, and `pipelex_sdk.product_models` no longer has `UploadInput` or `UploadedFile`; store a file with `upload_file` or `prepare_inputs`, or with `request_upload_grant` and `upload_with_grant` where the bytes and the credential sit apart.
+
 ## [v0.80.0] - 2026-12-06
 
 ### Changed

@@ -6,7 +6,7 @@
 
 ## Why this exists
 
-A hosted run cannot see the caller's filesystem. Turning caller-local assets into run-ready inputs is therefore the SDK's job, not the runner's — the SDK process is the only component that can read the local file or hold the bytes. Today that work is re-implemented by every consumer (read file → base64 → `POST /v1/upload` → rewrite the input to the returned URI); `fenix-pipelex` is an early real-world example. `prepare_inputs` makes it one reusable, explicit operation.
+A hosted run cannot see the caller's filesystem. Turning caller-local assets into run-ready inputs is therefore the SDK's job, not the runner's — the SDK process is the only component that can read the local file or hold the bytes. Without it, every consumer re-implements that work (read the file, upload it, rewrite the input to the returned URI); `fenix-pipelex` is an early real-world example. `prepare_inputs` makes it one reusable, explicit operation.
 
 Preparation is **explicit and separate from running.** `execute` / `start` never silently upload local files. The payoff: file-access errors happen *before* a run exists, prepared inputs are inspectable and reusable across a model sweep or retries without re-uploading, and `start` keeps a deterministic JSON-input contract.
 
@@ -50,7 +50,7 @@ The MIME type and size are known client-side, so the record is assembled from th
 
 **Storage's answers** are read as `@pipelex/sdk`'s `uploadWithGrant` reads them ([its table](../../js/docs/input-preparation.md#uploading-with-a-grant--requestuploadgrant--uploadwithgrant)): a `2xx` is stored; a `412` is stored when the grant signed `x-amz-checksum-sha256`, the object then holding exactly those bytes, and otherwise a used grant (`grant_used`); a `409 ConditionalRequestConflict` is sent again after pauses of 0.25, 0.5, 1 and 2 s within the limit; and storage's refusals are `RejectedAssetError` (`grant_expired`, `signature_mismatch`, `unsigned_header`, `store_refused`, `grant_used`; a file over the size limit is the grant request's `413`, `too_large`, before anything is sent) or `UploadTransportError` (`storage_timeout`, `server_error`, `conflict`, `redirected`, `invalid_grant_url`, `unreachable`, `unexpected`). Every one of these messages names storage, never the Pipelex API, and none carries the grant's URL, its signature or storage's body: the grant is a bearer capability, never logged.
 
-The raw `client.upload(UploadInput)` still sends a base64 body to `POST /v1/upload`, which the platform keeps serving, under the same size-scaled limit counted on its base64 text. `upload_file` no longer uses it.
+The grant is the only way the SDK uploads a file: the client no longer offers the raw base64 `client.upload(UploadInput)` to `POST /v1/upload`, a route the platform retires.
 
 ### `prepare_inputs` — signature-driven input preparation
 
@@ -187,7 +187,7 @@ Under `allow_uploads=False`, the first row is refused with `UploadNotAllowedErro
 
 The runtime's canonical image, document and audio content stores its reference in a **`url`** field. Preparation emits inputs the runtime interprets natively, so a rewritten input keeps the canonical content shape with `url` holding the `pipelex-storage://` value — exactly what the runtime's `input_normalizer` writes.
 
-The "uploaded reference is named `uri`" decision applies to the **upload surface**: the raw upload result and each upload record expose the storage reference as `uri`. Preparation must **not** invent a `uri` field inside rewritten inputs — that would produce inputs the runtime does not recognize.
+The "uploaded reference is named `uri`" decision applies to the **upload surface**: the upload grant and each upload record expose the storage reference as `uri`. Preparation must **not** invent a `uri` field inside rewritten inputs — that would produce inputs the runtime does not recognize.
 
 ## Error and capability behavior
 

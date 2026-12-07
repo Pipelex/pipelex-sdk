@@ -3,14 +3,14 @@
  *
  * An upload carries its whole file, so on a slow link a file of a few megabytes needs far more
  * than the 30 seconds a status read gets; cut off there, it surfaced as an unreachable API. The
- * rule (`uploadTimeoutMs`) bounds a grant's `PUT` to storage and the raw base64
- * `POST /v1/upload`; the grant request itself is a small JSON call and keeps the poll timeout.
+ * rule (`uploadTimeoutMs`) bounds a grant's `PUT` to storage; the grant request itself is a
+ * small JSON call and keeps the poll timeout.
  * The Python suite's twin is `tests/unit/test_client_upload_timeout.py`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PipelexApiClient } from "../src/client.js";
-import { ApiUnreachableError, UploadTransportError } from "../src/errors.js";
+import { UploadTransportError } from "../src/errors.js";
 import { uploadTimeoutMs, uploadWithGrant } from "../src/upload-grant.js";
 import { Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { boundedDispatcher } from "../src/node-host.js";
@@ -84,57 +84,8 @@ describe("an upload's time limit", () => {
     expect(uploadTimeoutMs(sent)).toBe(limitMs);
   });
 
-  it.each([
-    ["raw", SCAN_BYTES],
-    ["base64", Math.ceil(SCAN_BYTES / 3) * 4],
-  ])("gives the scan that was cut off, sent %s, room for a 50 KB/s link", (_sent, sentBytes) => {
-    expect(uploadTimeoutMs(sentBytes)).toBeGreaterThan(1.5 * (sentBytes / 50_000) * 1_000);
-  });
-
-  it("lets the raw base64 upload run past the poll timeout, to the limit of its text", async () => {
-    vi.useFakeTimers();
-    // The request goes out once its dispatcher is in hand, a dynamic import away, and its limit
-    // runs from there.
-    let sending!: () => void;
-    const requested = new Promise<void>((resolve) => {
-      sending = resolve;
-    });
-    vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
-      sending();
-      return hangingFetch(url, init);
-    });
-    const data = "A".repeat(3 * 32 * 1024 + 5);
-    let settled = false;
-    const outcome = makeClient()
-      .upload({ filename: "scan.png", data, content_type: "image/png" })
-      .catch((e: unknown) => e)
-      .finally(() => {
-        settled = true;
-      });
-    await requested;
-
-    await vi.advanceTimersByTimeAsync(63_999);
-    expect(settled).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-
-    const error = await outcome;
-    expect(error).toBeInstanceOf(ApiUnreachableError);
-    expect((error as ApiUnreachableError).timeoutMs).toBe(64_000);
-  });
-
-  it("runs the raw upload on the global dispatcher with its own limit as undici's timeouts, not 300 s", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ uri: "pipelex-storage://org/uploads/a.png" }), {
-        status: 200,
-      }),
-    );
-
-    await makeClient().upload({ filename: "a.png", data: "AAAA", content_type: "image/png" });
-
-    const init = spy.mock.calls[0]![1] as RequestInit & { dispatcher?: unknown };
-    const options = optionsThrough(init.dispatcher, recording);
-    expect(options.headersTimeout).toBe(uploadTimeoutMs(4));
-    expect(options.bodyTimeout).toBe(uploadTimeoutMs(4));
+  it("gives the scan that was cut off room for a 50 KB/s link", () => {
+    expect(uploadTimeoutMs(SCAN_BYTES)).toBeGreaterThan(1.5 * (SCAN_BYTES / 50_000) * 1_000);
   });
 
   it("sends a grant's PUT on the global dispatcher, a proxy or mock kept, bounded by the upload's limit", async () => {
