@@ -30,9 +30,11 @@ from typing import Any
 import pydantic
 import pytest
 from mthds.protocol.input_form import (
+    AudioField,
     BooleanField,
     DocumentField,
     EnumField,
+    FieldKind,
     ImageField,
     InputFormField,
     ListField,
@@ -290,12 +292,19 @@ class TestAddMethod:
             ObjectField(name="packet", required=True, presence=PresenceMarker.PLAIN, gating=True, fields=[]),
             ListField(name="items", required=True, presence=PresenceMarker.PLAIN, gating=True, item=TextItem(required=True)),
             ImageField(name="photo", required=True, presence=PresenceMarker.PLAIN, gating=True),
+            AudioField(name="recording", required=True, presence=PresenceMarker.PLAIN, gating=True),
         ],
     )
     def test_an_input_with_no_honest_command_line_spelling_is_refused(self, field: InputFormField):
         """Refused, not guessed at. A JSON-encoded flag would be a hand-written input shape."""
         with pytest.raises(add_method.Refusal, match=field.name):
             add_method.build_parameters(report=build_report(fields=[field]), pipe_ref=PIPE_REF)
+
+    def test_every_kind_is_either_taken_or_refused(self):
+        """A kind a newer `mthds` adds must be refused with a reason, never reach a table lookup and crash."""
+        taken_by_model = {FieldKind.NUMBER, FieldKind.DOCUMENT}
+        assert not set(add_method.SCALAR_TYPES) & set(add_method.REFUSED_KINDS)
+        assert set(FieldKind) == set(add_method.SCALAR_TYPES) | set(add_method.REFUSED_KINDS) | taken_by_model
 
     def test_a_method_with_no_input_form_is_refused(self):
         report = build_report()

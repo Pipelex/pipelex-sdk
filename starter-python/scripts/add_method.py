@@ -141,8 +141,11 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 #: The input kinds a Typer command can take as a parameter, and what each becomes.
 #: `object` and `list` are refused rather than guessed at: a nested value has no honest spelling
 #: as a command-line flag, and inventing a JSON encoding for it would be a hand-written input
-#: shape — the one thing this starter never does. `image` is refused for a narrower reason: the
-#: starter uploads documents (`upload_document_input`) and has no image-input envelope to copy.
+#: shape — the one thing this starter never does. `image` and `audio` are refused for a narrower reason:
+#: the starter uploads documents (`upload_document_input`) and has no image- or audio-input envelope to copy.
+#: Every kind but `number` and `document`, which `build_parameter` takes by their own models, is in exactly
+#: one of the two tables, and a test holds them to `FieldKind`, so a kind a new `mthds` adds is a refusal
+#: until someone writes its parameter rather than a `KeyError`.
 SCALAR_TYPES = {
     FieldKind.TEXT: "str",
     FieldKind.PROSE: "str",
@@ -154,6 +157,7 @@ REFUSED_KINDS = {
     FieldKind.OBJECT: "a structured input has no honest spelling as a command-line flag",
     FieldKind.LIST: "a list input has no honest spelling as a command-line flag",
     FieldKind.IMAGE: "this starter uploads documents only — there is no image-input envelope to copy",
+    FieldKind.AUDIO: "this starter uploads documents only — there is no audio-input envelope to copy",
     FieldKind.UNKNOWN: "the method reports this input's kind as unknown, so there is nothing to derive a parameter from",
 }
 
