@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.82.0] - 2026-12-08
+
+### Changed
+
+- **Requires `mthds` 0.31.0, which carries MTHDS standard `11.1.0` and the `webpage` intent word (Breaking)**: the exact pin moves from `mthds==0.30.1` to `mthds==0.31.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `IntentWord` gains `WEBPAGE`, so a `match` over it that names every case needs a `webpage` arm, and the standard version `11.1.0` no longer satisfies a manifest capped below it, such as `mthds_version = "^10.0.0"`; nothing in `pipelex-sdk`'s own surface moves.
+
 ## [v0.81.0] - 2026-12-07
 
 ### Added
