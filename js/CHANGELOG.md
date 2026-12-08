@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.7.4**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.7.4, whose MTHDS schema is that of 0.7.2, so the hook blocks and passes the same methods as before; it now blocks with a syntax error, `nesting is too deep`, a document nesting more than 128 levels of arrays, inline tables and key segments, which no method comes near, and it formats a document with long aligned groups in time proportional to its rows. The published package is unchanged, since the engine is a development dependency.
+
 ## [v0.81.0] - 2026-12-07
 
 ### Added
