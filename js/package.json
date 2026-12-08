@@ -80,7 +80,7 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
-    "mthds": "^0.39.0",
+    "mthds": "^0.40.0",
     "smol-toml": "^1.6.0",
     "undici": "^7.29.1"
   }
