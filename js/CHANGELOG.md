@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **The `mthds` dependency moves to `^0.40.0`, which carries MTHDS standard `11.1.0` and the `webpage` intent word (Breaking)**: `INTENT_WORDS` and `IntentWord`, re-exported from `mthds/protocol`, now name `webpage`, for a document input whose value is a page on the web given by its address, so a `switch` over `IntentWord` that names every case needs a `webpage` arm; the barrel also re-exports `INTENT_SITE_CLASSES`, `INTENT_WORD_SITES` and `intentWordAppliesTo`, and the `.mthds` check hook built by `npm run build:hook` knows the word. A project that imports `mthds` itself moves to 0.40, whose standard version `11.1.0` no longer satisfies a manifest capped below it, such as `mthds_version = "^10.0.0"`.
 - **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.7.4**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.7.4, whose MTHDS schema is that of 0.7.2, so the hook blocks and passes the same methods as before; it now blocks with a syntax error, `nesting is too deep`, a document nesting more than 128 levels of arrays, inline tables and key segments, which no method comes near, and it formats a document with long aligned groups in time proportional to its rows. The published package is unchanged, since the engine is a development dependency.
 
 ## [v0.81.0] - 2026-12-07
