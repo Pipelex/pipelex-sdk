@@ -91,7 +91,10 @@ class _Api:
         answer: httpx.Response
         match path:
             case "/v1/version":
-                version: dict[str, Any] = {"protocol_version": "1", "runner_version": "0.89.0", "implementation": "pipelex-hosted"}
+                # A runner with no run store that keeps a blob store names an implementation other than the hosted API's,
+                # since a confirmed hosted target never falls back to the blocking execute.
+                implementation = "pipelex-hosted" if self.start_route else "another-runner"
+                version: dict[str, Any] = {"protocol_version": "1", "runner_version": "0.89.0", "implementation": implementation}
                 version["blob_store"] = self.blob_store
                 if self.max_inline_bytes is not None:
                     version["limits"] = {"method_tree": {"max_inline_bytes": self.max_inline_bytes}}

@@ -7,6 +7,6 @@ import type { PipelexApiClient } from "../../src/client.js";
  * requests it is about; `tests/execute-target.test.ts` tests the handshake that decides it.
  */
 export function asBareRunner<T extends PipelexApiClient>(client: T): T {
-  (client as unknown as { lifecycleAvailable: boolean | undefined }).lifecycleAvailable = false;
+  (client as unknown as { runTarget: string | undefined }).runTarget = "bare_runner";
   return client;
 }

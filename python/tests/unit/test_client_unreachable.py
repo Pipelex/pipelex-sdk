@@ -116,4 +116,4 @@ class TestClientUnreachable:
         cause = exc_info.value.__cause__
         assert isinstance(cause, httpx.ConnectError)
         assert cause.request.url.path == "/v1/version"
-        assert client._lifecycle_available is None
+        assert client._run_target is None

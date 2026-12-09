@@ -1,9 +1,12 @@
 /**
  * `execute()` decides its target before it sends a run: the `/v1/version` handshake that
- * `startAndWaitForResult` reads. Against a bare `pipelex-api` runner it posts the blocking
- * `POST /v1/execute`; against anything else, the Pipelex Hosted API first, it throws
- * `ExecuteUnsupportedError` without sending the run, and a `501` `runtime.unsupported` answer from
- * `/v1/execute` throws the same error. The Python twin is `tests/unit/test_client_execute_target.py`.
+ * `startAndWaitForResult` reads. Against a handshake naming the Pipelex Hosted API it throws
+ * `ExecuteUnsupportedError` without sending the run; against anything else, a bare `pipelex-api`
+ * runner, a runner naming another implementation or none, or a handshake that answered no usable
+ * version, it posts the blocking `POST /v1/execute`, and a `501` `runtime.unsupported` answer naming
+ * `synchronous execution` throws the same error. `startAndWaitForResult` never falls back to the
+ * blocking execute on a confirmed hosted target, and falls back elsewhere when the start is
+ * declined. The Python twin is `tests/unit/test_client_execute_target.py`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +24,7 @@ const HOSTED_VERSION = { protocol_version: "0.6.0", implementation: "pipelex-hos
 const BARE_VERSION = { protocol_version: "0.6.0", implementation: "pipelex-api" };
 // A compliant runner may answer the protocol's base fields alone: no `implementation` to read.
 const BASE_ONLY_VERSION = { protocol_version: "0.6.0" };
+const OTHER_VERSION = { protocol_version: "0.6.0", implementation: "another-runner" };
 
 function makeClient(): PipelexApiClient {
   return new PipelexApiClient({ baseUrl: BASE_URL, apiKey: "test-token" });
@@ -83,7 +87,7 @@ describe("execute() against a hosted deployment", () => {
     const refusal = err as ExecuteUnsupportedError;
     expect(refusal.code).toBe("runtime.unsupported");
     expect(refusal.retry).toBe("no");
-    expect(refusal.problem.params).toEqual({ capability: "the blocking execute" });
+    expect(refusal.problem.params).toEqual({ capability: "synchronous execution" });
     expect(refusal.apiUrl).toBe(BASE_URL);
     expect(refusal.message).toContain("startAndWaitForResult()");
     expect(refusal.cause).toBeUndefined();
@@ -106,16 +110,25 @@ describe("execute() against a hosted deployment", () => {
     expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/version`]);
   });
 
-  it.each([
-    ["a version naming no implementation", () => jsonResponse(200, BASE_ONLY_VERSION)],
-    ["a handshake refused with a status", () => jsonResponse(500, { detail: "boom" })],
-  ])("reads %s as hosted, as startAndWaitForResult does", async (_label, answer) => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(answer());
+  it("posts when the handshake answered no usable version, and asks it again on the next call", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("", { status: 503, statusText: "Service Unavailable" }))
+      .mockResolvedValueOnce(jsonResponse(200, completedRun("run-1")))
+      .mockResolvedValueOnce(jsonResponse(200, HOSTED_VERSION));
+    const client = makeClient();
 
-    await expect(makeClient().execute({ pipe_code: "p" })).rejects.toBeInstanceOf(
+    const first = await client.execute({ pipe_code: "p" });
+    await expect(client.execute({ pipe_code: "p" })).rejects.toBeInstanceOf(
       ExecuteUnsupportedError,
     );
-    expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/version`]);
+
+    expect(first.pipeline_run_id).toBe("run-1");
+    expect(urlsOf(fetchSpy)).toEqual([
+      `${BASE_URL}/v1/version`,
+      `${BASE_URL}/v1/execute`,
+      `${BASE_URL}/v1/version`,
+    ]);
   });
 
   it("refuses the run's arguments before the handshake, whatever the target", async () => {
@@ -148,7 +161,22 @@ describe("execute() against a hosted deployment", () => {
   });
 });
 
-describe("execute() against a bare runner", () => {
+describe("execute() against a target not confirmed hosted", () => {
+  it.each([
+    ["names no implementation", BASE_ONLY_VERSION],
+    ["names another implementation", OTHER_VERSION],
+  ])("posts the blocking /v1/execute to a runner whose version %s", async (_label, version) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, version))
+      .mockResolvedValueOnce(jsonResponse(200, completedRun("run-1")));
+
+    const result = await makeClient().execute({ pipe_code: "p" });
+
+    expect(result.pipeline_run_id).toBe("run-1");
+    expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/version`, `${BASE_URL}/v1/execute`]);
+  });
+
   it("posts the blocking /v1/execute after the handshake, and asks it only once", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
@@ -190,18 +218,29 @@ describe("execute() against a bare runner", () => {
   });
 });
 
+/** The hosted API's answer to `/v1/execute`: it declines synchronous execution. */
+function declinesSynchronousExecution(): Response {
+  return problemResponse("runtime.unsupported", 501, {
+    domain: "operator",
+    detail: "This deployment does not serve POST /v1/execute.",
+    next_step: { kind: "change_input", detail: "Start the run with POST /v1/start." },
+    params: { capability: "synchronous execution" },
+  });
+}
+
+/** An open runner's answer to `/v1/start` on direct orchestration: it declines asynchronous execution. */
+function declinesAsynchronousExecution(): Response {
+  return problemResponse("runtime.unsupported", 501, {
+    domain: "operator",
+    params: { capability: "asynchronous execution" },
+  });
+}
+
 describe("execute() answered 501 runtime.unsupported", () => {
-  it("throws ExecuteUnsupportedError carrying the server's problem, its answer as the cause", async () => {
+  it("throws ExecuteUnsupportedError for synchronous execution, its answer as the cause", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(
-        problemResponse("runtime.unsupported", 501, {
-          domain: "operator",
-          detail: "This deployment does not serve POST /v1/execute.",
-          next_step: { kind: "change_input", detail: "Start the run with POST /v1/start." },
-          params: { capability: "the blocking execute" },
-        }),
-      );
+      .mockResolvedValueOnce(declinesSynchronousExecution());
 
     const err = await makeClient()
       .execute({ pipe_code: "p" })
@@ -215,6 +254,27 @@ describe("execute() answered 501 runtime.unsupported", () => {
     expect(refusal.message).toContain("startAndWaitForResult()");
     expect(refusal.cause).toBeInstanceOf(ApiResponseError);
     expect((refusal.cause as ApiResponseError).status).toBe(501);
+  });
+
+  it("leaves a 501 runtime.unsupported naming another capability the ApiResponseError it was", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
+      .mockResolvedValueOnce(
+        problemResponse("runtime.unsupported", 501, {
+          domain: "operator",
+          params: { capability: "temporal orchestration" },
+        }),
+      );
+
+    const err = await makeClient()
+      .execute({ pipe_code: "p" })
+      .catch((thrown: unknown) => thrown);
+
+    expect(err).toBeInstanceOf(ApiResponseError);
+    expect(err).not.toBeInstanceOf(ExecuteUnsupportedError);
+    expect((err as ApiResponseError).problem.params).toEqual({
+      capability: "temporal orchestration",
+    });
   });
 
   it("leaves a 501 under another code the ApiResponseError it was", async () => {
@@ -244,14 +304,89 @@ describe("execute() answered 501 runtime.unsupported", () => {
     expect(err).not.toBeInstanceOf(ExecuteUnsupportedError);
     expect((err as ApiResponseError).status).toBe(503);
   });
+});
 
-  it("throws it from startAndWaitForResult's blocking fallback too", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(problemResponse("runtime.unsupported", 501, { domain: "operator" }));
+describe("startAndWaitForResult() and the blocking execute", () => {
+  it("never falls back on a confirmed hosted target: a 404 on start is thrown, and execute() still refuses", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, HOSTED_VERSION))
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }));
+    const client = makeClient();
 
-    await expect(makeClient().startAndWaitForResult({ pipe_code: "p" })).rejects.toBeInstanceOf(
+    const err = await client
+      .startAndWaitForResult({ pipe_code: "p" })
+      .catch((thrown: unknown) => thrown);
+    await expect(client.execute({ pipe_code: "p" })).rejects.toBeInstanceOf(
       ExecuteUnsupportedError,
     );
+
+    expect(err).toBeInstanceOf(ApiResponseError);
+    expect((err as ApiResponseError).status).toBe(404);
+    expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/version`, `${BASE_URL}/v1/start`]);
+  });
+
+  it("never falls back on a confirmed hosted target declining asynchronous execution", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, HOSTED_VERSION))
+      .mockResolvedValueOnce(declinesAsynchronousExecution());
+
+    const err = await makeClient()
+      .startAndWaitForResult({ pipe_code: "p" })
+      .catch((thrown: unknown) => thrown);
+
+    expect(err).toBeInstanceOf(ApiResponseError);
+    expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/version`, `${BASE_URL}/v1/start`]);
+  });
+
+  it("falls back to the blocking execute when another runner declines asynchronous execution, and remembers it", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
+      .mockResolvedValueOnce(declinesAsynchronousExecution())
+      .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-1")))
+      .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-2")));
+    const client = makeClient();
+
+    const first = await client.startAndWaitForResult({ pipe_code: "p" });
+    const second = await client.startAndWaitForResult({ pipe_code: "p" });
+
+    expect([first.pipeline_run_id, second.pipeline_run_id]).toEqual(["run-1", "run-2"]);
+    expect(urlsOf(fetchSpy)).toEqual([
+      `${BASE_URL}/v1/version`,
+      `${BASE_URL}/v1/start`,
+      `${BASE_URL}/v1/execute`,
+      `${BASE_URL}/v1/execute`,
+    ]);
+  });
+
+  it("says the target serves neither route when its fallback is declined too", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
+      .mockResolvedValueOnce(declinesSynchronousExecution());
+
+    const err = await makeClient()
+      .startAndWaitForResult({ pipe_code: "p" })
+      .catch((thrown: unknown) => thrown);
+
+    expect(err).toBeInstanceOf(ExecuteUnsupportedError);
+    const message = (err as ExecuteUnsupportedError).message;
+    expect(message).toContain("serves neither the durable run");
+    expect(message).not.toContain("startAndWaitForResult()");
+  });
+
+  it("throws ExecuteUnsupportedError from a bare runner's blocking execute too, never pointing to itself", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
+      .mockResolvedValueOnce(declinesSynchronousExecution());
+
+    const err = await makeClient()
+      .startAndWaitForResult({ pipe_code: "p" })
+      .catch((thrown: unknown) => thrown);
+
+    expect(err).toBeInstanceOf(ExecuteUnsupportedError);
+    expect((err as ExecuteUnsupportedError).message).not.toContain("startAndWaitForResult()");
   });
 });

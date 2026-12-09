@@ -348,7 +348,7 @@ A reference the runner cannot read at all (blank, a sigil alone, too long) or an
 
 ### Long runs: start + poll explicitly
 
-The hosted API does not serve the blocking `execute()`: against it, `execute()` raises `ExecuteUnsupportedError` before sending anything, and `start_and_wait` is the one call that runs a method there and on a bare runner alike. To hold the run's id yourself, drive the durable lifecycle — the run survives client disconnects and is resumable by `pipeline_run_id`:
+The hosted API does not serve the blocking `execute()`: against a target whose `/v1/version` handshake names it (`pipelex-hosted`), `execute()` raises `ExecuteUnsupportedError` before sending anything, and `start_and_wait` is the one call that runs a method there and on a bare runner alike. To hold the run's id yourself, drive the durable lifecycle — the run survives client disconnects and is resumable by `pipeline_run_id`:
 
 ```python
 ack = await client.start(pipe_code="long_pipe", inputs={...})

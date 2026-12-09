@@ -256,10 +256,11 @@ describe("PipelexApiClient.startAndWaitForResult (hosted — durable start+poll 
     ],
     ["JSON that is no version", () => jsonResponse(200, ["not", "a", "version"])],
   ])(
-    "assumes hosted when the handshake's answer is no usable version: %s",
+    "tries the durable start when the handshake's answer is no usable version: %s",
     async (_name, answer) => {
       // A body that arrived and cannot be decoded is an answer: the server is there, so the start is
-      // sent and surfaces whatever is wrong.
+      // sent and surfaces whatever is wrong. The target is not confirmed hosted, so a declined start
+      // would fall back to the blocking execute, and the handshake is asked again on the next call.
       const client = makeClient();
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")

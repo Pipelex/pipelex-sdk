@@ -752,20 +752,22 @@ class ExecuteUnsupportedError(PipelexRequestError):
     Pipelex Hosted API, whose gateway cuts off every request it waits on at about 30 seconds, runs a method only
     through the durable run lifecycle.
 
-    `execute()` raises it before sending the run when the `/v1/version` handshake shows the base URL is not a bare
-    `pipelex-api` runner, the handshake `start_and_wait` reads too, so nothing is uploaded and no run is started. It
-    also turns a `501` `runtime.unsupported` answer from `/v1/execute` into this error, that answer's
-    `ApiResponseError` as its `__cause__`, so a deployment that declines the route is caught the same way whichever
-    side refused. `api_url` is the base URL the client was configured with.
+    `execute()` raises it before sending the run when the `/v1/version` handshake names the Pipelex Hosted API
+    (`implementation` `pipelex-hosted`), the handshake `start_and_wait` reads too, so nothing is uploaded and no run is
+    started. It also turns a `501` `runtime.unsupported` answer from `/v1/execute` naming `synchronous execution` into
+    this error, that answer's `ApiResponseError` as its `__cause__`, so a deployment that declines the route is caught
+    the same way whichever side refused. `api_url` is the base URL the client was configured with.
 
-    Its `problem` is `runtime.unsupported`: the server's own when it answered one, and otherwise one naming the
-    blocking execute as the capability the deployment lacks. Its `retry` is `no`, and no run exists. Run the method
+    Its `problem` is `runtime.unsupported`: the server's own when it answered one, and otherwise one naming
+    `synchronous execution`, the capability the hosted API names, as the one it lacks. Its `retry` is `no`, and no run exists. Run the method
     with `start_and_wait`, which starts it with `POST /v1/start` and waits for its result, or with `start` then
     `wait_for_result`.
     """
 
     def __init__(self, message: str, api_url: str, problem: Problem | None = None) -> None:
-        super().__init__(message, problem=problem or make_client_problem(CoreCode.RUNTIME_UNSUPPORTED, params={"capability": "the blocking execute"}))
+        super().__init__(
+            message, problem=problem or make_client_problem(CoreCode.RUNTIME_UNSUPPORTED, params={"capability": "synchronous execution"})
+        )
         self.api_url = api_url
 
 

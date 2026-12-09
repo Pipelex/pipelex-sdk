@@ -11,7 +11,7 @@ from mthds.protocol.exceptions import PipelineRequestError
 from mthds.protocol.problem.models import Problem
 from pytest_mock import MockerFixture, MockType
 
-from pipelex_sdk.client import PipelexAPIClient
+from pipelex_sdk.client import PipelexAPIClient, _RunTarget
 from pipelex_sdk.errors import (
     ApiResponseError,
     MissingMainStuffError,
@@ -816,7 +816,7 @@ class TestClientLifecycle:
     def test_start_and_wait_threads_the_selection_to_the_wait(self, mocker: MockerFixture) -> None:
         """On the hosted path the selection reaches `wait_for_result`; an empty one never starts a run."""
         client = self._client()
-        mocker.patch.object(client, "_supports_run_lifecycle", mocker.AsyncMock(return_value=True))
+        mocker.patch.object(client, "_read_run_target", mocker.AsyncMock(return_value=_RunTarget.HOSTED))
         start_mock = mocker.patch.object(client, "start", mocker.AsyncMock(return_value=mocker.Mock(pipeline_run_id="run_1")))
         result = RunResults(pipeline_run_id="run_1", main_stuff={"answer": "42"})
         wait_mock = mocker.patch.object(client, "wait_for_result", mocker.AsyncMock(return_value=result))

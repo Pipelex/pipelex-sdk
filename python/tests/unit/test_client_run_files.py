@@ -17,7 +17,7 @@ import pytest
 from mthds.method_tree.file_entry import HashFileEntry
 from pytest_mock import MockerFixture
 
-from pipelex_sdk.client import PipelexAPIClient
+from pipelex_sdk.client import PipelexAPIClient, _RunTarget
 from pipelex_sdk.errors import RequestArgumentError
 from tests.unit.conftest import as_bare_runner, refused_argument
 
@@ -101,7 +101,7 @@ class TestClientRunFiles:
 
     def test_start_and_wait_forwards_files_to_the_start(self, mocker: MockerFixture) -> None:
         client = self._client()
-        mocker.patch.object(client, "_supports_run_lifecycle", mocker.AsyncMock(return_value=True))
+        mocker.patch.object(client, "_read_run_target", mocker.AsyncMock(return_value=_RunTarget.HOSTED))
         start = mocker.patch.object(client, "start", mocker.AsyncMock(side_effect=RequestArgumentError("stop here")))
 
         with pytest.raises(RequestArgumentError, match="stop here"):
@@ -111,7 +111,7 @@ class TestClientRunFiles:
 
     def test_the_blocking_fallback_forwards_files_to_execute(self, mocker: MockerFixture) -> None:
         client = self._client()
-        mocker.patch.object(client, "_supports_run_lifecycle", mocker.AsyncMock(return_value=False))
+        mocker.patch.object(client, "_read_run_target", mocker.AsyncMock(return_value=_RunTarget.BARE_RUNNER))
         send = mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=_response(200, json_body=_EXECUTE_BODY)))
 
         asyncio.run(client.start_and_wait(files={"main.mthds": _MAIN}))

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import httpx
 import pytest
 
-from pipelex_sdk.client import PipelexAPIClient
+from pipelex_sdk.client import PipelexAPIClient, _RunTarget
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture, MockType
@@ -83,7 +83,7 @@ def as_bare_runner(client: PipelexAPIClient) -> PipelexAPIClient:
     starts from here, its mocked transport then seeing only the requests it is about;
     `test_client_execute_target.py` tests the handshake that decides it.
     """
-    client._lifecycle_available = False
+    client._run_target = _RunTarget.BARE_RUNNER
     return client
 
 

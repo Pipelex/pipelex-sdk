@@ -1188,14 +1188,15 @@ export class RunLifecycleUnavailableError extends PipelexRequestError {
  * (`POST /v1/execute`): the Pipelex Hosted API, whose gateway cuts off every request it waits on
  * at about 30 seconds, runs a method only through the durable run lifecycle.
  *
- * `execute()` throws it before sending the run when the `/v1/version` handshake shows the base URL
- * is not a bare `pipelex-api` runner, the handshake that `startAndWaitForResult` reads too, so
- * nothing is uploaded and no run is started. It also turns a `501` `runtime.unsupported` answer
- * from `/v1/execute` into this error, that answer's `ApiResponseError` as its `cause`, so a
- * deployment that declines the route is caught the same way whichever side refused.
+ * `execute()` throws it before sending the run when the `/v1/version` handshake names the Pipelex
+ * Hosted API (`implementation` `pipelex-hosted`), the handshake that `startAndWaitForResult` reads
+ * too, so nothing is uploaded and no run is started. It also turns a `501` `runtime.unsupported`
+ * answer from `/v1/execute` naming `synchronous execution` into this error, that answer's
+ * `ApiResponseError` as its `cause`, so a deployment that declines the route is caught the same way
+ * whichever side refused.
  *
  * Its problem is `runtime.unsupported`: the server's own when it answered one, and otherwise one
- * naming the blocking execute as the capability the deployment lacks. Its `retry` is `no`, and no
+ * naming `synchronous execution`, the capability the hosted API names, as the one it lacks. Its `retry` is `no`, and no
  * run exists. Run the method with `startAndWaitForResult`, which starts it with `POST /v1/start`
  * and waits for its result, or with `start` then `waitForResult`.
  */
@@ -1206,7 +1207,7 @@ export class ExecuteUnsupportedError extends PipelexRequestError {
     super(
       message,
       options?.problem ??
-        buildProblem("runtime.unsupported", { capability: "the blocking execute" }),
+        buildProblem("runtime.unsupported", { capability: "synchronous execution" }),
       causeOption(options?.cause),
     );
     this.name = "ExecuteUnsupportedError";

@@ -29,6 +29,7 @@ blobs the receiver lacks (`_method_tree_files`).
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import math
 import os
@@ -38,6 +39,7 @@ import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from enum import StrEnum
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NoReturn, Protocol, TypeVar, cast
@@ -507,11 +509,43 @@ def _with_links_redacted(value: object) -> object:
 _PIPELEX_API_KEY_ENV = "PIPELEX_API_KEY"
 _PIPELEX_BASE_URL_ENV = "PIPELEX_BASE_URL"
 
-# `VersionInfo.implementation` of the bare open-source runner (no run store). Anything
-# else — the hosted implementation first — is assumed to serve the durable run-lifecycle
-# extension; a wrong guess still fails with a clear `RunLifecycleUnavailableError` on the
-# first poll (or self-heals through `start_and_wait`'s blocking-execute fallback).
+# `VersionInfo.implementation` of the bare open-source runner, which runs a method through the blocking `execute`:
+# `start_and_wait` sends it there without trying the durable start.
 _BARE_RUNNER_IMPLEMENTATION = "pipelex-api"
+
+# `VersionInfo.implementation` of the Pipelex Hosted API, which runs a method only through the durable run lifecycle.
+# Only a handshake naming it confirms a hosted target: `execute` refuses there, and `start_and_wait` never falls back to
+# the blocking execute there.
+_HOSTED_IMPLEMENTATION = "pipelex-hosted"
+
+# The capability the hosted API names when it declines the blocking `POST /v1/execute` with a `501`.
+_SYNCHRONOUS_EXECUTION_CAPABILITY = "synchronous execution"
+
+# The capability an open-source runner names when it declines `POST /v1/start` with a `501`: its orchestration runs a
+# method only while the caller waits, through the blocking execute.
+_ASYNCHRONOUS_EXECUTION_CAPABILITY = "asynchronous execution"
+
+
+class _RunTarget(StrEnum):
+    """What a readable `/v1/version` handshake says the target is: the Pipelex Hosted API, a bare `pipelex-api`
+    runner, or another runner, one naming another implementation or none, which `start_and_wait` tries the durable
+    start on first.
+    """
+
+    HOSTED = "hosted"
+    BARE_RUNNER = "bare_runner"
+    OTHER = "other"
+
+
+class _ExecuteCaller(StrEnum):
+    """Who sends the blocking execute, which decides what its refusal tells the caller (`_execute_refusal_message`):
+    `execute`, `start_and_wait` after the durable start was declined, or `start_and_wait` on a bare runner.
+    """
+
+    EXECUTE = "execute"
+    FALLBACK = "fallback"
+    BARE_RUNNER = "bare_runner"
+
 
 # `validate` always asks the Pipelex API for the Markdown view so both a valid result and a
 # produced validation-error verdict carry `rendered_markdown`; callers may add more tokens.
@@ -672,8 +706,14 @@ class PipelexAPIClient(MthdsAPIClient):
         #: construction, not on the first call.
         self.user_agent: str = build_user_agent(app_info)
         self.client: httpx.AsyncClient | None = None
-        #: Cached `/v1/version` handshake outcome — whether the durable lifecycle is served.
-        self._lifecycle_available: bool | None = None
+        #: What the last readable `/v1/version` handshake said the target is, kept for the client's lifetime. A
+        #: handshake that got no answer, or an answer that is no usable version, is not kept, so the next call asks
+        #: again.
+        self._run_target: _RunTarget | None = None
+        #: Set once a target not confirmed hosted declined the durable start, with a missing-route `404` or a `501`
+        #: naming `asynchronous execution`: `start_and_wait` then goes straight to the blocking execute. It is kept
+        #: apart from `_run_target`, so it never opens `execute`'s guard.
+        self._durable_start_declined: bool = False
 
     @override
     def start_client(self) -> PipelexAPIClient:
@@ -1197,13 +1237,16 @@ class PipelexAPIClient(MthdsAPIClient):
         about 30 seconds, so a hosted run goes through the durable lifecycle: use `start_and_wait`, which
         starts the run with `POST /v1/start` and waits for its result on a hosted deployment, and runs this
         same blocking execute on a bare runner. Before sending the run, this method asks the `/v1/version`
-        handshake once per client, as `start_and_wait` does, and raises `ExecuteUnsupportedError` when the
-        base URL is not a bare `pipelex-api` runner: a hosted deployment, or one whose handshake answered no
-        usable version. Nothing is uploaded and no run is started. A deployment that answers `/v1/execute`
-        with a `501` `runtime.unsupported` raises the same error, the answer's `ApiResponseError` as its
-        `__cause__`. A tree given in two forms, a `method_ref` paired with another source, a suffixed `method_id`
-        beside a tree and a malformed `callback_urls` are refused with a `RequestArgumentError` before the
-        handshake, whatever the target, and a handshake that got no answer raises its `ApiUnreachableError`.
+        handshake, as `start_and_wait` does, and raises `ExecuteUnsupportedError` only when the handshake names
+        the Pipelex Hosted API (`implementation` `pipelex-hosted`): nothing is uploaded and no run is started.
+        Any other runner gets the request, one naming another implementation or none and one whose handshake
+        answered no usable version alike, and a deployment that answers `/v1/execute` with a `501`
+        `runtime.unsupported` naming `synchronous execution` raises the same error, the answer's `ApiResponseError`
+        as its `__cause__`. Only a readable handshake is kept, so one that failed is asked again on the next call.
+        A run naming nothing to run, a tree given in two forms, a `method_ref` paired with another source, a
+        suffixed `method_id` beside a tree and a malformed `callback_urls` are refused with a `RequestArgumentError`
+        before the handshake, whatever the target, sending nothing, and a handshake that got no answer raises its
+        `ApiUnreachableError`.
 
         Identical to the inherited protocol `execute` on a bare runner, except for three things. First, the
         method's tree may be given as `tree` or `contents` beside the protocol's `files`, and is
@@ -1282,9 +1325,13 @@ class PipelexAPIClient(MthdsAPIClient):
                 sent, and an empty one is treated as absent.
 
         Raises:
-            ExecuteUnsupportedError: The base URL is not a bare `pipelex-api` runner, the Pipelex Hosted
-                API first, or it answered `/v1/execute` with a `501` `runtime.unsupported`; nothing ran —
-                use `start_and_wait` (or `start` + `wait_for_result`).
+            ExecuteUnsupportedError: The `/v1/version` handshake names the Pipelex Hosted API
+                (`implementation` `pipelex-hosted`), or the deployment answered `/v1/execute` with a `501`
+                `runtime.unsupported` naming `synchronous execution`; nothing ran — use `start_and_wait` (or
+                `start` + `wait_for_result`). Any other runner gets the request, one naming another
+                implementation or none and one whose handshake answered no usable version alike, and any other
+                `501` is the `ApiResponseError` it is. Only a readable handshake is kept, so one that failed is
+                asked again on the next call.
             RequestArgumentError: Nothing to run was named, the tree is given in two forms,
                 `files` is not a map, `tree` neither a `MethodTree` nor a path, `contents` not a map
                 of bytes or text, a `MethodTree` or `contents` holds no file, `contents` holds a lone
@@ -1304,8 +1351,9 @@ class PipelexAPIClient(MthdsAPIClient):
             ApiUnreachableError: No answer came back (DNS / connect / TLS / timeout), from the run's
                 request or from the handshake before it.
         """
-        # The sources and webhooks first: a refusal of them is the caller's to fix, whatever the target.
-        _checked_run_extensions(
+        # The sources and webhooks first, a run naming nothing to run among them: a refusal of them is the caller's to
+        # fix, whatever the target, so it sends nothing, the handshake included.
+        run_arguments = _checked_run_extensions(
             call="execute",
             files_given=files is not None,
             tree=tree,
@@ -1315,12 +1363,17 @@ class PipelexAPIClient(MthdsAPIClient):
             method_id=method_id,
             callback_urls=callback_urls,
         )
-        if await self._supports_run_lifecycle():
+        _refuse_nothing_to_run(
+            route="execute",
+            pipe_code=pipe_code,
+            carries_tree=files is not None or tree is not None or contents is not None,
+            extra=run_arguments.extra,
+        )
+        if await self._read_run_target() is _RunTarget.HOSTED:
             msg = (
                 f"execute() runs a method with the blocking POST /v1/execute, which {self.base_url} does not serve: it is "
-                "not a bare pipelex-api runner, and the Pipelex Hosted API runs a method only through the durable run "
-                "lifecycle. Nothing was sent. Use start_and_wait(), which starts the run with POST /v1/start and waits "
-                "for its result."
+                "the Pipelex Hosted API, which runs a method only through the durable run lifecycle. Nothing was sent. "
+                "Use start_and_wait(), which starts the run with POST /v1/start and waits for its result."
             )
             raise ExecuteUnsupportedError(msg, api_url=self.base_url)
         return await self._execute_run(
@@ -1353,13 +1406,16 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        caller: _ExecuteCaller = _ExecuteCaller.EXECUTE,
     ) -> PipelexExecuteResult:
         """`execute`'s blocking `POST /v1/execute`, sent with no handshake: `execute` and `start_and_wait` have each
-        decided the target is a bare runner before calling it.
+        decided the target may serve it before calling it.
 
-        A `501` `runtime.unsupported` answer, a deployment declining the route, raises `ExecuteUnsupportedError`
-        carrying the server's problem, the answer's `ApiResponseError` as its `__cause__`; `@pipelex/sdk`'s
-        `executeRun` reads the same answer the same way. Every other failure raises as `execute` documents.
+        A `501` `runtime.unsupported` answer naming `synchronous execution`, a deployment declining the route, raises
+        `ExecuteUnsupportedError` carrying the server's problem, the answer's `ApiResponseError` as its `__cause__`;
+        any other `501`, such as a runner missing the orchestration a run needs, stays the `ApiResponseError` it is.
+        `@pipelex/sdk`'s `executeRun` reads the same answers the same way. `caller` says who sends it, so the refusal
+        never points the caller to the method it is in. Every other failure raises as `execute` documents.
         """
         run_arguments = _checked_run_extensions(
             call="execute",
@@ -1386,11 +1442,8 @@ class PipelexAPIClient(MthdsAPIClient):
                     extra=run_arguments.extra,
                 )
             except ApiResponseError as exc:
-                if _declines_execute(exc):
-                    msg = (
-                        f"{self.base_url} does not serve the blocking POST /v1/execute (501 runtime.unsupported). Nothing "
-                        "was run. Use start_and_wait(), which starts the run with POST /v1/start and waits for its result."
-                    )
+                if _declines_capability(exc, _SYNCHRONOUS_EXECUTION_CAPABILITY):
+                    msg = _execute_refusal_message(self.base_url, caller)
                     raise ExecuteUnsupportedError(msg, api_url=self.base_url, problem=exc.problem) from exc
                 raise
             except PipelineRequestError as exc:
@@ -1523,8 +1576,10 @@ class PipelexAPIClient(MthdsAPIClient):
                     )
                 except ApiResponseError as exc:
                     # The inherited route raised through `_raise_api_response_error`; the error keeps the
-                    # status, the body and the URL, which is all the missing-route test reads.
-                    self._raise_if_lifecycle_unavailable(status=exc.status, body=exc.response_body, url=exc.request_url or self._url("start"))
+                    # status, the body and the URL, which is all the missing-route test reads. On a target whose
+                    # handshake named the Pipelex Hosted API, the 404 is not a bare runner's: it is the error it is.
+                    if self._run_target is not _RunTarget.HOSTED:
+                        self._raise_if_lifecycle_unavailable(status=exc.status, body=exc.response_body, url=exc.request_url or self._url("start"))
                     raise
                 except PipelineRequestError as exc:
                     refined = _as_sdk_error(exc)
@@ -2092,35 +2147,36 @@ class PipelexAPIClient(MthdsAPIClient):
         with self._reading_inherited_answer(method="GET", endpoint=endpoint):
             return await super().models(category)
 
-    async def _supports_run_lifecycle(self) -> bool:
-        """Whether the configured server serves the durable run lifecycle, decided via the
-        `GET /v1/version` handshake and cached for the client's lifetime. A bare `pipelex-api`
-        runner has no run store; anything else is assumed hosted.
+    async def _read_run_target(self) -> _RunTarget:
+        """What the configured server is, read from the `GET /v1/version` handshake: the Pipelex Hosted API
+        (`implementation` `pipelex-hosted`), a bare `pipelex-api` runner, or another runner.
 
-        The rule, the one `@pipelex/sdk` follows: an answer that is not a usable version means assume
-        hosted (the SDK default), and let the start surface the real error; no answer at all propagates,
-        uncached. An answer is anything the server sent back: a non-2xx status, a body that is not JSON,
-        not UTF-8 or no version, and a body that arrived but could not be decoded, such as a broken gzip
-        stream, which `_send_and_read` reports as an `ApiResponseError` (`_undecodable_answer`).
+        The rule, the one `@pipelex/sdk` follows: only a readable handshake is kept, for the client's lifetime. An
+        answer that is no usable version — a non-2xx status, a body that is not JSON, not UTF-8 or no version, or one
+        that arrived and could not be decoded, such as a broken gzip stream, which `_send_and_read` reports as an
+        `ApiResponseError` (`_undecodable_answer`) — reads as `OTHER` for this call alone, not confirmed hosted, and
+        the next call asks again.
 
         Raises:
-            ApiUnreachableError: The handshake got no answer. Nothing is cached, so the next call asks
-                again, and no start is sent to a host that did not answer: sending it would wait a
-                second time for the same silence.
+            ApiUnreachableError: The handshake got no answer. Nothing is kept, so the next call asks again, and no run
+                is sent to a host that did not answer: sending it would wait a second time for the same silence.
         """
-        if self._lifecycle_available is None:
-            try:
-                info = await self.version()
-            # The server answered with something that is no version: a non-2xx status, a body that is not
-            # JSON or not UTF-8, JSON that does not validate as one, or a body that arrived and could not be
-            # decoded, each an `ApiResponseError`. Assume hosted. An `ApiUnreachableError` got no answer at
-            # all: it propagates, uncached.
-            except ApiResponseError:
-                self._lifecycle_available = True
-            else:
-                implementation = (info.model_extra or {}).get("implementation")
-                self._lifecycle_available = not (isinstance(implementation, str) and implementation == _BARE_RUNNER_IMPLEMENTATION)
-        return self._lifecycle_available
+        if self._run_target is not None:
+            return self._run_target
+        try:
+            info = await self.version()
+        # The server answered with something that is no version, each an `ApiResponseError`: not confirmed hosted,
+        # and not kept. An `ApiUnreachableError` got no answer at all: it propagates, and nothing is kept.
+        except ApiResponseError:
+            return _RunTarget.OTHER
+        implementation = (info.model_extra or {}).get("implementation")
+        if implementation == _HOSTED_IMPLEMENTATION:
+            self._run_target = _RunTarget.HOSTED
+        elif implementation == _BARE_RUNNER_IMPLEMENTATION:
+            self._run_target = _RunTarget.BARE_RUNNER
+        else:
+            self._run_target = _RunTarget.OTHER
+        return self._run_target
 
     async def start_and_wait(
         self,
@@ -2148,15 +2204,16 @@ class PipelexAPIClient(MthdsAPIClient):
         """Start a run and wait for its result — the whole lifecycle in one call, self-healing
         across hosted and bare runners.
 
-        - **Hosted** (per the `/v1/version` handshake): durable `start` + poll, the path that
-          survives the gateway's ~30s synchronous ceiling and client disconnects.
-        - **Bare runner** (no run store): the blocking `POST /v1/execute`, which has no gateway
+        - **Hosted** (the `/v1/version` handshake names `pipelex-hosted`): durable `start` + poll, the
+          path that survives the gateway's ~30s synchronous ceiling and client disconnects, and never
+          the blocking execute: a start the hosted API refuses, a `404` included, raises as it is.
+        - **Bare runner** (`pipelex-api`): the blocking `POST /v1/execute`, which has no gateway
           cap off-platform and returns the native `pipe_output`.
-
-        A runner can look hosted yet lack the durable routes (`implementation` is an extension
-        field a compliant bare runner may omit). Such a runner raises `RunLifecycleUnavailableError`
-        from `start`, BEFORE any run is created, so the blocking fallback cannot double-run; the
-        negative is cached so later calls skip the durable attempt.
+        - **Any other target**, a runner naming another implementation or none, or a handshake that
+          answered no usable version: the durable start first, and the blocking execute when the start
+          is declined BEFORE any run is created, with a missing-route `404` (`RunLifecycleUnavailableError`)
+          or a `501` `runtime.unsupported` naming `asynchronous execution`, so the fallback cannot
+          double-run. The decline is remembered, so later calls skip the durable attempt.
 
         Every argument but `pipe_code` is keyword-only, the run sources (`files`, `tree`,
         `contents`, `method_ref`, `method_id`) among them, so no positional call reads one source as
@@ -2243,7 +2300,23 @@ class PipelexAPIClient(MthdsAPIClient):
         )
         # The map is prepared: the start, or the execute it falls back to, sends it as it stands.
         with _files_map_prepared():
-            if await self._supports_run_lifecycle():
+            target = await self._read_run_target()
+            durable = target is _RunTarget.HOSTED or (target is _RunTarget.OTHER and not self._durable_start_declined)
+            blocking = functools.partial(
+                self._execute_blocking,
+                pipe_code=pipe_code,
+                files=method_files,
+                inputs=inputs,
+                output_name=output_name,
+                output_multiplicity=output_multiplicity,
+                dynamic_output_concept_ref=dynamic_output_concept_ref,
+                extra=extra,
+                method_ref=method_ref,
+                method_id=method_id,
+                callback_urls=callback_urls,
+                load_stored_texts=load_stored_texts,
+            )
+            if durable:
                 # A cancellation that landed while the handshake's answer was read stops here, before
                 # the start is sent, rather than at the start's own first wait.
                 await asyncio.sleep(0)
@@ -2263,24 +2336,16 @@ class PipelexAPIClient(MthdsAPIClient):
                         callback_urls=callback_urls,
                         idempotency_key=idempotency_key,
                     )
-                except RunLifecycleUnavailableError:
-                    self._lifecycle_available = False
+                except (RunLifecycleUnavailableError, ApiResponseError) as exc:
+                    # A confirmed hosted target never falls back: its refusal raises as it is. Elsewhere, a start
+                    # declined before any run exists falls back to the blocking execute, and the decline is kept.
+                    if target is _RunTarget.HOSTED or not _declines_durable_start(exc):
+                        raise
+                    self._durable_start_declined = True
                     await asyncio.sleep(0)
                     if on_starting is not None:
                         on_starting()
-                    return await self._execute_blocking(
-                        pipe_code=pipe_code,
-                        files=method_files,
-                        inputs=inputs,
-                        output_name=output_name,
-                        output_multiplicity=output_multiplicity,
-                        dynamic_output_concept_ref=dynamic_output_concept_ref,
-                        extra=extra,
-                        method_ref=method_ref,
-                        method_id=method_id,
-                        callback_urls=callback_urls,
-                        load_stored_texts=load_stored_texts,
-                    )
+                    return await blocking(caller=_ExecuteCaller.FALLBACK)
                 if on_started is not None:
                     on_started(started)
                 return await self.wait_for_result(
@@ -2294,19 +2359,7 @@ class PipelexAPIClient(MthdsAPIClient):
             await asyncio.sleep(0)
             if on_starting is not None:
                 on_starting()
-            return await self._execute_blocking(
-                pipe_code=pipe_code,
-                files=method_files,
-                inputs=inputs,
-                output_name=output_name,
-                output_multiplicity=output_multiplicity,
-                dynamic_output_concept_ref=dynamic_output_concept_ref,
-                extra=extra,
-                method_ref=method_ref,
-                method_id=method_id,
-                callback_urls=callback_urls,
-                load_stored_texts=load_stored_texts,
-            )
+            return await blocking(caller=_ExecuteCaller.FALLBACK if self._durable_start_declined else _ExecuteCaller.BARE_RUNNER)
 
     async def _execute_blocking(
         self,
@@ -2322,8 +2375,10 @@ class PipelexAPIClient(MthdsAPIClient):
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
         load_stored_texts: bool = True,
+        caller: _ExecuteCaller = _ExecuteCaller.BARE_RUNNER,
     ) -> RunResults:
-        """Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner path.
+        """Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner path, `caller` saying which of
+        `start_and_wait`'s paths sends it.
 
         Forwards every protocol field PLUS every extension surface: the runner-resolved
         `method_ref`, the hosted `method_id`, and the generic `extra` passthrough. An
@@ -2352,6 +2407,7 @@ class PipelexAPIClient(MthdsAPIClient):
                 method_ref=method_ref,
                 method_id=method_id,
                 callback_urls=callback_urls,
+                caller=caller,
             )
             lifted = results_from_execute(result)
         if not load_stored_texts:
@@ -6831,15 +6887,56 @@ def _artifact_selection(artifacts: Sequence[RunArtifact] | None) -> tuple[RunArt
     return tuple(artifact for artifact in RunArtifact if artifact in requested)
 
 
-def _declines_execute(exc: ApiResponseError) -> bool:
-    """Whether a refused `POST /v1/execute` is the deployment declining the route: a `501` coded `runtime.unsupported`."""
-    if exc.status != 501:
+def _declines_capability(exc: ApiResponseError, capability: str) -> bool:
+    """Whether a refusal is a `501` `runtime.unsupported` naming `capability` in its problem's params."""
+    if exc.status != 501 or exc.problem.params is None:
         return False
     match exc.problem.code:
         case CoreCode.RUNTIME_UNSUPPORTED:
-            return True
+            return exc.problem.params.as_wire().get("capability") == capability
         case _:
             return False
+
+
+def _declines_durable_start(exc: RunLifecycleUnavailableError | ApiResponseError) -> bool:
+    """Whether a refused `POST /v1/start` declined the durable run before any run existed: a missing-route `404`,
+    raised as `RunLifecycleUnavailableError`, or a `501` `runtime.unsupported` naming `asynchronous execution`, an
+    open runner's answer on direct orchestration.
+    """
+    if isinstance(exc, RunLifecycleUnavailableError):
+        return True
+    return _declines_capability(exc, _ASYNCHRONOUS_EXECUTION_CAPABILITY)
+
+
+def _execute_refusal_message(base_url: str, caller: _ExecuteCaller) -> str:
+    """The message of the `ExecuteUnsupportedError` a declined `POST /v1/execute` raises, which never points the caller
+    to the method it is in: met in `start_and_wait`'s fallback, it says the target serves neither route.
+    """
+    declined = f"{base_url} does not serve the blocking POST /v1/execute (501 runtime.unsupported). Nothing was run."
+    match caller:
+        case _ExecuteCaller.EXECUTE:
+            return f"{declined} Use start_and_wait(), which starts the run with POST /v1/start and waits for its result."
+        case _ExecuteCaller.FALLBACK:
+            return (
+                f"{base_url} serves neither the durable run (POST /v1/start) nor the blocking POST /v1/execute (501 "
+                "runtime.unsupported). Nothing was run. Point PIPELEX_BASE_URL at a deployment that serves one of them."
+            )
+        case _ExecuteCaller.BARE_RUNNER:
+            return f"{declined} Its handshake names a bare pipelex-api runner, which runs a method through it: check the deployment's configuration."
+
+
+def _refuse_nothing_to_run(*, route: str, pipe_code: str | None, carries_tree: bool, extra: dict[str, Any] | None) -> None:
+    """Refuse a run naming nothing to run, before any request, as the base's own precondition refuses it once the
+    request is built: no pipe, no method tree and no extension arg. An extension-only run passes, the runner answering
+    for what it was sent, and the run's webhooks name no run. `@pipelex/sdk`'s `execute` refuses it as early.
+
+    Raises:
+        RequestArgumentError: The run names nothing to run.
+    """
+    if pipe_code or carries_tree or extra:
+        return
+    msg = f"Either pipe_code, files or a server-specific extension arg (extra) must be provided to the API {route}."
+    raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="pipe_code", reason="nothing_to_run"))
 
 
 def _is_missing_route_404(body: str) -> bool:

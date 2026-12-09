@@ -4,7 +4,8 @@
 
 ### Changed
 
-- **`execute()` runs only against a bare `pipelex-api` runner (Breaking)**: it now asks the `/v1/version` handshake first, once per client as `startAndWaitForResult` does, and against anything else, the hosted API first, throws the new `ExecuteUnsupportedError` (`runtime.unsupported`, `retry` `no`) before sending the run, uploading nothing; a `501` `runtime.unsupported` answer from `/v1/execute` throws the same error, its answer as the `cause`. Run a method on the hosted API with `startAndWaitForResult`, or `start` then `waitForResult`.
+- **`execute()` refuses the hosted API (Breaking)**: it now asks the `/v1/version` handshake first, as `startAndWaitForResult` does, and when the handshake names the Pipelex Hosted API (`pipelex-hosted`) throws the new `ExecuteUnsupportedError` (`runtime.unsupported`, `retry` `no`) before sending the run, uploading nothing; any other runner gets the request, and a `501` `runtime.unsupported` answer from `/v1/execute` naming `synchronous execution` throws the same error, its answer as the `cause`, while any other `501` stays an `ApiResponseError`. Run a method on the hosted API with `startAndWaitForResult`, or `start` then `waitForResult`.
+- **`startAndWaitForResult` never falls back to the blocking execute on the hosted API, and falls back on a runner declining asynchronous execution (Breaking)**: on a target whose handshake names `pipelex-hosted`, a start it refuses, a `404` included, is thrown as it is, where a missing-route `404` fell back to `/v1/execute`; on any other target that is not a bare `pipelex-api` runner, a start answered `501` `runtime.unsupported` naming `asynchronous execution`, an open runner on direct orchestration, now falls back to the blocking execute as a missing-route `404` does, and the client remembers it. A handshake that answered no usable version is no longer kept for the client's lifetime: it is asked again on the next call.
 
 ### Removed
 

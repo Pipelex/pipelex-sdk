@@ -836,12 +836,46 @@ const VALIDATE_MARKDOWN_RENDER_FORMAT = "markdown";
 const LOAD_ARTIFACTS: readonly RunResultArtifact[] = ["main_stuff", ...CONCEPT_ARTIFACTS];
 
 /**
- * `VersionInfo.implementation` of the bare open-source runner (no run store).
- * Anything else — the hosted `pipelex-hosted` first — is assumed to serve the
- * durable run-lifecycle extension; a wrong guess still fails with the clear
- * `RunLifecycleUnavailableError` on the first poll.
+ * `VersionInfo.implementation` of the bare open-source runner, which runs a method through the
+ * blocking `execute`. `startAndWaitForResult` sends it there without trying the durable start.
  */
 const BARE_RUNNER_IMPLEMENTATION = "pipelex-api";
+
+/**
+ * `VersionInfo.implementation` of the Pipelex Hosted API, which runs a method only through the
+ * durable run lifecycle. Only a handshake naming it confirms a hosted target: `execute` refuses
+ * there, and `startAndWaitForResult` never falls back to the blocking execute there.
+ */
+const HOSTED_IMPLEMENTATION = "pipelex-hosted";
+
+/**
+ * What a readable `/v1/version` handshake says the target is: the Pipelex Hosted API, a bare
+ * `pipelex-api` runner, or another runner, one naming another implementation or none, which
+ * `startAndWaitForResult` tries the durable start on first.
+ */
+type RunTarget = "hosted" | "bare_runner" | "other";
+
+/** Who sends the blocking execute, which decides what its refusal tells the caller (`executeRefusal`). */
+type ExecuteCaller = "execute" | "fallback" | "bare_runner";
+
+/** The capability the hosted API names when it declines the blocking `POST /v1/execute` with a `501`. */
+const SYNCHRONOUS_EXECUTION_CAPABILITY = "synchronous execution";
+
+/**
+ * The capability an open-source runner names when it declines `POST /v1/start` with a `501`: its
+ * orchestration runs a method only while the caller waits, through the blocking execute.
+ */
+const ASYNCHRONOUS_EXECUTION_CAPABILITY = "asynchronous execution";
+
+/** Whether `err` is a `501` `runtime.unsupported` naming `capability`. */
+function declinesCapability(err: unknown, capability: string): err is ApiResponseError {
+  return (
+    err instanceof ApiResponseError &&
+    err.status === 501 &&
+    err.code === "runtime.unsupported" &&
+    err.problem?.params?.capability === capability
+  );
+}
 
 /**
  * Client for the Pipelex hosted API — and any MTHDS-compliant runner.
@@ -1456,8 +1490,18 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * under `/v1`, and a resolved storage link on it is fetched over plain http without `allowHttp`.
    */
   readonly originUrl: string;
-  /** Cached `/v1/version` handshake outcome — whether the durable lifecycle is served. */
-  private lifecycleAvailable: boolean | undefined;
+  /**
+   * What the last readable `/v1/version` handshake said the target is, kept for the client's
+   * lifetime. A handshake that got no answer, or an answer that is no usable version, is not kept,
+   * so the next call asks again.
+   */
+  private runTarget: RunTarget | undefined;
+  /**
+   * Set once a target not confirmed hosted declined the durable start, with a missing-route `404`
+   * or a `501` naming `asynchronous execution`: `startAndWaitForResult` then goes straight to the
+   * blocking execute. It is kept apart from `runTarget`, so it never opens `execute`'s guard.
+   */
+  private durableStartDeclined = false;
   /**
    * The last `/v1/version` handshake that answered and when it was asked, kept for
    * `HANDSHAKE_TTL_MS` as `mthds`'s `MthdsApiClient` keeps it: what sending a tree reads from it
@@ -2122,7 +2166,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Map the protocol's optional 202 execute degrade to a typed
-   * error. The protocol permits a runner to answer `/execute` so;
+   * error. The protocol permits a runner to answer `/execute` with a 202;
    * raising a typed error (with the `pipeline_run_id` + `Location` + `Retry-After`
    * hints) beats a generic parse failure on an unexpected body shape.
    *
@@ -2195,11 +2239,14 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * at about 30 seconds, so a hosted run goes through the durable lifecycle: use
    * `startAndWaitForResult`, which starts the run with `POST /v1/start` and waits for its result
    * on a hosted deployment, and runs this same blocking execute on a bare runner. Before sending the
-   * run, this method asks the `/v1/version` handshake once per client, as `startAndWaitForResult`
-   * does, and throws `ExecuteUnsupportedError` when the base URL is not a bare `pipelex-api`
-   * runner: a hosted deployment, or one whose handshake answered no usable version. Nothing is
-   * uploaded and no run is started. A deployment that answers `/v1/execute` with a `501`
-   * `runtime.unsupported` throws the same error, the answer as its `cause`. A run naming nothing to
+   * run, this method asks the `/v1/version` handshake, as `startAndWaitForResult` does, and throws
+   * `ExecuteUnsupportedError` only when the handshake names the Pipelex Hosted API
+   * (`implementation` `pipelex-hosted`): nothing is uploaded and no run is started. Any other
+   * runner gets the request, one naming another implementation or none and one whose handshake
+   * answered no usable version alike, and a deployment that declines it, answering `/v1/execute`
+   * with a `501` `runtime.unsupported` naming `synchronous execution`, throws the same error, the
+   * answer as its `cause`; any other `501` is the `ApiResponseError` it is. Only a readable
+   * handshake is kept, so one that failed is asked again on the next call. A run naming nothing to
    * run, a `method_ref` paired with another source and a suffixed `method_id` beside a tree are
    * refused with a `RequestArgumentError` before the handshake, whatever the target, and a handshake
    * that got no answer throws its `ApiUnreachableError`.
@@ -2218,12 +2265,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
   async execute(options: PipelexRunOptions): Promise<PipelexExecuteResult> {
     // The arguments `runParts` refuses first: a refusal of them is the caller's to fix, whatever the target.
     this.runParts("execute", options);
-    if (await this.supportsRunLifecycle()) {
+    if ((await this.readRunTarget()) === "hosted") {
       throw new ExecuteUnsupportedError(
         `execute() runs a method with the blocking POST /${API_PREFIX}/execute, which ${this.baseUrl} ` +
-          "does not serve: it is not a bare pipelex-api runner, and the Pipelex Hosted API runs a " +
-          "method only through the durable run lifecycle. Nothing was sent. Use " +
-          "startAndWaitForResult(), which starts the run with POST /v1/start and waits for its result.",
+          "does not serve: it is the Pipelex Hosted API, which runs a method only through the " +
+          "durable run lifecycle. Nothing was sent. Use startAndWaitForResult(), which starts the " +
+          "run with POST /v1/start and waits for its result.",
         this.baseUrl,
       );
     }
@@ -2235,12 +2282,16 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * request is sent, never during it, since a request sent may have started a run. `sending` is
    * the tree already prepared, which the blocking fallback of `startAndWaitForResult` sends as the
    * start sent it rather than preparing it again. It asks no handshake: `execute` and
-   * `startAndWaitForResult` have each decided the target is a bare runner before calling it.
+   * `startAndWaitForResult` have each decided the target may serve it before calling it.
+   * `caller` says who sends it, so a refusal never points the caller to the method it is in:
+   * `execute`, `startAndWaitForResult` after the durable start was declined (`fallback`), or
+   * `startAndWaitForResult` on a bare runner (`bare_runner`).
    */
   private async executeRun(
     options: PipelexRunOptions,
     signal?: AbortSignal,
     sending?: PreparedRunTree,
+    caller: ExecuteCaller = "execute",
   ): Promise<PipelexExecuteResult> {
     const parts = this.runParts("execute", options);
     const source =
@@ -2265,7 +2316,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       try {
         this.throwApiResponseError("POST", "execute", res, STARTS_RUN);
       } catch (err) {
-        throw this.executeRefusal(err);
+        throw this.executeRefusal(err, caller);
       }
     }
     // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
@@ -2293,19 +2344,31 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * The error a refused `POST /v1/execute` throws: an `ExecuteUnsupportedError` carrying the
-   * server's problem when the deployment answered `501` `runtime.unsupported`, declining the route,
-   * and `err` itself otherwise. The Python SDK's `execute` reads the same answer the same way.
+   * server's problem when the deployment declined the route, answering `501` `runtime.unsupported`
+   * naming `synchronous execution`, and `err` itself otherwise, any other `501` included, such as a
+   * runner missing the orchestration a run needs. The message never points the caller to the
+   * method it is in: met in `startAndWaitForResult`'s fallback, it says the target serves neither
+   * route. The Python SDK's `execute` reads the same answer the same way.
    */
-  private executeRefusal(err: unknown): unknown {
-    if (!(err instanceof ApiResponseError)) return err;
-    if (err.status !== 501 || err.code !== "runtime.unsupported") return err;
-    return new ExecuteUnsupportedError(
-      `${this.baseUrl} does not serve the blocking POST /${API_PREFIX}/execute (501 ` +
-        "runtime.unsupported). Nothing was run. Use startAndWaitForResult(), which starts the run " +
-        "with POST /v1/start and waits for its result.",
-      this.baseUrl,
-      { cause: err, problem: err.problem },
-    );
+  private executeRefusal(err: unknown, caller: ExecuteCaller): unknown {
+    if (!declinesCapability(err, SYNCHRONOUS_EXECUTION_CAPABILITY)) return err;
+    const declined = `${this.baseUrl} does not serve the blocking POST /${API_PREFIX}/execute (501 runtime.unsupported). Nothing was run.`;
+    let message: string;
+    switch (caller) {
+      case "execute":
+        message = `${declined} Use startAndWaitForResult(), which starts the run with POST /${API_PREFIX}/start and waits for its result.`;
+        break;
+      case "fallback":
+        message =
+          `${this.baseUrl} serves neither the durable run (POST /${API_PREFIX}/start) nor the ` +
+          `blocking POST /${API_PREFIX}/execute (501 runtime.unsupported). Nothing was run. Point ` +
+          "PIPELEX_BASE_URL at a deployment that serves one of them.";
+        break;
+      case "bare_runner":
+        message = `${declined} Its handshake names a bare pipelex-api runner, which runs a method through it: check the deployment's configuration.`;
+        break;
+    }
+    return new ExecuteUnsupportedError(message, this.baseUrl, { cause: err, problem: err.problem });
   }
 
   /**
@@ -2384,8 +2447,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
     );
     // A bare runner with no run store 404s here just as it does on the result
     // routes — surface the same clear `RunLifecycleUnavailableError` (and let
-    // `startAndWaitForResult` fall back to the blocking `execute`).
-    this.throwIfLifecycleUnavailable(res, url);
+    // `startAndWaitForResult` fall back to the blocking `execute`). On a target whose handshake
+    // named the Pipelex Hosted API, the 404 is not a bare runner's: it is the `ApiResponseError` it is.
+    if (this.runTarget !== "hosted") this.throwIfLifecycleUnavailable(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("POST", "start", res, STARTS_RUN);
     }
@@ -3178,53 +3242,57 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * Whether the configured server serves the durable run lifecycle, decided
-   * via the `GET /v1/version` handshake and cached for the client's lifetime. A
-   * bare `pipelex-api` runner has no run store; anything else is assumed hosted.
+   * What the configured server is, read from the `GET /v1/version` handshake: the Pipelex Hosted
+   * API (`implementation` `pipelex-hosted`), a bare `pipelex-api` runner, or another runner. The
+   * rule, the one the Python SDK follows: only a readable handshake is kept, for the client's
+   * lifetime. An answer that is not a usable version — a non-2xx status, a body that is not JSON,
+   * not UTF-8 or no version, or one that arrived and could not be decoded (`isUndecodableBody`) —
+   * reads as `other` for this call alone, not confirmed hosted, and the next call asks again.
    *
-   * The rule, the one the Python SDK follows: an answer that is not a usable
-   * version means assume hosted (the SDK default), and let the start surface the
-   * real error; no answer at all propagates, uncached. An answer is anything the
-   * server sent back: a non-2xx status, a body that is not JSON, not UTF-8 or no
-   * version, and a body that arrived but could not be decoded, such as a broken
-   * gzip stream, which `requestRaw` reports as an `ApiResponseError` (see
-   * `isUndecodableBody`).
+   * `signal` stops the handshake: its abort is thrown as is and nothing is kept.
    *
-   * `signal` stops the handshake: its abort is thrown as is and nothing is cached.
-   *
-   * @throws {ApiUnreachableError} The handshake got no answer. Nothing is cached,
-   *   so the next call asks again, and no start is sent to a host that did not
-   *   answer: sending it would wait a second time for the same silence.
+   * @throws {ApiUnreachableError} The handshake got no answer. Nothing is kept, so the next call
+   *   asks again, and no run is sent to a host that did not answer: sending it would wait a second
+   *   time for the same silence.
    */
-  private async supportsRunLifecycle(signal?: AbortSignal): Promise<boolean> {
-    if (this.lifecycleAvailable === undefined) {
-      try {
-        const askedAt = Date.now();
-        const info = await this.requestVersion(signal);
-        this.versionCache = { info, askedAt };
-        const impl = info.implementation;
-        this.lifecycleAvailable = !(
-          typeof impl === "string" && impl === BARE_RUNNER_IMPLEMENTATION
-        );
-      } catch (error) {
-        // The caller's abort is no answer: it propagates, and nothing is cached.
-        if (signal?.aborted === true) throw signal.reason;
-        // No answer at all propagates. Every other failure here is an answer: a non-2xx status, a
-        // body that is no version, or one that arrived and could not be decoded.
-        if (error instanceof ApiUnreachableError) throw error;
-        this.lifecycleAvailable = true;
-      }
+  private async readRunTarget(signal?: AbortSignal): Promise<RunTarget> {
+    if (this.runTarget !== undefined) return this.runTarget;
+    let info: VersionInfo;
+    try {
+      const askedAt = Date.now();
+      info = await this.requestVersion(signal);
+      this.versionCache = { info, askedAt };
+    } catch (error) {
+      // The caller's abort is no answer: it propagates, and nothing is kept.
+      if (signal?.aborted === true) throw signal.reason;
+      // No answer at all propagates. Every other failure here is an answer that is no usable
+      // version: not confirmed hosted, and not kept.
+      if (error instanceof ApiUnreachableError) throw error;
+      return "other";
     }
-    return this.lifecycleAvailable;
+    const impl = info.implementation;
+    this.runTarget =
+      impl === HOSTED_IMPLEMENTATION
+        ? "hosted"
+        : impl === BARE_RUNNER_IMPLEMENTATION
+          ? "bare_runner"
+          : "other";
+    return this.runTarget;
   }
 
   /**
    * Start a run and wait for its result.
    *
-   * - **Hosted** (per the `/v1/version` handshake): durable start + poll, the
-   *   path that survives the gateway's ~30s synchronous ceiling.
-   * - **Bare runner** (no run store): the blocking `POST /v1/execute`, which
+   * - **Hosted** (the `/v1/version` handshake names `pipelex-hosted`): durable start + poll, the
+   *   path that survives the gateway's ~30s synchronous ceiling, and never the blocking execute: a
+   *   start the hosted API refuses, a `404` included, is thrown as it is.
+   * - **Bare runner** (`pipelex-api`): the blocking `POST /v1/execute`, which
    *   has no gateway cap off-platform and returns the native `pipe_output`.
+   * - **Any other target**, a runner naming another implementation or none, or a handshake that
+   *   answered no usable version: the durable start first, and the blocking execute when the start
+   *   is declined before any run exists, with a missing-route `404` or a `501`
+   *   `runtime.unsupported` naming `asynchronous execution`. The client remembers that decline, so
+   *   its later calls go straight to the blocking execute.
    *
    * `pollOptions` are the wait's options, plus `onStarted`, called once with the
    * start acknowledgement as soon as the durable run exists, so the caller holds
@@ -3268,29 +3336,40 @@ export class PipelexApiClient implements HostedProtocolSurface {
     idempotencyKeyOf(options);
     const { onStarted, onStarting, ...waitOptions } = pollOptions ?? {};
     const signal = waitOptions.signal;
-    const hosted = await this.supportsRunLifecycle(signal);
+    const target = await this.readRunTarget(signal);
     // The handshake may have outlasted the caller's patience: an abort that landed during it
     // creates no run.
     throwIfAborted(signal);
-    const sending = await this.prepareRunTree(hosted ? "start" : "execute", options, signal);
-    if (hosted) {
-      // A runner can look hosted yet lack the durable routes — `implementation`
-      // is an extension field, so a compliant bare runner that omits it is
-      // misdetected here. Such a runner raises `RunLifecycleUnavailableError`
-      // from `start()`, BEFORE any run is created, so falling back to the
-      // blocking path cannot double-run. Cache the negative so later calls skip
-      // the durable attempt.
+    const durable = target === "hosted" || (target === "other" && !this.durableStartDeclined);
+    const sending = await this.prepareRunTree(durable ? "start" : "execute", options, signal);
+    if (durable) {
+      // A runner that is not confirmed hosted may lack the durable routes: `implementation` is an
+      // extension field, so a compliant runner may omit it. Such a runner declines the start BEFORE
+      // any run is created, with a missing-route 404 (`RunLifecycleUnavailableError`) or a 501
+      // naming `asynchronous execution`, so falling back to the blocking path cannot double-run.
+      // The decline is remembered so later calls skip the durable attempt. A confirmed hosted
+      // target never falls back: its refusal is thrown as it is.
       let ack: PipelexRunResultStart;
       try {
         throwIfAborted(signal);
         onStarting?.();
         ack = await this.startRun(options, signal, sending);
       } catch (err) {
-        if (!(err instanceof RunLifecycleUnavailableError)) throw err;
-        this.lifecycleAvailable = false;
+        if (target === "hosted") throw err;
+        const declined =
+          err instanceof RunLifecycleUnavailableError ||
+          declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY);
+        if (!declined) throw err;
+        this.durableStartDeclined = true;
         throwIfAborted(signal);
         onStarting?.();
-        return this.executeBlocking(options, signal, sending, waitOptions.loadStoredTexts);
+        return this.executeBlocking(
+          options,
+          signal,
+          sending,
+          waitOptions.loadStoredTexts,
+          "fallback",
+        );
       }
       onStarted?.(ack);
       return this.waitForResult(ack.pipeline_run_id, waitOptions);
@@ -3298,7 +3377,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
     throwIfAborted(signal);
     onStarting?.();
-    return this.executeBlocking(options, signal, sending, waitOptions.loadStoredTexts);
+    return this.executeBlocking(
+      options,
+      signal,
+      sending,
+      waitOptions.loadStoredTexts,
+      this.durableStartDeclined ? "fallback" : "bare_runner",
+    );
   }
 
   /**
@@ -6984,6 +7069,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     signal: AbortSignal | undefined,
     sending: PreparedRunTree,
     loadStoredTexts: boolean | undefined,
+    caller: ExecuteCaller,
   ): Promise<RunResults> {
     const response = await this.executeRun(
       {
@@ -7007,6 +7093,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       },
       signal,
       sending,
+      caller,
     );
     const results = resultsFromExecute(response);
     if (loadStoredTexts === false) return results;
