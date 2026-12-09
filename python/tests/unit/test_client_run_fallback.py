@@ -1,7 +1,7 @@
 """Tests for `start_and_wait`'s hosted/bare self-healing — the version handshake + blocking fallback.
 
 No equivalent exists in `mthds-python` (whose `start_and_wait` raises on a bare runner); this is the
-SDK's own enhancement (`supports_run_lifecycle` + `execute_blocking`), mirroring `pipelex-sdk-js`.
+SDK's own enhancement (`_read_run_target` + `_execute_blocking`), mirroring `pipelex-sdk-js`.
 """
 
 from __future__ import annotations

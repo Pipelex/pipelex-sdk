@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 from pipelex_sdk.client import PipelexAPIClient
-from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, ExecuteUnsupportedError, RequestArgumentError
+from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, ExecuteUnsupportedError, RequestArgumentError, RunLifecycleUnavailableError
 from tests.unit.conftest import problem_document
 
 if TYPE_CHECKING:
@@ -289,7 +289,8 @@ class TestClientExecuteTarget:
             asyncio.run(client.start_and_wait(pipe_code="p"))
         assert _urls(send) == [f"{_BASE_URL}/v1/version", f"{_BASE_URL}/v1/start"]
 
-    def test_another_runner_declining_asynchronous_execution_falls_back_and_is_remembered(self, mocker: MockerFixture) -> None:
+    def test_another_runner_declining_asynchronous_execution_falls_back_for_one_call(self, mocker: MockerFixture) -> None:
+        """An open runner resolves its orchestration per request, so the decline is not kept: the next call starts again."""
         client = self._client()
         send = mocker.patch.object(
             client,
@@ -299,6 +300,7 @@ class TestClientExecuteTarget:
                     _response(200, json=_BASE_ONLY_VERSION),
                     _declines_asynchronous_execution(),
                     _response(200, json=_EXECUTE_BODY),
+                    _declines_asynchronous_execution(),
                     _response(200, json=_EXECUTE_BODY),
                 ]
             ),
@@ -308,6 +310,32 @@ class TestClientExecuteTarget:
         asyncio.run(client.start_and_wait(pipe_code="p"))
 
         assert first.pipeline_run_id == "run-x"
+        assert _urls(send) == [
+            f"{_BASE_URL}/v1/version",
+            f"{_BASE_URL}/v1/start",
+            f"{_BASE_URL}/v1/execute",
+            f"{_BASE_URL}/v1/start",
+            f"{_BASE_URL}/v1/execute",
+        ]
+
+    def test_a_missing_start_route_is_remembered(self, mocker: MockerFixture) -> None:
+        client = self._client()
+        send = mocker.patch.object(
+            client,
+            "_send",
+            mocker.AsyncMock(
+                side_effect=[
+                    _response(200, json=_BASE_ONLY_VERSION),
+                    _response(404, json={"detail": "Not Found"}),
+                    _response(200, json=_EXECUTE_BODY),
+                    _response(200, json=_EXECUTE_BODY),
+                ]
+            ),
+        )
+
+        asyncio.run(client.start_and_wait(pipe_code="p"))
+        asyncio.run(client.start_and_wait(pipe_code="p"))
+
         assert _urls(send) == [f"{_BASE_URL}/v1/version", f"{_BASE_URL}/v1/start", f"{_BASE_URL}/v1/execute", f"{_BASE_URL}/v1/execute"]
 
     def test_a_declined_fallback_says_the_target_serves_neither_route(self, mocker: MockerFixture) -> None:
@@ -332,3 +360,36 @@ class TestClientExecuteTarget:
         with pytest.raises(ExecuteUnsupportedError) as exc_info:
             asyncio.run(client.start_and_wait(pipe_code="p"))
         assert "start_and_wait()" not in str(exc_info.value)
+
+    # ── A missing-route 404 before any handshake was read ────────
+
+    def test_a_404_from_start_reads_the_handshake_before_calling_it_a_bare_runners(self, mocker: MockerFixture) -> None:
+        client = self._client()
+        send = mocker.patch.object(
+            client, "_send", mocker.AsyncMock(side_effect=[_response(404, json={"detail": "Not Found"}), _response(200, json=_HOSTED_VERSION)])
+        )
+
+        with pytest.raises(ApiResponseError) as exc_info:
+            asyncio.run(client.start(pipe_code="p"))
+        assert not isinstance(exc_info.value, RunLifecycleUnavailableError)
+        assert exc_info.value.status == 404
+        assert _urls(send) == [f"{_BASE_URL}/v1/start", f"{_BASE_URL}/v1/version"]
+
+    def test_a_404_from_a_read_route_is_the_error_it_is_on_a_confirmed_hosted_target(self, mocker: MockerFixture) -> None:
+        client = self._client()
+        mocker.patch.object(
+            client, "_send", mocker.AsyncMock(side_effect=[_response(404, json={"detail": "Not Found"}), _response(200, json=_HOSTED_VERSION)])
+        )
+
+        with pytest.raises(ApiResponseError) as exc_info:
+            asyncio.run(client.get_run_status("run-1"))
+        assert not isinstance(exc_info.value, RunLifecycleUnavailableError)
+
+    def test_a_404_from_a_read_route_is_a_bare_runners_when_the_handshake_names_one(self, mocker: MockerFixture) -> None:
+        client = self._client()
+        mocker.patch.object(
+            client, "_send", mocker.AsyncMock(side_effect=[_response(404, json={"detail": "Not Found"}), _response(200, json=_BARE_VERSION)])
+        )
+
+        with pytest.raises(RunLifecycleUnavailableError):
+            asyncio.run(client.get_run_status("run-1"))

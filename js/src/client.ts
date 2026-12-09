@@ -1497,9 +1497,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    */
   private runTarget: RunTarget | undefined;
   /**
-   * Set once a target not confirmed hosted declined the durable start, with a missing-route `404`
-   * or a `501` naming `asynchronous execution`: `startAndWaitForResult` then goes straight to the
-   * blocking execute. It is kept apart from `runTarget`, so it never opens `execute`'s guard.
+   * Set once a target not confirmed hosted answered the durable start with a missing-route `404`:
+   * `startAndWaitForResult` then goes straight to the blocking execute. A `501` naming
+   * `asynchronous execution` does not set it, since an open runner resolves its orchestration per
+   * request. It is kept apart from `runTarget`, so it never opens `execute`'s guard.
    */
   private durableStartDeclined = false;
   /**
@@ -2165,6 +2166,30 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
+   * `throwIfLifecycleUnavailable`, except on a target whose handshake names the Pipelex Hosted API,
+   * where a missing-route `404` is not a bare runner's and is left for normal handling as the
+   * `ApiResponseError` it is. When no handshake has been read yet, it is read now, so the answer
+   * does not depend on which call came first; a handshake that cannot be read confirms nothing,
+   * and the `404` is then read as a bare runner's.
+   */
+  private async throwIfLifecycleUnavailableOffHosted(res: RawResponse, url: string): Promise<void> {
+    if (res.status !== 404 || !isMissingRoute404(res.body)) return;
+    if (await this.isConfirmedHosted()) return;
+    this.throwIfLifecycleUnavailable(res, url);
+  }
+
+  /** Whether the handshake names the Pipelex Hosted API, read now when it was never read. */
+  private async isConfirmedHosted(): Promise<boolean> {
+    if (this.runTarget !== undefined) return this.runTarget === "hosted";
+    try {
+      return (await this.readRunTarget()) === "hosted";
+    } catch {
+      // No answer to the handshake confirms nothing.
+      return false;
+    }
+  }
+
+  /**
    * Map the protocol's optional 202 execute degrade to a typed
    * error. The protocol permits a runner to answer `/execute` with a 202;
    * raising a typed error (with the `pipeline_run_id` + `Location` + `Retry-After`
@@ -2448,8 +2473,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
     // A bare runner with no run store 404s here just as it does on the result
     // routes — surface the same clear `RunLifecycleUnavailableError` (and let
     // `startAndWaitForResult` fall back to the blocking `execute`). On a target whose handshake
-    // named the Pipelex Hosted API, the 404 is not a bare runner's: it is the `ApiResponseError` it is.
-    if (this.runTarget !== "hosted") this.throwIfLifecycleUnavailable(res, url);
+    // names the Pipelex Hosted API, the 404 is not a bare runner's: it is the `ApiResponseError` it is.
+    await this.throwIfLifecycleUnavailableOffHosted(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("POST", "start", res, STARTS_RUN);
     }
@@ -3020,7 +3045,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs: POLL_REQUEST_TIMEOUT_MS,
       signal: options.signal,
     });
-    this.throwIfLifecycleUnavailable(res, url);
+    await this.throwIfLifecycleUnavailableOffHosted(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("GET", endpoint, res);
     }
@@ -3142,7 +3167,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       if (conflict !== undefined) return conflict;
       this.throwApiResponseError("GET", endpoint, res);
     }
-    this.throwIfLifecycleUnavailable(res, url);
+    await this.throwIfLifecycleUnavailableOffHosted(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("GET", endpoint, res);
     }
@@ -3291,8 +3316,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * - **Any other target**, a runner naming another implementation or none, or a handshake that
    *   answered no usable version: the durable start first, and the blocking execute when the start
    *   is declined before any run exists, with a missing-route `404` or a `501`
-   *   `runtime.unsupported` naming `asynchronous execution`. The client remembers that decline, so
-   *   its later calls go straight to the blocking execute.
+   *   `runtime.unsupported` naming `asynchronous execution`. The client remembers a missing route,
+   *   so its later calls go straight to the blocking execute; it does not remember the `501`, since
+   *   an open runner resolves its orchestration per request, so each later call tries the start again.
    *
    * `pollOptions` are the wait's options, plus `onStarted`, called once with the
    * start acknowledgement as soon as the durable run exists, so the caller holds
@@ -3323,8 +3349,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `options.idempotencyKey` rides the durable start, so a call that failed while its start may
    * have created a run can be made again with the same options and the same key: the hosted API
    * answers the start with the run the first call started, and the wait follows it. The blocking
-   * execute of a bare runner carries no key, a bare runner having no idempotency to honour it. A
-   * malformed key is refused before the version handshake.
+   * execute carries no key, on a bare runner and on the fallback after a declined start alike: a
+   * runner serving it has no idempotency to honour it, so a call that failed there may have run the
+   * method, and calling again runs it again. A malformed key is refused before the version handshake.
    */
   async startAndWaitForResult(
     options: PipelexStartOptions,
@@ -3347,8 +3374,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
       // extension field, so a compliant runner may omit it. Such a runner declines the start BEFORE
       // any run is created, with a missing-route 404 (`RunLifecycleUnavailableError`) or a 501
       // naming `asynchronous execution`, so falling back to the blocking path cannot double-run.
-      // The decline is remembered so later calls skip the durable attempt. A confirmed hosted
-      // target never falls back: its refusal is thrown as it is.
+      // Only the 404 is remembered, so later calls skip the durable attempt: the route itself is
+      // absent. The 501 is not, since an open runner resolves its orchestration per request, so it
+      // can decline one start and take the next. A confirmed hosted target never falls back: its
+      // refusal is thrown as it is.
       let ack: PipelexRunResultStart;
       try {
         throwIfAborted(signal);
@@ -3356,11 +3385,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
         ack = await this.startRun(options, signal, sending);
       } catch (err) {
         if (target === "hosted") throw err;
-        const declined =
-          err instanceof RunLifecycleUnavailableError ||
-          declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY);
-        if (!declined) throw err;
-        this.durableStartDeclined = true;
+        const routeMissing = err instanceof RunLifecycleUnavailableError;
+        if (!routeMissing && !declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY)) throw err;
+        if (routeMissing) this.durableStartDeclined = true;
         throwIfAborted(signal);
         onStarting?.();
         return this.executeBlocking(

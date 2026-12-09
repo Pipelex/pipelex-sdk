@@ -710,9 +710,10 @@ class PipelexAPIClient(MthdsAPIClient):
         #: handshake that got no answer, or an answer that is no usable version, is not kept, so the next call asks
         #: again.
         self._run_target: _RunTarget | None = None
-        #: Set once a target not confirmed hosted declined the durable start, with a missing-route `404` or a `501`
-        #: naming `asynchronous execution`: `start_and_wait` then goes straight to the blocking execute. It is kept
-        #: apart from `_run_target`, so it never opens `execute`'s guard.
+        #: Set once a target not confirmed hosted answered the durable start with a missing-route `404`: `start_and_wait`
+        #: then goes straight to the blocking execute. A `501` naming `asynchronous execution` does not set it, since
+        #: an open runner resolves its orchestration per request. It is kept apart from `_run_target`, so it never
+        #: opens `execute`'s guard.
         self._durable_start_declined: bool = False
 
     @override
@@ -1205,6 +1206,29 @@ class PipelexAPIClient(MthdsAPIClient):
             )
             raise RunLifecycleUnavailableError(msg, api_url=self.base_url)
 
+    async def _raise_if_lifecycle_unavailable_off_hosted(self, *, status: int, body: str, url: str) -> None:
+        """`_raise_if_lifecycle_unavailable`, except on a target whose handshake names the Pipelex Hosted API, where a
+        missing-route 404 is not a bare runner's and is left for normal handling as the `ApiResponseError` it is.
+
+        When no handshake has been read yet, it is read now, so the answer does not depend on which call came first;
+        a handshake that got no answer confirms nothing, and the 404 is then read as a bare runner's.
+        """
+        if status != 404 or not _is_missing_route_404(body):
+            return
+        if await self._is_confirmed_hosted():
+            return
+        self._raise_if_lifecycle_unavailable(status=status, body=body, url=url)
+
+    async def _is_confirmed_hosted(self) -> bool:
+        """Whether the handshake names the Pipelex Hosted API, read now when it was never read."""
+        if self._run_target is not None:
+            return self._run_target is _RunTarget.HOSTED
+        try:
+            return await self._read_run_target() is _RunTarget.HOSTED
+        except ApiUnreachableError:
+            # No answer to the handshake confirms nothing.
+            return False
+
     # ── Protocol surface: `execute` override (a bare runner's blocking run, refused elsewhere) ──
 
     @override
@@ -1562,6 +1586,9 @@ class PipelexAPIClient(MthdsAPIClient):
             _start_request_timeout_seconds(self.request_timeout_seconds, run_arguments.extra, carries_tree=method_files is not None)
         )
         key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        # A missing-route 404, held until the start's own context is left: whether it is a bare runner's depends on the
+        # handshake, which may have to be read, and that request creates no run.
+        missing_route: ApiResponseError | None = None
         try:
             with _creating_run(), _sending_webhooks(run_arguments.callback_urls), self._reading_inherited_answer(method="POST", endpoint="start"):
                 try:
@@ -1576,23 +1603,32 @@ class PipelexAPIClient(MthdsAPIClient):
                     )
                 except ApiResponseError as exc:
                     # The inherited route raised through `_raise_api_response_error`; the error keeps the
-                    # status, the body and the URL, which is all the missing-route test reads. On a target whose
-                    # handshake named the Pipelex Hosted API, the 404 is not a bare runner's: it is the error it is.
-                    if self._run_target is not _RunTarget.HOSTED:
-                        self._raise_if_lifecycle_unavailable(status=exc.status, body=exc.response_body, url=exc.request_url or self._url("start"))
-                    raise
+                    # status, the body and the URL, which is all the missing-route test reads.
+                    if exc.status != 404 or not _is_missing_route_404(exc.response_body):
+                        raise
+                    missing_route = exc
                 except PipelineRequestError as exc:
                     refined = _as_sdk_error(exc)
                     if refined is exc:
                         raise
                     raise refined from exc
-                # Re-validate the base ack into the Pipelex-branded subtype (types `method_provenance`;
-                # any other implementation extra keeps riding `model_extra`). Inside the block, so an
-                # answer the subtype cannot read is reported as one the base cannot.
-                return PipelexRunResultStart.model_validate(result.model_dump())
+                else:
+                    # Re-validate the base ack into the Pipelex-branded subtype (types `method_provenance`;
+                    # any other implementation extra keeps riding `model_extra`). Inside the block, so an
+                    # answer the subtype cannot read is reported as one the base cannot.
+                    return PipelexRunResultStart.model_validate(result.model_dump())
         finally:
             _IDEMPOTENCY_KEY.reset(key_token)
             _REQUEST_TIMEOUT_OVERRIDE.reset(token)
+        # On a target whose handshake names the Pipelex Hosted API, the 404 is not a bare runner's: it is the error it is.
+        # Raised and caught again so a `RunLifecycleUnavailableError` keeps the typed error as its `__context__`.
+        try:
+            raise missing_route
+        except ApiResponseError:
+            await self._raise_if_lifecycle_unavailable_off_hosted(
+                status=missing_route.status, body=missing_route.response_body, url=missing_route.request_url or self._url("start")
+            )
+            raise
 
     @override
     async def validate(  # type: ignore[override]
@@ -1760,7 +1796,7 @@ class PipelexAPIClient(MthdsAPIClient):
         endpoint = f"{_RUNS}/{_id_path_segment(run_id, call='get_run_status', what=_RUN_ID_ARGUMENT)}/status"
         url = self._url(endpoint)
         response = await self._send("GET", url, content=None, request_timeout=_POLL_REQUEST_TIMEOUT_SECONDS)
-        self._raise_if_lifecycle_unavailable(status=response.status_code, body=response.text, url=url)
+        await self._raise_if_lifecycle_unavailable_off_hosted(status=response.status_code, body=response.text, url=url)
         if not response.is_success:
             self._raise_v1_refusal(method="GET", endpoint=endpoint, response=response)
         run = self._read_v1_answer(RunRead.model_validate, method="GET", endpoint=endpoint, response=response)
@@ -1884,7 +1920,7 @@ class PipelexAPIClient(MthdsAPIClient):
                 return conflict
             self._raise_v1_refusal(method="GET", endpoint=endpoint, response=response)
 
-        self._raise_if_lifecycle_unavailable(status=response.status_code, body=response.text, url=url)
+        await self._raise_if_lifecycle_unavailable_off_hosted(status=response.status_code, body=response.text, url=url)
         if not response.is_success:
             self._raise_v1_refusal(method="GET", endpoint=endpoint, response=response)
         wants_main_stuff = selection is None or RunArtifact.MAIN_STUFF in selection
@@ -2213,7 +2249,9 @@ class PipelexAPIClient(MthdsAPIClient):
           answered no usable version: the durable start first, and the blocking execute when the start
           is declined BEFORE any run is created, with a missing-route `404` (`RunLifecycleUnavailableError`)
           or a `501` `runtime.unsupported` naming `asynchronous execution`, so the fallback cannot
-          double-run. The decline is remembered, so later calls skip the durable attempt.
+          double-run. A missing route is remembered, so later calls skip the durable attempt; the `501`
+          is not, since an open runner resolves its orchestration per request, so each later call tries
+          the start again.
 
         Every argument but `pipe_code` is keyword-only, the run sources (`files`, `tree`,
         `contents`, `method_ref`, `method_id`) among them, so no positional call reads one source as
@@ -2266,8 +2304,9 @@ class PipelexAPIClient(MthdsAPIClient):
         `idempotency_key` rides the durable start, as on `start`, so a call that failed while its start may
         have created a run can be made again with the same arguments and the same key: the hosted API
         answers the start with the run the first call started, and the wait follows it. The blocking execute
-        of a bare runner carries no key, a bare runner having no idempotency to honour it. A malformed key is
-        refused before the version handshake.
+        carries no key, on a bare runner and on the fallback after a declined start alike: a runner serving it
+        has no idempotency to honour it, so a call that failed there may have run the method, and calling again
+        runs it again. A malformed key is refused before the version handshake.
 
         Raises:
             RequestArgumentError: The arguments are refused, as on `start` and `execute`, before
@@ -2338,10 +2377,13 @@ class PipelexAPIClient(MthdsAPIClient):
                     )
                 except (RunLifecycleUnavailableError, ApiResponseError) as exc:
                     # A confirmed hosted target never falls back: its refusal raises as it is. Elsewhere, a start
-                    # declined before any run exists falls back to the blocking execute, and the decline is kept.
+                    # declined before any run exists falls back to the blocking execute. Only a missing route is kept:
+                    # an open runner resolves its orchestration per request, so a 501 declining asynchronous
+                    # execution can refuse this start and take the next.
                     if target is _RunTarget.HOSTED or not _declines_durable_start(exc):
                         raise
-                    self._durable_start_declined = True
+                    if isinstance(exc, RunLifecycleUnavailableError):
+                        self._durable_start_declined = True
                     await asyncio.sleep(0)
                     if on_starting is not None:
                         on_starting()

@@ -16,6 +16,7 @@ import {
   ApiUnreachableError,
   ExecuteUnsupportedError,
   RequestArgumentError,
+  RunLifecycleUnavailableError,
 } from "../src/errors.js";
 import { problemResponse } from "./helpers/problems.js";
 
@@ -340,12 +341,14 @@ describe("startAndWaitForResult() and the blocking execute", () => {
     expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/version`, `${BASE_URL}/v1/start`]);
   });
 
-  it("falls back to the blocking execute when another runner declines asynchronous execution, and remembers it", async () => {
+  it("falls back for one call when another runner declines asynchronous execution, and tries the start again next time", async () => {
+    // An open runner resolves its orchestration per request, so a declined start is not remembered.
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
       .mockResolvedValueOnce(declinesAsynchronousExecution())
       .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-1")))
+      .mockResolvedValueOnce(declinesAsynchronousExecution())
       .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-2")));
     const client = makeClient();
 
@@ -353,6 +356,27 @@ describe("startAndWaitForResult() and the blocking execute", () => {
     const second = await client.startAndWaitForResult({ pipe_code: "p" });
 
     expect([first.pipeline_run_id, second.pipeline_run_id]).toEqual(["run-1", "run-2"]);
+    expect(urlsOf(fetchSpy)).toEqual([
+      `${BASE_URL}/v1/version`,
+      `${BASE_URL}/v1/start`,
+      `${BASE_URL}/v1/execute`,
+      `${BASE_URL}/v1/start`,
+      `${BASE_URL}/v1/execute`,
+    ]);
+  });
+
+  it("remembers a missing start route, going straight to the blocking execute next time", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
+      .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-1")))
+      .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-2")));
+    const client = makeClient();
+
+    await client.startAndWaitForResult({ pipe_code: "p" });
+    await client.startAndWaitForResult({ pipe_code: "p" });
+
     expect(urlsOf(fetchSpy)).toEqual([
       `${BASE_URL}/v1/version`,
       `${BASE_URL}/v1/start`,
@@ -388,5 +412,46 @@ describe("startAndWaitForResult() and the blocking execute", () => {
 
     expect(err).toBeInstanceOf(ExecuteUnsupportedError);
     expect((err as ExecuteUnsupportedError).message).not.toContain("startAndWaitForResult()");
+  });
+});
+
+describe("a missing-route 404 on a client that has read no handshake yet", () => {
+  it("reads the handshake before calling a 404 from start() a bare runner's", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
+      .mockResolvedValueOnce(jsonResponse(200, HOSTED_VERSION));
+
+    const err = await makeClient()
+      .start({ pipe_code: "p" })
+      .catch((thrown: unknown) => thrown);
+
+    expect(err).toBeInstanceOf(ApiResponseError);
+    expect(err).not.toBeInstanceOf(RunLifecycleUnavailableError);
+    expect((err as ApiResponseError).status).toBe(404);
+    expect(urlsOf(fetchSpy)).toEqual([`${BASE_URL}/v1/start`, `${BASE_URL}/v1/version`]);
+  });
+
+  it("leaves a 404 from a read route the ApiResponseError it is on a confirmed hosted target", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
+      .mockResolvedValueOnce(jsonResponse(200, HOSTED_VERSION));
+
+    const err = await makeClient()
+      .getRunStatus("run-1")
+      .catch((thrown: unknown) => thrown);
+
+    expect(err).toBeInstanceOf(ApiResponseError);
+    expect(err).not.toBeInstanceOf(RunLifecycleUnavailableError);
+  });
+
+  it("still reads a read route's 404 as a bare runner's when the handshake names one", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
+      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION));
+
+    await expect(makeClient().getRunStatus("run-1")).rejects.toBeInstanceOf(
+      RunLifecycleUnavailableError,
+    );
   });
 });
