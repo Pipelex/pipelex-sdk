@@ -3,7 +3,7 @@ import type { RunResults } from "@pipelex/sdk";
 import { parseGeneratedImage } from "./generateImagePipeline";
 import { BadImageOutputError } from "./pipelineError";
 
-/** Both paths deliver the resolved output on `main_stuff` (the SDK digs it out on the blocking path too). */
+/** A run's result delivers the resolved output on `main_stuff`. */
 function mainStuff(content: unknown): RunResults {
   return { pipeline_run_id: "run-123", main_stuff: content };
 }

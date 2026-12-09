@@ -18,7 +18,7 @@ export type TextStatsOutput = Text;
  * Narrow a run's output into `TextStatsOutput` by handing `main_stuff` to the
  * generated binder. Throws `BadPipelineOutputError` on a shape mismatch — this is
  * a system boundary (model output → typed app), so a failure is a real bug we
- * want surfaced; the blocking/poll catch classifies it.
+ * want surfaced; the poll catch classifies it.
  */
 export function parseTextStatsOutput(results: RunResults): TextStatsOutput {
   try {

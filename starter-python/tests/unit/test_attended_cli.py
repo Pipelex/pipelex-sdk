@@ -1,11 +1,15 @@
+import asyncio
 from pathlib import Path
+from typing import Any
 
+import pytest
 from mthds.protocol.problem.models import Problem
 from pipelex_sdk.errors import ApiResponseError, RunFailedError, run_failed_problem
-from pipelex_sdk.runs import RunResults, RunStatus
+from pipelex_sdk.runs import PipelexRunResultStart, RunResults, RunStatus
 from pytest_mock import MockerFixture
 from typer.testing import CliRunner
 
+from widget.attended.cli import start_and_wait
 from widget.cli import app
 from widget.inputs import SAMPLE_ENTITIES_TEXT, SAMPLE_IMAGE_PROMPT
 
@@ -28,6 +32,68 @@ def _results(main_stuff: object) -> RunResults:
 
 
 runner = CliRunner()
+
+
+class _FakeClient:
+    """A `PipelexAPIClient` stand-in whose `start_and_wait` acts out one of the SDK's two paths.
+
+    `run_id` set is the hosted path: the SDK starts a durable run and calls `on_started` with its id before it
+    polls. `run_id` of `None` is a self-hosted runner's: one request, no run, and `on_started` never called.
+    `interrupted` raises Ctrl-C's cancellation once the path has gone as far as it goes.
+    """
+
+    def __init__(self, *, run_id: str | None, interrupted: bool = False) -> None:
+        self.run_id = run_id
+        self.interrupted = interrupted
+        self.kwargs: dict[str, Any] = {}
+
+    async def __aenter__(self) -> "_FakeClient":
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    async def start_and_wait(self, **kwargs: Any) -> RunResults:
+        self.kwargs = kwargs
+        if self.run_id is not None:
+            kwargs["on_started"](PipelexRunResultStart.model_validate({"pipeline_run_id": self.run_id}))
+        if self.interrupted:
+            raise asyncio.CancelledError
+        return _results(ENTITIES_CONTENT)
+
+
+class TestStartAndWait:
+    def test_a_durable_run_prints_its_id_before_the_result_comes_back(self, mocker: MockerFixture):
+        fake = _FakeClient(run_id="run-42")
+        mocker.patch("widget.attended.cli.PipelexAPIClient", return_value=fake)
+        printed = mocker.patch("widget.attended.cli.progress_console.print")
+        results = asyncio.run(start_and_wait(pipe_code="extract_entities.extract_entities", contents={"main.mthds": "x"}, inputs={"text": "t"}))
+        assert results.main_stuff == ENTITIES_CONTENT
+        assert fake.kwargs["pipe_code"] == "extract_entities.extract_entities"
+        assert fake.kwargs["contents"] == {"main.mthds": "x"}
+        assert fake.kwargs["inputs"] == {"text": "t"}
+        assert any("run-42" in str(call.args[0]) for call in printed.call_args_list)
+
+    def test_a_self_hosted_runner_answers_in_one_request_with_no_run_id(self, mocker: MockerFixture):
+        mocker.patch("widget.attended.cli.PipelexAPIClient", return_value=_FakeClient(run_id=None))
+        printed = mocker.patch("widget.attended.cli.progress_console.print")
+        results = asyncio.run(start_and_wait(pipe_code="extract_entities.extract_entities", contents={"main.mthds": "x"}, inputs={"text": "t"}))
+        assert results.main_stuff == ENTITIES_CONTENT
+        assert printed.call_args_list == []
+
+    def test_ctrl_c_on_a_durable_run_names_the_command_that_resumes_it(self, mocker: MockerFixture):
+        mocker.patch("widget.attended.cli.PipelexAPIClient", return_value=_FakeClient(run_id="run-42", interrupted=True))
+        printed = mocker.patch("widget.attended.cli.progress_console.print")
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(start_and_wait(pipe_code="p.p", contents={"main.mthds": "x"}, inputs={}))
+        assert any("widget detached wait run-42" in str(call.args[0]) for call in printed.call_args_list)
+
+    def test_ctrl_c_with_no_run_names_nothing_to_resume(self, mocker: MockerFixture):
+        mocker.patch("widget.attended.cli.PipelexAPIClient", return_value=_FakeClient(run_id=None, interrupted=True))
+        printed = mocker.patch("widget.attended.cli.progress_console.print")
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(start_and_wait(pipe_code="p.p", contents={"main.mthds": "x"}, inputs={}))
+        assert not any("widget detached wait" in str(call.args[0]) for call in printed.call_args_list)
 
 
 class TestAttendedCli:

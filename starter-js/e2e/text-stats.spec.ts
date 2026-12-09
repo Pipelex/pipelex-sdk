@@ -13,9 +13,7 @@ requireLiveApi();
 // rather than shipped as a bundle in this repo. A break here says the scaffold's
 // templates have drifted from the shared code they compose.
 //
-// It runs in the default execution mode (durable: start + poll), like the other
-// happy-path specs — the form is mode-agnostic, so this is the path a consumer
-// gets out of the box. Resolving a `method_ref` needs a base URL that advertises
+// The run is started and polled, like every happy-path spec. Resolving a `method_ref` needs a base URL that advertises
 // it; see the README's note on `PIPELEX_BASE_URL`.
 test("reports statistics for pasted text", async ({ page }) => {
   await page.goto("/");

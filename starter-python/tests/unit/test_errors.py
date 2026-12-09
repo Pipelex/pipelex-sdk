@@ -11,7 +11,6 @@ from pipelex_sdk.errors import (
     ArtifactAuthenticationError,
     ArtifactOperationError,
     InvalidLocalSourceError,
-    PipelineExecuteTimeoutError,
     RunFailedError,
     RunLifecycleUnavailableError,
     RunTimeoutError,
@@ -20,10 +19,10 @@ from pipelex_sdk.errors import (
     UploadAuthenticationError,
     run_failed_problem,
 )
-from pipelex_sdk.runs import RunStatus
+from pipelex_sdk.runs import RunResults, RunStatus
 from rich.console import Console
 
-from widget.errors import ErrorPresentation, present_error, print_error, problem_lines
+from widget.errors import ErrorPresentation, RunCommand, present_error, print_error, problem_lines
 
 RETRY_NO = "Retry: running it again unchanged will fail the same way."
 RETRY_YES = "Retry: running it again can succeed."
@@ -87,25 +86,25 @@ def _failed_run(status: RunStatus, run_error: dict[str, Any] | None = None) -> R
     )
 
 
+def _stored_text_failure(*, reason: str, answered_in_one_request: bool = False) -> StoredTextLoadError:
+    """A long text of a finished run's result that failed to load, as the SDK raises it.
+
+    `answered_in_one_request` is a self-hosted runner's one-request answer, which the SDK hands back as
+    `wire_results` because nothing else holds it; a durable run's result leaves it unset.
+    """
+    wire = RunResults(pipeline_run_id="run-9", main_stuff={}, tokens_usages=None, usage_assembly_error=None) if answered_in_one_request else None
+    return StoredTextLoadError(
+        f"The stored text at $ could not be loaded ({reason}).",
+        uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
+        path="$",
+        reason=reason,
+        wire_results=wire,
+    )
+
+
 class TestPresentError:
-    def test_execute_timeout_hints_attended(self):
-        presentation = present_error(PipelineExecuteTimeoutError("timed out", elapsed_seconds=31.2), blocking=True)
-        assert "after 31s" in presentation.message
-        assert "about 30 seconds" in presentation.message
-        assert presentation.hint is not None
-        assert "widget attended" in presentation.hint
-        # The run may have started, so the retry line says to look it up rather than pay for it twice.
-        assert RETRY_UNKNOWN in presentation.details
-
-    @pytest.mark.parametrize(("status", "status_text"), [(502, "Bad Gateway"), (504, "Gateway Timeout")])
-    def test_a_gateway_cut_off_of_a_blocking_run_hints_attended(self, status: int, status_text: str):
-        # A bare 502 or 504 on a request that creates a run is `client.outcome_unknown` in the SDK's reading.
-        presentation = present_error(_refusal(status, status_text, may_start_run=True), blocking=True)
-        assert presentation.hint is not None
-        assert "widget attended" in presentation.hint
-
-    def test_the_platforms_lost_answer_on_a_blocking_run_names_the_cap_as_its_likely_cause(self):
-        # The hosted platform answers a blocking run cut off at its cap itself, with a 502 problem naming the run.
+    def test_a_lost_answer_naming_its_run_says_to_look_the_run_up(self):
+        # The platform's `run.outcome_unknown` names the run it lost the answer for, so the hint names its id.
         presentation = present_error(
             _refusal(
                 502,
@@ -124,23 +123,22 @@ class TestPresentError:
                 ),
                 may_start_run=True,
             ),
-            blocking=True,
+            command=RunCommand.ATTENDED,
         )
-        assert "about 30 seconds" in presentation.message
-        assert "may still be going" in presentation.message
+        assert presentation.message == "The API answered 502 Bad Gateway."
         assert presentation.hint is not None
-        assert "widget attended" in presentation.hint
+        assert "widget detached status run-9" in presentation.hint
         assert RETRY_UNKNOWN in presentation.details
 
     def test_a_start_whose_outcome_is_unknown_says_where_to_look_for_the_run(self):
-        presentation = present_error(_refusal(502, "Bad Gateway", may_start_run=True))
+        presentation = present_error(_refusal(502, "Bad Gateway", may_start_run=True), command=RunCommand.ATTENDED)
         assert presentation.message == "The API answered 502 Bad Gateway."
         assert presentation.hint is not None
         assert "run history" in presentation.hint
         assert RETRY_UNKNOWN in presentation.details
 
     def test_a_server_fault_on_a_read_can_be_retried_and_has_no_hint(self):
-        presentation = present_error(_refusal(502, "Bad Gateway"))
+        presentation = present_error(_refusal(502, "Bad Gateway"), command=RunCommand.ATTENDED)
         assert presentation.message == "The API answered 502 Bad Gateway."
         assert presentation.details == (
             "Reason: The runtime or a service it depends on is unavailable — The runtime, or a service it depends on, is unavailable.",
@@ -160,17 +158,19 @@ class TestPresentError:
                 status_text="Too Many Requests",
                 response_body="",
                 headers={"retry-after": "7"},
-            )
+            ),
+            command=RunCommand.ATTENDED,
         )
         assert "Retry: running it again can succeed in 7 seconds." in presentation.details
 
-    def test_lifecycle_unavailable_hints_blocking(self):
-        presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8000"))
+    def test_lifecycle_unavailable_hints_attended_from_detached(self):
+        # `widget detached` on a self-hosted runner: `widget attended` runs the method there in one request.
+        presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8000"), command=RunCommand.DETACHED)
         assert presentation.message == "The server at http://localhost:8000 does not run durable runs."
         assert presentation.hint is not None
-        assert "widget blocking" in presentation.hint
+        assert "widget attended" in presentation.hint
 
-    def test_a_runner_without_asynchronous_execution_hints_blocking(self):
+    def test_a_runner_without_asynchronous_execution_hints_attended_from_detached(self):
         # The runner's refusal of a `/start` in its synchronous orchestration: `runtime.unsupported`, naming the capability.
         problem = _problem(
             type="https://mthds.ai/errors/runtime.unsupported",
@@ -181,18 +181,46 @@ class TestPresentError:
             params={"capability": "asynchronous execution"},
             next_step={"kind": "change_input", "detail": "Send a request that does not need asynchronous execution."},
         )
-        presentation = present_error(_refusal(501, "Not Implemented", problem))
-        assert presentation.message == "The server at https://api.pipelex.com does not run durable runs."
+        presentation = present_error(_refusal(501, "Not Implemented", problem), command=RunCommand.DETACHED)
+        assert presentation.message == "The server at https://api.pipelex.com runs a method only while you wait, so it does not run durable runs."
         assert presentation.hint is not None
-        assert "widget blocking" in presentation.hint
+        assert "widget attended" in presentation.hint
         assert (
             "Reason: This runtime cannot do what was asked — Asynchronous pipeline execution is not enabled on this deployment."
             in presentation.details
         )
 
+    @pytest.mark.parametrize("capability", ["the durable run lifecycle", "asynchronous execution", "synchronous execution"])
+    def test_a_declined_run_never_sends_attended_back_to_itself(self, capability: str):
+        # `widget attended` already falls back to one request, so a refusal reaching it points elsewhere.
+        problem = _problem(
+            type="https://mthds.ai/errors/runtime.unsupported",
+            title="This runtime cannot do what was asked",
+            code="runtime.unsupported",
+            domain="operator",
+            params={"capability": capability},
+        )
+        presentation = present_error(_refusal(501, "Not Implemented", problem), command=RunCommand.ATTENDED)
+        assert presentation.hint is not None
+        assert "widget attended" not in presentation.hint
+        assert "PIPELEX_BASE_URL" in presentation.hint
+
+    def test_a_server_declining_one_request_runs_never_sends_detached_to_attended(self):
+        problem = _problem(
+            type="https://mthds.ai/errors/runtime.unsupported",
+            title="This runtime cannot do what was asked",
+            code="runtime.unsupported",
+            domain="operator",
+            params={"capability": "synchronous execution"},
+        )
+        presentation = present_error(_refusal(501, "Not Implemented", problem), command=RunCommand.DETACHED)
+        assert presentation.message == "The server at https://api.pipelex.com does not run a method in one request."
+        assert presentation.hint is not None
+        assert "widget attended" not in presentation.hint
+
     def test_a_refused_start_reads_out_the_reason_the_fault_who_acts_the_next_step_and_the_support_line(self, refused_start: ApiResponseError):
         # Every route raises the typed error, so a method the plane will not run says why, where and what to do.
-        presentation = present_error(refused_start)
+        presentation = present_error(refused_start, command=RunCommand.ATTENDED)
         assert presentation.message == "The API answered 422 Unprocessable Entity."
         assert presentation.details == (
             "Reason: The method does not validate.",
@@ -208,7 +236,7 @@ class TestPresentError:
 
     @pytest.mark.parametrize(("status", "status_text"), [(401, "Unauthorized"), (403, "Forbidden")])
     def test_a_bare_credential_refusal_hints_the_api_key(self, status: int, status_text: str):
-        presentation = present_error(_refusal(status, status_text))
+        presentation = present_error(_refusal(status, status_text), command=RunCommand.ATTENDED)
         assert presentation.message == f"The API answered {status} {status_text}."
         assert "Who acts: whoever owns the account, by changing a credential, a plan or a role." in presentation.details
         assert presentation.hint is not None
@@ -223,14 +251,14 @@ class TestPresentError:
             next_step={"kind": "check_credentials", "detail": "Check the API key the request sends."},
             request_id="req_1",
         )
-        presentation = present_error(_refusal(401, "Unauthorized", problem))
+        presentation = present_error(_refusal(401, "Unauthorized", problem), command=RunCommand.ATTENDED)
         assert presentation.hint is not None
         assert "PIPELEX_API_KEY" in presentation.hint
         assert "Next step: Check the API key the request sends." in presentation.details
         assert "For support: auth.invalid_credential · request req_1" in presentation.details
 
     def test_unreachable_hints_base_url(self):
-        presentation = present_error(ApiUnreachableError("connect failed", api_url="http://nowhere.invalid"))
+        presentation = present_error(ApiUnreachableError("connect failed", api_url="http://nowhere.invalid"), command=RunCommand.ATTENDED)
         assert presentation.message == "Could not reach the Pipelex API at http://nowhere.invalid."
         assert presentation.hint is not None
         assert "PIPELEX_BASE_URL" in presentation.hint
@@ -241,21 +269,21 @@ class TestPresentError:
     def test_timeout_reads_as_unreachable_in_time(self):
         error = ApiUnreachableError("timed out", api_url="http://slow.invalid", network_code="ABORT_TIMEOUT", timeout_seconds=30.0)
         assert error.problem.code == "client.timeout"
-        presentation = present_error(error)
+        presentation = present_error(error, command=RunCommand.ATTENDED)
         assert presentation.message == "The Pipelex API at http://slow.invalid did not answer in time."
         assert presentation.hint is not None
         assert "PIPELEX_BASE_URL" in presentation.hint
         assert not any(line.startswith("Who acts:") for line in presentation.details)
 
     def test_run_timeout_hints_status_and_wait(self):
-        presentation = present_error(RunTimeoutError("too slow", run_id="run-9", timeout_seconds=1200.0))
+        presentation = present_error(RunTimeoutError("too slow", run_id="run-9", timeout_seconds=1200.0), command=RunCommand.ATTENDED)
         assert presentation.hint == (
             "Look the run up with `widget detached status run-9`, or wait for it with `widget detached wait run-9`, rather than start it again."
         )
         assert "For support: run run-9 · client.follow_failed" in presentation.details
 
     def test_run_failed_reads_out_the_run_s_own_problem(self):
-        presentation = present_error(_failed_run(RunStatus.FAILED, MODEL_REFUSAL))
+        presentation = present_error(_failed_run(RunStatus.FAILED, MODEL_REFUSAL), command=RunCommand.ATTENDED)
         assert presentation.message == "Run run-9 failed."
         assert presentation.details == (
             "Reason: The provider refused the content — The model 'gpt-5.5' or its provider refused the request's content on policy grounds.",
@@ -268,7 +296,7 @@ class TestPresentError:
         assert presentation.hint is None
 
     def test_run_failed_without_a_problem_still_says_what_happened(self):
-        presentation = present_error(_failed_run(RunStatus.FAILED))
+        presentation = present_error(_failed_run(RunStatus.FAILED), command=RunCommand.ATTENDED)
         assert presentation.message == "Run run-9 failed, and no reason was recorded for it."
         # The platform's own sentence is kept: with no problem stored it is the only thing that says what happened.
         assert presentation.details == ("The platform said: The run 'run-9' ended as 'FAILED', without success.",)
@@ -277,36 +305,36 @@ class TestPresentError:
         assert "run-9" in presentation.hint
 
     def test_a_cancelled_run_without_a_problem_is_told_to_start_again(self):
-        presentation = present_error(_failed_run(RunStatus.CANCELLED))
+        presentation = present_error(_failed_run(RunStatus.CANCELLED), command=RunCommand.ATTENDED)
         assert presentation.message == "Run run-9 was cancelled, and no reason was recorded for it."
         assert presentation.hint is not None
         assert "start it again" in presentation.hint.lower()
 
     def test_unsupported_upload_capability_hints_the_hosted_api(self):
-        presentation = present_error(UnsupportedUploadCapabilityError("no upload grant route here"))
+        presentation = present_error(UnsupportedUploadCapabilityError("no upload grant route here"), command=RunCommand.ATTENDED)
         assert presentation.message == "no upload grant route here"
         assert presentation.hint is not None
         assert "PIPELEX_BASE_URL" in presentation.hint
 
     def test_upload_authentication_hints_api_key(self):
-        presentation = present_error(UploadAuthenticationError("not authorized (401)", status=401))
+        presentation = present_error(UploadAuthenticationError("not authorized (401)", status=401), command=RunCommand.ATTENDED)
         assert presentation.hint is not None
         assert "PIPELEX_API_KEY" in presentation.hint
 
     def test_an_unreadable_local_file_says_what_to_change(self):
-        presentation = present_error(InvalidLocalSourceError("cannot read", source="/nope.pdf"))
+        presentation = present_error(InvalidLocalSourceError("cannot read", source="/nope.pdf"), command=RunCommand.ATTENDED)
         assert presentation.message == "cannot read"
         assert "Next step: Give a readable file as the input '/nope.pdf', then send the request again." in presentation.details
         assert presentation.hint is None
 
     def test_artifact_authentication_hints_api_key(self):
         verdict = DownloadArtifactsResult(scope=ArtifactScope.MAIN_STUFF, all_saved=False)
-        presentation = present_error(ArtifactAuthenticationError("not authorized (401)", status=401, verdict=verdict))
+        presentation = present_error(ArtifactAuthenticationError("not authorized (401)", status=401, verdict=verdict), command=RunCommand.ATTENDED)
         assert presentation.hint is not None
         assert "PIPELEX_API_KEY" in presentation.hint
 
     def test_an_artifact_failure_never_says_to_run_it_again(self):
-        presentation = present_error(ArtifactOperationError("outputs/ is a file"))
+        presentation = present_error(ArtifactOperationError("outputs/ is a file"), command=RunCommand.ATTENDED)
         assert presentation.message == "outputs/ is a file"
         assert presentation.hint is not None
         # The run itself succeeded: a hint that sent the reader back to run it again would cost them.
@@ -452,7 +480,7 @@ class TestStoredTextFailure:
         )
 
     def test_is_never_the_api_out_of_reach_nor_files_that_failed_to_save(self):
-        presentation = present_error(self._failure())
+        presentation = present_error(self._failure(), command=RunCommand.ATTENDED)
         assert presentation.message.startswith("The run finished, but its result could not be loaded:")
         assert "did not answer in time" not in presentation.message
         assert presentation.hint is not None
@@ -461,7 +489,7 @@ class TestStoredTextFailure:
         assert "Why: timeout" in presentation.details
 
     def test_a_durable_run_is_read_again_by_its_id_when_a_second_try_can_pass(self):
-        presentation = present_error(self._failure())
+        presentation = present_error(self._failure(), command=RunCommand.ATTENDED)
         assert presentation.hint == (
             "The run's result is kept, and this failure can pass on a second try: "
             "read it again with `widget detached wait <run id>`, which does not run the method again."
@@ -470,34 +498,28 @@ class TestStoredTextFailure:
         assert not any(line.startswith("Retry:") for line in presentation.details)
 
     def test_a_failure_a_second_try_meets_again_is_never_sent_round_to_another_run(self):
-        too_large = StoredTextLoadError(
-            "The stored text at $ could not be loaded: it is over the load's limit.",
-            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
-            path="$",
-            reason="too_large",
-        )
-        blocking = present_error(too_large, blocking=True)
-        assert blocking.hint is not None
-        assert "would meet the same failure" in blocking.hint
-        assert "widget attended" not in blocking.hint
-        assert present_error(too_large).hint == "The run's result is kept, but reading it again would meet the same failure."
+        too_large = _stored_text_failure(reason="too_large", answered_in_one_request=True)
+        one_request = present_error(too_large, command=RunCommand.ATTENDED)
+        assert one_request.hint is not None
+        assert "would meet the same failure" in one_request.hint
+        assert "runs the method again" not in one_request.hint
+        durable = present_error(_stored_text_failure(reason="too_large"), command=RunCommand.ATTENDED)
+        assert durable.hint == "The run's result is kept, but reading it again would meet the same failure."
 
-    def test_a_result_not_yet_whole_is_read_again_on_a_durable_run_and_never_on_a_blocking_one(self):
-        missing = StoredTextLoadError(
-            "The stored text at $ could not be loaded: the result does not yet say which values are texts.",
-            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
-            path="$",
-            reason=STORED_TEXT_CONCEPTS_MISSING,
-        )
-        durable = present_error(missing)
+    def test_a_result_not_yet_whole_is_read_again_on_a_durable_run_and_never_on_a_one_request_one(self):
+        durable = present_error(_stored_text_failure(reason=STORED_TEXT_CONCEPTS_MISSING), command=RunCommand.ATTENDED)
         assert durable.hint is not None
         assert "can pass on a second try" in durable.hint
-        blocking = present_error(missing, blocking=True)
-        assert blocking.hint is not None
-        assert "would meet the same failure" in blocking.hint
+        one_request = present_error(
+            _stored_text_failure(reason=STORED_TEXT_CONCEPTS_MISSING, answered_in_one_request=True), command=RunCommand.ATTENDED
+        )
+        assert one_request.hint is not None
+        assert "would meet the same failure" in one_request.hint
 
-    def test_a_blocking_run_is_run_again_since_its_result_is_kept_nowhere(self):
-        presentation = present_error(self._failure(), blocking=True)
+    def test_a_result_a_self_hosted_runner_answered_in_one_request_is_run_again_since_it_is_kept_nowhere(self):
+        # `start_and_wait`'s one-request path on a runner with no durable runs sets `wire_results`: there is no run to read.
+        presentation = present_error(_stored_text_failure(reason="timeout", answered_in_one_request=True), command=RunCommand.ATTENDED)
         assert presentation.hint is not None
-        assert "kept nowhere else" in presentation.hint
-        assert "widget attended" in presentation.hint
+        assert "kept it nowhere else" in presentation.hint
+        assert "runs the method again" in presentation.hint
+        assert "widget detached" not in presentation.hint

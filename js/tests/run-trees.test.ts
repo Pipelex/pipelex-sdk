@@ -15,6 +15,7 @@ import { ProblemError } from "mthds/protocol";
 
 import { PipelexApiClient } from "../src/client.js";
 import { RequestArgumentError } from "../src/errors.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 
 const BASE_URL = "http://localhost:8081";
 const STORAGE = "https://app-bucket.s3.amazonaws.com";
@@ -112,9 +113,10 @@ class Api {
   };
 }
 
+/** A client on `api`, its handshake already answered a bare runner, so `execute` posts at once. */
 function makeClient(api: Api): PipelexApiClient {
   vi.spyOn(globalThis, "fetch").mockImplementation(api.fetch);
-  return new PipelexApiClient({ baseUrl: BASE_URL, apiKey: "test-token" });
+  return asBareRunner(new PipelexApiClient({ baseUrl: BASE_URL, apiKey: "test-token" }));
 }
 
 let scratch: string;

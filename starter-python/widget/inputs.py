@@ -1,8 +1,8 @@
 """Build the inputs a pipe run is given — shared by every execution mode.
 
 Input encoding is orthogonal to *how* a run is executed, so it lives here rather
-than in one of the mode packages (`widget/blocking`, `widget/attended`,
-`widget/detached`), which never share lifecycle code with each other.
+than in one of the mode packages (`widget/attended`, `widget/detached`), which never
+share lifecycle code with each other.
 
 Two shapes cover the demos:
 

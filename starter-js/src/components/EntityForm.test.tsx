@@ -3,13 +3,11 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { EntityForm } from "./EntityForm";
 import {
   pollExtractEntitiesRun,
-  runExtractEntitiesBlocking,
   startExtractEntitiesRun,
 } from "@/actions/runExtractEntitiesPipeline";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 
 vi.mock("@/actions/runExtractEntitiesPipeline", () => ({
-  runExtractEntitiesBlocking: vi.fn(),
   startExtractEntitiesRun: vi.fn(),
   pollExtractEntitiesRun: vi.fn(),
 }));
@@ -19,13 +17,11 @@ vi.mock("@/actions/runExtractEntitiesPipeline", () => ({
 vi.mock("@/lib/fetchRunProgress", () => ({ fetchRunProgress: vi.fn() }));
 const readProgress = vi.mocked(fetchRunProgress);
 
-const blocking = vi.mocked(runExtractEntitiesBlocking);
 const start = vi.mocked(startExtractEntitiesRun);
 const poll = vi.mocked(pollExtractEntitiesRun);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  blocking.mockReset();
   start.mockReset();
   poll.mockReset();
   readProgress.mockReset().mockResolvedValue({ kind: "unavailable" });
@@ -82,7 +78,7 @@ describe("EntityForm", () => {
     expect(runButton).toBeDisabled();
   });
 
-  it("durable mode (default): streams live status, then renders the result", async () => {
+  it("streams live status, then renders the result", async () => {
     start.mockResolvedValueOnce({ ok: true, runId: "run-1" });
     poll
       .mockResolvedValueOnce({
@@ -107,30 +103,12 @@ describe("EntityForm", () => {
     // The cost report is wired in beside the result.
     expect(screen.getByText("gpt-4o")).toBeInTheDocument();
     expect(start).toHaveBeenCalledTimes(1);
-    expect(blocking).not.toHaveBeenCalled();
     // The seam this whole branch turns on: the action receives the
     // *schema-shaped* dict the contract declares, not the raw run-values the
     // form holds. `run(values)` in place of `run(toData())` sends
     // `{text: "…"}`, every real run is rejected by the gate as `bad_request`,
     // and without this assertion the suite stays green all the way to ship.
     expect(start).toHaveBeenCalledWith({ text: { text: expect.stringContaining("Tim Cook") } });
-  });
-
-  it("blocking mode: toggling to Blocking calls the blocking action and renders the result", async () => {
-    blocking.mockResolvedValueOnce({ ok: true, output: ENTITIES, usage: USAGE, runId: "run-b" });
-
-    render(<EntityForm />);
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
-    submitForm();
-
-    await flush();
-    expect(blocking).toHaveBeenCalledTimes(1);
-    expect(start).not.toHaveBeenCalled();
-    expect(screen.getByText("Tim Cook")).toBeInTheDocument();
-    // Both modes hand over the same shape — the forms are mode-agnostic.
-    expect(blocking).toHaveBeenCalledWith({ text: { text: expect.stringContaining("Tim Cook") } });
-    // A blocking run has no id until it has ended, so its timeline is never followed.
-    expect(readProgress).not.toHaveBeenCalled();
   });
 
   it("renders the structured error when a poll returns ok:false", async () => {
@@ -149,13 +127,12 @@ describe("EntityForm", () => {
     expect(screen.getByText("Run failed")).toBeInTheDocument();
   });
 
-  it("surfaces a transport_error when the awaited blocking action rejects", async () => {
+  it("surfaces a transport_error when the awaited start action rejects", async () => {
     // Regression guard: a rejected await must route through <ErrorDisplay>, not
     // React's error boundary.
-    blocking.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    start.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     render(<EntityForm />);
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
     submitForm();
 
     await flush();

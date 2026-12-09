@@ -810,12 +810,6 @@
       "code": "auth.invalid_credential"
     },
     {
-      "class": "PipelineExecuteTimeoutError",
-      "summary": "A blocking execute the gateway cut off may have run.",
-      "code": "client.outcome_unknown",
-      "retry": "outcome_unknown"
-    },
-    {
       "class": "MissingMainStuffError",
       "summary": "A completed run whose results carry no main output.",
       "code": "client.response_unreadable",
@@ -839,6 +833,12 @@
       "class": "RunLifecycleUnavailableError",
       "summary": "A runner without the durable run lifecycle.",
       "code": "runtime.unsupported"
+    },
+    {
+      "class": "ExecuteUnsupportedError",
+      "summary": "A deployment that does not serve the blocking execute: nothing ran, start the run instead.",
+      "code": "runtime.unsupported",
+      "retry": "no"
     },
     {
       "class": "PagingNotTerminatingError",

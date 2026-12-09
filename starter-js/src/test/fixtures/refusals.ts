@@ -2,7 +2,7 @@
 // TEST FIXTURE — a run the runtime refused, as the SDK hands it back.
 //
 // A runtime that refuses to run a method answers the run route (`/v1/start`,
-// relayed by the platform, or `/v1/execute`) with a problem document, and
+// relayed by the platform) with a problem document, and
 // `@pipelex/sdk` throws it as an `ApiResponseError` whose `problem` is that
 // document as received. The body below is the refusal of a method that names
 // a model no catalog knows: `method.invalid`, carrying one `model.unknown`

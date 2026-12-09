@@ -1,15 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { ComplexForm } from "./ComplexForm";
-import {
-  pollComplexFormRun,
-  runComplexFormBlocking,
-  startComplexFormRun,
-} from "@/actions/runComplexFormPipeline";
+import { pollComplexFormRun, startComplexFormRun } from "@/actions/runComplexFormPipeline";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 
 vi.mock("@/actions/runComplexFormPipeline", () => ({
-  runComplexFormBlocking: vi.fn(),
   startComplexFormRun: vi.fn(),
   pollComplexFormRun: vi.fn(),
 }));
@@ -19,13 +14,11 @@ vi.mock("@/actions/runComplexFormPipeline", () => ({
 vi.mock("@/lib/fetchRunProgress", () => ({ fetchRunProgress: vi.fn() }));
 const readProgress = vi.mocked(fetchRunProgress);
 
-const blocking = vi.mocked(runComplexFormBlocking);
 const start = vi.mocked(startComplexFormRun);
 const poll = vi.mocked(pollComplexFormRun);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  blocking.mockReset();
   start.mockReset();
   poll.mockReset();
   readProgress.mockReset().mockResolvedValue({ kind: "unavailable" });
@@ -112,7 +105,7 @@ describe("ComplexForm", () => {
     expect(runButton).toBeDisabled();
   });
 
-  it("durable mode (default): streams live status, then renders the brief", async () => {
+  it("streams live status, then renders the brief", async () => {
     start.mockResolvedValueOnce({ ok: true, runId: "run-1" });
     poll
       .mockResolvedValueOnce({
@@ -137,7 +130,6 @@ describe("ComplexForm", () => {
     expect(screen.getByText(/Apple showed new products/)).toBeInTheDocument();
     expect(screen.getByText("gpt-4o")).toBeInTheDocument();
     expect(start).toHaveBeenCalledTimes(1);
-    expect(blocking).not.toHaveBeenCalled();
   });
 
   it("sends the wire shape the contract declares, including the plural input", async () => {

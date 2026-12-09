@@ -9,12 +9,14 @@ from another terminal, another machine, another day:
 - `widget detached status <id>` — where is it right now, without waiting, and why it failed if it did.
 - `widget detached result <id>` — its result if it is done, without waiting.
 
-Same durable run as `widget attended`; the only difference is who waits.
+Same durable run as `widget attended`; the only difference is who waits. A durable run
+needs the hosted API: a self-hosted open-source runner keeps no runs, so this group is
+refused there, and `widget attended` runs the method instead.
 
 Copy-paste unit: this file + `widget/inputs.py` + `widget/errors.py` + `widget/usage.py` +
 `widget/artifacts.py`. The
-three mode packages never share lifecycle code, so the demo commands below are deliberate
-mirrors of their `blocking` / `attended` twins: only `start_pipe()` differs — plus
+two mode packages never share lifecycle code, so the demo commands below are deliberate
+mirrors of their `attended` twins: only `start_pipe()` differs — plus
 the run-lifecycle commands, which exist only here.
 """
 
@@ -41,7 +43,7 @@ from rich.markup import escape
 # add-method:imports — `make add-method` inserts a scaffolded method's generated-model import
 # into the block below, in sorted position. Keep the token; the prose after it is free.
 from widget.artifacts import DEFAULT_DOWNLOAD_DIR, download_produced_files, print_downloads
-from widget.errors import present_error, present_failed_run, print_error
+from widget.errors import RunCommand, present_error, present_failed_run, print_error
 from widget.inputs import SAMPLE_ENTITIES_TEXT, SAMPLE_IMAGE_PROMPT, SAMPLE_INVOICE, read_text_input, upload_document_input
 from widget.usage import print_cost_report
 
@@ -252,7 +254,7 @@ def _run(coro: Coroutine[Any, Any, ResultT]) -> ResultT:
     try:
         return asyncio.run(coro)
     except PipelineRequestError as exc:
-        print_error(progress_console, present_error(exc))
+        print_error(progress_console, present_error(exc, command=RunCommand.DETACHED))
         raise typer.Exit(1) from exc
     except KeyboardInterrupt as exc:
         # The resume hint was already printed by `attend_run`; the run keeps executing server-side.

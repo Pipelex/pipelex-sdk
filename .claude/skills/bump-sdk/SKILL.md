@@ -105,7 +105,7 @@ In both JavaScript templates, the tests an SDK bump most often turns red are the
 
 - `src/lib/errors.test.ts`, the classification table over the SDK's error classes, where a renamed, removed or re-shaped error surfaces;
 - `src/lib/usageReport.test.ts`, the projection of `summarizeUsage`, where the report's own shape surfaces;
-- `src/lib/blockingRun.test.ts`, `src/lib/durableRun.test.ts` and `src/lib/wireOutput.test.ts`, the two call paths and the `main_stuff` reading, mocked at `@/lib/pipelexClient` rather than at the package, so a renamed client method surfaces as a type error rather than a green test over a mock that no longer matches anything;
+- `src/lib/durableRun.test.ts` and `src/lib/wireOutput.test.ts`, the call path and the `main_stuff` reading, mocked at `@/lib/pipelexClient` rather than at the package, so a renamed client method surfaces as a type error rather than a green test over a mock that no longer matches anything;
 - `scripts/lib/scaffold-tree.test.mts`, which scaffolds a method of each source kind into a copy of the template from recorded API responses and type-checks what was emitted, the only check that sees the second seam of Step 3.
 
 The pull request's CI then runs each moved template's standalone check, which installs the template from the registry with its own lockfile in a folder of its own, exactly as a project made from it would.

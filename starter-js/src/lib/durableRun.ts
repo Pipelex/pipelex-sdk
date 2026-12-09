@@ -4,7 +4,8 @@ import { readClassifyEnv } from "@/lib/serverEnv";
 import { buildUsageReport, type UsageReport } from "@/lib/usageReport";
 // `PipelexStartOptions` rather than the pure protocol `StartOptions`: it adds
 // the run extensions (`method_ref`, `method_id`) a scaffolded action sends in
-// place of an inline bundle. See the note in `blockingRun.ts`.
+// place of an inline bundle. Every extension is optional, so an action that
+// sends its bundle as the method's tree, `contents`, satisfies it unchanged.
 import {
   RunFailedError,
   STORED_TEXT_CONCEPTS_MISSING,
@@ -68,8 +69,8 @@ function isConceptsMissing(err: unknown): boolean {
  * the run id to poll. Server-only.
  *
  * When the configured URL doesn't serve the run lifecycle, the SDK throws an
- * error whose problem is `runtime.unsupported` (raw `start()` does NOT
- * auto-fall-back to blocking); it is classified into a `lifecycle_unavailable`
+ * error whose problem is `runtime.unsupported` (raw `start()` does NOT fall
+ * back to the blocking execute); it is classified into a `lifecycle_unavailable`
  * error that steers the user to check PIPELEX_BASE_URL. A start that failed
  * after it left is `client.outcome_unknown`, classified as `outcome_unknown`:
  * the run may have started, so it is looked up before another is started.

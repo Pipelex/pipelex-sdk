@@ -921,9 +921,11 @@ describe("renderAction", () => {
     expect(source).not.toContain("loadBundle");
     expect(source).not.toMatch(/^\s+contents:/m);
     expect(source).toContain("const gated = gateRunInputs(CONTRACT, data);");
-    for (const name of ["runTextStatsBlocking", "startTextStatsRun", "pollTextStatsRun"]) {
+    for (const name of ["startTextStatsRun", "pollTextStatsRun"]) {
       expect(source).toContain(`export async function ${name}`);
     }
+    // Runs start and are polled: the blocking execute is never scaffolded.
+    expect(source).not.toMatch(/Blocking|blockingRun|execute/);
   });
 
   it("adds the file gate, the grant action and prepareInputs when the method takes a file", () => {
@@ -1024,16 +1026,17 @@ describe("renderUploads", () => {
 describe("renderActionTest", () => {
   it("pins the trust boundary for a gating pipe, and nothing it would have to invent", () => {
     const source = renderActionTest(TEXT_STATS_PLAN);
-    expect(source).toContain("refuses an empty submission before calling the SDK (blocking)");
-    expect(source).toContain("expect(execute).not.toHaveBeenCalled();");
-    expect(source).not.toContain("execute.mockResolvedValue");
+    expect(source).toContain("refuses an empty submission before calling the SDK");
+    expect(source).toContain("expect(start).not.toHaveBeenCalled();");
+    expect(source).not.toContain("start.mockResolvedValue");
+    expect(source).not.toContain("execute");
     // Nothing here reads the selector, and an unused import would fail tsc.
     expect(source).not.toContain("MANIFEST");
   });
 
   it("pins the wiring instead when the pipe gates on nothing", () => {
     const source = renderActionTest({ ...TEXT_STATS_PLAN, gating: false });
-    expect(source).toContain("expect(execute).toHaveBeenCalledWith({");
+    expect(source).toContain("expect(start).toHaveBeenCalledWith({");
     expect(source).toContain('import MANIFEST from "@methods/text-stats/method.json";');
     expect(source).toContain("method_ref: MANIFEST.method_ref,");
     expect(source).toContain('pipe_code: "text_stats.analyze_text",');
@@ -1070,6 +1073,13 @@ describe("renderForm", () => {
     expect(source).toContain('import { ALLOWED_MIMES } from "@/types/documentsUploads";');
     expect(source).toContain("useRunInputs(CONTRACT, DESCRIPTOR, {");
     expect(source).toContain("allowedMimes: ALLOWED_MIMES,");
+  });
+
+  it("drives the start and poll actions, with no execution-mode switch", () => {
+    const source = renderForm(TEXT_STATS_PLAN);
+    expect(source).toContain("start: startTextStatsRun,");
+    expect(source).toContain("poll: pollTextStatsRun,");
+    expect(source).not.toMatch(/ModeToggle|EXECUTION_MODE|Blocking|useState/);
   });
 
   it("hands the run id to the status card and the error display", () => {

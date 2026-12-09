@@ -8,7 +8,7 @@ It ships a handful of demo methods, each exposed as a `widget` CLI command:
 
 - **`extract-entities`** — given a piece of text, pull out the people, organizations, and dates it mentions.
 - **`summarize-pdf`** — given a document (PDF), produce a title, document type, and key points. Shows how to feed a *file* to a pipe.
-- **`generate-image`** — given a text prompt, generate an image. Being slow, it's the example that best shows the split between the execution modes (image generation routinely outlives the hosted ~30s blocking cap).
+- **`generate-image`** — given a text prompt, generate an image. Being slow, it's the example that best shows why runs are durable (image generation routinely outlives the hosted gateway's ~30s cap on a single request).
 
 Each prints its result as JSON on stdout, and a short **cost report** (per-call model + USD cost) to stderr — so the result stays pipeable while you still see what the run consumed.
 
@@ -30,7 +30,7 @@ Prefer to do it by hand? The manual equivalent:
 Access to a **Pipelex API** server. You have two options:
 
 - **Hosted** — sign up at [app.pipelex.com](https://app.pipelex.com), get an API key there, and point `PIPELEX_BASE_URL` at `https://api.pipelex.com` (the default).
-- **Self-hosted** — the Pipelex API server is open source: it is the `api/` member of [github.com/Pipelex/pipelex](https://github.com/Pipelex/pipelex/tree/main/api), published as `pipelex-api` on PyPI and as the `pipelex/pipelex-api` Docker image. Run it locally or on your own infra and point `PIPELEX_BASE_URL` at your instance (e.g. `http://127.0.0.1:8081`).
+- **Self-hosted** — the Pipelex API server is open source: it is the `api/` member of [github.com/Pipelex/pipelex](https://github.com/Pipelex/pipelex/tree/main/api), published as `pipelex-api` on PyPI and as the `pipelex/pipelex-api` Docker image. Run it locally or on your own infra and point `PIPELEX_BASE_URL` at your instance (e.g. `http://127.0.0.1:8081`). The open-source runner keeps no durable runs, so `widget attended` runs a method there in one request instead: the SDK's `start_and_wait` asks the server what it is and, when it answers `pipelex-api` as the open-source runner does, sends the runner's one-request execute by itself, with no change to your command. `widget detached` needs the hosted API, since it leaves a run behind an id to collect later.
 
 ## Quick start
 
@@ -45,7 +45,7 @@ Install the dependencies, then run your first method. `uv run` executes a comman
 
 ```bash
 make install                       # create the venv and install deps with uv
-uv run widget blocking extract-entities "Alice from Acme met Bob on May 3rd, 2026."
+uv run widget attended extract-entities "Alice from Acme met Bob on May 3rd, 2026."
 ```
 
 You get the extracted entities as JSON:
@@ -58,27 +58,27 @@ You get the extracted entities as JSON:
 }
 ```
 
-`blocking` is the execution mode — one call, one response. It is the first of three, and every demo runs in all three: see **Execution modes** below. Prefer a bare `widget …`? Activate the venv once with `source .venv/bin/activate` and drop the `uv run` prefix.
+`attended` is the execution mode — start the run and wait here for its result. It is the first of two, and every demo runs in both: see **Execution modes** below. Prefer a bare `widget …`? Activate the venv once with `source .venv/bin/activate` and drop the `uv run` prefix.
 
 The project runs on the Python that `.python-version` names, which uv downloads when the machine lacks it. The next `make install` moves an environment built on another Python back to it, and `PYTHON_VERSION=<version> make install` builds it on another version that `requires-python` in `pyproject.toml` allows.
 
 ## Try the demos
 
-Each demo is one self-contained `widget` command — a bundle path, the pipe's qualified reference (`domain.pipe_code`), and a typed narrowing of the result into its *generated* model. Every demo exists in every execution mode; the commands below use `blocking`, the simplest one.
+Each demo is one self-contained `widget` command — a bundle path, the pipe's qualified reference (`domain.pipe_code`), and a typed narrowing of the result into its *generated* model. Every demo exists in both execution modes; the commands below use `attended`, the one that hands you the result.
 
 **Every demo runs with no arguments.** Give it nothing and it uses a bundled sample (and tells you so on stderr), so you can see a working result before you have any input of your own — then pass your own text, prompt, or file to replace it:
 
 ```bash
-uv run widget blocking extract-entities        # uses the sample text
-uv run widget blocking summarize-pdf           # uses samples/sample-invoice.pdf
-uv run widget blocking generate-image          # uses the sample prompt
+uv run widget attended extract-entities        # uses the sample text
+uv run widget attended summarize-pdf           # uses samples/sample-invoice.pdf
+uv run widget attended generate-image          # uses the sample prompt
 ```
 
 **Extract entities** — text in, structured entities out.
 
 ```bash
-uv run widget blocking extract-entities "Alice from Acme met Bob on May 3rd, 2026."
-uv run widget blocking extract-entities --file notes.txt          # or read the text from a file
+uv run widget attended extract-entities "Alice from Acme met Bob on May 3rd, 2026."
+uv run widget attended extract-entities --file notes.txt          # or read the text from a file
 ```
 
 ```json
@@ -88,7 +88,7 @@ uv run widget blocking extract-entities --file notes.txt          # or read the 
 **Summarize a PDF** — a *file* goes in; `widget` uploads it to Pipelex storage and wraps its reference in a `Document` envelope for you, so you never host the file yourself and the run request never carries its bytes.
 
 ```bash
-uv run widget blocking summarize-pdf samples/sample-invoice.pdf
+uv run widget attended summarize-pdf samples/sample-invoice.pdf
 ```
 
 ```json
@@ -103,10 +103,9 @@ uv run widget blocking summarize-pdf samples/sample-invoice.pdf
 }
 ```
 
-**Generate an image** — the slow one, and the reason the durable modes exist. Image generation routinely outlives the hosted ~30s blocking cap.
+**Generate an image** — the slow one, and the reason runs are durable. Image generation routinely outlives the hosted gateway's ~30s cap on a single request, and a durable run simply takes as long as it takes.
 
 ```bash
-uv run widget blocking generate-image "a fox reading under a tree"    # watch it hit the ~30s cap
 uv run widget attended generate-image "a fox reading under a tree"    # durable: waits it out, no cap
 ```
 
@@ -119,16 +118,16 @@ uv run widget attended generate-image "a fox reading under a tree"    # durable:
 }
 ```
 
-Open `public_url` in a browser to see the image. Run it under `blocking` and you'll get a `PipelineExecuteTimeoutError` with a hint pointing you at `widget attended` — that contrast is what the **Execution modes** section below is about.
+Open `public_url` in a browser to see the image, or find it under the download directory the command names on stderr. To start it and walk away instead, see `widget detached` in the **Execution modes** section below.
 
 ## How it works
 
-`widget blocking extract-entities "<text>"` runs entirely through the SDK — nothing about the method lives on the server:
+`widget attended extract-entities "<text>"` runs entirely through the SDK — nothing about the method lives on the server:
 
 ```mermaid
 flowchart TD
     subgraph Local["Local starter"]
-        CLI(["widget blocking extract-entities '…'"]):::operation
+        CLI(["widget attended extract-entities '…'"]):::operation
         Bundle[/" .mthds bundle<br/>file on disk "/]:::data
         Read["read bundle contents"]:::operation
         Client["create PipelexAPIClient<br/>from env credentials"]:::operation
@@ -166,12 +165,11 @@ The typed models are **not hand-written**: they are generated from the `.mthds` 
 
 The other demos run through the exact same path — they differ only in their inputs and output shapes. `summarize-pdf` feeds a *file* to a pipe: because a hosted run can't see your filesystem, `inputs.upload_document_input()` uploads the PDF first (`client.upload_file`) and the run request carries only the returned `pipelex-storage://` URI, wrapped in a `Document` envelope — the bytes never ride the request. `generate-image` returns the built-in `Image` content.
 
-## Execution modes: blocking, attended, detached
+## Execution modes: attended, detached
 
-**The mode is the command group, not an option.** There are three, and every demo runs in all three:
+**The mode is the command group, not an option.** There are two, and every demo runs in both:
 
 ```bash
-uv run widget blocking  extract-entities     # or summarize-pdf, generate-image
 uv run widget attended  extract-entities     # or summarize-pdf, generate-image
 uv run widget detached  extract-entities     # or summarize-pdf, generate-image
 uv run widget detached  wait <run-id>        # or status, result
@@ -179,41 +177,11 @@ uv run widget detached  wait <run-id>        # or status, result
 
 Read them in that order — each one is a single self-contained file (`widget/<mode>/cli.py`) you can copy straight into your own project.
 
-### Act 1 — `blocking`: one call, one response
+On the hosted API every run is *durable*: it lives server-side, behind an id, and outlives your terminal. That is not a choice but a necessity, because the hosted gateway cuts a single request off at about 30 seconds and a method can take much longer, so the hosted API does not run a method inside one request at all. Both modes start the very same durable run; they differ only in **who waits**.
 
-A single `client.execute()` call. Nothing to learn, nothing to manage: you get the result in the response.
+### Act 1 — `attended`: start it, wait here
 
-```mermaid
-sequenceDiagram
-    participant U as You (widget blocking)
-    participant API as Hosted Pipelex API
-    Note over U,API: one request, one response
-    U->>API: execute(pipe, bundle, inputs)
-    API-->>U: result under ~30s
-```
-
-### Act 2 — the ~30s cap, and why the other two modes exist
-
-Behind the hosted gateway, a run longer than ~30s is cut off. `generate-image` is here to show you:
-
-```bash
-uv run widget blocking generate-image "a fox reading under a tree"   # expected to fail
-```
-
-```mermaid
-sequenceDiagram
-    participant U as You (widget blocking)
-    participant API as Hosted Pipelex API
-    Note over U,API: the run crosses the ~30s cap
-    U->>API: execute(pipe, bundle, inputs)
-    API--xU: PipelineExecuteTimeoutError + "rerun with widget attended"
-```
-
-Long runs need a *durable* run — one that lives server-side, behind an id, and outlives your terminal. That is what the next two modes give you. They start the very same durable run; they differ only in **who waits**.
-
-### Act 3a — `attended`: start it, wait here
-
-`client.start()` gives you a run id, then `client.wait_for_result()` polls it to completion from this terminal. No cap.
+`client.start_and_wait()` is the SDK's whole lifecycle in one call: it starts the run, hands its id to `on_started` (which prints it), then polls the run to completion from this terminal. No cap.
 
 ```mermaid
 sequenceDiagram
@@ -230,9 +198,11 @@ sequenceDiagram
 
 The id is printed *before* polling starts, so nothing is ever lost: Ctrl-C leaves the run executing server-side, and you pick it back up with `widget detached wait <id>` — an interrupted attended run has literally become a detached one.
 
-### Act 3b — `detached`: start it, collect it later
+Against a self-hosted open-source runner, which keeps no durable runs and names itself `pipelex-api`, the same call sends the method in one request and hands back the same result, so `widget attended` works there unchanged; there is simply no run id to print or resume.
 
-Same durable run, but `widget` exits as soon as it has the id — on stdout, so it pipes:
+### Act 2 — `detached`: start it, collect it later
+
+Same durable run, but `widget` exits as soon as it has the id — on stdout, so it pipes. It needs the hosted API, whose runs outlive the command:
 
 ```bash
 RUN_ID=$(uv run widget detached generate-image "a fox reading under a tree")
@@ -259,20 +229,18 @@ Each mode is a **self-contained copy-paste unit**: `widget/<mode>/cli.py` holds 
 
 | Mode | The one function that *is* the mode | SDK calls |
 | --- | --- | --- |
-| `blocking` | `execute_pipe()` | `client.execute` |
-| `attended` | `start_and_wait()` | `client.start` + `client.wait_for_result` |
+| `attended` | `start_and_wait()` | `client.start_and_wait` |
 | `detached` | `start_pipe()` (+ `attend_run()` for `wait`) | `client.start` (then `client.wait_for_result` later) |
 
-The only things shared across modes are the concerns that have nothing to do with execution: `widget/inputs.py` (prepare the inputs — incl. uploading a file), `widget/errors.py` (present an SDK error), `widget/usage.py` (print the cost report), `widget/artifacts.py` (bring produced files down to disk) and `widget/outputs.py` (read a plural output's two wire shapes as one). **Lifecycle code is never shared** — that is what keeps each mode file copy-pasteable, and it is why the demo commands are near-duplicated across the three: diff `blocking/cli.py` against `attended/cli.py` and the only difference is the lifecycle helper. (`tests/unit/test_mode_symmetry.py` guards that duplication against drift.)
+The only things shared across modes are the concerns that have nothing to do with execution: `widget/inputs.py` (prepare the inputs — incl. uploading a file), `widget/errors.py` (present an SDK error), `widget/usage.py` (print the cost report), `widget/artifacts.py` (bring produced files down to disk) and `widget/outputs.py` (read a plural output's two wire shapes as one). **Lifecycle code is never shared** — that is what keeps each mode file copy-pasteable, and it is why the demo commands are near-duplicated across the two. (`tests/unit/test_mode_symmetry.py` guards that duplication against drift.)
 
-The modes also spell out lifecycles the SDK could hide: `client.start_and_wait()` is a self-healing one-liner that picks the right path by itself — the production shortcut when you don't care which one runs. This starter branches explicitly because teaching the difference is the point.
+Between them the two modes show both the shortcut and what it does: `attended` calls `client.start_and_wait()`, the SDK's one-call lifecycle, which also picks the right path for a self-hosted runner by itself, while `detached` spells the same durable lifecycle out as `client.start()` now and `client.wait_for_result()` later.
 
 ## Project structure
 
 ```
 widget/
-  cli.py                         # the `widget` console script: loads .env, mounts the three mode groups
-  blocking/cli.py                # the whole blocking mode in one file  (execute_pipe)
+  cli.py                         # the `widget` console script: loads .env, mounts the two mode groups
   attended/cli.py                # the whole attended mode in one file  (start_and_wait)
   detached/cli.py                # the whole detached mode in one file  (start_pipe + wait/status/result)
   inputs.py                      # SHARED: text-or-file input, and file → upload → Document envelope
@@ -308,7 +276,6 @@ Taking this pattern into a codebase you already have is the [`/pipelex-integrate
 ## Useful commands
 
 ```bash
-uv run widget blocking extract-entities "…"     # one call, one response
 uv run widget attended generate-image "…"       # durable run, wait here for it
 uv run widget detached generate-image "…"       # durable run, print its id, return
 uv run widget detached wait <run-id>            # collect it later (also: detached status | detached result)

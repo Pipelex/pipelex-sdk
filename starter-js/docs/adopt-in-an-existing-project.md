@@ -41,7 +41,7 @@ Then wire the surrounding config — each entry exists for a reason stated inlin
 These pieces of `src/lib/` are the pattern — copy and adapt them:
 
 - `pipelexClient.ts` — one `PipelexApiClient` singleton; nothing else constructs the client.
-- `blockingRun.ts` / `durableRun.ts` — the two execution paths (`execute` vs `start` + poll), each returning `{ ok: true, ... } | { ok: false, error: PipelineError }` instead of throwing across a serialization boundary.
+- `durableRun.ts` — the execution path (`start`, then a poll of the run by id), each helper returning `{ ok: true, ... } | { ok: false, error: PipelineError }` instead of throwing across a serialization boundary.
 - `wireOutput.ts` — reads the run's `main_stuff` and normalizes wire `null`s for the generated schemas (see [`docs/codegen.md`](codegen.md) for why that step exists and why it is schema-guided).
 - `errors.ts` — `classifyPipelineError`, which turns SDK error classes into a tagged, serializable error model.
 - `serverEnv.ts` — `readClassifyEnv()`, the single `process.env` read both run helpers share, so the two execution paths can't drift on how classification sees the environment.
@@ -52,7 +52,7 @@ These pieces of `src/lib/` are the pattern — copy and adapt them:
 
 The `src/types/` convention comes with them: `pipelineError.ts` — the tagged `BadPipelineOutputError` / `BadImageOutputError` classes that `errors.ts` `instanceof`-matches on, so it is part of the module graph, not an optional extra — plus one adapter per method, which re-exports the generated type and wraps the generated binder in a `parseXxx(results)` that translates a `ZodError` into your error model. **Never hand-declare an output shape** — the bundle declares it and codegen projects it.
 
-`src/hooks/useRun.ts` (the blocking|durable client state machine) is worth taking only if your host app is React; the server pattern above does not depend on it. Likewise `src/actions/` is Next.js Server Actions plumbing — in another stack the equivalent is whatever server endpoint calls the two run helpers.
+`src/hooks/useRun.ts` (the client state machine that starts and polls a run) is worth taking only if your host app is React; the server pattern above does not depend on it. Likewise `src/actions/` is Next.js Server Actions plumbing — in another stack the equivalent is whatever server endpoint calls the two run helpers.
 
 The run timeline, a durable run's live progress drawn under its form, is optional too, and built to be lifted on its own: the view's files, which import React and `@pipelex/mthds-ui` only, plus one reader you write over a server endpoint of yours that calls `getRunProgress`. [`docs/run-timeline.md`](run-timeline.md) lists the files and what the reader must answer.
 

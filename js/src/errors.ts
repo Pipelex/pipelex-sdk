@@ -1010,33 +1010,6 @@ function transportProblem(
   return buildProblem("client.unreachable", { base_url: apiUrl });
 }
 
-/**
- * Thrown when the blocking `execute` (`POST /v1/execute`) is killed by the
- * hosted gateway's ~30s synchronous-request limit. The blocking path cannot
- * run methods longer than 30s behind the hosted gateway — use the durable run
- * lifecycle (start + poll) instead.
- *
- * Its problem is `client.outcome_unknown`: the gateway gave up on the request, and the run it
- * carried may go on without its id reaching the caller, so it is looked up in the run history
- * rather than sent again, and the next one is started and polled.
- */
-export class PipelineExecuteTimeoutError extends PipelexRequestError {
-  public readonly elapsedMs: number;
-
-  constructor(elapsedMs: number, options?: { cause?: unknown }) {
-    const seconds = Math.round(elapsedMs / 1000);
-    super(
-      `The Pipelex Hosted API times out synchronous requests after ~30s — this run took ${seconds}s. ` +
-        "The blocking execute path can't run methods longer than 30s behind the gateway. " +
-        "Start the run and poll for its result instead: `start()` then `waitForResult(runId)`.",
-      outcomeUnknownProblem(),
-      causeOption(options?.cause),
-    );
-    this.name = "PipelineExecuteTimeoutError";
-    this.elapsedMs = elapsedMs;
-  }
-}
-
 // ── The run lifecycle ────────────────────────────────────────────────
 
 /**
@@ -1156,8 +1129,8 @@ export class RunTimeoutError extends PipelexRequestError {
  * The MTHDS Protocol permits an implementation to degrade a synchronous
  * `/execute` into an accepted-async response (202 with a `Location` header)
  * when it cannot hold the connection open. The run keeps executing
- * server-side — resume by `runId` (`getRunResult` / `waitForResult` on a
- * hosted deployment, or the `location` status resource when provided).
+ * server-side — resume it by `runId`, through the `location` status resource
+ * when the runner gives one.
  *
  * Its problem is `client.follow_failed`, naming the run: its `retry` is `outcome_unknown`, since
  * the run exists and executing again would pay for a second one, and its step `read_run`.
@@ -1206,6 +1179,38 @@ export class RunLifecycleUnavailableError extends PipelexRequestError {
       causeOption(options?.cause),
     );
     this.name = "RunLifecycleUnavailableError";
+    this.apiUrl = apiUrl;
+  }
+}
+
+/**
+ * Thrown when the configured deployment does not serve the blocking `execute`
+ * (`POST /v1/execute`): the Pipelex Hosted API, whose gateway cuts off every request it waits on
+ * at about 30 seconds, runs a method only through the durable run lifecycle.
+ *
+ * `execute()` throws it before sending the run when the `/v1/version` handshake names the Pipelex
+ * Hosted API (`implementation` `pipelex-hosted`), the handshake that `startAndWaitForResult` reads
+ * too, so nothing is uploaded and no run is started. It also turns a `501` `runtime.unsupported`
+ * answer from `/v1/execute` naming `synchronous execution` into this error, that answer's
+ * `ApiResponseError` as its `cause`, so a deployment that declines the route is caught the same way
+ * whichever side refused.
+ *
+ * Its problem is `runtime.unsupported`: the server's own when it answered one, and otherwise one
+ * naming `synchronous execution`, the capability the hosted API names, as the one it lacks. Its `retry` is `no`, and no
+ * run exists. Run the method with `startAndWaitForResult`, which starts it with `POST /v1/start`
+ * and waits for its result, or with `start` then `waitForResult`.
+ */
+export class ExecuteUnsupportedError extends PipelexRequestError {
+  public readonly apiUrl: string;
+
+  constructor(message: string, apiUrl: string, options?: { cause?: unknown; problem?: Problem }) {
+    super(
+      message,
+      options?.problem ??
+        buildProblem("runtime.unsupported", { capability: "synchronous execution" }),
+      causeOption(options?.cause),
+    );
+    this.name = "ExecuteUnsupportedError";
     this.apiUrl = apiUrl;
   }
 }

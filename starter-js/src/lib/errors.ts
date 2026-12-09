@@ -9,7 +9,6 @@ import {
   ApiResponseError,
   ApiUnreachableError,
   DEFAULT_API_BASE_URL,
-  PipelineExecuteTimeoutError,
   RejectedAssetError,
   RunTimeoutError,
   StoredTextLoadError,
@@ -47,16 +46,12 @@ export type PipelineErrorKind =
   | "bad_response"
   | "bad_image_output"
   | "transport_error"
-  // Dual-mode run-lifecycle kinds. `execute_timeout` / `run_still_running`
-  // come from the **blocking** path (the hosted gateway's ~30s cap); the rest
-  // from the **durable** path (start + poll). All are produced by
+  // Run-lifecycle kinds (start + poll). All are produced by
   // `classifyPipelineError` from the problem's code, except `run_timeout`,
   // which is also built inline by the client poll ceiling
   // (`buildClientTimeoutError`).
-  | "execute_timeout"
-  | "run_still_running"
   // A run that completed but one of the stored texts of its result could not
-  // be loaded (`StoredTextLoadError`), on either path.
+  // be loaded (`StoredTextLoadError`).
   | "result_not_loaded"
   | "run_failed"
   | "run_timeout"
@@ -163,19 +158,6 @@ export interface ClassifyEnv {
 
 export interface ClassifyOptions {
   /**
-   * Set by the blocking path (`executeBlockingRun`). Behind the hosted platform
-   * a synchronous `execute` that overruns the ~30s cap is cut off. The platform
-   * answers it with a `502` problem coded `run.outcome_unknown` naming the run;
-   * the SDK reads its own `PipelineExecuteTimeoutError`, a gateway `502`/`504`
-   * with no problem document and a connection lost after the request left as
-   * `client.outcome_unknown`. Either way the run may still be going. Only on the
-   * blocking path is that read as the cap, whose remedy is durable runs; on the
-   * durable path `client.outcome_unknown` is a start whose outcome is unknown and
-   * `run.outcome_unknown` is shown from its own problem, and the flag scopes the
-   * reading.
-   */
-  blocking?: boolean;
-  /**
    * Set by `grantFileUpload`, whose one request is `POST /v1/upload/grant`. A
    * `request.not_found` there means the configured API does not serve upload
    * grants, and a `request.too_large` is the platform refusing a declared size
@@ -207,8 +189,8 @@ export function classifyPipelineError(
 ): PipelineError {
   // Before the problem's code: a load failure carries the problem of the read
   // that failed (a timeout, a store's refusal), which would otherwise be told
-  // as the API out of reach or, on the blocking path, as the ~30s cap.
-  if (err instanceof StoredTextLoadError) return classifyStoredTextLoad(err, opts ?? {});
+  // as the API out of reach.
+  if (err instanceof StoredTextLoadError) return classifyStoredTextLoad(err);
   if (isProblemError(err)) return classifyProblem(err, env, opts ?? {});
   if (err instanceof BadPipelineOutputError) return classifyBadOutput(err);
   if (err instanceof BadImageOutputError) return classifyBadImageOutput(err);
@@ -226,8 +208,6 @@ function classifyProblem(
     return classifyUploadUnavailable(err, env);
   }
   if (opts.uploadGrant && err.code === "request.too_large") return classifyGrantTooLarge(err);
-  if (opts.blocking && BLOCKING_CUT_OFF_CODES.has(err.code)) return classifyBlockingCutOff(err);
-  if (opts.blocking && err.code === "client.follow_failed") return classifyRunStillRunning(err);
 
   switch (err.code) {
     case "client.unreachable":
@@ -654,84 +634,7 @@ function classifyRefusedCall(err: ProblemError): PipelineError {
 }
 
 /**
- * The remedy for a run too long to await in one request: each example offers
- * both modes, so the hint points at the Durable one, which starts the run and
- * polls for its result.
- */
-const USE_DURABLE_RUNS_HINT: ErrorHint = {
-  summary:
-    "Switch this example to Durable mode. It starts the run and polls for the result, so long pipelines survive the cap.",
-};
-
-/** The codes that, on the blocking path, mean the run's answer was lost: the SDK's and the platform's. */
-const BLOCKING_CUT_OFF_CODES: ReadonlySet<string> = new Set([
-  "client.outcome_unknown",
-  "run.outcome_unknown",
-]);
-
-/**
- * `client.outcome_unknown` or `run.outcome_unknown` on the blocking path: the
- * synchronous `execute` ended without the run's result, cut off at the hosted
- * ~30s cap. The SDK reads its own `PipelineExecuteTimeoutError`, a gateway's bare
- * `502`/`504` and a connection lost once the request had left as
- * `client.outcome_unknown`; the hosted platform answers the cap itself with a
- * `502` problem coded `run.outcome_unknown` that names the run. Either way the
- * run may have started and still be going, which the retry line says; durable
- * runs are the remedy.
- */
-function classifyBlockingCutOff(err: ProblemError): PipelineError {
-  const seconds =
-    err instanceof PipelineExecuteTimeoutError ? Math.round(err.elapsedMs / 1000) : undefined;
-  const parts = {
-    hint: USE_DURABLE_RUNS_HINT,
-    ...errorParts(err),
-    details: problemDetails(err),
-  };
-  // The platform's `run.outcome_unknown` says the run's answer was lost, which
-  // the ~30s cap is the usual cause of but not the only one, so it is worded as
-  // the likely cause, with the platform's own sentence beside it.
-  if (err.code === "run.outcome_unknown") {
-    return {
-      kind: "execute_timeout",
-      title: "The blocking request ended without the run's result",
-      message:
-        "The platform lost the run's answer, as it does when a blocking run outlasts the hosted ~30s synchronous limit. The run may still be going: look it up by its id before running it again.",
-      apiMessage: apiAnsweredProblem(err) ? nonEmpty(err.problem.detail) : undefined,
-      ...parts,
-    };
-  }
-  return {
-    kind: "execute_timeout",
-    title: "Pipeline exceeded the ~30s blocking limit",
-    message:
-      seconds !== undefined
-        ? `The blocking request ran for ~${seconds}s before timing out at the hosted gateway's ~30s synchronous limit. The pipeline isn't broken — it's just too long to await synchronously behind the hosted gateway, and the run may still be going.`
-        : "The blocking request ended without the run's result, as it does when it outlasts the hosted gateway's ~30s synchronous limit. The pipeline isn't broken — it's just too long to await synchronously, and the run may still be going.",
-    ...parts,
-  };
-}
-
-/**
- * `client.follow_failed` on the blocking path: the API accepted the
- * synchronous `execute` but answered with the run's id instead of its result
- * (the SDK's `RunStillRunningError`). The run exists and keeps going.
- */
-function classifyRunStillRunning(err: ProblemError): PipelineError {
-  const runId = runIdOf(err.problem) ?? "(unknown)";
-  return {
-    kind: "run_still_running",
-    title: "The run is still going",
-    message: `The blocking request was accepted, but the run hasn't finished — the server returned run id ${runId} instead of a result. Behind the hosted gateway, a long run can't be awaited synchronously.`,
-    hint: {
-      summary: "Switch this example to Durable mode to start the run and poll it to completion.",
-    },
-    ...errorParts(err),
-    details: problemDetails(err),
-  };
-}
-
-/**
- * `client.outcome_unknown` on the durable path: the start failed after it
+ * `client.outcome_unknown`: the start failed after it
  * left, so the run may have started without its id reaching this app. The
  * next step is `read_run`: look the run up before starting another, which
  * would be paid for twice.
@@ -755,7 +658,7 @@ function classifyOutcomeUnknown(err: ProblemError): PipelineError {
 }
 
 /**
- * `client.follow_failed` on the durable path: the SDK stopped waiting for a
+ * `client.follow_failed`: the SDK stopped waiting for a
  * run that keeps going server-side (`RunTimeoutError`). It was not cancelled,
  * and it is read again by its id, never started again.
  */
@@ -781,35 +684,17 @@ function classifyRunTimeout(err: ProblemError): PipelineError {
  * reference to, could not be loaded. Read with `instanceof` for the data the
  * class alone carries, where the text sits in the result (`path`) and why it
  * failed (`reason`); the problem still says who must act and whether a second
- * try can pass. The message is the app's own, since the SDK's sentence can
- * advise reading the result again, which a blocking run cannot do; it stays in
- * the technical details.
- *
- * On the blocking path the result was delivered with the answer and kept
- * nowhere else, so the hint says that it cannot be read again, and only where
- * the problem's verdict says a second try can pass that trying again runs the
- * method again: a failure a second try meets again, a text over the load's
- * caps or a link refused, is never sent round to another paid run, nor to
- * Durable mode, which a deployment with no bulk resolve route would answer
- * with the same failure. The durable poll reads the retry line to decide
- * whether to read again and then drops it, as it does every poll error's, since the run's
- * result stays readable by its id, and gets no hint.
+ * try can pass. The message is the app's own, and the SDK's sentence stays in
+ * the technical details. The poll reads the retry line to decide whether to
+ * read again and then drops it, as it does every poll error's, since the run's
+ * result stays readable by its id.
  */
-function classifyStoredTextLoad(err: StoredTextLoadError, opts: ClassifyOptions): PipelineError {
+function classifyStoredTextLoad(err: StoredTextLoadError): PipelineError {
   const parts = errorParts(err);
-  const hint = opts.blocking
-    ? {
-        summary:
-          parts.retry?.verdict === "yes"
-            ? "A blocking run's result arrives with its answer and is kept nowhere else, so it cannot be read again by the run's id: trying again runs the method again. A durable run keeps its result readable by its id."
-            : "A blocking run's result arrives with its answer and is kept nowhere else, so it cannot be read again by the run's id.",
-      }
-    : undefined;
   return {
     kind: "result_not_loaded",
     title: "The run finished, but its result could not be loaded",
     message: `The result holds a long text the platform keeps in the run's storage, and the text at ${err.path} could not be loaded (${err.reason}).`,
-    ...(hint !== undefined ? { hint } : {}),
     ...parts,
     details: [
       `${err.name}: ${err.message}`,

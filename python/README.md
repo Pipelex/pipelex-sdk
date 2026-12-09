@@ -348,7 +348,7 @@ A reference the runner cannot read at all (blank, a sigil alone, too long) or an
 
 ### Long runs: start + poll explicitly
 
-Behind the hosted gateway, a synchronous `execute()` is cut off at ~30s and surfaces a `PipelineExecuteTimeoutError` pointing here. For long methods, drive the durable lifecycle yourself — the run survives client disconnects and is resumable by `pipeline_run_id`:
+The hosted API does not serve the blocking `execute()`: against a target whose `/v1/version` handshake names it (`pipelex-hosted`), `execute()` raises `ExecuteUnsupportedError` before sending anything, and `start_and_wait` is the one call that runs a method there and on a bare runner alike. To hold the run's id yourself, drive the durable lifecycle — the run survives client disconnects and is resumable by `pipeline_run_id`:
 
 ```python
 ack = await client.start(pipe_code="long_pipe", inputs={...})
@@ -450,7 +450,7 @@ There is no barrel import — package `__init__.py` files stay empty. Import eac
 - **Crate routes** — `from pipelex_sdk.crate_models import ResolveRequest, CodegenRequest, PipeIORequest, PipeIOValidReport, CrateInvalidReport, ...`, the requests and the two 200 arms of `resolve`, `codegen` and `pipe_io`, which take the method's tree as `files`, `tree` or `contents`
 - **Model reference check** — `from pipelex_sdk.model_reference_models import ModelReferenceVerdict, PresetReferenceVerdict, AliasReferenceVerdict, WaterfallReferenceVerdict, HandleReferenceVerdict, PresetMatch, AliasMatch, WaterfallMatch, HandleMatch, ModelCheckCategory, ModelReferenceKind, ModelReferenceResolution, ...`, the verdict of `check_model_reference`, one arm per reference kind
 - **Codegen tree** — `from pipelex_sdk.codegen_writer import write_codegen_tree, CodegenTreeWriteReport` to write one, `from pipelex_sdk.codegen_check import run_codegen_check, CodegenCheckReport, CodegenDrift, DriftCategory` to verify one, with the format primitives in `pipelex_sdk.codegen_lock` (`CodegenLock`, `parse_lock`, `load_lock`, `validate_artifact_path`, ...) and `pipelex_sdk.codegen_stamp` (`STAMPABLE_SUFFIXES`, `is_stampable_artifact_path`, `compute_content_hash`, `parse_stamped`, ...)
-- **Typed errors** — `from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, PipelineExecuteTimeoutError, PagingNotTerminatingError, RunFailedError, RunTimeoutError, RunLifecycleUnavailableError, RunStillRunningError, CodegenError, CodegenLockError, MethodErrorCode, LogoRefusalCode, BrandingKitRefusalReason, DocumentTemplateRefusalCode, DocumentTemplateRefusalReason, ...`
+- **Typed errors** — `from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, ExecuteUnsupportedError, PagingNotTerminatingError, RunFailedError, RunTimeoutError, RunLifecycleUnavailableError, RunStillRunningError, CodegenError, CodegenLockError, MethodErrorCode, LogoRefusalCode, BrandingKitRefusalReason, DocumentTemplateRefusalCode, DocumentTemplateRefusalReason, ...`
 - **Version** — `from pipelex_sdk.version import __version__`
 - **Client identification** — `from pipelex_sdk.user_agent import AppInfo, build_user_agent, is_token`
 - **Protocol surface** (the MTHDS standard's wire types) comes from the `mthds` dependency — e.g. `from mthds.protocol.exceptions import PipelineRequestError`, `from mthds.protocol.models import ValidationResult` (the neutral verdict union that `PipelexValidationResult` narrows).

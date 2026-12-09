@@ -1,7 +1,7 @@
 """The command: one Typer command, which is the app itself, with the run's lifecycle as flags.
 
 The CLI holds one method, for good, and it has exactly one command with no subcommands: the run's
-mode is a flag on it (`--blocking`, `--detach`, `--resume <run-id>`), and stdout carries the result
+mode is a flag on it (`--detach`, `--resume <run-id>`), and stdout carries the result
 as JSON and nothing else. `lib/run.py` is the lifecycle; this module reads the command line, loads
 `.env`, and is the one error boundary, where every SDK error and every failure the CLI detects
 itself is presented on stderr.
@@ -105,13 +105,6 @@ class LifecycleFlags:
         bool,
         typer.Option("--inputs-template", help="Print the method's inputs template, the JSON object --inputs takes, and exit."),
     ] = False
-    blocking: Annotated[
-        bool,
-        typer.Option(
-            "--blocking",
-            help="Run in one request instead of a durable run. The hosted gateway cuts a blocking run off at about 30 seconds.",
-        ),
-    ] = False
     detach: Annotated[bool, typer.Option("--detach", help="Start a durable run, print its id alone on stdout, and exit without waiting.")] = False
     resume: Annotated[
         str | None,
@@ -130,8 +123,6 @@ class LifecycleFlags:
             return RunMode.RESUME
         if self.detach:
             return RunMode.DETACH
-        if self.blocking:
-            return RunMode.BLOCKING
         return RunMode.ATTENDED
 
 
@@ -176,10 +167,6 @@ def combination_refusal(flags: LifecycleFlags) -> str | None:
     """Why the flags cannot be used together, or `None` when they can."""
     if flags.resume is not None and not flags.resume.strip():
         return "--resume takes the id of the run to wait for."
-    if flags.detach and flags.blocking:
-        return "--detach starts a durable run and --blocking runs without one: choose one."
-    if flags.resume is not None and flags.blocking:
-        return "--resume waits for a durable run, which --blocking does not start: choose one."
     if flags.resume is not None and flags.detach:
         return "--resume waits for a run and --detach does not wait: choose one."
     if flags.resume is not None and flags.inputs_file is not None:
@@ -254,7 +241,7 @@ def run_command(binding: MethodBinding, options: tuple[InputOption, ...], values
     except KeyboardInterrupt as exc:
         raise typer.Exit(INTERRUPTED_EXIT_CODE) from exc
     except (PipelineRequestError, AppError) as exc:
-        print_error(stderr, present_error(exc, mode=flags.mode))
+        print_error(stderr, present_error(exc))
         raise typer.Exit(1) from exc
     if exit_code != 0:
         raise typer.Exit(exit_code)

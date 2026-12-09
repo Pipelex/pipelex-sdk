@@ -69,12 +69,11 @@ EXIT_REFUSED = 1
 EXIT_INTERRUPTED = 130
 
 #: The execution modes a scaffolded command can land in, and the lifecycle helper each one owns.
-#: `attended` is the default: it is the only mode that both survives the hosted ~30s cap and
-#: still hands you the result in the same command, which is what a method you did not write is
-#: most likely to need on its first run.
-MODES = ("blocking", "attended", "detached")
+#: `attended` is the default: it hands you the result in the same command, which is what a method
+#: you did not write is most likely to need on its first run.
+MODES = ("attended", "detached")
 DEFAULT_MODE = "attended"
-MODE_HELPERS = {"blocking": "execute_pipe", "attended": "start_and_wait", "detached": "start_pipe"}
+MODE_HELPERS = {"attended": "start_and_wait", "detached": "start_pipe"}
 
 #: The names an emitted command binds inside its own body. An input parameter spelled like one of
 #: them would be overwritten before it is read, or would overwrite what the body relies on.
@@ -544,8 +543,8 @@ def build_command_source(plan: Plan) -> str:
 def import_lines(plan: Plan) -> list[str]:
     """The imports the emitted command needs, in whatever order — they are sorted on insertion.
 
-    Every mode reads the manifest. The two result-producing modes also narrow the output, bring
-    down whatever files it references and print a cost report. Detached does none of that (its demos
+    Every mode reads the manifest. Attended, the result-producing mode, also narrows the output, brings
+    down whatever files it references and prints a cost report. Detached does none of that (its demos
     print the run id and collect it later by id), so it needs no generated model, no list reader and
     no download.
     """
