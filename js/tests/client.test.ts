@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { MODEL_CATEGORIES, ProblemError, type ModelCategory } from "mthds/protocol";
-import { PipelexApiClient, isGatewayCutOff } from "../src/client.js";
+import { PipelexApiClient } from "../src/client.js";
 import { PipelexExecuteResult } from "../src/execute-result.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 import { problemResponse } from "./helpers/problems.js";
 import type { ModelCheckCategory, ModelReferenceVerdict, PresetMatch } from "../src/models.js";
 import {
   ApiResponseError,
   ApiUnreachableError,
   MissingMainStuffError,
-  PipelineExecuteTimeoutError,
   RequestArgumentError,
   RunStillRunningError,
 } from "../src/errors.js";
@@ -20,6 +20,11 @@ function makeClient(): PipelexApiClient {
     baseUrl: BASE_URL,
     apiKey: "test-token",
   });
+}
+
+/** A client whose handshake has already answered a bare runner, for the suites about `execute`. */
+function makeBareRunnerClient(): PipelexApiClient {
+  return asBareRunner(makeClient());
 }
 
 function networkError(code: string): TypeError {
@@ -74,11 +79,11 @@ describe("PipelexApiClient constructor", () => {
       const client = new PipelexApiClient({ apiKey: "t" });
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
-        .mockResolvedValue(jsonResponse(200, completedRun("x")));
-      await client.execute({ pipe_code: "p" });
+        .mockResolvedValue(jsonResponse(200, { protocol_version: "0.6.0" }));
+      await client.version();
       expect(fetchSpy).toHaveBeenCalledWith(
-        "https://api.pipelex.com/v1/execute",
-        expect.objectContaining({ method: "POST" }),
+        "https://api.pipelex.com/v1/version",
+        expect.objectContaining({ method: "GET" }),
       );
     } finally {
       if (originalUrl !== undefined) process.env.PIPELEX_BASE_URL = originalUrl;
@@ -86,9 +91,11 @@ describe("PipelexApiClient constructor", () => {
   });
 
   it("strips trailing slashes from baseUrl and composes {base}/v1/{endpoint}", async () => {
-    const client = new PipelexApiClient({
-      baseUrl: "http://localhost:8081///",
-    });
+    const client = asBareRunner(
+      new PipelexApiClient({
+        baseUrl: "http://localhost:8081///",
+      }),
+    );
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(jsonResponse(200, completedRun("x")));
@@ -168,7 +175,7 @@ describe("PipelexApiClient constructor", () => {
     const originalUrl = process.env.PIPELEX_BASE_URL;
     process.env.PIPELEX_BASE_URL = "http://env-host:9999";
     try {
-      const client = new PipelexApiClient({ apiKey: "t" });
+      const client = asBareRunner(new PipelexApiClient({ apiKey: "t" }));
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
         .mockResolvedValue(jsonResponse(200, completedRun("x")));
@@ -186,7 +193,7 @@ describe("PipelexApiClient constructor", () => {
 
 describe("PipelexApiClient.execute argument validation", () => {
   it("throws RequestArgumentError when neither pipe_code nor the method's tree is provided", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     await expect(client.execute({})).rejects.toBeInstanceOf(RequestArgumentError);
   });
 });
@@ -206,7 +213,7 @@ describe("PipelexApiClient hosted method_id option", () => {
   }
 
   it("sends the typed method_id as a top-level wire field on execute and start", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const onExecute = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ method_id: "mt_1", inputs: { a: 1 } }).catch(() => undefined);
     // A top-level field, exactly as the `extra` passthrough used to emit it —
@@ -221,7 +228,7 @@ describe("PipelexApiClient hosted method_id option", () => {
   });
 
   it("accepts a method_id-only run — a stored method is something to run", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // The precondition counts the hosted selector: the platform resolves the
     // stored method's tree, so demanding pipe_code or a tree beside it
     // would reject the app's own by-id runs.
@@ -231,7 +238,7 @@ describe("PipelexApiClient hosted method_id option", () => {
   });
 
   it("sends method_id ALONGSIDE the method's tree — linkage, never an exclusivity violation", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // The tree is what runs (precedence); the id rides along as the run-history
     // linkage that writes the `GET /v1/runs?method_id=` index key. Refusing the
     // combination once orphaned every unsaved-method run from its method, so it
@@ -242,7 +249,7 @@ describe("PipelexApiClient hosted method_id option", () => {
   });
 
   it("rejects method_id smuggled through `extra` — one argument, one path", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // The hosted client names this key, so it must also guard it: `extra`
     // merges last into the body, and a second path would carry different
     // validation for the same argument.
@@ -255,7 +262,7 @@ describe("PipelexApiClient hosted method_id option", () => {
   });
 
   it("never ships an empty method_id (it selects nothing and links nothing)", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ pipe_code: "p", method_id: "" }).catch(() => undefined);
     expect(bodyOf(fetchSpy).method_id).toBeUndefined();
@@ -306,7 +313,7 @@ describe("PipelexApiClient method_ref run source", () => {
   }
 
   it("sends the typed method_ref as a top-level wire field on execute and start", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const onExecute = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     // A method_ref-only run is a complete run source — the fetched package
     // carries its `.mthds` and its entry pipe — so the precondition is satisfied.
@@ -320,14 +327,14 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("accepts pipe_code beside method_ref — it overrides the manifest's main_pipe", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(startResponse());
     await client.start({ method_ref: ADDRESS, pipe_code: "documents.extract" });
     expect(bodyOf(fetchSpy)).toEqual({ method_ref: ADDRESS, pipe_code: "documents.extract" });
   });
 
   it("surfaces method_provenance on the start ack, typed", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(startResponse());
     const ack = await client.start({ method_ref: ADDRESS });
     // The typed field — no index-signature cast needed.
@@ -339,7 +346,7 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("preserves method_provenance on the execute result, typed", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(200, {
         pipeline_run_id: "run-r",
@@ -369,7 +376,7 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("rejects method_ref beside the method's tree in any form, before any fetch", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     // Mirror of the server's 422 — an address is a complete run source, so
     // exactly one source per request (no linkage exception for method_ref).
@@ -386,7 +393,7 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("rejects method_ref beside method_id — an address run takes no linkage id", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     await expect(client.start({ method_ref: ADDRESS, method_id: "mt_1" })).rejects.toThrow(
       /exactly one method selector/,
@@ -395,7 +402,7 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("still allows the method's tree + method_id — the documented linkage exception is untouched", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(startResponse());
     await client.start({ method_id: "mt_1", files: { "main.mthds": "domain = 'x'" } });
     expect(bodyOf(fetchSpy)).toMatchObject({
@@ -405,7 +412,7 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("never ships an empty method_ref (it selects nothing)", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ pipe_code: "p", method_ref: "" }).catch(() => undefined);
     expect(bodyOf(fetchSpy).method_ref).toBeUndefined();
@@ -414,7 +421,7 @@ describe("PipelexApiClient method_ref run source", () => {
   });
 
   it("rejects method_ref smuggled through `extra` — one argument, one path", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     await expect(client.execute({ extra: { method_ref: ADDRESS } })).rejects.toThrow(
       /reserved request args/,
     );
@@ -451,14 +458,14 @@ describe("PipelexApiClient method-bundle transport", () => {
   }
 
   it("sends `files` on execute — a bundle must reach the wire, not be dropped", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ pipe_code: "p", files: BUNDLE }).catch(() => undefined);
     expect(bodyOf(fetchSpy)).toMatchObject({ pipe_code: "p", files: BUNDLE });
   });
 
   it("accepts a bundle-only execute — a bundle carries its own .mthds", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ files: BUNDLE }).catch(() => undefined);
     const body = bodyOf(fetchSpy);
@@ -467,7 +474,7 @@ describe("PipelexApiClient method-bundle transport", () => {
   });
 
   it("rejects two forms of the method's tree together (presence, even when one is empty)", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     // Pin to the guard's own message, not just `PipelineRequestError` — a
     // transport failure (`ApiUnreachableError`) is also a `PipelineRequestError`,
@@ -483,7 +490,7 @@ describe("PipelexApiClient method-bundle transport", () => {
   });
 
   it("refuses an empty `files` map as the standard does (a tree holds at least one file)", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     // The standard's `assertOneMethodSource` refuses `files: {}` whatever else the
     // request carries, rethrown as the client's own argument refusal.
@@ -497,7 +504,7 @@ describe("PipelexApiClient method-bundle transport", () => {
   });
 
   it("rejects run-source fields smuggled through `extra`", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // `extra` merges last into the body, so this would overwrite the validated
     // fields and bypass the exclusivity check.
     await expect(client.execute({ extra: { files: BUNDLE } })).rejects.toThrow(
@@ -511,21 +518,21 @@ describe("PipelexApiClient method-bundle transport", () => {
   });
 
   it("passes the runner's legacy `mthds_contents` through `extra`, as a field it no longer names", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ extra: { mthds_contents: ["domain = 'x'"] } }).catch(() => undefined);
     expect(bodyOf(fetchSpy)).toEqual({ mthds_contents: ["domain = 'x'"] });
   });
 
   it("keeps the client-only `bundleMain` hint off the wire", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ files: BUNDLE, bundleMain: "bundle.mthds" }).catch(() => undefined);
     expect(bodyOf(fetchSpy).bundleMain).toBeUndefined();
   });
 
   it("rejects the client-only `bundleMain` hint smuggled through `extra`", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // `bundleMain` is documented as never-serialized; routing it through `extra`
     // must fail the same way a run source does, not leak a local path onto the wire.
     await expect(
@@ -534,7 +541,7 @@ describe("PipelexApiClient method-bundle transport", () => {
   });
 
   it("never emits prototype-pollution keys from `extra` onto the wire", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     // An own `__proto__` is exactly what `JSON.parse` yields, and `extra` is the
     // field most likely populated from untrusted JSON — the SDK must not carry a
@@ -552,7 +559,7 @@ describe("PipelexApiClient method-bundle transport", () => {
 
 describe("PipelexApiClient network errors", () => {
   it("wraps ECONNREFUSED in ApiUnreachableError with its network code, nothing sent", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(networkError("ECONNREFUSED"));
     try {
       await client.execute({ pipe_code: "p" });
@@ -574,7 +581,7 @@ describe("PipelexApiClient network errors", () => {
   });
 
   it("wraps ENOTFOUND in ApiUnreachableError with its network code", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(networkError("ENOTFOUND"));
     try {
       await client.execute({ pipe_code: "p" });
@@ -587,7 +594,7 @@ describe("PipelexApiClient network errors", () => {
   });
 
   it("maps AbortSignal.timeout DOMException to ABORT_TIMEOUT", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     const timeoutErr = new DOMException("timed out", "TimeoutError");
     vi.spyOn(globalThis, "fetch").mockRejectedValue(timeoutErr);
     try {
@@ -603,7 +610,7 @@ describe("PipelexApiClient network errors", () => {
   });
 
   it("falls back to an undefined network code when the cause has none", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
     try {
       await client.execute({ pipe_code: "p" });
@@ -620,7 +627,7 @@ describe("PipelexApiClient network errors", () => {
 
 describe("PipelexApiClient HTTP error responses", () => {
   it("reads a problem document as received, quoting its detail", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       problemResponse("auth.invalid_credential", 401, {
         domain: "account",
@@ -649,7 +656,7 @@ describe("PipelexApiClient HTTP error responses", () => {
   });
 
   it("reads a bare 401 the edge answers as auth.missing_credential, quoting its body", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(401, { detail: "Invalid authentication token" }),
     );
@@ -668,7 +675,7 @@ describe("PipelexApiClient HTTP error responses", () => {
   });
 
   it("reads a body in the retired envelope as no problem document, by its status", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(500, { error_type: "FooError", message: "bar", retryable: true }),
     );
@@ -683,7 +690,7 @@ describe("PipelexApiClient HTTP error responses", () => {
   });
 
   it("reads a bare 500 on a request that creates a run as an outcome it cannot know", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(500, { error_type: "FooError", message: "bar" }),
     );
@@ -698,7 +705,7 @@ describe("PipelexApiClient HTTP error responses", () => {
   });
 
   it("retains raw body when response is non-JSON", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       textResponse(502, "Bad Gateway", "Bad Gateway"),
     );
@@ -715,7 +722,7 @@ describe("PipelexApiClient HTTP error responses", () => {
   });
 
   it("falls back to statusText when body is empty", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(textResponse(503, "", "Service Unavailable"));
     try {
       await client.execute({ pipe_code: "p" });
@@ -727,90 +734,9 @@ describe("PipelexApiClient HTTP error responses", () => {
   });
 });
 
-describe("PipelexApiClient.execute gateway 30s timeout", () => {
-  it("translates a ~30s gateway 503 into a clear PipelineExecuteTimeoutError pointing at start", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(textResponse(503, "", "Service Unavailable"));
-    // start = 0ms, failure observed at 31s → over the 30s gateway ceiling.
-    vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValueOnce(31_000);
-    const err = await client.execute({ pipe_code: "p" }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(PipelineExecuteTimeoutError);
-    const e = err as PipelineExecuteTimeoutError;
-    expect(e.message).toContain("30s");
-    expect(e.message).toContain("waitForResult");
-    expect(e.elapsedMs).toBe(31_000);
-  });
-
-  it("also fires on a client-side abort timeout past the ceiling", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("timed out", "TimeoutError"));
-    vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValueOnce(30_500);
-    await expect(client.execute({ pipe_code: "p" })).rejects.toBeInstanceOf(
-      PipelineExecuteTimeoutError,
-    );
-  });
-
-  it("times the request on the monotonic clock, so a wall clock step makes no fast 503 a cut-off", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(textResponse(503, "", "Service Unavailable"));
-    // The system clock is set forward by a minute while the request is out, as a time sync may do.
-    vi.spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValueOnce(60_000);
-    const err = await client.execute({ pipe_code: "p" }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiResponseError);
-    expect(err).not.toBeInstanceOf(PipelineExecuteTimeoutError);
-  });
-
-  it("leaves a fast 503 as an ordinary ApiResponseError (runner down, not a timeout)", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(textResponse(503, "", "Service Unavailable"));
-    vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValueOnce(2_000);
-    const err = await client.execute({ pipe_code: "p" }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiResponseError);
-    expect(err).not.toBeInstanceOf(PipelineExecuteTimeoutError);
-  });
-});
-
-describe("isGatewayCutOff", () => {
-  /** The error a start fails with on this answer or this failure, as the client throws it. */
-  async function startFailure(answer: () => Promise<Response>): Promise<unknown> {
-    vi.spyOn(globalThis, "fetch").mockImplementation(answer);
-    return makeClient()
-      .start({ pipe_code: "p" })
-      .then(
-        () => expect.fail("expected the start to fail"),
-        (thrown: unknown) => thrown,
-      );
-  }
-
-  it.each([
-    ["a 503", () => Promise.resolve(textResponse(503, "", "Service Unavailable")), true],
-    ["a 504", () => Promise.resolve(textResponse(504, "", "Gateway Timeout")), true],
-    ["a 500", () => Promise.resolve(textResponse(500, "", "Internal Server Error")), false],
-    ["a 502", () => Promise.resolve(textResponse(502, "", "Bad Gateway")), false],
-    [
-      "the client's own time limit",
-      () => Promise.reject(new DOMException("timed out", "TimeoutError")),
-      true,
-    ],
-    ["a refused connection", () => Promise.reject(networkError("ECONNREFUSED")), false],
-  ])("reads %s past ~28 seconds as the cut-off: %s", async (_name, answer, cutOff) => {
-    const error = await startFailure(answer);
-
-    expect(isGatewayCutOff(error, 31_000)).toBe(cutOff);
-    expect(isGatewayCutOff(error, 28_000)).toBe(cutOff);
-    // Before the threshold, nothing is the gateway's cut-off: a fast 503 is the API refusing.
-    expect(isGatewayCutOff(error, 27_999)).toBe(false);
-  });
-
-  it("reads nothing but the SDK's own errors", () => {
-    expect(isGatewayCutOff(new Error("503"), 31_000)).toBe(false);
-    expect(isGatewayCutOff(undefined, 31_000)).toBe(false);
-  });
-});
-
 describe("PipelexApiClient.execute 202 degrade", () => {
   it("throws RunStillRunningError carrying pipeline_run_id, Retry-After, and Location", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(
         202,
@@ -833,7 +759,7 @@ describe("PipelexApiClient.execute 202 degrade", () => {
     ["a malformed method_provenance", { method_provenance: { address: 5 } }],
     ["an unknown method_version", { method_version: "latest" }],
   ])("keeps a 202 naming its run followable despite %s", async (_label, extension) => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(202, { pipeline_run_id: "run-1", ...extension }),
     );
@@ -865,7 +791,7 @@ describe("PipelexApiClient.execute 202 degrade", () => {
       "a body that is not the answer the route returns",
     ],
   ])("refuses a 202 with %s as an answer it cannot read", async (_label, answer, what) => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(answer);
     const err = await client.execute({ pipe_code: "p" }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiResponseError);
@@ -879,7 +805,7 @@ describe("PipelexApiClient.execute 202 degrade", () => {
 
 describe("PipelexApiClient happy path", () => {
   it("returns the parsed RunResult on 200", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(200, completedRun("ok", { created_at: "t0", state: "COMPLETED" })),
     );
@@ -904,7 +830,7 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
   }
 
   it("resolves .main_stuff out of the working memory", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(
         200,
@@ -917,7 +843,7 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
   });
 
   it("throws MissingMainStuffError when .main_stuff names no locatable stuff", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // `main_stuff_name` names "missing", absent from the working-memory root.
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(200, executeBody("missing", { other: { concept: "native.Text", content: {} } })),
@@ -928,7 +854,7 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
   });
 
   it("throws MissingMainStuffError when the located stuff has null content", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // The named entry exists but its resolved `content` is null — the durable path rejects a
     // null resolved main stuff, so the blocking accessor must too (one-accessor invariant).
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -942,7 +868,7 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
   });
 
   it("returns a falsy-but-present main stuff as-is (empty array, 0)", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       jsonResponse(200, executeBody("result", { result: { concept: "native.Text", content: [] } })),
     );
@@ -960,7 +886,7 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
   });
 
   it("preserves extension fields whose names collide with Object.prototype members", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // `toString` is a legitimate extension-open wire field; the constructor's copy loop must not
     // drop it just because the name exists on the prototype chain.
     const body: Record<string, unknown> = {
@@ -975,7 +901,7 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
   });
 
   it("does not let a __proto__ wire field pollute the instance prototype", async () => {
-    const client = makeClient();
+    const client = makeBareRunnerClient();
     // JSON.parse materializes a `"__proto__"` key as an OWN data property (not via the setter),
     // so the server can smuggle one through the wire. The copy loop must not assign it — doing so
     // would trip the Object.prototype `__proto__` setter and mutate the instance prototype.

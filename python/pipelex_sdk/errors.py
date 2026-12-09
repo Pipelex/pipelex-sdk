@@ -20,8 +20,9 @@ The errors raised over a request derive from `PipelexRequestError`, itself the p
 - `ApiResponseError` — an answer that came back and is a failure: a non-2xx, a body that could not be decoded,
   or a 2xx the SDK cannot read. It also subclasses `mthds`'s own `ApiResponseError`, so every route — protocol,
   lifecycle and product alike — raises this one class.
-- `PipelineExecuteTimeoutError` — a blocking `execute()` killed by the hosted gateway's ~30s synchronous-request
-  ceiling; points the caller at the durable start+poll path.
+- `ExecuteUnsupportedError` — a blocking `execute()` the deployment does not serve: refused before sending against
+  anything but a bare `pipelex-api` runner, the Pipelex Hosted API first, or answered `501` `runtime.unsupported`;
+  points the caller at `start_and_wait`.
 - `PagingNotTerminatingError` — a paged-list iterator hit its runaway backstop, meaning the server never stopped
   handing out cursors.
 
@@ -304,24 +305,6 @@ def _transport_problem(
         if network_code == ABORT_TIMEOUT_CODE:
             return make_client_problem(CoreCode.CLIENT_TIMEOUT, params={"seconds": timeout_seconds})
     return make_client_problem(CoreCode.CLIENT_UNREACHABLE, params={"base_url": api_url})
-
-
-class PipelineExecuteTimeoutError(PipelexRequestError):
-    """Raised when a blocking `execute()` (`POST /v1/execute`) is killed by the hosted gateway's ~30s
-    synchronous-request ceiling.
-
-    The blocking path cannot run methods longer than ~30s behind the hosted gateway — use the durable run
-    lifecycle (`start` + `wait_for_result`, or `start_and_wait`) instead, which survives long runs and client
-    disconnects. `elapsed_seconds` is how long the request ran before the gateway cut it off.
-
-    Its `problem` is `client.outcome_unknown`: the gateway gave up on the request, and the run it carried may go
-    on without its id reaching the caller, so it is looked up in the run history rather than sent again, and the
-    next one is started and polled.
-    """
-
-    def __init__(self, message: str, elapsed_seconds: float) -> None:
-        super().__init__(message, problem=outcome_unknown_problem())
-        self.elapsed_seconds = elapsed_seconds
 
 
 # ── Refusals the API answered ─────────────────────────────────────────
@@ -706,8 +689,9 @@ class RunStillRunningError(PipelexRequestError, _MthdsRunStillRunningError):
     `execute()` raises it when the server answers `202` instead of a final result: the MTHDS Protocol permits an
     implementation to degrade a synchronous `/execute` into an accepted-async response when it cannot hold the
     connection open. `download_artifacts` raises it for a run read by id that has not completed yet. Either way the
-    run keeps executing server-side — resume by `run_id` (the durable run lifecycle on a hosted deployment, or the
-    `location` status resource when provided); `retry_after_seconds` is the server's hint, when it gave one.
+    run keeps executing server-side — resume by `run_id` (the durable run lifecycle for a run read by id, or the
+    `location` status resource a degrading runner gives); `retry_after_seconds` is the server's hint, when it gave
+    one.
 
     It also subclasses `mthds`'s class of the same name, which the protocol `execute()` raises, so a handler
     written against the standard's client catches it too.
@@ -760,6 +744,28 @@ class RunLifecycleUnavailableError(PipelexRequestError):
 
     def __init__(self, message: str, api_url: str) -> None:
         super().__init__(message, problem=make_client_problem(CoreCode.RUNTIME_UNSUPPORTED, params={"capability": "the durable run lifecycle"}))
+        self.api_url = api_url
+
+
+class ExecuteUnsupportedError(PipelexRequestError):
+    """Raised when the configured deployment does not serve the blocking `execute` (`POST /v1/execute`): the
+    Pipelex Hosted API, whose gateway cuts off every request it waits on at about 30 seconds, runs a method only
+    through the durable run lifecycle.
+
+    `execute()` raises it before sending the run when the `/v1/version` handshake shows the base URL is not a bare
+    `pipelex-api` runner, the handshake `start_and_wait` reads too, so nothing is uploaded and no run is started. It
+    also turns a `501` `runtime.unsupported` answer from `/v1/execute` into this error, that answer's
+    `ApiResponseError` as its `__cause__`, so a deployment that declines the route is caught the same way whichever
+    side refused. `api_url` is the base URL the client was configured with.
+
+    Its `problem` is `runtime.unsupported`: the server's own when it answered one, and otherwise one naming the
+    blocking execute as the capability the deployment lacks. Its `retry` is `no`, and no run exists. Run the method
+    with `start_and_wait`, which starts it with `POST /v1/start` and waits for its result, or with `start` then
+    `wait_for_result`.
+    """
+
+    def __init__(self, message: str, api_url: str, problem: Problem | None = None) -> None:
+        super().__init__(message, problem=problem or make_client_problem(CoreCode.RUNTIME_UNSUPPORTED, params={"capability": "the blocking execute"}))
         self.api_url = api_url
 
 

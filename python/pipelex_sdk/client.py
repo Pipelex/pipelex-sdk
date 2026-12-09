@@ -11,7 +11,7 @@ This module holds construction, the `_send` override that every route sends thro
 maps a request that got no answer to `ApiUnreachableError`, the product-route helper
 (`_request_product`), the `_parse_answer` override that reads every inherited route's answer as
 this client reads its own, the `_raise_api_response_error` override that every `/v1` route raises
-through, the `execute` override (hosted gateway-timeout translation),
+through, the `execute` override (a bare runner's blocking run, refused against the hosted API),
 the `start` override (bare-runner 404 translation), the durable run lifecycle, the
 `validate` override (markdown-render injection and the method selectors), the Pipelex product
 surface (methods, organizations, billing, API keys, onboarding, storage, an organization's files, run records),
@@ -104,13 +104,13 @@ from pipelex_sdk.errors import (
     ABORT_TIMEOUT_CODE,
     ApiResponseError,
     ApiUnreachableError,
+    ExecuteUnsupportedError,
     MethodFileTransferError,
     MethodFileTransferOperation,
     MethodFileTransferReason,
     MissingMainStuffError,
     PagingNotTerminatingError,
     PipelexRequestError,
-    PipelineExecuteTimeoutError,
     RequestArgumentError,
     RunFailedError,
     RunLifecycleUnavailableError,
@@ -270,12 +270,6 @@ _DEFAULT_DEGRADED_RETRY_SECONDS = 5  # matches the platform's `_DEGRADE_RETRY_AF
 _REASON_BODY_LIMIT = 500
 #: What the stored-text load reads: the main stuff, and the artifacts telling its texts by concept.
 _LOAD_ARTIFACTS: tuple[RunArtifact, ...] = (RunArtifact.MAIN_STUFF, *CONCEPT_ARTIFACTS)
-
-# The hosted gateway caps synchronous requests at ~30s. A failure at/after this elapsed threshold
-# is the gateway's cut-off, not a transient outage — the threshold guards against mislabeling a fast
-# 503 (runner genuinely down) as a timeout. The one source of the threshold in this SDK:
-# `is_gateway_cut_off` reads it.
-_GATEWAY_TIMEOUT_THRESHOLD_SECONDS = 28.0
 
 # The time limit of the one request an inherited route sends, when this client's override of that route
 # gives it another than the base's blocking-execute ceiling (`version`, `start`). The base builds and
@@ -1171,7 +1165,7 @@ class PipelexAPIClient(MthdsAPIClient):
             )
             raise RunLifecycleUnavailableError(msg, api_url=self.base_url)
 
-    # ── Protocol surface: `execute` override (gateway-timeout translation) ──
+    # ── Protocol surface: `execute` override (a bare runner's blocking run, refused elsewhere) ──
 
     @override
     async def execute(
@@ -1190,7 +1184,8 @@ class PipelexAPIClient(MthdsAPIClient):
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
     ) -> PipelexExecuteResult:
-        """Execute a method synchronously and wait for its completion — `POST /v1/execute`.
+        """Execute a method synchronously and wait for its completion — `POST /v1/execute`, on a bare
+        `pipelex-api` runner.
 
         Returns a `PipelexExecuteResult` — the protocol's raw execute response enriched with a
         resolved `.main_stuff` accessor, so a blocking result reads its output the same way as a
@@ -1198,15 +1193,23 @@ class PipelexAPIClient(MthdsAPIClient):
         `method_ref` run's result additionally carries `method_provenance` — the address, the
         tag, and the commit SHA that was actually fetched.
 
-        Identical to the inherited protocol `execute`, except for four things. First, the
+        **The Pipelex Hosted API does not serve it.** Its gateway cuts off every request it waits on at
+        about 30 seconds, so a hosted run goes through the durable lifecycle: use `start_and_wait`, which
+        starts the run with `POST /v1/start` and waits for its result on a hosted deployment, and runs this
+        same blocking execute on a bare runner. Before sending the run, this method asks the `/v1/version`
+        handshake once per client, as `start_and_wait` does, and raises `ExecuteUnsupportedError` when the
+        base URL is not a bare `pipelex-api` runner: a hosted deployment, or one whose handshake answered no
+        usable version. Nothing is uploaded and no run is started. A deployment that answers `/v1/execute`
+        with a `501` `runtime.unsupported` raises the same error, the answer's `ApiResponseError` as its
+        `__cause__`. A tree given in two forms, a `method_ref` paired with another source, a suffixed `method_id`
+        beside a tree and a malformed `callback_urls` are refused with a `RequestArgumentError` before the
+        handshake, whatever the target, and a handshake that got no answer raises its `ApiUnreachableError`.
+
+        Identical to the inherited protocol `execute` on a bare runner, except for three things. First, the
         method's tree may be given as `tree` or `contents` beside the protocol's `files`, and is
         then sent inline or by hash (see below). Second, `method_ref` — the Pipelex API's own run
         source, resolved by the RUNNER. Third, `method_id` — the hosted platform's own run arg.
-        Fourth, a failure
-        consistent with the hosted gateway's ~30s synchronous ceiling — a gateway `503`/`504`,
-        or a client-side request timeout, after at least ~28s have elapsed — is translated into
-        a clear `PipelineExecuteTimeoutError` pointing at the durable start+poll path, matching
-        the JS SDK. The protocol's optional 202 async-degrade raises this SDK's
+        The protocol's optional 202 async-degrade raises this SDK's
         `RunStillRunningError`, a subclass of the one the inherited `execute` raises, and every other
         non-2xx raises `ApiResponseError`, whose message and members carry the server's reason, the
         next step it advises and, for a method it refuses to run, the diagnostics naming the failing
@@ -1279,8 +1282,9 @@ class PipelexAPIClient(MthdsAPIClient):
                 sent, and an empty one is treated as absent.
 
         Raises:
-            PipelineExecuteTimeoutError: The blocking request hit the hosted gateway's ~30s
-                synchronous ceiling — use `start_and_wait` (or `start` + `wait_for_result`).
+            ExecuteUnsupportedError: The base URL is not a bare `pipelex-api` runner, the Pipelex Hosted
+                API first, or it answered `/v1/execute` with a `501` `runtime.unsupported`; nothing ran —
+                use `start_and_wait` (or `start` + `wait_for_result`).
             RequestArgumentError: Nothing to run was named, the tree is given in two forms,
                 `files` is not a map, `tree` neither a `MethodTree` nor a path, `contents` not a map
                 of bytes or text, a `MethodTree` or `contents` holds no file, `contents` holds a lone
@@ -1297,8 +1301,65 @@ class PipelexAPIClient(MthdsAPIClient):
                 degrade) — the run continues server-side; resume by `pipeline_run_id`.
             ApiResponseError: Any other non-2xx answer — a refusal to run an invalid method (a
                 `422`, its faults as the problem's `errors`), a failed run, auth, a server fault.
-            ApiUnreachableError: No answer came back (DNS / connect / TLS), or a client-side
-                timeout came before the ~28s the gateway translation waits for.
+            ApiUnreachableError: No answer came back (DNS / connect / TLS / timeout), from the run's
+                request or from the handshake before it.
+        """
+        # The sources and webhooks first: a refusal of them is the caller's to fix, whatever the target.
+        _checked_run_extensions(
+            call="execute",
+            files_given=files is not None,
+            tree=tree,
+            contents=contents,
+            extra=extra,
+            method_ref=method_ref,
+            method_id=method_id,
+            callback_urls=callback_urls,
+        )
+        if await self._supports_run_lifecycle():
+            msg = (
+                f"execute() runs a method with the blocking POST /v1/execute, which {self.base_url} does not serve: it is "
+                "not a bare pipelex-api runner, and the Pipelex Hosted API runs a method only through the durable run "
+                "lifecycle. Nothing was sent. Use start_and_wait(), which starts the run with POST /v1/start and waits "
+                "for its result."
+            )
+            raise ExecuteUnsupportedError(msg, api_url=self.base_url)
+        return await self._execute_run(
+            pipe_code=pipe_code,
+            files=files,
+            inputs=inputs,
+            output_name=output_name,
+            output_multiplicity=output_multiplicity,
+            dynamic_output_concept_ref=dynamic_output_concept_ref,
+            extra=extra,
+            tree=tree,
+            contents=contents,
+            method_ref=method_ref,
+            method_id=method_id,
+            callback_urls=callback_urls,
+        )
+
+    async def _execute_run(
+        self,
+        *,
+        pipe_code: str | None,
+        files: MethodFiles | None,
+        inputs: PipelineInputs | WorkingMemoryAbstract[StuffType] | None,
+        output_name: str | None,
+        output_multiplicity: VariableMultiplicity | None,
+        dynamic_output_concept_ref: str | None,
+        extra: dict[str, Any] | None,
+        tree: MethodTree | Path | None = None,
+        contents: Mapping[str, bytes | str] | None = None,
+        method_ref: str | None = None,
+        method_id: str | None = None,
+        callback_urls: Sequence[str] | None = None,
+    ) -> PipelexExecuteResult:
+        """`execute`'s blocking `POST /v1/execute`, sent with no handshake: `execute` and `start_and_wait` have each
+        decided the target is a bare runner before calling it.
+
+        A `501` `runtime.unsupported` answer, a deployment declining the route, raises `ExecuteUnsupportedError`
+        carrying the server's problem, the answer's `ApiResponseError` as its `__cause__`; `@pipelex/sdk`'s
+        `executeRun` reads the same answer the same way. Every other failure raises as `execute` documents.
         """
         run_arguments = _checked_run_extensions(
             call="execute",
@@ -1313,7 +1374,6 @@ class PipelexAPIClient(MthdsAPIClient):
         method_files = await self._method_tree_files(
             call="execute", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
-        started_at = monotonic()
         with _creating_run(), _sending_webhooks(run_arguments.callback_urls), self._reading_inherited_answer(method="POST", endpoint="execute"):
             try:
                 result = await super().execute(
@@ -1325,12 +1385,13 @@ class PipelexAPIClient(MthdsAPIClient):
                     dynamic_output_concept_ref=dynamic_output_concept_ref,
                     extra=run_arguments.extra,
                 )
-            except (ApiResponseError, ApiUnreachableError) as exc:
-                # A client-side read or write timeout arrives as the `ApiUnreachableError` the `_send` override maps it to,
-                # with the `code` `ABORT_TIMEOUT` that `is_gateway_cut_off` reads.
-                elapsed_seconds = monotonic() - started_at
-                if is_gateway_cut_off(exc, elapsed_seconds):
-                    raise PipelineExecuteTimeoutError(_execute_timeout_message(elapsed_seconds), elapsed_seconds=elapsed_seconds) from exc
+            except ApiResponseError as exc:
+                if _declines_execute(exc):
+                    msg = (
+                        f"{self.base_url} does not serve the blocking POST /v1/execute (501 runtime.unsupported). Nothing "
+                        "was run. Use start_and_wait(), which starts the run with POST /v1/start and waits for its result."
+                    )
+                    raise ExecuteUnsupportedError(msg, api_url=self.base_url, problem=exc.problem) from exc
                 raise
             except PipelineRequestError as exc:
                 refined = _as_sdk_error(exc)
@@ -2280,7 +2341,7 @@ class PipelexAPIClient(MthdsAPIClient):
         fails to load there.
         """
         with _creating_run(), self._reading_inherited_answer(method="POST", endpoint="execute"):
-            result = await self.execute(
+            result = await self._execute_run(
                 pipe_code=pipe_code,
                 files=files,
                 inputs=inputs,
@@ -6770,41 +6831,15 @@ def _artifact_selection(artifacts: Sequence[RunArtifact] | None) -> tuple[RunArt
     return tuple(artifact for artifact in RunArtifact if artifact in requested)
 
 
-def is_gateway_cut_off(exc: BaseException, elapsed_seconds: float) -> bool:
-    """Whether a request that failed `elapsed_seconds` after it was sent was cut off by the hosted
-    gateway's ~30-second limit on a request it waits on, rather than refused.
-
-    It is when, after at least ~28 seconds, the failure is a `503` or `504` answer whose body is no problem
-    document (`ApiResponseError`), or the client's own time limit on a request that had reached the API (the
-    `ApiUnreachableError` whose `network_code` is `ABORT_TIMEOUT`, httpx's read or write timeout). A fast
-    `503` is the API saying the request was not handled, a problem document is the API's own answer however
-    long it took, and any other unreachable host, a connect or pool timeout included, never sent the
-    request, so it is never the gateway's cut-off, however long it took. Any other exception is not either.
-    `@pipelex/sdk`'s `isGatewayCutOff` reads the same failures.
-
-    The blocking `execute` turns such a failure into a `PipelineExecuteTimeoutError`, for its message.
-    Whether a failed `start` or `execute` may have started a run needs no timing: the error's problem says
-    it, its `retry` being `outcome_unknown` for every answer from the edge that is no problem document past a
-    `5xx` but a `501`, however quickly it came back, while a `503` problem document from the platform says as
-    received whether it started one.
-    """
-    if elapsed_seconds < _GATEWAY_TIMEOUT_THRESHOLD_SECONDS:
+def _declines_execute(exc: ApiResponseError) -> bool:
+    """Whether a refused `POST /v1/execute` is the deployment declining the route: a `501` coded `runtime.unsupported`."""
+    if exc.status != 501:
         return False
-    if isinstance(exc, ApiUnreachableError):
-        return exc.network_code == ABORT_TIMEOUT_CODE
-    if isinstance(exc, ApiResponseError):
-        return exc.status in {503, 504} and read_problem_document(exc.response_body, status=exc.status, headers={}) is None
-    return False
-
-
-def _execute_timeout_message(elapsed_seconds: float) -> str:
-    """The `PipelineExecuteTimeoutError` message — point the caller at the durable start+poll path."""
-    seconds = round(elapsed_seconds)
-    return (
-        f"The Pipelex Hosted API times out synchronous requests after ~30s — this run took {seconds}s. "
-        "The blocking execute path can't run methods longer than 30s behind the gateway. "
-        "Start the run and poll for its result instead: `start()` then `wait_for_result(run_id)` (or `start_and_wait`)."
-    )
+    match exc.problem.code:
+        case CoreCode.RUNTIME_UNSUPPORTED:
+            return True
+        case _:
+            return False
 
 
 def _is_missing_route_404(body: str) -> bool:

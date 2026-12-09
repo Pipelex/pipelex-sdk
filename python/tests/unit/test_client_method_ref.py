@@ -15,6 +15,7 @@ from pytest_mock import MockerFixture
 
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.runs import PipelexRunResultStart
+from tests.unit.conftest import as_bare_runner
 
 _BASE_URL = "http://localhost:8081"
 _METHOD_REF = "github.com/Pipelex/methods/documents@v0.1.0"
@@ -81,7 +82,7 @@ class TestMethodRefRunOption:
         client = self._client()
         mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=_response(200, json=_EXECUTE_BODY)))
 
-        result = asyncio.run(client.execute(method_ref=_METHOD_REF))
+        result = asyncio.run(as_bare_runner(client).execute(method_ref=_METHOD_REF))
 
         assert result.method_provenance is not None
         assert result.method_provenance.commit_sha == "23dda75deadbeef"
@@ -110,7 +111,7 @@ class TestMethodRefRunOption:
         with pytest.raises(PipelineRequestError, match=r"method_ref and the method's tree \(files, tree or contents\) are mutually exclusive"):
             asyncio.run(client.start(method_ref=_METHOD_REF, files=files, contents=contents))
         with pytest.raises(PipelineRequestError, match=r"method_ref and the method's tree \(files, tree or contents\) are mutually exclusive"):
-            asyncio.run(client.execute(method_ref=_METHOD_REF, files=files, contents=contents))
+            asyncio.run(as_bare_runner(client).execute(method_ref=_METHOD_REF, files=files, contents=contents))
 
         send.assert_not_called()
 
@@ -124,7 +125,7 @@ class TestMethodRefRunOption:
         with pytest.raises(PipelineRequestError, match="method_ref and method_id are mutually exclusive"):
             asyncio.run(client.start(method_ref=_METHOD_REF, method_id="mt_1"))
         with pytest.raises(PipelineRequestError, match="method_ref and method_id are mutually exclusive"):
-            asyncio.run(client.execute(method_ref=_METHOD_REF, method_id="mt_1"))
+            asyncio.run(as_bare_runner(client).execute(method_ref=_METHOD_REF, method_id="mt_1"))
 
         send.assert_not_called()
 
@@ -136,7 +137,7 @@ class TestMethodRefRunOption:
         with pytest.raises(PipelineRequestError, match="method_ref"):
             asyncio.run(client.start(pipe_code="p", extra={"method_ref": _METHOD_REF}))
         with pytest.raises(PipelineRequestError, match="method_ref"):
-            asyncio.run(client.execute(pipe_code="p", extra={"method_ref": _METHOD_REF}))
+            asyncio.run(as_bare_runner(client).execute(pipe_code="p", extra={"method_ref": _METHOD_REF}))
 
     def test_empty_method_ref_is_absent(self, mocker: MockerFixture) -> None:
         """`method_ref=""` selects nothing, so it is neither sent nor a run source."""
@@ -156,7 +157,7 @@ class TestMethodRefRunOption:
         send = mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=_response(202, json=_START_BODY)))
 
         with pytest.raises(PipelineRequestError, match="method_ref must be a string"):
-            asyncio.run(client.execute(pipe_code="p", method_ref=wrong_typed_method_ref))  # type: ignore[arg-type]
+            asyncio.run(as_bare_runner(client).execute(pipe_code="p", method_ref=wrong_typed_method_ref))  # type: ignore[arg-type]
         with pytest.raises(PipelineRequestError, match="method_ref must be a string"):
             asyncio.run(client.start(pipe_code="p", method_ref=wrong_typed_method_ref))  # type: ignore[arg-type]
 

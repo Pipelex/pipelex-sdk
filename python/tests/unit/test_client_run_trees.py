@@ -19,7 +19,7 @@ import pytest
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.errors import MethodFileTransferError, MethodFileTransferOperation, MethodFileTransferReason, RequestArgumentError
 from pipelex_sdk.validation_models import PipelexValidationReport
-from tests.unit.conftest import BASE_URL, refused_argument
+from tests.unit.conftest import BASE_URL, as_bare_runner, refused_argument
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -151,6 +151,13 @@ def _tree_dir(root: Path, contents: dict[str, bytes]) -> Path:
     return root
 
 
+def _bare_for_execute(client: PipelexAPIClient, route: str) -> PipelexAPIClient:
+    """`client` as it stands, but for `execute`, which is given one that has met a bare runner's handshake already, so
+    the request each test is about is the only one `execute` sends (`as_bare_runner`).
+    """
+    return as_bare_runner(client) if route == "execute" else client
+
+
 class TestClientRunTrees:
     def test_a_directory_is_listed_and_started_inline_without_the_run_inputs(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The standard's lister decides what is sent, so a run's `inputs.json` or `inputs.toml` never is, at any depth."""
@@ -181,7 +188,7 @@ class TestClientRunTrees:
 
         async def execute() -> None:
             tree = await client.list_method_tree(method_dir)
-            await client.execute(tree=tree)
+            await as_bare_runner(client).execute(tree=tree)
 
         asyncio.run(execute())
 
@@ -209,7 +216,7 @@ class TestClientRunTrees:
 
         async def execute() -> None:
             tree: Path | MethodTree = method_dir if form == "path" else await client.list_method_tree(method_dir)
-            await client.execute(tree=tree)
+            await as_bare_runner(client).execute(tree=tree)
 
         asyncio.run(execute())
 
@@ -227,7 +234,7 @@ class TestClientRunTrees:
         client = _client(api, mocker)
         method_dir = _tree_dir(tmp_path / "method", {"main.mthds": _MAIN.encode(), "data/big.txt": _LARGE})
 
-        asyncio.run(client.execute(tree=method_dir))
+        asyncio.run(as_bare_runner(client).execute(tree=method_dir))
 
         assert api.paths() == ["/v1/version", "/v1/blobs/missing", "/v1/execute"]
         assert api.body_of("/v1/execute") == {"files": _by_hash(("data/big.txt", _LARGE), ("main.mthds", _MAIN.encode()))}
@@ -237,7 +244,7 @@ class TestClientRunTrees:
         api = _Api(max_inline_bytes=16)
         client = _client(api, mocker)
 
-        asyncio.run(client.execute(contents={"main.mthds": _MAIN}))
+        asyncio.run(as_bare_runner(client).execute(contents={"main.mthds": _MAIN}))
 
         assert api.paths() == ["/v1/execute"]
         assert api.body_of("/v1/execute") == {"files": {"main.mthds": _MAIN}}
@@ -292,7 +299,7 @@ class TestClientRunTrees:
         client = _client(api, mocker)
 
         with pytest.raises(RequestArgumentError) as caught:
-            asyncio.run(getattr(client, route)(**arguments))
+            asyncio.run(getattr(_bare_for_execute(client, route), route)(**arguments))
 
         assert str(caught.value) == f"{route}() {message}"
         assert refused_argument(caught.value) == named
@@ -328,7 +335,7 @@ class TestClientRunTrees:
         api = _Api(blob_store=False)
         client = _client(api, mocker)
 
-        asyncio.run(client.execute(pipe_code="review_receipt", contents={"main.mthds": _MAIN, "data/big.txt": _LARGE}))
+        asyncio.run(as_bare_runner(client).execute(pipe_code="review_receipt", contents={"main.mthds": _MAIN, "data/big.txt": _LARGE}))
 
         assert api.paths() == ["/v1/version", "/v1/execute"]
         assert api.body_of("/v1/execute") == {"pipe_code": "review_receipt", "files": {"data/big.txt": _LARGE.decode(), "main.mthds": _MAIN}}
@@ -391,7 +398,7 @@ class TestClientRunTrees:
         client = _client(api, mocker)
 
         with pytest.raises(MethodFileTransferError) as caught:
-            asyncio.run(getattr(client, route)(contents={"data/big.txt": _LARGE}))
+            asyncio.run(getattr(_bare_for_execute(client, route), route)(contents={"data/big.txt": _LARGE}))
 
         error = caught.value
         assert (error.operation, error.reason, error.sha256, error.status) == (
@@ -423,6 +430,6 @@ class TestClientRunTrees:
         method_dir = _tree_dir(tmp_path / "method", {"main.mthds": _MAIN.encode()})
 
         with pytest.raises(RequestArgumentError, match="method_ref"):
-            asyncio.run(getattr(client, route)(tree=method_dir, method_ref="github.com/Pipelex/methods/documents@v0.1.0"))
+            asyncio.run(getattr(_bare_for_execute(client, route), route)(tree=method_dir, method_ref="github.com/Pipelex/methods/documents@v0.1.0"))
 
         assert not api.requests

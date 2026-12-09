@@ -16,6 +16,7 @@ from mthds.protocol.exceptions import PipelineRequestError
 
 from pipelex_sdk.errors import ApiUnreachableError
 from pipelex_sdk.runs import WaitForResultOptions
+from tests.unit.conftest import as_bare_runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -29,7 +30,7 @@ _BASE_URL = "http://localhost:8081"
 def _routes() -> dict[str, Callable[[PipelexAPIClient], Coroutine[Any, Any, Any]]]:
     """One call per route, the inherited protocol routes first, each named for the test id."""
     return {
-        "execute": lambda client: client.execute(pipe_code="p"),
+        "execute": lambda client: as_bare_runner(client).execute(pipe_code="p"),
         "start": lambda client: client.start(pipe_code="p"),
         "validate": lambda client: client.validate({"main.mthds": "domain = 'd'"}),
         "validate_by_method_ref": lambda client: client.validate(method_ref="github.com/Pipelex/methods/documents"),

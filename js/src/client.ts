@@ -178,9 +178,9 @@ import {
   ApiResponseError,
   argumentInvalidProblem,
   ApiUnreachableError,
+  ExecuteUnsupportedError,
   MissingMainStuffError,
   PagingNotTerminatingError,
-  PipelineExecuteTimeoutError,
   ProblemError,
   RequestArgumentError,
   RunLifecycleUnavailableError,
@@ -2122,7 +2122,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Map the protocol's optional 202 execute degrade to a typed
-   * error. Hosted does not emit 202 today, but the protocol permits it;
+   * error. The protocol permits a runner to answer `/execute` so;
    * raising a typed error (with the `pipeline_run_id` + `Location` + `Retry-After`
    * hints) beats a generic parse failure on an unexpected body shape.
    *
@@ -2152,7 +2152,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     throw new RunStillRunningError(
       `execute() was accepted asynchronously (202): run ${runId} is still ` +
-        "running server-side. Poll its results (hosted) or use start().",
+        "running server-side. Read it by its id, through its Location when the runner gave one.",
       runId,
       parseRetryAfter(res.headers),
       res.headers.get("location"),
@@ -2185,16 +2185,26 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Execute a method synchronously and wait for its completion —
-   * `POST /v1/execute`.
+   * `POST /v1/execute`, on a bare `pipelex-api` runner.
    *
    * Returns a `PipelexExecuteResult` — the protocol's raw execute response enriched with a
    * resolved `.main_stuff` accessor, so a blocking result reads its output the same way as a
    * durable one (`result.main_stuff`) instead of digging through `pipe_output`.
    *
-   * Behind the hosted gateway, synchronous requests terminate at ~30s; a run
-   * that exceeds that surfaces as `PipelineExecuteTimeoutError` pointing at the
-   * durable start+poll path. Throws `RunStillRunningError` on the protocol's
-   * optional 202 degrade.
+   * **The Pipelex Hosted API does not serve it.** Its gateway cuts off every request it waits on
+   * at about 30 seconds, so a hosted run goes through the durable lifecycle: use
+   * `startAndWaitForResult`, which starts the run with `POST /v1/start` and waits for its result
+   * on a hosted deployment, and runs this same blocking execute on a bare runner. Before sending the
+   * run, this method asks the `/v1/version` handshake once per client, as `startAndWaitForResult`
+   * does, and throws `ExecuteUnsupportedError` when the base URL is not a bare `pipelex-api`
+   * runner: a hosted deployment, or one whose handshake answered no usable version. Nothing is
+   * uploaded and no run is started. A deployment that answers `/v1/execute` with a `501`
+   * `runtime.unsupported` throws the same error, the answer as its `cause`. A run naming nothing to
+   * run, a `method_ref` paired with another source and a suffixed `method_id` beside a tree are
+   * refused with a `RequestArgumentError` before the handshake, whatever the target, and a handshake
+   * that got no answer throws its `ApiUnreachableError`.
+   *
+   * Throws `RunStillRunningError` on the protocol's optional 202 degrade.
    *
    * The answer is read with `parseExactJson`, so an integer past `Number.MAX_SAFE_INTEGER` in the
    * working memory, the main output included, is a `bigint` holding its exact digits.
@@ -2206,6 +2216,17 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * each before the run is asked.
    */
   async execute(options: PipelexRunOptions): Promise<PipelexExecuteResult> {
+    // The arguments `runParts` refuses first: a refusal of them is the caller's to fix, whatever the target.
+    this.runParts("execute", options);
+    if (await this.supportsRunLifecycle()) {
+      throw new ExecuteUnsupportedError(
+        `execute() runs a method with the blocking POST /${API_PREFIX}/execute, which ${this.baseUrl} ` +
+          "does not serve: it is not a bare pipelex-api runner, and the Pipelex Hosted API runs a " +
+          "method only through the durable run lifecycle. Nothing was sent. Use " +
+          "startAndWaitForResult(), which starts the run with POST /v1/start and waits for its result.",
+        this.baseUrl,
+      );
+    }
     return this.executeRun(options);
   }
 
@@ -2213,7 +2234,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `execute`, stopped by `signal` before each step of the tree's preparation and right before the
    * request is sent, never during it, since a request sent may have started a run. `sending` is
    * the tree already prepared, which the blocking fallback of `startAndWaitForResult` sends as the
-   * start sent it rather than preparing it again.
+   * start sent it rather than preparing it again. It asks no handshake: `execute` and
+   * `startAndWaitForResult` have each decided the target is a bare runner before calling it.
    */
   private async executeRun(
     options: PipelexRunOptions,
@@ -2223,10 +2245,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const parts = this.runParts("execute", options);
     const source =
       sending?.source ?? (await this.treeToSend("execute", parts.forms, REQUEST_SENDING, signal));
-    // Timed on the monotonic clock, which a change of the system's time does not move, from the
-    // request itself: the tree's preparation, uploads included, is no part of the gateway's cut-off.
-    // Set when the request is sent, which the answer read below always follows.
-    let sentAt = 0;
     const res = await this.postMethodRequest(
       source,
       "execute",
@@ -2235,50 +2253,59 @@ export class PipelexApiClient implements HostedProtocolSurface {
       async (files) => {
         const request = runRequestBody("execute", options, files, parts);
         throwIfAborted(signal);
-        sentAt = performance.now();
-        try {
-          return await this.requestRaw("POST", this.url("execute"), {
-            body: request,
-            ...STARTS_RUN,
-          });
-        } catch (err) {
-          throw executeCutOff(err, sentAt);
-        }
+        return this.requestRaw("POST", this.url("execute"), {
+          body: request,
+          ...STARTS_RUN,
+        });
       },
       sending?.initial,
     );
-    try {
-      this.throwIfExecuteDegraded(res);
-      if (res.status < 200 || res.status >= 300) {
+    this.throwIfExecuteDegraded(res);
+    if (res.status < 200 || res.status >= 300) {
+      try {
         this.throwApiResponseError("POST", "execute", res, STARTS_RUN);
+      } catch (err) {
+        throw this.executeRefusal(err);
       }
-      // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
-      // `main_stuff_name` extension + working memory ride `pipe_output`). Read exactly: the working
-      // memory holds the run's inputs and outputs.
-      const answer = this.readObjectAnswer<DictRunResultExecute>(
-        "POST",
-        "execute",
-        res,
-        STARTS_RUN,
-        parseExactJson,
-      );
-      if (!isCompletedRunAnswer(answer)) {
-        throw this.unreadableAnswer(
-          "POST",
-          `/${API_PREFIX}/execute`,
-          res,
-          "a body that is not the answer the route returns",
-          undefined,
-          STARTS_RUN,
-        );
-      }
-      return new PipelexExecuteResult(answer);
-    } catch (err) {
-      // The hosted gateway terminates synchronous requests at ~30s. A run that exceeds that comes
-      // back as a gateway 503/504 (or a client abort) — translated into a clear, actionable error
-      // pointing at start+poll.
-      throw executeCutOff(err, sentAt);
     }
+    // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
+    // `main_stuff_name` extension + working memory ride `pipe_output`). Read exactly: the working
+    // memory holds the run's inputs and outputs.
+    const answer = this.readObjectAnswer<DictRunResultExecute>(
+      "POST",
+      "execute",
+      res,
+      STARTS_RUN,
+      parseExactJson,
+    );
+    if (!isCompletedRunAnswer(answer)) {
+      throw this.unreadableAnswer(
+        "POST",
+        `/${API_PREFIX}/execute`,
+        res,
+        "a body that is not the answer the route returns",
+        undefined,
+        STARTS_RUN,
+      );
+    }
+    return new PipelexExecuteResult(answer);
+  }
+
+  /**
+   * The error a refused `POST /v1/execute` throws: an `ExecuteUnsupportedError` carrying the
+   * server's problem when the deployment answered `501` `runtime.unsupported`, declining the route,
+   * and `err` itself otherwise. The Python SDK's `execute` reads the same answer the same way.
+   */
+  private executeRefusal(err: unknown): unknown {
+    if (!(err instanceof ApiResponseError)) return err;
+    if (err.status !== 501 || err.code !== "runtime.unsupported") return err;
+    return new ExecuteUnsupportedError(
+      `${this.baseUrl} does not serve the blocking POST /${API_PREFIX}/execute (501 ` +
+        "runtime.unsupported). Nothing was run. Use startAndWaitForResult(), which starts the run " +
+        "with POST /v1/start and waits for its result.",
+      this.baseUrl,
+      { cause: err, problem: err.problem },
+    );
   }
 
   /**
@@ -7240,18 +7267,6 @@ function runRequestBody(
 }
 
 /**
- * The error a blocking execute throws for `err`: a `PipelineExecuteTimeoutError` when the hosted
- * gateway cut the request off (see `isGatewayCutOff`), timed from `sentAt`, and `err` otherwise.
- */
-function executeCutOff(err: unknown, sentAt: number): unknown {
-  if (err instanceof RunStillRunningError) return err;
-  const elapsedMs = performance.now() - sentAt;
-  return isGatewayCutOff(err, elapsedMs)
-    ? new PipelineExecuteTimeoutError(elapsedMs, { cause: err })
-    : err;
-}
-
-/**
  * Whether a run's `extra` carries a method bundle a runner reads, `mthds_contents` or
  * `bundle_b64`, as the `pipelex-sdk` command sends one: a start carrying one gets the request
  * ceiling, as the Python SDK gives it, since the bundle can make the body large.
@@ -7583,45 +7598,6 @@ function withValidateMarkdownRender(render: string[] | undefined): string[] {
   return [...formats];
 }
 
-// The hosted gateway caps synchronous requests at 30s. A failure at/after this
-// threshold is the gateway's cut-off, not a transient outage — the threshold
-// guards against mislabelling a fast 503 (runner genuinely down) as a timeout.
-// The one source of the threshold in this SDK: `isGatewayCutOff` reads it.
-const GATEWAY_TIMEOUT_THRESHOLD_MS = 28_000;
-
-/**
- * Whether a request that failed `elapsedMs` after it was sent was cut off by the hosted gateway's
- * ~30-second limit on a request it waits on, rather than refused.
- *
- * It is when, after at least ~28 seconds, the failure is a `503` or `504` answer whose body is no
- * problem document, or the client's own time limit (`ApiUnreachableError` with the code
- * `ABORT_TIMEOUT`). A fast `503` is the API saying the request was not handled, a problem document
- * is the API's own answer however long it took, and any other unreachable host is never the
- * gateway's cut-off. The fetch API cannot say whether `ABORT_TIMEOUT` ran out before
- * the connection was made, so it is read as the gateway's; with Node's own dispatcher it never
- * does past the threshold, since undici gives up a connection that does not come after ten
- * seconds (`UND_ERR_CONNECT_TIMEOUT`), the TLS handshake included. The Python SDK's
- * `is_gateway_cut_off` reads the same failures, its `ABORT_TIMEOUT` being httpx's read or write
- * timeout.
- *
- * The blocking `execute` turns such a failure into a `PipelineExecuteTimeoutError`, for its
- * message. Whether a failed `start` or `execute` may have started a run needs no timing: the
- * error's problem says it, its `retry` being `outcome_unknown` for every answer from the edge
- * that is no problem document past a `5xx` but a `501`, however quickly it came back, while a
- * `503` problem document from the platform says as received whether it started one.
- */
-export function isGatewayCutOff(error: unknown, elapsedMs: number): boolean {
-  if (elapsedMs < GATEWAY_TIMEOUT_THRESHOLD_MS) return false;
-  if (error instanceof ApiResponseError) {
-    return (
-      (error.status === 503 || error.status === 504) &&
-      readProblemBody(error.responseBody) === undefined
-    );
-  }
-  if (error instanceof ApiUnreachableError) return error.networkCode === ABORT_TIMEOUT;
-  return false;
-}
-
 /**
  * The codes Node's fetch gives a body that arrived and could not be decoded. It decodes a
  * `Content-Encoding` while it reads the body, after the status and the headers, and a body that
@@ -7807,7 +7783,7 @@ function methodCategoriesFault(categories: unknown[]): string | null {
 
 function extractNetworkErrorCode(err: unknown): string | undefined {
   if (err instanceof DOMException && err.name === "TimeoutError") {
-    return "ABORT_TIMEOUT";
+    return ABORT_TIMEOUT;
   }
   if (err instanceof Error) {
     const cause = (err as Error & { cause?: unknown }).cause;

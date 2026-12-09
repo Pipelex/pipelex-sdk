@@ -17,6 +17,7 @@ import type {
   WebhookSecret,
 } from "../src/webhooks.js";
 import { problemResponse } from "./helpers/problems.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 
 const BASE_URL = "http://localhost:8081";
 const KEY = "5f0c6a52-2d3e-4c8b-9a51-7e1f0b6c2d44";
@@ -144,7 +145,7 @@ describe("a run's callback_urls", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, executeBody()));
 
-    await makeClient().execute({ pipe_code: "summarize", callback_urls: URLS });
+    await asBareRunner(makeClient()).execute({ pipe_code: "summarize", callback_urls: URLS });
 
     expect(sentRequest(fetchSpy, 0).body).toEqual({ pipe_code: "summarize", callback_urls: URLS });
   });
@@ -203,7 +204,7 @@ describe("a run's callback_urls", () => {
   it("is no run source: a run of webhooks alone has nothing to run", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    const err = await failureOf(() => makeClient().execute({ callback_urls: URLS }));
+    const err = await failureOf(() => asBareRunner(makeClient()).execute({ callback_urls: URLS }));
 
     expect(err).toBeInstanceOf(RequestArgumentError);
     expect((err as RequestArgumentError).problem.params).toEqual({

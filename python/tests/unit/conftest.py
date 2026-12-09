@@ -77,6 +77,16 @@ class SendPatcher(Protocol):
     def __call__(self, client: PipelexAPIClient, *responses: httpx.Response) -> MockType: ...
 
 
+def as_bare_runner(client: PipelexAPIClient) -> PipelexAPIClient:
+    """`client`, as if its `/v1/version` handshake had already answered a bare `pipelex-api` runner, so `execute`
+    posts to `/v1/execute` without asking the handshake first. A test about what the blocking execute sends or reads
+    starts from here, its mocked transport then seeing only the requests it is about;
+    `test_client_execute_target.py` tests the handshake that decides it.
+    """
+    client._lifecycle_available = False
+    return client
+
+
 class UnreachableClientBuilder(Protocol):
     """Builds a client whose every request fails in the transport with `failure`, no answer coming back."""
 

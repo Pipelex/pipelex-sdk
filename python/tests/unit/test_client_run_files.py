@@ -19,7 +19,7 @@ from pytest_mock import MockerFixture
 
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.errors import RequestArgumentError
-from tests.unit.conftest import refused_argument
+from tests.unit.conftest import as_bare_runner, refused_argument
 
 _BASE_URL = "http://localhost:8081"
 _MAIN = 'domain = "receipts"\nmain_pipe = "review_receipt"\n'
@@ -48,6 +48,13 @@ def _sent_body(send: Any) -> dict[str, Any]:
     return body
 
 
+def _bare_for_execute(client: PipelexAPIClient, route: str) -> PipelexAPIClient:
+    """`client` as it stands, but for `execute`, which is given one that has met a bare runner's handshake already, so
+    the request each test is about is the only one `execute` sends (`as_bare_runner`).
+    """
+    return as_bare_runner(client) if route == "execute" else client
+
+
 class TestClientRunFiles:
     def _client(self) -> PipelexAPIClient:
         return PipelexAPIClient(api_key="test-token", base_url=_BASE_URL)
@@ -66,7 +73,7 @@ class TestClientRunFiles:
         client = self._client()
         send = mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=_response(200, json_body=_EXECUTE_BODY)))
 
-        asyncio.run(client.execute(files={"main.mthds": _MAIN}))
+        asyncio.run(as_bare_runner(client).execute(files={"main.mthds": _MAIN}))
 
         assert _sent_body(send)["files"] == {"main.mthds": _MAIN}
 
@@ -76,7 +83,7 @@ class TestClientRunFiles:
         answer = _response(202, json_body=_START_BODY) if route == "start" else _response(200, json_body=_EXECUTE_BODY)
         send = mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=answer))
 
-        asyncio.run(getattr(client, route)(contents={"main.mthds": _MAIN, "data/logo.bin": b"\x89PNG"}))
+        asyncio.run(getattr(_bare_for_execute(client, route), route)(contents={"main.mthds": _MAIN, "data/logo.bin": b"\x89PNG"}))
 
         send.assert_called_once()
         assert _sent_body(send)["files"] == {"main.mthds": _MAIN, "data/logo.bin": {"base64": "iVBORw=="}}
@@ -118,7 +125,7 @@ class TestClientRunFiles:
         send = mocker.patch.object(client, "_send", mocker.AsyncMock())
 
         with pytest.raises(RequestArgumentError, match="files holds no file") as caught:
-            asyncio.run(getattr(client, route)(pipe_code="p", files={}))
+            asyncio.run(getattr(_bare_for_execute(client, route), route)(pipe_code="p", files={}))
 
         assert (caught.value.problem.domain, caught.value.problem.retry) == ("input", "no")
         assert refused_argument(caught.value) == {"argument": "files", "reason": "empty"}
@@ -131,7 +138,7 @@ class TestClientRunFiles:
         send = mocker.patch.object(client, "_send", mocker.AsyncMock())
 
         with pytest.raises(RequestArgumentError) as caught:
-            asyncio.run(getattr(client, route)(pipe_code="p", contents={}))
+            asyncio.run(getattr(_bare_for_execute(client, route), route)(pipe_code="p", contents={}))
 
         assert str(caught.value) == f"{route}() got contents holding no file, and a method tree holds at least one."
         assert refused_argument(caught.value) == {"argument": "contents", "reason": "empty"}
@@ -163,7 +170,7 @@ class TestClientRunFiles:
         send = mocker.patch.object(client, "_send", mocker.AsyncMock())
 
         with pytest.raises(RequestArgumentError) as caught:
-            asyncio.run(getattr(client, route)(pipe_code="p", **forms))
+            asyncio.run(getattr(_bare_for_execute(client, route), route)(pipe_code="p", **forms))
 
         assert str(caught.value) == f"{route}() takes the method's tree in one form, files, tree or contents; got {named}."
         assert refused_argument(caught.value) == {"argument": "files", "reason": "mutually_exclusive"}
@@ -176,7 +183,11 @@ class TestClientRunFiles:
         send = mocker.patch.object(client, "_send", mocker.AsyncMock())
 
         with pytest.raises(RequestArgumentError, match="method_ref and the method's tree"):
-            asyncio.run(getattr(client, route)(method_ref="github.com/Pipelex/methods/documents@v0.1.0", **{form: {"main.mthds": _MAIN}}))
+            asyncio.run(
+                getattr(_bare_for_execute(client, route), route)(
+                    method_ref="github.com/Pipelex/methods/documents@v0.1.0", **{form: {"main.mthds": _MAIN}}
+                )
+            )
 
         send.assert_not_called()
 

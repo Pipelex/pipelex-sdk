@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **`execute()` runs only against a bare `pipelex-api` runner (Breaking)**: it now asks the `/v1/version` handshake first, once per client as `startAndWaitForResult` does, and against anything else, the hosted API first, throws the new `ExecuteUnsupportedError` (`runtime.unsupported`, `retry` `no`) before sending the run, uploading nothing; a `501` `runtime.unsupported` answer from `/v1/execute` throws the same error, its answer as the `cause`. Run a method on the hosted API with `startAndWaitForResult`, or `start` then `waitForResult`.
+
+### Removed
+
+- **`PipelineExecuteTimeoutError` and `isGatewayCutOff` (Breaking)**: they read the hosted gateway cutting off a blocking execute at about 30 seconds, which `execute()` no longer sends to the hosted API; a handler that caught the error catches `ExecuteUnsupportedError` instead.
+
 ## [v0.82.0] - 2026-12-08
 
 ### Changed

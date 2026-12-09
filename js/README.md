@@ -8,6 +8,8 @@ TypeScript SDK for the **Pipelex hosted API** — execute MTHDS methods, manage 
 
 Early. `PipelexApiClient` implements the MTHDS protocol-execution routes (`execute` / `start` / `validate` / `models` / `version`), the crate routes (`resolve` / `codegen` / `pipeIo`), the model reference check (`checkModelReference`), the durable run lifecycle (`start` → poll → result), and the Pipelex product routes (user profile, methods catalog, organizations, billing, API keys, onboarding, storage, runs list/update).
 
+`execute`, the blocking `POST /v1/execute`, runs only against a bare open-source `pipelex-api` runner. The hosted API runs a method only through the durable lifecycle, so against it `execute` throws `ExecuteUnsupportedError` before sending anything: run a method there with `startAndWaitForResult`, which starts it and waits for its result, and runs the blocking execute itself on a bare runner. See [`docs/errors.md`](./docs/errors.md#a-run-that-may-have-started--outcome_unknown).
+
 Besides the client, the package exports `runCodegenCheck` — a **pure** offline check that verifies a committed `codegen()` tree still matches its `codegen.lock`. It needs no server, no key, and no client instance, so it fits a CI job. See [`docs/crate-routes.md`](./docs/crate-routes.md#the-offline-check--runcodegencheck).
 
 It also exports `summarizeUsage`, which folds a completed run's usage records into one null-aware summary — total cost, input and output tokens, and a per-pipe rollup — without any I/O. See [`docs/run-usage.md`](./docs/run-usage.md#summarizing-a-run--summarizeusage).

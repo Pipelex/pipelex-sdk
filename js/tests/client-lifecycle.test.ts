@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ProblemError } from "mthds/protocol";
 import { PipelexApiClient } from "../src/client.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 import { problemDocument } from "./helpers/problems.js";
 import {
   ApiResponseError,
@@ -1036,7 +1037,7 @@ describe("PipelexApiClient answers it cannot read", () => {
     [
       "execute",
       (client: PipelexApiClient) =>
-        client.execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
+        asBareRunner(client).execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
       "POST /v1/execute",
       200,
       true,
@@ -1099,7 +1100,7 @@ describe("PipelexApiClient answers it cannot read", () => {
     [
       "execute",
       (client: PipelexApiClient) =>
-        client.execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
+        asBareRunner(client).execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
       "POST /v1/execute",
     ],
     [

@@ -33,7 +33,7 @@ from pipelex_sdk.runs import (
     TokensUsageRecord,
     WaitForResultOptions,
 )
-from tests.unit.conftest import problem_document, run_failed_document
+from tests.unit.conftest import as_bare_runner, problem_document, run_failed_document
 
 _BASE_URL = "http://localhost:8081"
 
@@ -757,7 +757,7 @@ class TestClientLifecycle:
         mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=_response(202, json=body, headers=headers)))
 
         with pytest.raises(RunStillRunningError) as exc_info:
-            asyncio.run(client.execute(pipe_code="answer"))
+            asyncio.run(as_bare_runner(client).execute(pipe_code="answer"))
         assert exc_info.value.run_id == "run_1"
         assert exc_info.value.retry_after_seconds == 10
 
