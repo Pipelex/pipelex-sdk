@@ -2,12 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   ApiResponseError,
   ApiUnreachableError,
-  PipelineExecuteTimeoutError,
   RejectedAssetError,
   RequestArgumentError,
   RunFailedError,
   RunLifecycleUnavailableError,
-  RunStillRunningError,
   RunTimeoutError,
   UnsupportedUploadCapabilityError,
   UploadAuthenticationError,
@@ -320,29 +318,29 @@ describe("classifyPipelineError — a refusal the SDK made itself", () => {
   });
 
   it("reports an argument the SDK refused as this app's fault, claiming no domain for the person", () => {
-    const err = new RequestArgumentError("execute() needs a run source");
+    const err = new RequestArgumentError("start() needs a run source");
     const result = classifyPipelineError(err, OVERRIDE_ENV);
     expect(result.kind).toBe("unknown");
     expect(result.domain).toBeUndefined();
     expect(result.code).toBe("client.argument_invalid");
-    expect(result.details).toContain("RequestArgumentError: execute() needs a run source");
+    expect(result.details).toContain("RequestArgumentError: start() needs a run source");
   });
 
   it("returns bad_response for a 2xx the SDK could not read, never a refusal", () => {
     const err = new ApiResponseError(
-      "API POST /v1/execute answered 200 with a body that is not JSON",
+      "API GET /v1/runs/run-1/result answered 200 with a body that is not JSON",
       API_URL,
       200,
       "OK",
       "<html>gateway page</html>",
     );
-    const result = classifyPipelineError(err, OVERRIDE_ENV, { blocking: true });
+    const result = classifyPipelineError(err, OVERRIDE_ENV);
     expect(result.kind).toBe("bad_response");
     expect(result.title).not.toMatch(/rejected/i);
     expect(result.message).toContain("HTTP 200");
     expect(result.retry?.verdict).toBe("no");
     expect(result.details).toContain(
-      "ApiResponseError: API POST /v1/execute answered 200 with a body that is not JSON",
+      "ApiResponseError: API GET /v1/runs/run-1/result answered 200 with a body that is not JSON",
     );
     expect(result.details).toContain("body: <html>gateway page</html>");
   });
@@ -386,18 +384,16 @@ describe("classifyPipelineError — a stored text that failed to load", () => {
     );
   }
 
-  it("is a finished run's unloadable result on the blocking path, never the ~30s cap", () => {
-    // A problem the blocking path would otherwise read as the cap.
+  it("is a finished run's unloadable result, whatever code the read's problem carries", () => {
+    // A problem that would otherwise read as a start whose outcome is unknown.
     const result = classifyPipelineError(
       loadFailure(buildProblem("client.outcome_unknown", {})),
       DEFAULT_ENV,
-      { blocking: true },
     );
     expect(result.kind).toBe("result_not_loaded");
     expect(result.title).toBe("The run finished, but its result could not be loaded");
     expect(result.message).toContain("the text at $ could not be loaded (store_error)");
     expect(result.details).toContain("The stored text at $ could not be loaded");
-    expect(result.hint?.summary).toMatch(/cannot be read again by the run's id/);
     expect(result.code).toBe("client.outcome_unknown");
     expect(result.details).toContain("path: $");
     expect(result.details).toContain(`uri: ${URI}`);
@@ -412,15 +408,13 @@ describe("classifyPipelineError — a stored text that failed to load", () => {
     expect(result.retry?.verdict).toBe("yes");
   });
 
-  it("never sends a failure a second try meets again round to another run", () => {
+  it("keeps the verdict of a failure a second try meets again", () => {
     const result = classifyPipelineError(
       loadFailure(buildProblem("client.download_limit_exceeded", { limit: 1 }), "too_large"),
       DEFAULT_ENV,
-      { blocking: true },
     );
     expect(result.retry?.verdict).toBe("no");
-    expect(result.hint?.summary).toMatch(/cannot be read again by the run's id\.$/);
-    expect(result.hint?.summary).not.toMatch(/trying again|durable/i);
+    expect(result.hint).toBeUndefined();
   });
 
   it("shows a method's own URL by its scheme and host alone, and a data: URL by its length", () => {
@@ -445,7 +439,7 @@ describe("classifyPipelineError — a stored text that failed to load", () => {
     expect(inlineDetails).not.toContain("AAAA");
   });
 
-  it("offers no re-run hint on the durable path, whose result stays readable by its id", () => {
+  it("offers no re-run hint, since the run's result stays readable by its id", () => {
     const result = classifyPipelineError(
       loadFailure(buildProblem("client.timeout", { seconds: 120 }), "timeout"),
       DEFAULT_ENV,
@@ -454,58 +448,7 @@ describe("classifyPipelineError — a stored text that failed to load", () => {
   });
 });
 
-describe("classifyPipelineError — the blocking path", () => {
-  it("reads the SDK's own execute timeout as the ~30s cap, pointing the deployment at durable runs", () => {
-    const result = classifyPipelineError(new PipelineExecuteTimeoutError(31_000), DEFAULT_ENV, {
-      blocking: true,
-    });
-    expect(result.kind).toBe("execute_timeout");
-    expect(result.message).toContain("~31s");
-    expect(result.hint?.code).toBe("NEXT_PUBLIC_EXECUTION_MODE=durable");
-    expect(result.retry?.verdict).toBe("outcome_unknown");
-  });
-
-  it.each([502, 504])(
-    "reads a gateway %s with no problem document on execute as the cap",
-    (status) => {
-      const err = refusal(status, "<html>Gateway Timeout</html>", {
-        route: "/v1/execute",
-        mayStartRun: true,
-      });
-      const result = classifyPipelineError(err, DEFAULT_ENV, { blocking: true });
-      expect(result.kind).toBe("execute_timeout");
-      expect(result.code).toBe("client.outcome_unknown");
-    },
-  );
-
-  it("reads the platform's run.outcome_unknown on execute as the cap, naming the run", () => {
-    const problem = buildProblem(
-      "run.outcome_unknown",
-      { pipeline_run_id: "run-9" },
-      { pipeline_run_id: "run-9" },
-    );
-    const err = refusal(502, problem, { route: "/v1/execute", mayStartRun: true });
-    const result = classifyPipelineError(err, DEFAULT_ENV, { blocking: true });
-    expect(result.kind).toBe("execute_timeout");
-    expect(result.code).toBe("run.outcome_unknown");
-    expect(result.title).not.toMatch(/exceeded/);
-    expect(result.message).toMatch(/~30s/);
-    expect(result.support).toContain("run run-9");
-    expect(result.apiMessage).toBe(problem.detail);
-    expect(result.hint?.summary).toMatch(/durable/i);
-    expect(result.retry?.verdict).toBe("outcome_unknown");
-  });
-
-  it("reads a run the API answered with its id instead of its result as still running", () => {
-    const err = new RunStillRunningError("still running", "run-42", 5);
-    const result = classifyPipelineError(err, DEFAULT_ENV, { blocking: true });
-    expect(result.kind).toBe("run_still_running");
-    expect(result.message).toContain("run-42");
-    expect(result.hint?.code).toBe("NEXT_PUBLIC_EXECUTION_MODE=durable");
-  });
-});
-
-describe("classifyPipelineError — the durable path", () => {
+describe("classifyPipelineError — the run lifecycle", () => {
   it("leaves a 502 on a status read as a server error a second read can pass", () => {
     const err = refusal(502, "<html>Bad Gateway</html>", { route: "/v1/runs/run-1/status" });
     const result = classifyPipelineError(err, DEFAULT_ENV);
@@ -523,6 +466,19 @@ describe("classifyPipelineError — the durable path", () => {
     expect(result.retry?.verdict).toBe("outcome_unknown");
     expect(result.retry?.summary).toMatch(/look it up by its id before running it again/);
     expect(result.hint?.summary).toMatch(/run history/);
+  });
+
+  it("shows the platform's run.outcome_unknown from its own problem, naming the run", () => {
+    const problem = buildProblem(
+      "run.outcome_unknown",
+      { pipeline_run_id: "run-9" },
+      { pipeline_run_id: "run-9" },
+    );
+    const result = classifyPipelineError(refusal(502, problem), DEFAULT_ENV);
+    expect(result.code).toBe("run.outcome_unknown");
+    expect(result.support).toContain("run run-9");
+    expect(result.retry?.verdict).toBe("outcome_unknown");
+    expect(`${result.title} ${result.message}`).not.toMatch(/30s|blocking/i);
   });
 
   it("reads a run the SDK stopped following as a timeout, naming the run", () => {

@@ -238,7 +238,7 @@ describe("the env file", () => {
     "PIPELEX_BASE_URL=https://api.pipelex.com",
     "PIPELEX_API_KEY=",
     "",
-    "NEXT_PUBLIC_EXECUTION_MODE=durable",
+    "OTHER_SETTING=1",
     "",
   ].join("\n");
 
@@ -251,7 +251,7 @@ describe("the env file", () => {
         "PIPELEX_BASE_URL=https://api-dev.pipelex.com",
         "PIPELEX_API_KEY=",
         "",
-        "NEXT_PUBLIC_EXECUTION_MODE=durable",
+        "OTHER_SETTING=1",
         "",
       ].join("\n"),
     );
@@ -274,7 +274,7 @@ describe("the env file", () => {
         `PIPELEX_BASE_URL=${DEV}`,
         "# PIPELEX_API_KEY is read from .env; a line here would override it.",
         "",
-        "NEXT_PUBLIC_EXECUTION_MODE=durable",
+        "OTHER_SETTING=1",
         "",
       ].join("\n"),
     );
@@ -363,9 +363,7 @@ describe("the env file", () => {
   });
 
   it("reads an empty assignment as empty, never as the line after it", () => {
-    expect(
-      envAssignment("PIPELEX_API_KEY=\n\nNEXT_PUBLIC_EXECUTION_MODE=durable\n", "PIPELEX_API_KEY"),
-    ).toBe("");
+    expect(envAssignment("PIPELEX_API_KEY=\n\nOTHER_SETTING=1\n", "PIPELEX_API_KEY")).toBe("");
     expect(
       envAssignment("  export PIPELEX_BASE_URL = 'https://a.example'\n", "PIPELEX_BASE_URL"),
     ).toBe("https://a.example");

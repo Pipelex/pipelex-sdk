@@ -417,7 +417,7 @@ export async function readBundle(given: string, cwd: string, repoRoot: string): 
 // ── Names ───────────────────────────────────────────────────────────────────
 
 // A letter first: the slug also becomes TypeScript identifiers (`TextStatsForm`,
-// `runTextStatsBlocking`), and an identifier cannot start with a digit.
+// `startTextStatsRun`), and an identifier cannot start with a digit.
 const SLUG_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /**
@@ -999,9 +999,9 @@ function manifestImport(names: ScaffoldNames): string {
  *
  * The single arm hands `wireOutput` to the binder. The plural arm parses
  * `z.array(<Code>Schema)` over `wireListOutput`, which is what knows that the
- * runtime renders a list output two ways — `{ items: [...] }` on the blocking
- * path, a bare array on the durable path for a method-declared concept — and
- * hands back the array either way. Neither arm declares a field: the element
+ * runtime renders a list output two ways — `{ items: [...] }` for a concept the
+ * worker can hydrate, a bare array for a method-declared concept — and hands
+ * back the array either way. Neither arm declares a field: the element
  * schema is the generated one, and the list around it is the contract's
  * `multiplicity`, not a shape.
  */
@@ -1039,7 +1039,7 @@ export function renderAdapter(plan: ScaffoldPlan): string {
       ` * Narrow a run's output into \`${outputType}\` by handing \`main_stuff\` to the`,
       " * generated binder. Throws `BadPipelineOutputError` on a shape mismatch — this is",
       " * a system boundary (model output → typed app), so a failure is a real bug we",
-      " * want surfaced; the blocking/poll catch classifies it.",
+      " * want surfaced; the poll's catch classifies it.",
       " */",
       `export function ${parseName}(results: RunResults): ${outputType} {`,
       "  try {",
@@ -1068,11 +1068,11 @@ export function renderAdapter(plan: ScaffoldPlan): string {
     "",
     "/**",
     ` * Narrow a run's output into \`${outputType}\`. The runtime renders a list output`,
-    " * two ways — a `{ items: [...] }` envelope on the blocking path, a bare array on",
-    " * the durable path — and `wireListOutput` hands back the array either way, so",
+    " * two ways — a `{ items: [...] }` envelope or a bare array, depending on the",
+    " * concept — and `wireListOutput` hands back the array either way, so",
     " * the generated element schema owns the verdict. Throws `BadPipelineOutputError`",
     " * on a shape mismatch — a system boundary, so a failure is a real bug we want",
-    " * surfaced; the blocking/poll catch classifies it.",
+    " * surfaced; the poll's catch classifies it.",
     " */",
     `export function ${parseName}(results: RunResults): ${outputType} {`,
     "  try {",
@@ -1160,13 +1160,13 @@ export function renderUploads(plan: ScaffoldPlan): string {
 }
 
 /**
- * `src/actions/run<Pascal>Pipeline.ts` — the Server Action trio.
+ * `src/actions/run<Pascal>Pipeline.ts` — the run's Server Actions: start and poll.
  *
  * A selector-sourced method lives elsewhere, so `buildOptions` sends the same
  * `method_ref` / `method_id` the tree was projected from. A bundle-sourced one
  * sends the bundle itself, as the method's tree in `contents`, read through the
- * one generic loader. Everything else — the gate, the file path, the three
- * exports — is the same for both.
+ * one generic loader. Everything else — the gate, the file path, the exports —
+ * is the same for both.
  */
 export function renderAction(plan: ScaffoldPlan): string {
   const { names, source, pipe, files } = plan;
@@ -1179,7 +1179,6 @@ export function renderAction(plan: ScaffoldPlan): string {
     ...reference.imports,
     `import { ${hasFiles ? "INPUT_FORM, " : ""}PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
     `import { ${parseName}, type ${outputType} } from "@/types/${names.camel}Pipeline";`,
-    'import { executeBlockingRun, type BlockingOutcome } from "@/lib/blockingRun";',
     "import {",
     "  pollDurableRun,",
     "  startDurableRun,",
@@ -1306,7 +1305,7 @@ export function renderAction(plan: ScaffoldPlan): string {
       " * already in Pipelex storage, so it passes their references through untouched.",
       " *",
       " * It throws *before any run starts*, and this closure runs inside",
-      " * `executeBlockingRun` / `startDurableRun`'s try/catch, so that error is",
+      " * `startDurableRun`'s try/catch, so that error is",
       " * classified like any other SDK error — no try/catch here.",
       " */",
       "async function buildOptions(",
@@ -1333,7 +1332,7 @@ export function renderAction(plan: ScaffoldPlan): string {
         : `    ${selectorConstant(source.selector).field}: ${selectorConstant(source.selector).name},`;
     body.push(
       "/**",
-      " * SDK options shared by both paths — `execute` and `start` take the same shape.",
+      " * The SDK's `start` options.",
       " *",
       ...(source.kind === "files"
         ? [
@@ -1362,27 +1361,14 @@ export function renderAction(plan: ScaffoldPlan): string {
   const gateCall = hasFiles ? "gateInputs(data)" : "gateRunInputs(CONTRACT, data)";
 
   body.push(
-    "/**",
-    " * BLOCKING path (`POST /v1/execute`). Behind the hosted gateway a synchronous run",
-    " * is cut off at ~30s; the Durable mode, `NEXT_PUBLIC_EXECUTION_MODE`'s default,",
-    " * survives a long one.",
-    " */",
-    `export async function run${names.pascal}Blocking(`,
-    "  data: Record<string, unknown>,",
-    `): Promise<BlockingOutcome<${outputType}>> {`,
-    `  const gated = ${gateCall};`,
-    "  if (!gated.ok) return gated;",
-    `  return executeBlockingRun(() => buildOptions(gated.inputs), ${parseName});`,
-    "}",
-    "",
-    "/** DURABLE path — start the run (`POST /v1/start`) and return its id to poll. */",
+    "/** Start the run (`POST /v1/start`) and return its id to poll. */",
     `export async function start${names.pascal}Run(data: Record<string, unknown>): Promise<StartOutcome> {`,
     `  const gated = ${gateCall};`,
     "  if (!gated.ok) return gated;",
     "  return startDurableRun(() => buildOptions(gated.inputs));",
     "}",
     "",
-    "/** DURABLE path — poll one tick of a started run by id. */",
+    "/** Poll one tick of a started run by id. */",
     `export async function poll${names.pascal}Run(runId: string): Promise<PollOutcome<${outputType}>> {`,
     `  return pollDurableRun(runId, ${parseName});`,
     "}",
@@ -1399,16 +1385,16 @@ export function renderAction(plan: ScaffoldPlan): string {
  * day it guessed wrong, so this asserts only what is true without knowing what
  * the method takes: the trust boundary (a gating pipe refuses an empty
  * submission before the SDK is reached), or, for a pipe that gates on nothing,
- * that an empty submission reaches `execute` carrying the method — its selector
+ * that an empty submission reaches `start` carrying the method — its selector
  * or its bundle — and the qualified pipe ref. Everything else the slice does is
  * covered by the shared code's own tests — `useRun`, `RunInputsForm`,
- * `runInputs`, `blockingRun`, `durableRun`.
+ * `runInputs`, `durableRun`.
  */
 export function renderActionTest(plan: ScaffoldPlan): string {
   const { names, source, pipe, files, gating } = plan;
   const hasFiles = files.length > 0;
 
-  const clientMethods = ["execute", "start", "getRunStatus", "getRunResult"];
+  const clientMethods = ["start", "getRunStatus", "getRunResult"];
   if (hasFiles) clientMethods.push("prepareInputs", "requestUploadGrant");
 
   // Only the non-gating test reads the method; an unused import fails tsc.
@@ -1432,12 +1418,11 @@ export function renderActionTest(plan: ScaffoldPlan): string {
     "}));",
     "",
     ...methodImport,
-    // The gating test drives both paths; the wiring test drives the blocking one;
-    // a file method's grant test drives its upload action. An unused import fails tsc.
+    // The gating and wiring tests drive the start action; a file method's grant
+    // test drives its upload action. An unused import fails tsc.
     `import { ${[
       ...(hasFiles ? [`request${names.pascal}Upload`] : []),
-      `run${names.pascal}Blocking`,
-      ...(gating ? [`start${names.pascal}Run`] : []),
+      `start${names.pascal}Run`,
     ].join(", ")} } from "./run${names.pascal}Pipeline";`,
     "",
     "beforeEach(() => {",
@@ -1447,7 +1432,7 @@ export function renderActionTest(plan: ScaffoldPlan): string {
     "// Scaffolded by `make add-method`, and deliberately fixture-free: a test that",
     "// guessed input values from the method's descriptor would be wrong the day the",
     "// method changes. Add your own cases with real inputs once you know what this",
-    "// method takes: mock `execute` and `start`, call the action, assert the outcome.",
+    "// method takes: mock `start`, call the action, assert the outcome.",
     `describe("run${names.pascal}Pipeline", () => {`,
   ];
 
@@ -1455,13 +1440,7 @@ export function renderActionTest(plan: ScaffoldPlan): string {
     ? [
         "  // The browser's readiness check is the Run button's UX; this is the trust",
         "  // boundary. The gate runs the kernel's rules over the method's own contract.",
-        '  it("refuses an empty submission before calling the SDK (blocking)", async () => {',
-        `    const result = await run${names.pascal}Blocking({});`,
-        '    expect(result).toMatchObject({ ok: false, error: { kind: "bad_request" } });',
-        "    expect(execute).not.toHaveBeenCalled();",
-        "  });",
-        "",
-        '  it("refuses an empty submission before calling the SDK (durable)", async () => {',
+        '  it("refuses an empty submission before calling the SDK", async () => {',
         `    const result = await start${names.pascal}Run({});`,
         '    expect(result).toMatchObject({ ok: false, error: { kind: "bad_request" } });',
         "    expect(start).not.toHaveBeenCalled();",
@@ -1478,9 +1457,9 @@ export function renderActionTest(plan: ScaffoldPlan): string {
         ...(hasFiles
           ? ["    prepareInputs.mockResolvedValueOnce({ inputs: {}, uploads: [] });"]
           : []),
-        '    execute.mockResolvedValueOnce({ pipeline_run_id: "run-1", main_stuff: {}, pipe_output: {} });',
-        `    await run${names.pascal}Blocking({});`,
-        "    expect(execute).toHaveBeenCalledWith({",
+        '    start.mockResolvedValueOnce({ pipeline_run_id: "run-1" });',
+        `    await start${names.pascal}Run({});`,
+        "    expect(start).toHaveBeenCalledWith({",
         methodField,
         `      pipe_code: ${JSON.stringify(pipe.ref)},`,
         "      inputs: {},",
@@ -1535,10 +1514,8 @@ export function renderForm(plan: ScaffoldPlan): string {
     "import {",
     `  poll${names.pascal}Run,`,
     ...(hasFiles ? [`  request${names.pascal}Upload,`] : []),
-    `  run${names.pascal}Blocking,`,
     `  start${names.pascal}Run,`,
     `} from "@/actions/run${names.pascal}Pipeline";`,
-    'import { EXECUTION_MODE } from "@/config";',
     `import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
     ...(hasFiles ? ['import { useFileInputs } from "@/hooks/useFileInputs";'] : []),
     'import { useRun } from "@/hooks/useRun";',
@@ -1576,12 +1553,9 @@ export function renderForm(plan: ScaffoldPlan): string {
       : [
           "  const { fields, values, setValues, ready, toData } = useRunInputs(CONTRACT, DESCRIPTOR);",
         ]),
-    "  // `useRun` presents one state machine and dispatches to the blocking or",
-    "  // durable Server Actions by `mode`, which is the deployment's choice",
-    "  // (`NEXT_PUBLIC_EXECUTION_MODE`). The form never branches on mode itself.",
+    "  // `useRun` presents one state machine over the start and poll Server Actions:",
+    "  // the form renders by `state.phase` and never drives the run itself.",
     `  const { state, run${hasFiles ? ", reset" : ""} } = useRun({`,
-    "    mode: EXECUTION_MODE,",
-    `    blocking: run${names.pascal}Blocking,`,
     `    start: start${names.pascal}Run,`,
     `    poll: poll${names.pascal}Run,`,
     "  });",

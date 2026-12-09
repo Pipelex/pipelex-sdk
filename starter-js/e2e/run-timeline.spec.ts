@@ -30,8 +30,7 @@ async function servesProgress(): Promise<boolean> {
 // The run timeline, end to end: the progress route reading the snapshot on the
 // server, the browser's reader following it, and `RunTimeline` drawing it. It
 // runs the "Check claims" demo, whose sequence, batch and condition give the
-// timeline more than one row to draw, in Durable mode, the only mode with a
-// run id to follow while the run goes.
+// timeline more than one row to draw.
 test.describe("the run timeline", () => {
   test.beforeAll(async () => {
     // The beforeEach of requireLiveApi runs after this, and the probe needs the key.
@@ -42,7 +41,7 @@ test.describe("the run timeline", () => {
     );
   });
 
-  test("draws a durable run's progress while it goes, and keeps it under the result", async ({
+  test("draws a run's progress while it goes, and keeps it under the result", async ({
     page,
   }, testInfo) => {
     test.setTimeout(180_000);
@@ -51,7 +50,6 @@ test.describe("the run timeline", () => {
     await page.getByRole("tab", { name: /check claims/i }).click();
 
     const panel = page.getByRole("tabpanel", { name: /check claims/i });
-    await panel.getByRole("radio", { name: /durable/i }).click();
     await panel
       .getByRole("textbox", { name: "Text" })
       .fill(

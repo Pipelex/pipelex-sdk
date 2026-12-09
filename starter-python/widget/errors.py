@@ -1,8 +1,7 @@
 """Present SDK errors as actionable CLI messages.
 
 This module defines no exception classes — it is a presentation mapper. Each mode
-package's `_run()` wrapper (`widget/blocking/cli.py`, `widget/attended/cli.py`,
-`widget/detached/cli.py`) catches `PipelineRequestError` (the base of the typed errors
+package's `_run()` wrapper (`widget/attended/cli.py`, `widget/detached/cli.py`) catches `PipelineRequestError` (the base of the typed errors
 the `pipelex-sdk` client raises) exactly once, turns it into an `ErrorPresentation` here —
 a message, the lines that explain it, and a hint — prints it with `print_error`, and
 exits non-zero. Unexpected exceptions are deliberately NOT caught anywhere: they crash
@@ -22,13 +21,11 @@ detached `status` and `result` commands print the same lines for a failed run, s
 the same wherever you meet it.
 
 The hint is the CLI's own action, chosen by the problem's `code` or its step's `kind`: the
-key for a refused credential, the base URL for an API out of reach, `widget blocking` for a
+key for a refused credential, the base URL for an API out of reach, `widget attended` for a
 server with no durable runs, `widget detached` for a run still going. Error presentation is
-orthogonal to execution mode, so it is shared — but the hints name the mode *groups*, since
-the fix for a blocking run cut off at the gateway is to rerun it under another group, which
-is why the blocking group says it is the one presenting. `isinstance` reads only a class's
-own data: an answer's status and base URL, or the time a blocking run took before it was cut
-off.
+orthogonal to execution mode, so it is shared, and the hints name the mode *groups*.
+`isinstance` reads only a class's own data: an answer's status and base URL, or where a long
+text that failed to load sits in the result.
 """
 
 import math
@@ -42,7 +39,6 @@ from pipelex_sdk.errors import (
     ApiResponseError,
     ApiUnreachableError,
     ArtifactOperationError,
-    PipelineExecuteTimeoutError,
     RunLifecycleUnavailableError,
     StoredTextLoadError,
     nested_run_error,
@@ -88,19 +84,18 @@ class ErrorPresentation(NamedTuple):
     details: tuple[str, ...] = ()
 
 
-def present_error(exc: PipelineRequestError, *, blocking: bool = False) -> ErrorPresentation:
+def present_error(exc: PipelineRequestError) -> ErrorPresentation:
     """Map an SDK error to a CLI-facing message and an actionable hint, from the problem it carries.
 
     A failed run is read from the run's own problem (`present_failed_run`); every other problem is
     read out by `problem_lines` under the CLI's own sentence for it, and the hint is chosen by the
-    problem's code or its step's kind, never by the error's class. `blocking` says the failed
-    command ran under `widget blocking`, whose cut-off at the gateway is worded as such.
+    problem's code or its step's kind, never by the error's class.
     """
     problem = exc.problem
     if isinstance(exc, StoredTextLoadError):
         # Before the problem's code: the problem is the one of the read that failed, a timeout or the store's
         # refusal, which would otherwise be told as the API out of reach, or as files that failed to save.
-        return present_stored_text_failure(exc, blocking=blocking)
+        return present_stored_text_failure(exc)
     match problem.code:
         case CoreCode.RUN_FAILED:
             return present_failed_run(
@@ -113,46 +108,46 @@ def present_error(exc: PipelineRequestError, *, blocking: bool = False) -> Error
             where = _api_url(exc)
             return ErrorPresentation(
                 message=f"The server{f' at {where}' if where else ''} does not run durable runs.",
-                hint="This server only does synchronous runs — use `widget blocking ...` instead.",
+                hint="This server keeps no durable runs — use `widget attended ...`, which runs the method in one request here.",
                 details=problem_lines(problem, request_id=_request_id(exc)),
             )
         case _:
             return ErrorPresentation(
-                message=_message(exc, blocking=blocking),
-                hint=_hint(exc, blocking=blocking),
+                message=_message(exc),
+                hint=_hint(exc),
                 details=problem_lines(problem, request_id=_request_id(exc)),
             )
 
 
-def present_stored_text_failure(exc: StoredTextLoadError, *, blocking: bool) -> ErrorPresentation:
+def present_stored_text_failure(exc: StoredTextLoadError) -> ErrorPresentation:
     """A run that finished, one of whose long texts, kept in the run's storage, could not be loaded.
 
-    Read with `isinstance` for the data the class alone carries: where the text sits in the result (`path`) and why
-    it failed (`reason`). It is never a run still going nor a cut-off: the run is over. The message is the CLI's own,
-    since the SDK's sentence can advise reading the result again, which a blocking run cannot do.
+    Read with `isinstance` for the data the class alone carries: where the text sits in the result (`path`), why it
+    failed (`reason`), and the result as it was answered (`wire_results`), which the SDK sets only when nothing else
+    holds it. It is never a run still going: the run is over. The message is the CLI's own, since the SDK's sentence
+    can advise reading the result again, which a result kept nowhere cannot be.
 
     The problem's verdict judges loading the text, not running the method, so its retry line is left out and the
-    hint says what a second try means here. A blocking run's result arrives with its answer and is kept nowhere else,
-    so the platform answers a read of it by its id with `run.results_not_stored`: only where the verdict says a second
-    try can pass does the hint say that trying again runs the method again, and a failure a second try meets again, a
-    text over the load's caps or a link refused, is never sent round to another paid run, nor to a durable mode, which a
-    deployment with no bulk resolve route would answer with the same failure.
+    hint says what a second try means here. A self-hosted runner, which keeps no durable runs, answers
+    `widget attended` with the result in one request, kept nowhere else: only where the verdict says a second try
+    can pass does the hint say that trying again runs the method again, and a failure a second try meets again, a
+    text over the load's caps or a link refused, is never sent round to another paid run.
     A durable run's result stays readable by its id, which `widget detached wait` reads again.
     """
-    # `concepts_missing` says the result does not yet tell which of its values are texts. A blocking answer is whole,
-    # so there it never will, but a durable read can land between the run writing its output and its forms, so
-    # reading again in a moment can pass whatever the problem's verdict says.
-    can_pass = exc.problem.effective_retry is RetryVerdict.YES or (not blocking and exc.reason == STORED_TEXT_CONCEPTS_MISSING)
-    if blocking:
+    kept_nowhere = exc.wire_results is not None
+    # `concepts_missing` says the result does not yet tell which of its values are texts. A one-request answer is
+    # whole, so there it never will, but a durable read can land between the run writing its output and its forms,
+    # so reading again in a moment can pass whatever the problem's verdict says.
+    can_pass = exc.problem.effective_retry is RetryVerdict.YES or (not kept_nowhere and exc.reason == STORED_TEXT_CONCEPTS_MISSING)
+    if kept_nowhere:
         if can_pass:
             hint = (
-                "A blocking run's result arrives with its answer and is kept nowhere else, so it cannot be read again. "
-                "This failure can pass on a second try, which runs the method again: "
-                "`widget attended ...` keeps its result readable by its id."
+                "The runner answered the result in one request and kept it nowhere else, so it cannot be read again. "
+                "This failure can pass on a second try, which runs the method again."
             )
         else:
             hint = (
-                "A blocking run's result arrives with its answer and is kept nowhere else, so it cannot be read again, "
+                "The runner answered the result in one request and kept it nowhere else, so it cannot be read again, "
                 "and running the method again unchanged would meet the same failure."
             )
     elif can_pass:
@@ -261,7 +256,7 @@ def _indented(line: str) -> str:
     return "\n".join([f"  {first}", *(f"    {part}" if part.strip() else "" for part in rest)])
 
 
-def _message(exc: PipelineRequestError, *, blocking: bool) -> str:
+def _message(exc: PipelineRequestError) -> str:
     """The sentence the error opens with: the CLI's own for the codes it words, else the answer's status or the SDK's sentence."""
     problem = exc.problem
     match problem.code:
@@ -269,17 +264,6 @@ def _message(exc: PipelineRequestError, *, blocking: bool) -> str:
             return f"Could not reach the Pipelex API at {_api_location(exc)}."
         case CoreCode.CLIENT_TIMEOUT:
             return f"The Pipelex API at {_api_location(exc)} did not answer in time."
-        case CoreCode.RUN_OUTCOME_UNKNOWN if blocking:
-            return (
-                "The platform lost the blocking run's answer, and the run may still be going on the server: "
-                "a synchronous request is cut off at about 30 seconds behind the hosted platform, the usual cause."
-            )
-        case CoreCode.CLIENT_OUTCOME_UNKNOWN if blocking:
-            elapsed = f" after {exc.elapsed_seconds:.0f}s" if isinstance(exc, PipelineExecuteTimeoutError) else ""
-            return (
-                f"The blocking run's result never came back{elapsed}, and the run may still be going on the server: "
-                "behind the hosted gateway, a synchronous request is cut off at about 30 seconds."
-            )
         case _:
             if isinstance(exc, ApiResponseError):
                 return f"The API answered {f'{exc.status} {exc.status_text}'.strip()}."
@@ -291,14 +275,12 @@ def _api_location(exc: PipelineRequestError) -> str:
     return _param(exc.problem, "base_url") or _api_url(exc) or "the configured base URL"
 
 
-def _hint(exc: PipelineRequestError, *, blocking: bool) -> str | None:
+def _hint(exc: PipelineRequestError) -> str | None:
     """The CLI's own action for a problem, chosen by its code, then by its step's kind; `None` when the next step says it all."""
     problem = exc.problem
     match problem.code:
         case CoreCode.CLIENT_UNREACHABLE | CoreCode.CLIENT_TIMEOUT:
             return "Check PIPELEX_BASE_URL — and if you self-host, make sure your runner is up."
-        case CoreCode.CLIENT_OUTCOME_UNKNOWN | CoreCode.RUN_OUTCOME_UNKNOWN if blocking:
-            return "Rerun the same command with `widget attended ...` — the durable path survives long runs."
         case CoreCode.RUNTIME_UNSUPPORTED if _param(problem, "capability") == _UPLOAD_CAPABILITY:
             return "File upload is a hosted capability — point PIPELEX_BASE_URL at https://api.pipelex.com (a bare runner may not store files)."
         case _:

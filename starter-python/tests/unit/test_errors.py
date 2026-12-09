@@ -11,7 +11,6 @@ from pipelex_sdk.errors import (
     ArtifactAuthenticationError,
     ArtifactOperationError,
     InvalidLocalSourceError,
-    PipelineExecuteTimeoutError,
     RunFailedError,
     RunLifecycleUnavailableError,
     RunTimeoutError,
@@ -20,7 +19,7 @@ from pipelex_sdk.errors import (
     UploadAuthenticationError,
     run_failed_problem,
 )
-from pipelex_sdk.runs import RunStatus
+from pipelex_sdk.runs import RunResults, RunStatus
 from rich.console import Console
 
 from widget.errors import ErrorPresentation, present_error, print_error, problem_lines
@@ -87,25 +86,25 @@ def _failed_run(status: RunStatus, run_error: dict[str, Any] | None = None) -> R
     )
 
 
+def _stored_text_failure(*, reason: str, answered_in_one_request: bool = False) -> StoredTextLoadError:
+    """A long text of a finished run's result that failed to load, as the SDK raises it.
+
+    `answered_in_one_request` is a self-hosted runner's one-request answer, which the SDK hands back as
+    `wire_results` because nothing else holds it; a durable run's result leaves it unset.
+    """
+    wire = RunResults(pipeline_run_id="run-9", main_stuff={}, tokens_usages=None, usage_assembly_error=None) if answered_in_one_request else None
+    return StoredTextLoadError(
+        f"The stored text at $ could not be loaded ({reason}).",
+        uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
+        path="$",
+        reason=reason,
+        wire_results=wire,
+    )
+
+
 class TestPresentError:
-    def test_execute_timeout_hints_attended(self):
-        presentation = present_error(PipelineExecuteTimeoutError("timed out", elapsed_seconds=31.2), blocking=True)
-        assert "after 31s" in presentation.message
-        assert "about 30 seconds" in presentation.message
-        assert presentation.hint is not None
-        assert "widget attended" in presentation.hint
-        # The run may have started, so the retry line says to look it up rather than pay for it twice.
-        assert RETRY_UNKNOWN in presentation.details
-
-    @pytest.mark.parametrize(("status", "status_text"), [(502, "Bad Gateway"), (504, "Gateway Timeout")])
-    def test_a_gateway_cut_off_of_a_blocking_run_hints_attended(self, status: int, status_text: str):
-        # A bare 502 or 504 on a request that creates a run is `client.outcome_unknown` in the SDK's reading.
-        presentation = present_error(_refusal(status, status_text, may_start_run=True), blocking=True)
-        assert presentation.hint is not None
-        assert "widget attended" in presentation.hint
-
-    def test_the_platforms_lost_answer_on_a_blocking_run_names_the_cap_as_its_likely_cause(self):
-        # The hosted platform answers a blocking run cut off at its cap itself, with a 502 problem naming the run.
+    def test_a_lost_answer_naming_its_run_says_to_look_the_run_up(self):
+        # The platform's `run.outcome_unknown` names the run it lost the answer for, so the hint names its id.
         presentation = present_error(
             _refusal(
                 502,
@@ -123,13 +122,11 @@ class TestPresentError:
                     pipeline_run_id="run-9",
                 ),
                 may_start_run=True,
-            ),
-            blocking=True,
+            )
         )
-        assert "about 30 seconds" in presentation.message
-        assert "may still be going" in presentation.message
+        assert presentation.message == "The API answered 502 Bad Gateway."
         assert presentation.hint is not None
-        assert "widget attended" in presentation.hint
+        assert "widget detached status run-9" in presentation.hint
         assert RETRY_UNKNOWN in presentation.details
 
     def test_a_start_whose_outcome_is_unknown_says_where_to_look_for_the_run(self):
@@ -164,13 +161,14 @@ class TestPresentError:
         )
         assert "Retry: running it again can succeed in 7 seconds." in presentation.details
 
-    def test_lifecycle_unavailable_hints_blocking(self):
+    def test_lifecycle_unavailable_hints_attended(self):
+        # `widget detached` on a self-hosted runner: `widget attended` runs the method there in one request.
         presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8000"))
         assert presentation.message == "The server at http://localhost:8000 does not run durable runs."
         assert presentation.hint is not None
-        assert "widget blocking" in presentation.hint
+        assert "widget attended" in presentation.hint
 
-    def test_a_runner_without_asynchronous_execution_hints_blocking(self):
+    def test_a_runner_without_asynchronous_execution_hints_attended(self):
         # The runner's refusal of a `/start` in its synchronous orchestration: `runtime.unsupported`, naming the capability.
         problem = _problem(
             type="https://mthds.ai/errors/runtime.unsupported",
@@ -184,7 +182,7 @@ class TestPresentError:
         presentation = present_error(_refusal(501, "Not Implemented", problem))
         assert presentation.message == "The server at https://api.pipelex.com does not run durable runs."
         assert presentation.hint is not None
-        assert "widget blocking" in presentation.hint
+        assert "widget attended" in presentation.hint
         assert (
             "Reason: This runtime cannot do what was asked — Asynchronous pipeline execution is not enabled on this deployment."
             in presentation.details
@@ -470,34 +468,26 @@ class TestStoredTextFailure:
         assert not any(line.startswith("Retry:") for line in presentation.details)
 
     def test_a_failure_a_second_try_meets_again_is_never_sent_round_to_another_run(self):
-        too_large = StoredTextLoadError(
-            "The stored text at $ could not be loaded: it is over the load's limit.",
-            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
-            path="$",
-            reason="too_large",
-        )
-        blocking = present_error(too_large, blocking=True)
-        assert blocking.hint is not None
-        assert "would meet the same failure" in blocking.hint
-        assert "widget attended" not in blocking.hint
-        assert present_error(too_large).hint == "The run's result is kept, but reading it again would meet the same failure."
+        too_large = _stored_text_failure(reason="too_large", answered_in_one_request=True)
+        one_request = present_error(too_large)
+        assert one_request.hint is not None
+        assert "would meet the same failure" in one_request.hint
+        assert "runs the method again" not in one_request.hint
+        durable = present_error(_stored_text_failure(reason="too_large"))
+        assert durable.hint == "The run's result is kept, but reading it again would meet the same failure."
 
-    def test_a_result_not_yet_whole_is_read_again_on_a_durable_run_and_never_on_a_blocking_one(self):
-        missing = StoredTextLoadError(
-            "The stored text at $ could not be loaded: the result does not yet say which values are texts.",
-            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
-            path="$",
-            reason=STORED_TEXT_CONCEPTS_MISSING,
-        )
-        durable = present_error(missing)
+    def test_a_result_not_yet_whole_is_read_again_on_a_durable_run_and_never_on_a_one_request_one(self):
+        durable = present_error(_stored_text_failure(reason=STORED_TEXT_CONCEPTS_MISSING))
         assert durable.hint is not None
         assert "can pass on a second try" in durable.hint
-        blocking = present_error(missing, blocking=True)
-        assert blocking.hint is not None
-        assert "would meet the same failure" in blocking.hint
+        one_request = present_error(_stored_text_failure(reason=STORED_TEXT_CONCEPTS_MISSING, answered_in_one_request=True))
+        assert one_request.hint is not None
+        assert "would meet the same failure" in one_request.hint
 
-    def test_a_blocking_run_is_run_again_since_its_result_is_kept_nowhere(self):
-        presentation = present_error(self._failure(), blocking=True)
+    def test_a_result_a_self_hosted_runner_answered_in_one_request_is_run_again_since_it_is_kept_nowhere(self):
+        # `start_and_wait`'s one-request path on a runner with no durable runs sets `wire_results`: there is no run to read.
+        presentation = present_error(_stored_text_failure(reason="timeout", answered_in_one_request=True))
         assert presentation.hint is not None
-        assert "kept nowhere else" in presentation.hint
-        assert "widget attended" in presentation.hint
+        assert "kept it nowhere else" in presentation.hint
+        assert "runs the method again" in presentation.hint
+        assert "widget detached" not in presentation.hint

@@ -1,25 +1,21 @@
 """The run's lifecycle: one function per mode, over one client, and what a finished run prints.
 
-The counterpart of the web app template's `useRun` hook with its `blockingRun` and `durableRun`
-helpers. The mode is the person's choice, made with the command's flags (`lib/app.py`'s `RunMode`):
+The counterpart of the web app template's `useRun` hook. Every run is durable, and the mode is the
+person's choice, made with the command's flags (`lib/app.py`'s `RunMode`):
 
 - **attended**, the default: `start`, the run id on stderr at once, then `wait_for_result` with a
   one-line status on stderr fed by `on_poll`, for as long as the run takes. Ctrl-C leaves the run
   going on the server, prints the `--resume` command that reattaches to it, and the command exits
   with code 130. Losing the API mid-wait prints the same command before the error.
-- **`--blocking`**: one `execute`, lifted onto the same `RunResults` with `results_from_execute`,
-  its stored texts then loaded with `load_stored_texts` as `wait_for_result` loads a durable run's.
-  Behind the hosted gateway it is cut off at about 30 seconds, and `lib/errors.py` presents that
-  with a hint to drop the flag.
 - **`--detach`**: `start`, the run id alone on stdout, and the command exits 0.
 - **`--resume <run-id>`**: `wait_for_result` on a run started earlier, then the result printed
   exactly as an attended run prints it.
 
-A durable start against a deployment that serves only blocking runs is an error that names
-`--blocking`, never a silent downgrade, which is why the SDK's `start_and_wait`, which chooses
-between the two from the `/v1/version` handshake, is deliberately not used here: a silent fallback
-would make `--detach` and `--resume` quietly inapplicable, and on the hosted gateway a long run would
-hit the blocking cut-off instead of running durably.
+The command has no blocking mode: the hosted API refuses the blocking `execute`, and a run held in
+one request could neither be detached nor resumed. A durable start against a deployment that cannot
+hold runs, such as a bare runner with no run store, is therefore an error that says so, and the
+SDK's `start_and_wait`, which falls back to the blocking `execute` on such a runner, is deliberately
+not used here: the fallback would make `--detach` and `--resume` quietly inapplicable.
 
 A new run whose method declares a file input anywhere in its input form first goes through the
 SDK's `prepare_inputs`, which uploads each local path the options or the inputs file gave and
@@ -41,10 +37,8 @@ from typing import Any
 
 from mthds.protocol.exceptions import PipelineRequestError
 from pipelex_sdk.artifact_models import DownloadArtifactsResult
-from pipelex_sdk.artifacts import load_stored_texts
 from pipelex_sdk.client import PipelexAPIClient
-from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, RunTimeoutError, StoredTextLoadError
-from pipelex_sdk.execute_result import results_from_execute
+from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, RunTimeoutError
 from pipelex_sdk.runs import PollInfo, RunResults, WaitForResultOptions
 from pydantic import ValidationError
 from rich.console import Console
@@ -55,7 +49,7 @@ from pipelex_method_cli_python.lib import client as api
 from pipelex_method_cli_python.lib.app import AppError, RunMode
 from pipelex_method_cli_python.lib.artifacts import EarlierDownload, download_produced_files, print_downloads
 from pipelex_method_cli_python.lib.binding import MethodBinding
-from pipelex_method_cli_python.lib.errors import ErrorPresentation, present_error, print_error, resume_command
+from pipelex_method_cli_python.lib.errors import present_error, print_error, resume_command
 from pipelex_method_cli_python.lib.inputs import declares_files
 from pipelex_method_cli_python.lib.narrow import NarrowedOutput, OutputValidationError, narrow_output
 from pipelex_method_cli_python.lib.output import OutputShapeError, print_payload, print_run_id
@@ -103,14 +97,6 @@ async def execute_plan(plan: RunPlan, *, binding: MethodBinding, stderr: Console
                 print_run_id(run_id)
                 stderr.print(f"Run {escape(run_id)} started. Collect its result with: [bold]{escape(resume_command(run_id))}[/bold]")
                 return 0
-            case RunMode.BLOCKING:
-                try:
-                    results = await run_blocking(client, binding=binding, inputs=inputs, stderr=stderr)
-                except StoredTextLoadError as exc:
-                    if exc.wire_results is None:
-                        raise
-                    # The run was paid for and its answer is the only copy: its files and its cost still come out.
-                    return await deliver(client, exc.wire_results, plan=plan, binding=binding, stderr=stderr, load_failure=exc)
             case RunMode.RESUME:
                 if plan.resume_run_id is None:
                     msg = "A resumed run needs the id of the run to resume."
@@ -212,33 +198,6 @@ def _is_transient(exc: PipelineRequestError) -> bool:
     return exc.problem.is_retryable
 
 
-async def run_blocking(client: PipelexAPIClient, *, binding: MethodBinding, inputs: dict[str, Any], stderr: Console) -> RunResults:
-    """Run the bound pipe in one request and lift the response onto `RunResults`, as a durable run returns it.
-
-    The lift loads nothing, so the stored texts of `main_stuff` are loaded right after it, as
-    `wait_for_result` loads a durable run's: the runtime keeps a `Text`, `Markdown`, `Html` or `JSON`
-    value past 4 KiB in the run's storage and answers with its reference, and the load puts the value
-    back, so the output model reads it whichever mode ran. The answer carries the working memory and
-    the forms, so nothing is read again. A text that fails to load raises `StoredTextLoadError`, which
-    `lib/errors.py` presents as a finished run whose result could not be loaded, carrying the lifted
-    answer on its `wire_results`: it is the run's only copy, so `execute_plan` still saves its files
-    and reports its cost from it. A Ctrl-C while the text loads says, as one during the request does,
-    that a blocking run has no id to resume it by.
-    """
-    with stderr.status("Running…"):
-        try:
-            result = await client.execute(pipe_code=binding.pipe_ref, inputs=inputs, **binding.source.kwargs())
-            lifted = results_from_execute(result)
-            try:
-                return await load_stored_texts(client, lifted)
-            except StoredTextLoadError as exc:
-                exc.wire_results = lifted
-                raise
-        except asyncio.CancelledError:
-            stderr.print("\nInterrupted. A blocking run has no id to resume it by.")
-            raise
-
-
 async def deliver(
     client: PipelexAPIClient,
     results: RunResults,
@@ -246,7 +205,6 @@ async def deliver(
     plan: RunPlan,
     binding: MethodBinding,
     stderr: Console,
-    load_failure: StoredTextLoadError | None = None,
 ) -> int:
     """Print a finished run's result on stdout, then its files and its cost on stderr; return the exit code.
 
@@ -264,40 +222,34 @@ async def deliver(
     not printed, which a failure to save the files must never hide. A download failure that neither
     the SDK nor the CLI words, one of `UNWORDED_DOWNLOAD_FAILURES`, is worded here as an `AppError`
     whatever the result was, so that it reaches the boundary as an error and never as a traceback.
-
-    A blocking run whose stored text failed to load comes here with its answer as it arrived and the
-    failure as `load_failure`: nothing is printed on stdout, the run's files come down and its cost is
-    reported, and the failure is raised in place of a refusal, exactly as a refused result is.
     """
     exit_code = 0
-    shape_error: OutputShapeError | OutputValidationError | StoredTextLoadError | None = load_failure
+    shape_error: OutputShapeError | OutputValidationError | None = None
     try:
-        if load_failure is None:
-            resume_hint = None if plan.mode is RunMode.BLOCKING else resume_command(results.pipeline_run_id)
-            try:
-                narrowed = narrow_output(
-                    results,
-                    output_model=binding.output_model,
-                    output_is_list=binding.output_is_list,
-                    output_optional=binding.contracts.io.output.optional,
-                    resume_hint=resume_hint,
-                )
-            except (OutputShapeError, OutputValidationError) as exc:
-                shape_error = exc
-            else:
-                print_payload(narrowed.payload)
-                if narrowed.absent:
-                    stderr.print(absence_note(narrowed))
+        try:
+            narrowed = narrow_output(
+                results,
+                output_model=binding.output_model,
+                output_is_list=binding.output_is_list,
+                output_optional=binding.contracts.io.output.optional,
+                resume_hint=resume_command(results.pipeline_run_id),
+            )
+        except (OutputShapeError, OutputValidationError) as exc:
+            shape_error = exc
+        else:
+            print_payload(narrowed.payload)
+            if narrowed.absent:
+                stderr.print(absence_note(narrowed))
         if plan.download:
             try:
                 downloaded = await download_produced_files(client, results, out_dir=plan.out_dir)
             except asyncio.CancelledError:
-                stderr.print(f"\nInterrupted while saving the run's files. {refetch_advice(plan.mode, results.pipeline_run_id)}")
+                stderr.print(f"\nInterrupted while saving the run's files. {refetch_advice(results.pipeline_run_id)}")
                 raise
             except (PipelineRequestError, AppError) as exc:
                 if shape_error is None:
                     raise
-                print_error(stderr, _beside(present_error(exc, mode=plan.mode), load_failure))
+                print_error(stderr, present_error(exc))
                 # Raised without `from`, so the refusal keeps its own cause; the download's failure, printed above, is its context.
                 raise shape_error
             except UNWORDED_DOWNLOAD_FAILURES as exc:
@@ -306,19 +258,16 @@ async def deliver(
                 # bug, and crashes loudly whatever the result was.
                 said = "its result is complete above" if shape_error is None else "its result was not printed, for the reason below"
                 # The hint is plain text, which `print_error` escapes: the advice's markup is dropped, never printed.
-                advice = Text.from_markup(refetch_advice(plan.mode, results.pipeline_run_id)).plain
+                advice = Text.from_markup(refetch_advice(results.pipeline_run_id)).plain
                 failure = AppError(f"Saving the run's files failed: {type(exc).__name__}: {exc}", hint=f"The run succeeded and {said}. {advice}")
                 if shape_error is None:
                     raise failure from exc
-                print_error(stderr, _beside(present_error(failure, mode=plan.mode), load_failure))
+                print_error(stderr, present_error(failure))
                 raise shape_error
             print_downloads(stderr, downloaded)
             if _incomplete(downloaded):
-                # A text that failed to load is among the run's files, so its download can fail the same way: the load
-                # failure raised below says what a second try means, and a refetch hint here would contradict it.
-                if load_failure is None:
-                    said = "its result is complete above" if shape_error is None else "its result was not printed, for the reason below"
-                    stderr.print(f"[yellow]Hint:[/yellow] The run succeeded and {said}. {refetch_advice(plan.mode, results.pipeline_run_id)}")
+                said = "its result is complete above" if shape_error is None else "its result was not printed, for the reason below"
+                stderr.print(f"[yellow]Hint:[/yellow] The run succeeded and {said}. {refetch_advice(results.pipeline_run_id)}")
                 exit_code = 1
     finally:
         print_cost_report(stderr, results)
@@ -333,15 +282,6 @@ def absence_note(narrowed: NarrowedOutput) -> str:
     return f"The method produced no output this time{reason}. Its output is optional, so the result is null."
 
 
-def _beside(presentation: ErrorPresentation, load_failure: StoredTextLoadError | None) -> ErrorPresentation:
-    """A download failure printed above a load failure, without the advice of its own.
-
-    The text that failed to load is among the run's files, and the load failure raised after it says what a second
-    try means; a hint to fetch the files again, or to run the method again, printed above it would contradict it.
-    """
-    return presentation if load_failure is None else presentation._replace(hint=None)
-
-
 def _incomplete(downloaded: DownloadArtifactsResult | EarlierDownload | None) -> bool:
     """Whether the run's files are known not to be all on disk."""
     if isinstance(downloaded, EarlierDownload):
@@ -349,18 +289,11 @@ def _incomplete(downloaded: DownloadArtifactsResult | EarlierDownload | None) ->
     return downloaded is not None and not downloaded.all_saved
 
 
-def refetch_advice(mode: RunMode, run_id: str) -> str:
+def refetch_advice(run_id: str) -> str:
     """How to bring a finished run's files down again, as Rich markup.
 
-    A durable run is read again with `--resume`, into a directory of its own: the SDK never
-    overwrites a file, so fetching into the same directory would save the files that did come down
-    a second time, beside themselves. A blocking run has no id to resume by, since a bare runner
-    keeps no run and the hosted API files a blocking run under an id of its own, so the only way to
-    its files is to run the method again.
+    The run is read again with `--resume`, into a directory of its own: the SDK never overwrites a
+    file, so fetching into the same directory would save the files that did come down a second time,
+    beside themselves.
     """
-    if mode is RunMode.BLOCKING:
-        return (
-            "A blocking run cannot be resumed, so its files come down again only by running the method again, "
-            "without --blocking so that --resume can fetch them later."
-        )
     return f"Fetch its files again into an empty directory with [bold]{escape(resume_command(run_id))} --out DIR[/bold]."

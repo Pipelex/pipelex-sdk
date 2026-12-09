@@ -65,17 +65,15 @@ methods/
 public/sample-invoice.pdf     # sample PDF, so the PDF example works out of the box
 scripts/                      # npm run codegen / codegen:check / codegen:verify / add-method
 src/
-  config.ts                   # ExecutionMode + DEFAULT_EXECUTION_MODE
   app/                        # Next.js App Router (layout, page, globals.css)
     api/runs/[runId]/progress/route.ts  # one run's progress snapshot, read on the server for the run timeline
-  actions/                    # 'use server' Server Actions — blocking + start + poll trio per pipeline
+  actions/                    # 'use server' Server Actions — a start + poll pair per pipeline
   generated/                  # generated from methods/ — committed, never hand-edited
     summarize-pdf/            # types.ts (zod) + binder.ts + contracts.ts + codegen.lock + sources.json
   lib/
     pipelexClient.ts          # PipelexApiClient singleton
     loadBundle.ts             # loadMethodBundles — reads a method's .mthds files from disk
-    blockingRun.ts            # the blocking execute path
-    durableRun.ts             # the durable start + poll path
+    durableRun.ts             # the start + poll path
     wireOutput.ts             # reads main_stuff and readies it for a generated binder
     runInputs.ts              # requireContract + requireInputForm + gateRunInputs — the server-side input gate
     resultField.ts            # requireResultField — the output descriptor + payload schema → one RunField
@@ -88,7 +86,7 @@ src/
     runProgress.ts            # toProgressSnapshot — a run's progress, mapped and redacted for the browser
     fetchRunProgress.ts       # the browser's progress reader, over the progress route
   hooks/
-    useRun.ts                 # unified blocking|durable client state machine — the run
+    useRun.ts                 # the client state machine that starts and polls a run — the run
     useRunInputs.ts           # form values + readiness + the wire shape — the inputs
     useFileInputs.ts          # the drop → grant → upload → write-back seam for file inputs
     useRunProgress.ts         # follows one run's progress, keeping the fresher snapshot
@@ -98,24 +96,21 @@ src/
 
 ## How it works
 
-Each example runs in one of **two execution modes**, switchable per-example at runtime with a small toggle:
-
-- **Durable** (default) — the Server Action calls `PipelexApiClient.start()`, then the browser polls the run by id until it finishes, streaming live status. Survives the hosted gateway's ~30s synchronous cap, so long pipelines (like image generation) succeed.
-- **Blocking** — the Server Action calls `PipelexApiClient.execute()` and waits. Simpler, but behind the hosted gateway a run over ~30s is cut off and surfaces a clear timeout error pointing you at Durable mode.
+Every example runs the same way: the Server Action calls `PipelexApiClient.start()`, then the browser polls the run by id until it finishes, streaming live status. A run is never awaited in one request, so long pipelines (like image generation) succeed behind the hosted gateway's ~30s synchronous limit. The blocking `execute()` is not offered against the hosted API (it answers `501 runtime.unsupported`), so the starter never calls it.
 
 The flow, end to end:
 
-1. A form renders its inputs with `useRunInputs(contract, descriptor)` + `<RunInputsForm>` — **no form field is written by hand**; every label, control and required-ness comes from the method's own wire input-form descriptor (co-walking its IO contract), both committed by `npm run codegen` (see [Input forms](#input-forms)). It then calls the `useRun({ mode, blocking, start, poll })` hook, which dispatches to the right **Server Actions** by mode.
-2. The Server Action gates the same contract, applying the kernel's rules in full (a Server Action is a public endpoint; the browser's check is only UX), then names the method — reading its `.mthds` bundle from disk, or passing the selector its `method.json` manifest carries — and calls the SDK (`execute` for blocking, `start` + `getRunStatus`/`getRunResult` for durable) with it and the inputs.
-3. The Pipelex API runs the pipe and returns the main output as `main_stuff` — the same resolved field on both paths.
+1. A form renders its inputs with `useRunInputs(contract, descriptor)` + `<RunInputsForm>` — **no form field is written by hand**; every label, control and required-ness comes from the method's own wire input-form descriptor (co-walking its IO contract), both committed by `npm run codegen` (see [Input forms](#input-forms)). It then calls the `useRun({ start, poll })` hook, which drives the two **Server Actions**.
+2. The Server Action gates the same contract, applying the kernel's rules in full (a Server Action is a public endpoint; the browser's check is only UX), then names the method — reading its `.mthds` bundle from disk, or passing the selector its `method.json` manifest carries — and calls the SDK (`start`, then `getRunStatus`/`getRunResult` on each poll) with it and the inputs.
+3. The Pipelex API runs the pipe and returns the main output as `main_stuff`, the resolved main output.
 4. A `parseXxx(results)` narrower in `src/types/` validates it into a typed shape, using a zod schema generated from the method's own `.mthds` bundle (see [Generated types](#generated-types)).
-5. The hook drives the result: a live-status card while running, then `<RunResult>` — which renders the typed value from the method's own output-form descriptor, so **no result markup is written by hand either** — or a classified `PipelineError` shown by `<ErrorDisplay>`. A failed durable run is shown from its own problem document: the reason, who must act, its next step, whether running it again can help, and a line for support with the run id, the problem's code and when it ended, never the model provider's raw text ([`docs/errors.md`](docs/errors.md)). Under a finished result, `<RunDetails>` shows the run's id, selectable with a Copy button, in either mode, and keeps the token-and-cost table one click away in a closed "Usage and cost" disclosure. The server logs the same id for every run.
+5. The hook drives the result: a live-status card while running, then `<RunResult>` — which renders the typed value from the method's own output-form descriptor, so **no result markup is written by hand either** — or a classified `PipelineError` shown by `<ErrorDisplay>`. A failed run is shown from its own problem document: the reason, who must act, its next step, whether running it again can help, and a line for support with the run id, the problem's code and when it ended, never the model provider's raw text ([`docs/errors.md`](docs/errors.md)). Under a finished result, `<RunDetails>` shows the run's id, selectable with a Copy button, and keeps the token-and-cost table one click away in a closed "Usage and cost" disclosure. The server logs the same id for every run.
 
 ### The run timeline
 
-A durable run also draws its progress live, under every tab's form: one row per pipe the run has reached, nested under the controller that ran it, with a bar on a shared time axis, so a sequence shows its steps, a batch its items and a condition the outcome it took. The drawing is `RunTimeline` from [`@pipelex/mthds-ui`](https://www.npmjs.com/package/@pipelex/mthds-ui), loaded only once there is something to draw, and the data is the hosted progress snapshot: the app's own route, `GET /api/runs/{runId}/progress`, reads it on the server with `getRunProgress`, so the key stays there and a provider's raw failure text never reaches the browser, and the browser reads that route every couple of seconds while the run goes, then a few times once it has ended. It never decides how a run ends, and no failure to read progress reaches the person. The timeline stays under the result once the run is done, and shows where a failed one stopped. A run in Blocking mode has no id to follow until it has ended, so it shows no timeline.
+A run also draws its progress live, under every tab's form: one row per pipe the run has reached, nested under the controller that ran it, with a bar on a shared time axis, so a sequence shows its steps, a batch its items and a condition the outcome it took. The drawing is `RunTimeline` from [`@pipelex/mthds-ui`](https://www.npmjs.com/package/@pipelex/mthds-ui), loaded only once there is something to draw, and the data is the hosted progress snapshot: the app's own route, `GET /api/runs/{runId}/progress`, reads it on the server with `getRunProgress`, so the key stays there and a provider's raw failure text never reaches the browser, and the browser reads that route every couple of seconds while the run goes, then a few times once it has ended. It never decides how a run ends, and no failure to read progress reaches the person. The timeline stays under the result once the run is done, and shows where a failed one stopped.
 
-**Today the hosted dev plane serves the progress route and production does not.** Against the default `https://api.pipelex.com`, every tab shows exactly what it showed before the timeline existed. To see it, set `PIPELEX_BASE_URL=https://api-dev.pipelex.com` in `.env.local`, with a key that plane accepts, and run the "Check claims" tab in Durable mode. The view is a handful of files that know nothing of the hosted API, built to be lifted into another app with one reader of its own; [`docs/run-timeline.md`](docs/run-timeline.md) says how, and how the route answers.
+**Today the hosted dev plane serves the progress route and production does not.** Against the default `https://api.pipelex.com`, every tab shows exactly what it showed before the timeline existed. To see it, set `PIPELEX_BASE_URL=https://api-dev.pipelex.com` in `.env.local`, with a key that plane accepts, and run the "Check claims" tab. The view is a handful of files that know nothing of the hosted API, built to be lifted into another app with one reader of its own; [`docs/run-timeline.md`](docs/run-timeline.md) says how, and how the route answers.
 
 ## Input forms
 
@@ -195,7 +190,7 @@ Stripping the demos is usually the first act of making this template yours. Each
 5. Its e2e spec: `e2e/extract.spec.ts`.
 6. The references the shared code keeps to it. The text example is the form `e2e/error-display.spec.ts` drives — repoint it at a surviving example. The blurb in `src/app/page.tsx` names the examples, and the bundle-read hint in `src/lib/errors.ts` names this one by path. The complex-inputs example is additionally named by the shared gate test (`src/lib/runInputs.test.ts` imports its contract for the structured and plural rows).
 
-Then run `make all`. `tsc` type-checks the co-located tests, so it names most dangling references itself; the two it cannot see — the `vi.mock` module string in `ExampleTabs.test.tsx` and the Playwright selectors — surface as test failures instead. The PDF example additionally owns `public/sample-invoice.pdf` and `src/types/summarizePdfUploads.ts`, and is named by the shared hook test `src/hooks/useRunInputs.test.tsx`; the image example is the one exercising the blocking-cap e2e case, and the check-claims example is the one `e2e/run-timeline.spec.ts` drives.
+Then run `make all`. `tsc` type-checks the co-located tests, so it names most dangling references itself; the two it cannot see — the `vi.mock` module string in `ExampleTabs.test.tsx` and the Playwright selectors — surface as test failures instead. The PDF example additionally owns `public/sample-invoice.pdf` and `src/types/summarizePdfUploads.ts`, and is named by the shared hook test `src/hooks/useRunInputs.test.tsx`; the image example is the one exercising the long-run e2e case, and the check-claims example is the one `e2e/run-timeline.spec.ts` drives.
 
 **A scaffolded example (`text-stats`) comes apart the same way**, `methods/text-stats/` holding a `method.json` manifest rather than a bundle. Leave the two `add-method:` anchor comments in `ExampleTabs.tsx` in place — `make add-method` inserts at them, and a test fails if they go missing.
 
@@ -261,11 +256,10 @@ Aliases: `make ul` / `make un`. **Re-run `make use-local` after every edit to ei
 
 ## Environment variables
 
-| Variable                     | Purpose                                                                                                    | Default                   |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `PIPELEX_BASE_URL`           | Pipelex API base URL                                                                                       | `https://api.pipelex.com` |
-| `PIPELEX_API_KEY`            | Bearer token used by the SDK                                                                               | (required at runtime)     |
-| `NEXT_PUBLIC_EXECUTION_MODE` | Default execution mode for the examples — `durable` or `blocking`. Each example also has a runtime toggle. | `durable`                 |
+| Variable           | Purpose                      | Default                   |
+| ------------------ | ---------------------------- | ------------------------- |
+| `PIPELEX_BASE_URL` | Pipelex API base URL         | `https://api.pipelex.com` |
+| `PIPELEX_API_KEY`  | Bearer token used by the SDK | (required at runtime)     |
 
 A variable already exported in your shell wins over `.env.local` — Next.js loads the file without overwriting what is already in the environment. If a run reaches an endpoint you did not configure here, check your shell first.
 

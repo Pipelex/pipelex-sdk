@@ -1,13 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import {
   pollSummarizePdfRun,
   requestSummarizePdfUpload,
-  runSummarizePdfBlocking,
   startSummarizePdfRun,
 } from "@/actions/runSummarizePdfPipeline";
-import { DEFAULT_EXECUTION_MODE, type ExecutionMode } from "@/config";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/summarize-pdf/contracts";
 import { useFileInputs } from "@/hooks/useFileInputs";
 import { useRun } from "@/hooks/useRun";
@@ -16,7 +13,6 @@ import { requireResultField } from "@/lib/resultField";
 import { requireContract, requireInputForm } from "@/lib/runInputs";
 import { ALLOWED_MIMES } from "@/types/summarizePdfUploads";
 import { ErrorDisplay } from "./ErrorDisplay";
-import { ModeToggle } from "./ModeToggle";
 import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
@@ -53,11 +49,8 @@ export function PdfForm() {
   const { fields, values, setValues, ready, toData } = useRunInputs(CONTRACT, DESCRIPTOR, {
     allowedMimes: ALLOWED_MIMES,
   });
-  const [mode, setMode] = useState<ExecutionMode>(DEFAULT_EXECUTION_MODE);
 
   const { state, run, reset } = useRun({
-    mode,
-    blocking: runSummarizePdfBlocking,
     start: startSummarizePdfRun,
     poll: pollSummarizePdfRun,
   });
@@ -145,7 +138,6 @@ export function PdfForm() {
         >
           Use sample PDF
         </button>
-        <ModeToggle value={mode} onChange={setMode} disabled={running} />
         <button
           type="submit"
           disabled={running || uploadingIds.size > 0 || !ready}

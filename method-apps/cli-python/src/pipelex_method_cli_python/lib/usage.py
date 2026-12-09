@@ -9,9 +9,8 @@ a run nothing is known about. Re-deriving any of that here would be a second imp
 in step with the first, so the summary's `state` and its totals are read off the summary and nothing
 is folded by hand.
 
-Every mode holds a `RunResults`: the durable ones because that is what the lifecycle returns, and
-the blocking one because `pipelex_sdk.execute_result.results_from_execute` lifts the blocking
-response onto it. So one function serves all of them.
+Every mode holds a `RunResults`, since that is what the lifecycle returns, so one function serves
+all of them.
 
 `print_cost_report` renders a per-call table and the run's total. The per-call rows are the one
 thing the summary does not carry, since it rolls up per pipe, so they are read straight off

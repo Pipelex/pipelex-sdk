@@ -4,14 +4,12 @@ import { PdfForm } from "./PdfForm";
 import {
   pollSummarizePdfRun,
   requestSummarizePdfUpload,
-  runSummarizePdfBlocking,
   startSummarizePdfRun,
 } from "@/actions/runSummarizePdfPipeline";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 import type { UploadRequest } from "@/lib/fileInputs";
 
 vi.mock("@/actions/runSummarizePdfPipeline", () => ({
-  runSummarizePdfBlocking: vi.fn(),
   startSummarizePdfRun: vi.fn(),
   pollSummarizePdfRun: vi.fn(),
   requestSummarizePdfUpload: vi.fn(),
@@ -30,7 +28,6 @@ vi.mock("@pipelex/sdk/upload", async (importOriginal) => ({
   uploadWithGrant: (...args: unknown[]) => uploadWithGrant(...args),
 }));
 
-const blocking = vi.mocked(runSummarizePdfBlocking);
 const start = vi.mocked(startSummarizePdfRun);
 const poll = vi.mocked(pollSummarizePdfRun);
 const requestUpload = vi.mocked(requestSummarizePdfUpload);
@@ -39,7 +36,6 @@ const requestUpload = vi.mocked(requestSummarizePdfUpload);
 const storedUri = (filename: string) => `pipelex-storage://org_1/uploads/${filename}`;
 
 beforeEach(() => {
-  blocking.mockReset();
   start.mockReset();
   poll.mockReset();
   readProgress.mockReset().mockResolvedValue({ kind: "unavailable" });
@@ -163,7 +159,6 @@ describe("PdfForm", () => {
     expect(screen.getByText("File too large")).toBeInTheDocument();
     expect(requestUpload).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
-    expect(blocking).not.toHaveBeenCalled();
   });
 
   it("shows a refused grant beside the field, and starts no run", async () => {
@@ -337,12 +332,11 @@ describe("PdfForm", () => {
     expect(screen.getByText("Pipelex API key missing")).toBeInTheDocument();
   });
 
-  it("surfaces a transport_error when the awaited blocking action rejects", async () => {
-    blocking.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  it("surfaces a transport_error when the awaited start action rejects", async () => {
+    start.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     render(<PdfForm />);
     await selectFile(pdfFile());
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
     fireEvent.click(screen.getByRole("button", { name: /summarize pdf/i }));
 
     expect(await screen.findByText(/Could not reach the server/i)).toBeInTheDocument();

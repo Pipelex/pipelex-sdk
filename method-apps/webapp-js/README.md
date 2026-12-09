@@ -2,7 +2,7 @@
 
 A Next.js 16 template for an app that runs [MTHDS](https://mthds.ai) methods through the [Pipelex](https://pipelex.com) API with [`@pipelex/sdk`](https://www.npmjs.com/package/@pipelex/sdk). Each method's input form and result view are rendered from the method's own contract, so adding a method writes no form fields and no result markup.
 
-The template ships no method. It ships what every method needs: blocking and durable execution, a server-side input gate, file uploads, classified errors, a cost report, and the codegen kit that projects a method into typed code. One command turns a copy of it into the app for your method.
+The template ships no method. It ships what every method needs: durable execution, a server-side input gate, file uploads, classified errors, a cost report, and the codegen kit that projects a method into typed code. One command turns a copy of it into the app for your method.
 
 Looking for worked examples instead? [`pipelex-starter-js`](https://github.com/Pipelex/pipelex-starter-js) is the gallery this template was extracted from, with several demo methods presented as tabs.
 
@@ -33,16 +33,16 @@ With no method, the page shows an empty state that names `npm run add-method`. W
 
 - `methods/<name>/` — the method's own `.mthds` files, or a `method.json` naming a method that lives elsewhere. Changing the method is editing the files, or the tag, and running `npm run codegen`.
 - `src/generated/<name>/` — the method's zod schemas, binders, input and output contracts, and the codegen lock. Committed, and never edited by hand.
-- `src/types/`, `src/actions/`, `src/components/` — a typed narrower, the Server Actions for both execution modes with a test, and the form.
+- `src/types/`, `src/actions/`, `src/components/` — a typed narrower, the Server Actions that start the run and poll it, with a test, and the form.
 - `src/methods.ts` — one import and one registry entry, plus the import of the method's `method.json` for a method in the catalog, whose entry carries its catalog id.
 
 The command refuses rather than overwriting a slice that already exists, and `--dry-run` (`DRY_RUN=1` to make) prints the plan without writing anything. [`docs/add-method.md`](docs/add-method.md) is the reference, including how to remove a method.
 
 ## How it works
 
-1. A form renders the method's inputs from its committed input-form descriptor with `@pipelex/mthds-form`. A file the user drops is stored at once, straight from the browser to Pipelex storage with an upload grant the method's Server Action asks for, and the form keeps its reference. The browser hashes the file first, so a file the organization already holds is not sent again. The form then calls the `useRun` hook, which dispatches to the Server Actions for the deployment's execution mode.
+1. A form renders the method's inputs from its committed input-form descriptor with `@pipelex/mthds-form`. A file the user drops is stored at once, straight from the browser to Pipelex storage with an upload grant the method's Server Action asks for, and the form keeps its reference. The browser hashes the file first, so a file the organization already holds is not sent again. The form then calls the `useRun` hook, which drives the run through the method's Server Actions.
 2. The Server Action gates the inputs against the same committed contract — a Server Action is a public endpoint, so the browser's check is only UX — and checks that every file position holds a reference it accepts.
-3. The SDK runs the method: `execute` in **Blocking** mode, or `start` and a poll loop in **Durable** mode, the default, which survives the hosted gateway's ~30s synchronous cap and streams live status.
+3. The SDK starts the run (`start`) and a poll loop reads it by its id until it ends, so a long run outlasts any single request and the page streams its live status.
 4. A narrower validates the main output against the zod schema generated from the method's contract.
 5. `<RunResult>` renders the validated output from the method's output-form descriptor, or `<ErrorDisplay>` shows a classified error. A file the run produced is streamed from the app's own origin through `/api/assets/…`, so the store's signed link is never what the browser fetches (the run's JSON receipt still carries it for a reader who opens that view), and `<RunDetails>` shows the run's id with a Copy button, and what the run consumed behind a closed "Usage and cost" disclosure.
 
@@ -57,11 +57,10 @@ The page wears the branding kit of its first method, the one the app was made fo
 
 ## Environment variables
 
-| Variable                     | Purpose                                                                               | Default                   |
-| ---------------------------- | ------------------------------------------------------------------------------------- | ------------------------- |
-| `PIPELEX_API_KEY`            | Bearer token used by the SDK                                                          | (required at runtime)     |
-| `PIPELEX_BASE_URL`           | Pipelex API base URL                                                                  | `https://api.pipelex.com` |
-| `NEXT_PUBLIC_EXECUTION_MODE` | Execution mode for every method — `durable` or `blocking`. The page offers no switch. | `durable`                 |
+| Variable           | Purpose                      | Default                   |
+| ------------------ | ---------------------------- | ------------------------- |
+| `PIPELEX_API_KEY`  | Bearer token used by the SDK | (required at runtime)     |
+| `PIPELEX_BASE_URL` | Pipelex API base URL         | `https://api.pipelex.com` |
 
 **`npm run create`, `npm run add-method`, `npm run codegen` and `npm run codegen:verify`, and their make targets, need `PIPELEX_API_KEY` and the network.** Each one asks the API for the method's typed artifacts (`POST /v1/codegen`) and for its contracts and form descriptors (`POST /v1/pipe-io`) and, for a catalog id or a package address, checks that the base URL resolves that kind of method, naming the missing route or capability when one is not served. A method whose pipes are still declared as signatures is refused, naming them, since it cannot run yet. `make all` needs neither a key nor a network.
 

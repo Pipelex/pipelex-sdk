@@ -98,10 +98,10 @@ That table mixes synthetic contracts with the recorded `complex-form` one, delib
 The action's argument is therefore the schema-shaped data dict rather than a hand-typed `text: string`:
 
 ```ts
-export async function runTextStatsBlocking(data: Record<string, unknown>) {
+export async function startTextStatsRun(data: Record<string, unknown>) {
   const gated = gateRunInputs(CONTRACT, data);
   if (!gated.ok) return gated; // a bad_request PipelineError, never a throw
-  return executeBlockingRun(() => buildOptions(gated.inputs), parseTextStatsOutput);
+  return startDurableRun(() => buildOptions(gated.inputs));
 }
 ```
 

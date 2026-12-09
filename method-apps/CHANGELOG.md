@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Removed
+
+- **The command-line template's `--blocking` flag (Breaking)**: every run of `cli-python` is durable, attended by default, `--detach` or `--resume <run-id>`, since the hosted API answers the blocking `execute` with `501 runtime.unsupported`. A server that cannot hold runs, such as a runner with no run store or one that only runs synchronously, is an error that says to point `PIPELEX_BASE_URL` at the hosted API or at a runner with a run store and asynchronous execution, where it used to name `--blocking`, and the template no longer reads `PipelineExecuteTimeoutError`.
+- **The web template's blocking execution mode (Breaking)**: every run of `webapp-js` starts and is then polled by id. `src/lib/blockingRun.ts`, `src/config.ts` with `NEXT_PUBLIC_EXECUTION_MODE`, `useRun`'s `mode` and `blocking` options, the `execute_timeout` and `run_still_running` error kinds and the `blocking` option of `classifyPipelineError` are gone, and `make add-method` scaffolds a `start<Name>Run` and `poll<Name>Run` pair with no `run<Name>Blocking`; an API that does not serve the run lifecycle, such as a bare open-source runner, shows the `lifecycle_unavailable` error naming `PIPELEX_BASE_URL`.
+
 ## [v0.81.0] - 2026-12-07
 
 ### Changed

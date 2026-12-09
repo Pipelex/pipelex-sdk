@@ -9,12 +9,14 @@ from another terminal, another machine, another day:
 - `widget detached status <id>` — where is it right now, without waiting, and why it failed if it did.
 - `widget detached result <id>` — its result if it is done, without waiting.
 
-Same durable run as `widget attended`; the only difference is who waits.
+Same durable run as `widget attended`; the only difference is who waits. A durable run
+needs the hosted API: a self-hosted open-source runner keeps no runs, so this group is
+refused there, and `widget attended` runs the method instead.
 
 Copy-paste unit: this file + `widget/inputs.py` + `widget/errors.py` + `widget/usage.py` +
 `widget/artifacts.py`. The
-three mode packages never share lifecycle code, so the demo commands below are deliberate
-mirrors of their `blocking` / `attended` twins: only `start_pipe()` differs — plus
+two mode packages never share lifecycle code, so the demo commands below are deliberate
+mirrors of their `attended` twins: only `start_pipe()` differs — plus
 the run-lifecycle commands, which exist only here.
 """
 
