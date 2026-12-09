@@ -30,7 +30,7 @@ Prefer to do it by hand? The manual equivalent:
 Access to a **Pipelex API** server. You have two options:
 
 - **Hosted** — sign up at [app.pipelex.com](https://app.pipelex.com), get an API key there, and point `PIPELEX_BASE_URL` at `https://api.pipelex.com` (the default).
-- **Self-hosted** — the Pipelex API server is open source: it is the `api/` member of [github.com/Pipelex/pipelex](https://github.com/Pipelex/pipelex/tree/main/api), published as `pipelex-api` on PyPI and as the `pipelex/pipelex-api` Docker image. Run it locally or on your own infra and point `PIPELEX_BASE_URL` at your instance (e.g. `http://127.0.0.1:8081`). The open-source runner keeps no durable runs, so `widget attended` runs a method there in one request instead: the SDK's `start_and_wait` asks the server what it is and falls back to the runner's one-request execute by itself, with no change to your command. `widget detached` needs the hosted API, since it leaves a run behind an id to collect later.
+- **Self-hosted** — the Pipelex API server is open source: it is the `api/` member of [github.com/Pipelex/pipelex](https://github.com/Pipelex/pipelex/tree/main/api), published as `pipelex-api` on PyPI and as the `pipelex/pipelex-api` Docker image. Run it locally or on your own infra and point `PIPELEX_BASE_URL` at your instance (e.g. `http://127.0.0.1:8081`). The open-source runner keeps no durable runs, so `widget attended` runs a method there in one request instead: the SDK's `start_and_wait` asks the server what it is and, when it answers `pipelex-api` as the open-source runner does, sends the runner's one-request execute by itself, with no change to your command. `widget detached` needs the hosted API, since it leaves a run behind an id to collect later.
 
 ## Quick start
 
@@ -198,7 +198,7 @@ sequenceDiagram
 
 The id is printed *before* polling starts, so nothing is ever lost: Ctrl-C leaves the run executing server-side, and you pick it back up with `widget detached wait <id>` — an interrupted attended run has literally become a detached one.
 
-Against a self-hosted open-source runner, which keeps no durable runs, the same call sends the method in one request and hands back the same result, so `widget attended` works there unchanged; there is simply no run id to print or resume.
+Against a self-hosted open-source runner, which keeps no durable runs and names itself `pipelex-api`, the same call sends the method in one request and hands back the same result, so `widget attended` works there unchanged; there is simply no run id to print or resume.
 
 ### Act 2 — `detached`: start it, collect it later
 
