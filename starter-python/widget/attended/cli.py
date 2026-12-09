@@ -30,7 +30,7 @@ from rich.console import Console
 # add-method:imports — `make add-method` inserts a scaffolded method's generated-model import
 # into the block below, in sorted position. Keep the token; the prose after it is free.
 from widget.artifacts import DEFAULT_DOWNLOAD_DIR, download_produced_files, print_downloads
-from widget.errors import present_error, print_error
+from widget.errors import RunCommand, present_error, print_error
 from widget.generated.extract_entities.models import ExtractedEntities
 from widget.generated.generate_image.models import Image
 from widget.generated.summarize_pdf.models import DocumentSummary
@@ -182,7 +182,7 @@ def _run(coro: Coroutine[Any, Any, ResultT]) -> ResultT:
     try:
         return asyncio.run(coro)
     except PipelineRequestError as exc:
-        print_error(progress_console, present_error(exc))
+        print_error(progress_console, present_error(exc, command=RunCommand.ATTENDED))
         raise typer.Exit(1) from exc
     except KeyboardInterrupt as exc:
         # The resume hint, when the run had an id, was already printed by `start_and_wait`.

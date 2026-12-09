@@ -21,14 +21,16 @@ detached `status` and `result` commands print the same lines for a failed run, s
 the same wherever you meet it.
 
 The hint is the CLI's own action, chosen by the problem's `code` or its step's `kind`: the
-key for a refused credential, the base URL for an API out of reach, `widget attended` for a
-server with no durable runs, `widget detached` for a run still going. Error presentation is
-orthogonal to execution mode, so it is shared, and the hints name the mode *groups*.
+key for a refused credential, the base URL for an API out of reach, `widget detached` for a
+run still going. Error presentation is shared by the two mode groups, and the hints name the
+groups; the one hint that depends on the group that failed is a server's refusal of what that
+group needs, which never sends you back to the command that failed (`RunCommand`).
 `isinstance` reads only a class's own data: an answer's status and base URL, or where a long
 text that failed to load sits in the result.
 """
 
 import math
+from enum import StrEnum
 from typing import NamedTuple
 
 from mthds.protocol.exceptions import PipelineRequestError
@@ -63,9 +65,27 @@ _WHO_ACTS: dict[ProblemDomain, str] = {
 #: service, so no "Who acts" line blames either.
 _CLIENT_DETECTED = frozenset({CoreCode.CLIENT_UNREACHABLE, CoreCode.CLIENT_TIMEOUT})
 
-#: The capabilities a `runtime.unsupported` names when the server runs no durable run: the SDK's reading of a
-#: server with no run store, and a runner whose orchestration is synchronous only.
-_DURABLE_CAPABILITIES = frozenset({"the durable run lifecycle", "asynchronous execution"})
+#: The capability a `runtime.unsupported` names when the server keeps no durable run: the SDK's reading of a server
+#: with no run store.
+_LIFECYCLE_CAPABILITY = "the durable run lifecycle"
+
+#: The capability a `runtime.unsupported` names when the server runs a method only while the caller waits: a runner
+#: whose orchestration is synchronous only, refusing `/start`.
+_ASYNCHRONOUS_CAPABILITY = "asynchronous execution"
+
+#: The capability a `runtime.unsupported` names when the server runs no method in one request: the hosted API refusing
+#: the blocking `/execute`.
+_SYNCHRONOUS_CAPABILITY = "synchronous execution"
+
+#: What a server declining a way of running a method says it cannot do, by the capability it names.
+_DECLINED_RUNS: dict[str, str] = {
+    _LIFECYCLE_CAPABILITY: "does not run durable runs",
+    _ASYNCHRONOUS_CAPABILITY: "runs a method only while you wait, so it does not run durable runs",
+    _SYNCHRONOUS_CAPABILITY: "does not run a method in one request",
+}
+
+#: The hint for a server that serves neither of the ways `widget attended` runs a method.
+_ELSEWHERE_HINT = "Point PIPELEX_BASE_URL at https://api.pipelex.com, or at a runner that serves durable runs or runs a method in one request."
 
 #: The codes of a refused credential. The API's own problem gives them the step `check_credentials`, and the SDK's
 #: reading of a bare `401` or `403` the step `contact_owner`; either way the fix on this side is the key.
@@ -73,6 +93,13 @@ _CREDENTIAL_CODES = frozenset({CoreCode.AUTH_MISSING_CREDENTIAL, CoreCode.AUTH_I
 
 #: The capability a `runtime.unsupported` names when the server stores no file.
 _UPLOAD_CAPABILITY = "file upload"
+
+
+class RunCommand(StrEnum):
+    """The mode group whose command failed, for the hint that must not send you back to it."""
+
+    ATTENDED = "widget attended"
+    DETACHED = "widget detached"
 
 
 class ErrorPresentation(NamedTuple):
@@ -84,12 +111,13 @@ class ErrorPresentation(NamedTuple):
     details: tuple[str, ...] = ()
 
 
-def present_error(exc: PipelineRequestError) -> ErrorPresentation:
+def present_error(exc: PipelineRequestError, *, command: RunCommand) -> ErrorPresentation:
     """Map an SDK error to a CLI-facing message and an actionable hint, from the problem it carries.
 
     A failed run is read from the run's own problem (`present_failed_run`); every other problem is
     read out by `problem_lines` under the CLI's own sentence for it, and the hint is chosen by the
-    problem's code or its step's kind, never by the error's class.
+    problem's code or its step's kind, never by the error's class. `command` is the mode group that
+    failed: a server declining a way of running a method gets a hint naming something else to do.
     """
     problem = exc.problem
     if isinstance(exc, StoredTextLoadError):
@@ -104,11 +132,11 @@ def present_error(exc: PipelineRequestError) -> ErrorPresentation:
                 run_error=nested_run_error(problem),
                 platform_message=problem.detail,
             )
-        case CoreCode.RUNTIME_UNSUPPORTED if _param(problem, "capability") in _DURABLE_CAPABILITIES:
+        case CoreCode.RUNTIME_UNSUPPORTED if (declined := _DECLINED_RUNS.get(_param(problem, "capability") or "")) is not None:
             where = _api_url(exc)
             return ErrorPresentation(
-                message=f"The server{f' at {where}' if where else ''} does not run durable runs.",
-                hint="This server keeps no durable runs — use `widget attended ...`, which runs the method in one request here.",
+                message=f"The server{f' at {where}' if where else ''} {declined}.",
+                hint=_declined_run_hint(_param(problem, "capability") or "", command=command),
                 details=problem_lines(problem, request_id=_request_id(exc)),
             )
         case _:
@@ -117,6 +145,22 @@ def present_error(exc: PipelineRequestError) -> ErrorPresentation:
                 hint=_hint(exc),
                 details=problem_lines(problem, request_id=_request_id(exc)),
             )
+
+
+def _declined_run_hint(capability: str, *, command: RunCommand) -> str:
+    """What to do when the server declines the way `command` runs a method, `capability` naming it.
+
+    `widget detached` needs durable runs, which `widget attended` does without on a runner that runs the method in one
+    request. `widget attended` already falls back to that one request, so a refusal reaching it means the server serves
+    neither way, and the hint points elsewhere rather than back at it.
+    """
+    match command:
+        case RunCommand.DETACHED:
+            if capability == _SYNCHRONOUS_CAPABILITY:
+                return _ELSEWHERE_HINT
+            return "This server keeps no durable runs — use `widget attended ...`, which runs the method in one request here."
+        case RunCommand.ATTENDED:
+            return _ELSEWHERE_HINT
 
 
 def present_stored_text_failure(exc: StoredTextLoadError) -> ErrorPresentation:
