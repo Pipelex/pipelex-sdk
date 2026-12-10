@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The `.mthds` check hook's lint engine moves to `@pipelex/tools-wasm` 0.8.0**: the bundle built by `npm run build:hook` now embeds `@pipelex/tools-wasm` 0.8.0, whose MTHDS schema follows pipelex 0.134.0 and MTHDS 11.2.0, so the hook no longer blocks a pipe's `action` and `hints`, nor the `file_formats` of a concept, a structure field or an input slot, which it refused as unexpected keys, and it now blocks a `PipeExtract` whose `page_views_dpi` is `0` or below with a schema error. The schema encodes none of 11.2.0's cross-field `file_formats` rules, such as a list that widens its base's formats, which the hosted validation still reports. The published package is unchanged, since the engine is a development dependency.
+
 ## [v0.83.0] - 2026-12-10
 
 ### Changed

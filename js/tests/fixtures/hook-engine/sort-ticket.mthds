@@ -1,0 +1,12 @@
+domain      = "support"
+description = "Sort a support ticket sent as a PDF"
+main_pipe   = "sort_ticket"
+
+[pipe.sort_ticket]
+type        = "PipeLLM"
+description = "Sort the ticket into its queue"
+action      = "Read the ticket"
+hints       = { task = "classification", focus = "key", stakes = "high" }
+inputs      = { ticket = { concept = "Document", file_formats = ["pdf"] } }
+output      = "Text"
+prompt      = "Which queue does this ticket belong to? @ticket"
