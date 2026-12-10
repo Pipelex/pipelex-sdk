@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Requires `mthds` 0.32.0, which carries MTHDS standard `11.2.0`, the pipe hints and the file formats (Breaking)**: the exact pin moves from `mthds==0.31.0` to `mthds==0.32.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `HintKey` gains `STAGE`, `TASK`, `FOCUS` and `STAKES` and `MethodHintInvalidReason` gains their `unknown_…` and `inapplicable_…` reasons, so a `match` over either that names every case needs the new arms; the input-form and output-form `document`, `image` and `audio` nodes carry an optional `file_formats`, named by the new `mthds.protocol.file_formats`; and the standard version and core error registry `11.2.0` no longer satisfy a manifest capped below them, such as `mthds_version = "~11.1.0"`. Nothing in `pipelex-sdk`'s own surface moves.
+
 ## [v0.83.0] - 2026-12-10
 
 ### Changed
