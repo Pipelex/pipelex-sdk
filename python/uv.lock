@@ -305,7 +305,7 @@ wheels = [
 
 [[package]]
 name = "mthds"
-version = "0.31.0"
+version = "0.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -314,9 +314,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/25/f6/615ab15b53ce64a6d32e3d2c845e246788a1978da066f0b4684a9891be77/mthds-0.31.0.tar.gz", hash = "sha256:f2ff77de243684d266e0b4d8972eb0b08aee26495120fcf2d899c5cf1cb10b2b", size = 567317, upload-time = "2026-12-08T19:53:02.035Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/42/a1/d95a2671d8366794e0cdb60e6e566bd36a09e29d345868aef6a335f2e1fe/mthds-0.32.0.tar.gz", hash = "sha256:f57a92ba0e494e65173176975bb3eafe709009bb2f5914cdf810339848329cff", size = 580723, upload-time = "2026-12-10T08:05:55.269Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3d/e2/6de9ea489a414df3f7db7ba0967404e6d0387af687ab3716aefe7b636a10/mthds-0.31.0-py3-none-any.whl", hash = "sha256:60d6671e6775491cf62af8b81f87515fc87d82d22e555cdbfa554b2f98eeea67", size = 223191, upload-time = "2026-12-08T19:53:00.721Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/5c/4b6de8ca2819eb1f1950395bb8457e41f2c8a7b120dd387104990810313e/mthds-0.32.0-py3-none-any.whl", hash = "sha256:70552abc481064af924dcf3a25b12e772205c13ad3fb4540ca70f3685d85a71a", size = 230134, upload-time = "2026-12-10T08:05:53.782Z" },
 ]
 
 [[package]]
@@ -420,7 +420,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.23.0,<1.0.0" },
-    { name = "mthds", specifier = "==0.31.0" },
+    { name = "mthds", specifier = "==0.32.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "==1.19.1" },
     { name = "pydantic", specifier = ">=2.10.6,<3.0.0" },
     { name = "pylint", marker = "extra == 'dev'", specifier = "==4.0.4" },
