@@ -10,7 +10,7 @@ describe("RunStatus", () => {
     expect(region).toHaveAttribute("aria-live", "polite");
   });
 
-  it("shows a friendly label for a durable status", () => {
+  it("shows a friendly label for a run status", () => {
     render(<RunStatus status="PENDING" elapsedMs={0} health={null} runId={null} />);
     expect(screen.getByText(/Queued/)).toBeInTheDocument();
   });
@@ -21,9 +21,9 @@ describe("RunStatus", () => {
     expect(screen.getByText(/2\.3s/)).toBeInTheDocument();
   });
 
-  it("shows a spinner + elapsed only when status is null (blocking mode)", () => {
+  it("shows a spinner + elapsed only when status is null (before the first poll)", () => {
     render(<RunStatus status={null} elapsedMs={1000} health={null} runId={null} />);
-    // No durable status label; the generic "Running…" + elapsed is shown.
+    // No status label yet; the generic "Running…" + elapsed is shown.
     expect(screen.getByText(/Running/)).toBeInTheDocument();
     expect(screen.getByText(/1\.0s/)).toBeInTheDocument();
   });
@@ -56,7 +56,7 @@ describe("RunStatus", () => {
 });
 
 describe("the run id", () => {
-  it("shows the durable run id, selectable in one click", () => {
+  it("shows the run id, selectable in one click", () => {
     render(
       <RunStatus status="RUNNING" elapsedMs={0} health={null} runId="run_834567df-a6eb-491e" />,
     );
@@ -76,7 +76,7 @@ describe("the run id", () => {
     expect(line).not.toHaveAttribute("aria-hidden");
   });
 
-  it("shows nothing in blocking mode, which has no run to look up", () => {
+  it("shows nothing before start has answered with an id", () => {
     render(<RunStatus status={null} elapsedMs={0} health={null} runId={null} />);
     expect(screen.queryByText(/^Run /)).not.toBeInTheDocument();
   });

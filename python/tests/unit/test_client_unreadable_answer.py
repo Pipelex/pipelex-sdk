@@ -23,7 +23,7 @@ from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.crate_models import PipeIORequest
 from pipelex_sdk.errors import ApiResponseError, UploadTransportError, UploadTransportReason
 from pipelex_sdk.product_models import UpdateRunInput, UploadGrantInput
-from tests.unit.conftest import BASE_URL
+from tests.unit.conftest import BASE_URL, as_bare_runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -40,7 +40,7 @@ _ROUTES: list[tuple[str, _Call, str]] = [
     ("version", lambda client: client.version(), "GET /v1/version"),
     ("models", lambda client: client.models(), "GET /v1/models"),
     ("models-by-category", lambda client: client.models(ModelCategory.LLM), "GET /v1/models?type=llm"),
-    ("execute", lambda client: client.execute(pipe_code="p", files={"main.mthds": "x"}), "POST /v1/execute"),
+    ("execute", lambda client: as_bare_runner(client).execute(pipe_code="p", files={"main.mthds": "x"}), "POST /v1/execute"),
     ("start", lambda client: client.start(pipe_code="p", files={"main.mthds": "x"}), "POST /v1/start"),
     ("validate-tree", lambda client: client.validate({"main.mthds": "x"}), "POST /v1/validate"),
     ("validate-selector", lambda client: client.validate(method_id="mt_x"), "POST /v1/validate"),
@@ -136,7 +136,7 @@ def _unreadable_code(route: str) -> str:
 
 
 def _execute(client: PipelexAPIClient) -> Coroutine[Any, Any, object]:
-    return client.execute(pipe_code="p", files={"main.mthds": "x"})
+    return as_bare_runner(client).execute(pipe_code="p", files={"main.mthds": "x"})
 
 
 # Every route under the 2xx it answers, and the blocking execute's `202`, which `execute` reads as the protocol's acknowledgement.

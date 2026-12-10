@@ -16,6 +16,7 @@ import type { MethodTreeSource } from "mthds/protocol";
 import { PipelexApiClient } from "../src/client.js";
 import { RequestArgumentError } from "../src/errors.js";
 import { HANDSHAKE_TTL_MS } from "../src/method-trees.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 
 const BASE_URL = "http://localhost:8081";
 const STORAGE = "https://app-bucket.s3.amazonaws.com";
@@ -358,7 +359,7 @@ describe("the inline limit of an API keeping no blob store", () => {
       throw new Error("the tree was read");
     });
 
-    const err = await makeClient()
+    const err = await asBareRunner(makeClient())
       .execute({ tree })
       .catch((thrown: unknown) => thrown);
 
@@ -379,7 +380,7 @@ describe("the inline limit of an API keeping no blob store", () => {
     // Bytes that are no UTF-8 travel as Base64, a third heavier than the bytes.
     const tree = treeOf({ "data/blob.bin": new Uint8Array(900).fill(0xff) });
 
-    const err = await makeClient()
+    const err = await asBareRunner(makeClient())
       .execute({ tree })
       .catch((thrown: unknown) => thrown);
 
@@ -423,7 +424,9 @@ describe("the version handshake", () => {
         path === "/v1/blobs/missing" ? jsonResponse(404, { detail: "Not Found" }) : undefined,
     });
 
-    await makeClient().execute({ tree: treeOf({ "data/big.txt": "x".repeat(LARGE.length) }) });
+    await asBareRunner(makeClient()).execute({
+      tree: treeOf({ "data/big.txt": "x".repeat(LARGE.length) }),
+    });
 
     expect(api.paths).toEqual(["/v1/version", "/v1/blobs/missing", "/v1/version", "/v1/execute"]);
     expect(api.body("/v1/execute")).toEqual({
@@ -462,7 +465,7 @@ describe("the version handshake", () => {
         path === "/v1/execute" && n === 1 ? jsonResponse(422, tooLarge()) : undefined,
     });
 
-    await makeClient().execute({ contents: { "main.mthds": MAIN } });
+    await asBareRunner(makeClient()).execute({ contents: { "main.mthds": MAIN } });
 
     expect(api.paths).toEqual(["/v1/version", "/v1/execute", "/v1/version", "/v1/execute"]);
   });
@@ -478,7 +481,9 @@ describe("the version handshake", () => {
       route: (path) => (path === "/v1/execute" ? jsonResponse(422, refusal) : undefined),
     });
 
-    await expect(makeClient().execute({ contents: { "main.mthds": MAIN } })).rejects.toMatchObject({
+    await expect(
+      asBareRunner(makeClient()).execute({ contents: { "main.mthds": MAIN } }),
+    ).rejects.toMatchObject({
       status: 422,
     });
     expect(api.paths).toEqual(["/v1/version", "/v1/execute"]);
@@ -522,7 +527,7 @@ describe("a request whose blobs went missing", () => {
     });
     const tree = treeOf({ "main.mthds": MAIN, "data/big.bin": LARGE });
 
-    await makeClient().execute({ tree });
+    await asBareRunner(makeClient()).execute({ tree });
 
     expect(api.paths).toEqual([
       "/v1/version",
@@ -545,7 +550,7 @@ describe("a request whose blobs went missing", () => {
     });
 
     await expect(
-      makeClient().execute({ tree: treeOf({ "data/big.bin": LARGE }) }),
+      asBareRunner(makeClient()).execute({ tree: treeOf({ "data/big.bin": LARGE }) }),
     ).rejects.toMatchObject({ status: 422 });
     expect(api.paths).toEqual(["/v1/version", "/v1/blobs/missing", "/v1/execute"]);
   });
@@ -559,7 +564,7 @@ describe("a tree or a directory that is not one", () => {
     "refuses a tree given as %s with RequestArgumentError, before any request",
     async (_, tree, fault) => {
       const api = playApi();
-      const client = makeClient();
+      const client = asBareRunner(makeClient());
       for (const call of [
         () => client.validate({ tree } as never),
         () => client.execute({ tree } as never),
@@ -576,7 +581,7 @@ describe("a tree or a directory that is not one", () => {
 
   it("refuses a crate request's directory that is not a string, as a run does", async () => {
     const api = playApi();
-    const client = makeClient();
+    const client = asBareRunner(makeClient());
     for (const call of [
       () => client.pipeIo({ directory: 42 } as never),
       () => client.execute({ directory: 42 } as never),

@@ -1,13 +1,13 @@
 import type { RunHealth } from "@/hooks/useRun";
 
 interface RunStatusProps {
-  /** Durable coarse run status (e.g. `RUNNING`), or null in blocking mode. */
+  /** Coarse run status (e.g. `RUNNING`), or null until the first poll answers. */
   status: string | null;
   /** Wall-clock elapsed since the run started, in ms. */
   elapsedMs: number;
   /** Why we're in a resilient/retrying poll state, or null when polling cleanly. */
   health: RunHealth | null;
-  /** The durable run's id, or null in blocking mode and before `start` answers. */
+  /** The run's id, or null before `start` answers. */
   runId: string | null;
 }
 
@@ -42,9 +42,9 @@ function statusLabel(status: string): string {
 }
 
 /**
- * Shared live-status card for both modes. In durable mode `status` is a
- * friendly label ("Queued"/"Running" + elapsed); in blocking mode `status` is
- * null, so it shows just the spinner + elapsed. `role="status"` +
+ * The live-status card. `status` shows as a friendly label ("Queued"/"Running"
+ * + elapsed); before the first poll answers it is null, so the card shows just
+ * the spinner + elapsed. `role="status"` +
  * `aria-live="polite"` announces progress to assistive tech without stealing
  * focus.
  *

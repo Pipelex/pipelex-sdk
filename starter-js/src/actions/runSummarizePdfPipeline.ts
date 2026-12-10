@@ -4,7 +4,6 @@ import { getPipelexClient } from "@/lib/pipelexClient";
 import { loadMethodBundles } from "@/lib/loadBundle";
 import { MAX_FILE_BYTES, checkFileInputs, type UploadRequest } from "@/lib/fileInputs";
 import { parseDocumentSummary, type DocumentSummary } from "@/types/summarizePipeline";
-import { executeBlockingRun, type BlockingOutcome } from "@/lib/blockingRun";
 import {
   pollDurableRun,
   startDurableRun,
@@ -89,10 +88,9 @@ export async function requestSummarizePdfUpload(request: UploadRequest): Promise
  *
  * On failure `prepareInputs` throws *before any run starts*, an SDK error whose
  * problem says what went wrong. Because this closure runs inside
- * `executeBlockingRun` / `startDurableRun`'s try/catch, that error is classified
- * from its problem like any other SDK error — no new try/catch here. On the
- * durable path the preparation happens once, at start; `poll` never rebuilds
- * options.
+ * `startDurableRun`'s try/catch, that error is classified from its problem
+ * like any other SDK error — no new try/catch here. The preparation happens
+ * once, at start; `poll` never rebuilds options.
  */
 async function buildOptions(inputs: Record<string, unknown>): Promise<PipelexStartOptions> {
   const bundles = await loadMethodBundles("summarize-pdf");
@@ -104,23 +102,14 @@ async function buildOptions(inputs: Record<string, unknown>): Promise<PipelexSta
   return { pipe_code: PIPE_REF, contents: bundles, inputs: prepared.inputs };
 }
 
-/** BLOCKING path: summarize a stored PDF synchronously (`POST /v1/execute`). */
-export async function runSummarizePdfBlocking(
-  data: Record<string, unknown>,
-): Promise<BlockingOutcome<DocumentSummary>> {
-  const gated = gatePdfInputs(data);
-  if (!gated.ok) return gated;
-  return executeBlockingRun(() => buildOptions(gated.inputs), parseDocumentSummary);
-}
-
-/** DURABLE path — start the summarize run and return its id to poll. */
+/** Start the summarize run and return its id to poll. */
 export async function startSummarizePdfRun(data: Record<string, unknown>): Promise<StartOutcome> {
   const gated = gatePdfInputs(data);
   if (!gated.ok) return gated;
   return startDurableRun(() => buildOptions(gated.inputs));
 }
 
-/** DURABLE path — poll one tick of a started summarize run by id. */
+/** Poll one tick of a started summarize run by id. */
 export async function pollSummarizePdfRun(runId: string): Promise<PollOutcome<DocumentSummary>> {
   return pollDurableRun(runId, parseDocumentSummary);
 }

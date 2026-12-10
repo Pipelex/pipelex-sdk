@@ -1,19 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import {
-  pollCheckClaimsRun,
-  runCheckClaimsBlocking,
-  startCheckClaimsRun,
-} from "@/actions/runCheckClaimsPipeline";
-import { DEFAULT_EXECUTION_MODE, type ExecutionMode } from "@/config";
+import { pollCheckClaimsRun, startCheckClaimsRun } from "@/actions/runCheckClaimsPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/check-claims/contracts";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
 import { requireContract, requireInputForm } from "@/lib/runInputs";
 import { ErrorDisplay } from "./ErrorDisplay";
-import { ModeToggle } from "./ModeToggle";
 import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
@@ -33,12 +26,7 @@ const RESULT_FIELD = requireResultField(OUTPUT_FORM, CONTRACT, "check_claims", "
 
 export function CheckClaimsForm() {
   const { fields, values, setValues, ready, toData } = useRunInputs(CONTRACT, DESCRIPTOR);
-  const [mode, setMode] = useState<ExecutionMode>(DEFAULT_EXECUTION_MODE);
-  // `useRun` presents one state machine and dispatches to the blocking or
-  // durable Server Actions by `mode`. The form never branches on mode itself.
   const { state, run } = useRun({
-    mode,
-    blocking: runCheckClaimsBlocking,
     start: startCheckClaimsRun,
     poll: pollCheckClaimsRun,
   });
@@ -61,7 +49,6 @@ export function CheckClaimsForm() {
           onValuesChange={setValues}
           disabled={running}
         />
-        <ModeToggle value={mode} onChange={setMode} disabled={running} />
         <button
           type="submit"
           disabled={running || !ready}
@@ -94,8 +81,8 @@ export function CheckClaimsForm() {
         </>
       )}
       {/* A durable run's live timeline, last in every phase, so it stays under
-          the result once the run ends. It draws nothing for a blocking run, or
-          on a base URL that serves no progress. */}
+          the result once the run ends. It draws nothing on a base
+          URL that serves no progress. */}
       <RunProgressPanel state={state} />
     </div>
   );

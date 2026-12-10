@@ -603,7 +603,7 @@ def render_readme(_text: str, names: Names, opts: Options) -> str:
         ),
         (
             "A run is followed here by default: its id is printed on stderr at once, and Ctrl-C leaves it going on the server "
-            "and prints the `--resume` command that picks it up again. `--blocking` runs it in one request instead, "
+            "and prints the `--resume` command that picks it up again. "
             "`--detach` prints its id alone and returns, `--inputs FILE` takes the inputs as one JSON object "
             "(`--inputs-template` prints it to fill in), and the files the method produces are saved under `outputs/<run-id>/`. "
             "[`docs/cli-kernel.md`](docs/cli-kernel.md) and [`docs/run-lifecycle.md`](docs/run-lifecycle.md) describe each."

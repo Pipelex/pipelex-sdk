@@ -22,15 +22,13 @@ const USAGE = {
 
 function makeCfg(overrides: Partial<UseRunConfig<string, Out>>): UseRunConfig<string, Out> {
   return {
-    mode: "blocking",
-    blocking: vi.fn(),
     start: vi.fn(),
     poll: vi.fn(),
     ...overrides,
   };
 }
 
-/** Narrow `state` so tests can read mode-specific fields without casts. */
+/** Narrow `state` so tests can read the running fields without casts. */
 function asRunning(state: RunState<Out>) {
   if (state.phase !== "running") throw new Error(`expected running, got ${state.phase}`);
   return state;
@@ -46,100 +44,29 @@ async function flush(ms = 0) {
   });
 }
 
-describe("useRun — blocking", () => {
-  it("run → running → done", async () => {
-    const blocking = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, output: { value: "x" }, usage: USAGE, runId: "run-b" });
-    const cfg = makeCfg({ mode: "blocking", blocking });
-    const { result } = renderHook(() => useRun(cfg));
-
-    act(() => result.current.run("in"));
-    expect(result.current.state.phase).toBe("running");
-
-    await flush();
-    // The outcome's usage and run id ride through into the done state.
-    expect(result.current.state).toEqual({
-      phase: "done",
-      output: { value: "x" },
-      usage: USAGE,
-      runId: "run-b",
-    });
-    expect(blocking).toHaveBeenCalledWith("in");
-  });
-
-  it("run → {ok:false} → error", async () => {
-    const blocking = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      error: { kind: "bad_request", title: "T", message: "m", details: "d" },
-    });
-    const cfg = makeCfg({ mode: "blocking", blocking });
-    const { result } = renderHook(() => useRun(cfg));
-
-    act(() => result.current.run("in"));
-    await flush();
-    expect(result.current.state).toMatchObject({
-      phase: "error",
-      error: { kind: "bad_request" },
-      runId: null,
-    });
-  });
-
-  it("keeps the id of a run that finished but could not be read", async () => {
-    const blocking = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      error: { kind: "bad_response", title: "T", message: "m", details: "d" },
-      runId: "run-unread",
-    });
-    const cfg = makeCfg({ mode: "blocking", blocking });
-    const { result } = renderHook(() => useRun(cfg));
-
-    act(() => result.current.run("in"));
-    await flush();
-    expect(result.current.state).toMatchObject({ phase: "error", runId: "run-unread" });
-  });
-
-  it("a rejected blocking await becomes a transport error (not a thrown boundary)", async () => {
-    const blocking = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const cfg = makeCfg({ mode: "blocking", blocking });
-    const { result } = renderHook(() => useRun(cfg));
-
-    act(() => result.current.run("in"));
-    await flush();
-    expect(result.current.state).toMatchObject({
-      phase: "error",
-      error: { kind: "transport_error" },
-    });
-  });
-});
-
 describe("useRun — inputs too large to send", () => {
   // A string whose JSON is past the limit: files aside, this is what a form
   // carries when a long text is pasted into it.
   const LONG_TEXT = "x".repeat(1_100_000);
 
-  for (const mode of ["blocking", "durable"] as const) {
-    it(`refuses them before calling the ${mode} action, saying why`, async () => {
-      const blocking = vi.fn();
-      const start = vi.fn();
-      const cfg = makeCfg({ mode, blocking, start });
-      const { result } = renderHook(() => useRun(cfg));
+  it("refuses them before calling the start action, saying why", async () => {
+    const start = vi.fn();
+    const cfg = makeCfg({ start });
+    const { result } = renderHook(() => useRun(cfg));
 
-      act(() => result.current.run(LONG_TEXT));
-      await flush();
+    act(() => result.current.run(LONG_TEXT));
+    await flush();
 
-      expect(blocking).not.toHaveBeenCalled();
-      expect(start).not.toHaveBeenCalled();
-      expect(result.current.state).toMatchObject({
-        phase: "error",
-        error: { kind: "inputs_too_large" },
-        runId: null,
-      });
+    expect(start).not.toHaveBeenCalled();
+    expect(result.current.state).toMatchObject({
+      phase: "error",
+      error: { kind: "inputs_too_large" },
+      runId: null,
     });
-  }
+  });
 });
 
-describe("useRun — durable", () => {
+describe("useRun — start and poll", () => {
   it("start → poll running → poll completed → done", async () => {
     const start = vi.fn().mockResolvedValueOnce({ ok: true, runId: "run-1" });
     const poll = vi
@@ -157,7 +84,7 @@ describe("useRun — durable", () => {
         output: { value: "done" },
         usage: USAGE,
       });
-    const cfg = makeCfg({ mode: "durable", start, poll });
+    const cfg = makeCfg({ start, poll });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -182,7 +109,7 @@ describe("useRun — durable", () => {
       transient: false,
       error: { kind: "run_failed", title: "T", message: "m", details: "d" },
     });
-    const cfg = makeCfg({ mode: "durable", start, poll });
+    const cfg = makeCfg({ start, poll });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -200,7 +127,7 @@ describe("useRun — durable", () => {
         error: { kind: "server_error", title: "T", message: "blip", details: "d" },
       })
       .mockResolvedValueOnce({ ok: true, state: "completed", output: { value: "done" } });
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -228,7 +155,7 @@ describe("useRun — durable", () => {
         error: { kind: "server_error", title: "T", message: "rate limited", details: "d" },
       })
       .mockResolvedValueOnce({ ok: true, state: "completed", output: { value: "done" } });
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -252,7 +179,7 @@ describe("useRun — durable", () => {
       degraded: true, // the server served a last-known status (Temporal unreachable)
       retryAfterSeconds: null,
     });
-    const cfg = makeCfg({ mode: "durable", start, poll });
+    const cfg = makeCfg({ start, poll });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -279,7 +206,7 @@ describe("useRun — durable", () => {
         degraded: false,
         retryAfterSeconds: null,
       });
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -296,7 +223,7 @@ describe("useRun — durable", () => {
       .fn()
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce({ ok: true, state: "completed", output: { value: "recovered" } });
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -319,7 +246,7 @@ describe("useRun — durable", () => {
       error: { kind: "server_error", title: "T", message: "down", details: "d" },
     });
     // High ceiling so the consecutive-failure budget — not the wall clock — ends it.
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000, maxDurationMs: 600_000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000, maxDurationMs: 600_000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -331,7 +258,7 @@ describe("useRun — durable", () => {
     });
   });
 
-  it("surfaces lifecycle_unavailable from start as an error — never a silent blocking fallback", async () => {
+  it("surfaces lifecycle_unavailable from start as an error, with no run id", async () => {
     const start = vi.fn().mockResolvedValueOnce({
       ok: false,
       error: {
@@ -341,22 +268,21 @@ describe("useRun — durable", () => {
         details: "d",
       },
     });
-    const blocking = vi.fn();
-    const cfg = makeCfg({ mode: "durable", start, blocking });
+    const cfg = makeCfg({ start });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
     await flush();
-    expect(blocking).not.toHaveBeenCalled(); // the backend's lack of durable support must be visible
     expect(result.current.state).toMatchObject({
       phase: "error",
       error: { kind: "lifecycle_unavailable" },
+      runId: null,
     });
   });
 
   it("a rejected start await becomes a transport error", async () => {
     const start = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const cfg = makeCfg({ mode: "durable", start });
+    const cfg = makeCfg({ start });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -376,7 +302,7 @@ describe("useRun — durable", () => {
           resolvePoll = resolve;
         }),
     );
-    const cfg = makeCfg({ mode: "durable", start, poll });
+    const cfg = makeCfg({ start, poll });
     const { result, unmount } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -403,7 +329,7 @@ describe("useRun — durable", () => {
       degraded: false,
       retryAfterSeconds: 600,
     });
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000, maxDurationMs: 5000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000, maxDurationMs: 5000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));
@@ -421,7 +347,7 @@ describe("useRun — durable", () => {
       degraded: false,
       retryAfterSeconds: null,
     });
-    const cfg = makeCfg({ mode: "durable", start, poll, intervalMs: 1000, maxDurationMs: 5000 });
+    const cfg = makeCfg({ start, poll, intervalMs: 1000, maxDurationMs: 5000 });
     const { result } = renderHook(() => useRun(cfg));
 
     act(() => result.current.run("in"));

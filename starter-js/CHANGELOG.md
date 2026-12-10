@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.83.0] - 2026-12-10
+
+### Removed
+
+- **The blocking execution mode (Breaking)**: every example now starts its run and polls it by id, the only way the hosted API runs a method, since it answers the blocking `execute` with `501 runtime.unsupported`. The Blocking/Durable toggle (`ModeToggle`), `src/config.ts` with `NEXT_PUBLIC_EXECUTION_MODE`, `src/lib/blockingRun.ts`, each action's `run<Name>Blocking`, `useRun`'s `mode` and `blocking` options and the `execute_timeout` and `run_still_running` error kinds are gone, and `make add-method` scaffolds a `start<Name>Run` and `poll<Name>Run` pair; a project built on the starter drops `mode` and `blocking` from its `useRun` calls and removes `NEXT_PUBLIC_EXECUTION_MODE` from its environment.
+
 ## [v0.79.0] - 2026-12-04
 
 ### Fixed

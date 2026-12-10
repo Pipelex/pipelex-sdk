@@ -5,7 +5,6 @@ import {
   UnsupportedUploadCapabilityError,
 } from "@pipelex/sdk";
 
-const execute = vi.fn();
 const start = vi.fn();
 const getRunStatus = vi.fn();
 const getRunResult = vi.fn();
@@ -18,7 +17,6 @@ vi.mock("@/lib/loadBundle", () => ({
 
 vi.mock("@/lib/pipelexClient", () => ({
   getPipelexClient: () => ({
-    execute,
     start,
     getRunStatus,
     getRunResult,
@@ -31,7 +29,6 @@ import { loadMethodBundles } from "@/lib/loadBundle";
 import {
   pollSummarizePdfRun,
   requestSummarizePdfUpload,
-  runSummarizePdfBlocking,
   startSummarizePdfRun,
 } from "./runSummarizePdfPipeline";
 
@@ -40,15 +37,6 @@ import {
 const STORED_PDF = "pipelex-storage://org-1/uploads/invoice.pdf";
 const SUMMARY = { title: "Invoice", doc_type: "invoice", key_points: ["Total $1,728"] };
 const PARSED = { title: "Invoice", doc_type: "invoice", key_points: ["Total $1,728"] };
-
-// Blocking execute returns a PipelexExecuteResult with the resolved `main_stuff`.
-const BLOCKING_RESPONSE = {
-  pipeline_run_id: "run-1",
-  main_stuff: SUMMARY,
-  // The runner always sends `pipe_output`; the SDK's `resultsFromExecute` lifts
-  // the extension fields off it, so a double stands in with an empty one.
-  pipe_output: {},
-};
 
 // What `prepareInputs` returns for a stored reference: the input shaped as the
 // run expects it, with the reference passed through and nothing uploaded.
@@ -77,7 +65,6 @@ const PREPARE_CALL = {
 };
 
 beforeEach(() => {
-  execute.mockReset();
   start.mockReset();
   getRunStatus.mockReset();
   getRunResult.mockReset();
@@ -85,77 +72,12 @@ beforeEach(() => {
   requestUploadGrant.mockReset();
 });
 
-describe("runSummarizePdfBlocking", () => {
-  it("prepares inputs, then calls execute with the prepared inputs", async () => {
-    prepareInputs.mockResolvedValueOnce(PREPARED);
-    execute.mockResolvedValueOnce(BLOCKING_RESPONSE);
-    const result = await runSummarizePdfBlocking(DATA);
-    expect(loadMethodBundles).toHaveBeenCalledWith("summarize-pdf");
-    expect(prepareInputs).toHaveBeenCalledWith(PREPARE_CALL);
-    expect(execute).toHaveBeenCalledWith({
-      pipe_code: "summarize_pdf.summarize_pdf",
-      contents: { "main.mthds": "DUMMY_BUNDLE_TOML" },
-      inputs: PREPARED_INPUTS,
-    });
-    // `toMatchObject`: these tests assert delegation + narrowed output; the `usage`
-    // sibling now on the outcome is covered in the helper/model tests.
-    expect(result).toMatchObject({ ok: true, output: PARSED });
-  });
-
-  it("returns a bad_request error on missing input without preparing or running", async () => {
-    const result = await runSummarizePdfBlocking({});
-    expect(result).toEqual({
-      ok: false,
-      error: expect.objectContaining({ kind: "bad_request", title: "Input required" }),
-    });
-    expect(prepareInputs).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("refuses a PDF sent inline as a data URL, before preparing", async () => {
-    // Nothing in the app sends a file inline any more: the browser stores it
-    // first. A run body carrying bytes is what outgrew the Server Action limit,
-    // so the file gate refuses the route rather than size-checks it.
-    const result = await runSummarizePdfBlocking({
-      document: { url: "data:application/pdf;base64,JVBERi0xLjQK", filename: "invoice.pdf" },
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("bad_request");
-    expect(result.error.title).toBe("Unsupported file reference");
-    expect(prepareInputs).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("classifies a preparation failure (prepareInputs throws) from its problem, never running", async () => {
-    prepareInputs.mockRejectedValueOnce(
-      new UnsupportedUploadCapabilityError("no /v1/upload route"),
-    );
-    const result = await runSummarizePdfBlocking(DATA);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("upload_unavailable");
-    expect(result.error.code).toBe("runtime.unsupported");
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("classifies SDK errors from execute into a structured PipelineError", async () => {
-    prepareInputs.mockResolvedValueOnce(PREPARED);
-    execute.mockRejectedValueOnce(
-      new ApiUnreachableError("unreachable", "https://api.unreachable.example", "ECONNREFUSED"),
-    );
-    const result = await runSummarizePdfBlocking(DATA);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("api_unreachable");
-  });
-});
-
 describe("startSummarizePdfRun", () => {
   it("prepares inputs, then calls start with the rewritten inputs; returns the run id", async () => {
     prepareInputs.mockResolvedValueOnce(PREPARED);
     start.mockResolvedValueOnce({ pipeline_run_id: "run-1" });
     const result = await startSummarizePdfRun(DATA);
+    expect(loadMethodBundles).toHaveBeenCalledWith("summarize-pdf");
     expect(prepareInputs).toHaveBeenCalledWith(PREPARE_CALL);
     expect(start).toHaveBeenCalledWith({
       pipe_code: "summarize_pdf.summarize_pdf",
@@ -174,6 +96,39 @@ describe("startSummarizePdfRun", () => {
     expect(result.error.kind).toBe("bad_request");
     expect(prepareInputs).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("returns a bad_request error on missing input without preparing or starting", async () => {
+    const result = await startSummarizePdfRun({});
+    expect(result).toEqual({
+      ok: false,
+      error: expect.objectContaining({ kind: "bad_request", title: "Input required" }),
+    });
+    expect(prepareInputs).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("classifies a preparation failure (prepareInputs throws) from its problem, never starting", async () => {
+    prepareInputs.mockRejectedValueOnce(
+      new UnsupportedUploadCapabilityError("no /v1/upload route"),
+    );
+    const result = await startSummarizePdfRun(DATA);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.kind).toBe("upload_unavailable");
+    expect(result.error.code).toBe("runtime.unsupported");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("classifies SDK errors from start into a structured PipelineError", async () => {
+    prepareInputs.mockResolvedValueOnce(PREPARED);
+    start.mockRejectedValueOnce(
+      new ApiUnreachableError("unreachable", "https://api.unreachable.example", "ECONNREFUSED"),
+    );
+    const result = await startSummarizePdfRun(DATA);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.kind).toBe("api_unreachable");
   });
 });
 
@@ -313,13 +268,5 @@ describe("the file gate's accepted schemes", () => {
     expect(result.error.title).toBe("Unsupported file reference");
     expect(prepareInputs).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
-  });
-
-  it("refuses on the blocking path too, not just the durable one", async () => {
-    const result = await runSummarizePdfBlocking({ document: { url: "/etc/passwd" } });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("bad_request");
-    expect(prepareInputs).not.toHaveBeenCalled();
   });
 });

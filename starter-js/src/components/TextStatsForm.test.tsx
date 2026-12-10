@@ -1,20 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { TextStatsForm } from "./TextStatsForm";
-import {
-  pollTextStatsRun,
-  runTextStatsBlocking,
-  startTextStatsRun,
-} from "@/actions/runTextStatsPipeline";
+import { pollTextStatsRun, startTextStatsRun } from "@/actions/runTextStatsPipeline";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 
 // The scaffolded slice's own test, written by hand like the other four examples
 // — `make add-method` emits only the fixture-free action test, deliberately.
 // What is worth covering here is the same contract every example keeps: the
-// form is derived from the method's committed descriptor, both modes work, and
+// form is derived from the method's committed descriptor, the run is started and polled, and
 // the generic result view renders the typed output.
 vi.mock("@/actions/runTextStatsPipeline", () => ({
-  runTextStatsBlocking: vi.fn(),
   startTextStatsRun: vi.fn(),
   pollTextStatsRun: vi.fn(),
 }));
@@ -24,13 +19,11 @@ vi.mock("@/actions/runTextStatsPipeline", () => ({
 vi.mock("@/lib/fetchRunProgress", () => ({ fetchRunProgress: vi.fn() }));
 const readProgress = vi.mocked(fetchRunProgress);
 
-const blocking = vi.mocked(runTextStatsBlocking);
 const start = vi.mocked(startTextStatsRun);
 const poll = vi.mocked(pollTextStatsRun);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  blocking.mockReset();
   start.mockReset();
   poll.mockReset();
   readProgress.mockReset().mockResolvedValue({ kind: "unavailable" });
@@ -79,7 +72,7 @@ describe("TextStatsForm", () => {
     expect(runButton).toBeEnabled();
   });
 
-  it("durable mode (default): streams live status, then renders the JSON result", async () => {
+  it("streams live status, then renders the JSON result", async () => {
     start.mockResolvedValueOnce({ ok: true, runId: "run-1" });
     poll
       .mockResolvedValueOnce({
@@ -112,22 +105,6 @@ describe("TextStatsForm", () => {
     // The same seam every example turns on: the action gets the schema-shaped
     // dict the contract declares, not the raw run-values the form holds.
     expect(start).toHaveBeenCalledWith({ text: { text: "Some prose." } });
-    expect(blocking).not.toHaveBeenCalled();
-  });
-
-  it("blocking mode: toggling to Blocking calls the blocking action", async () => {
-    blocking.mockResolvedValueOnce({ ok: true, output: REPORT, usage: USAGE, runId: "run-b" });
-
-    render(<TextStatsForm />);
-    fireEvent.change(screen.getByLabelText("Text"), { target: { value: "Some prose." } });
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
-    submitForm();
-
-    await flush();
-    expect(blocking).toHaveBeenCalledWith({ text: { text: "Some prose." } });
-    expect(start).not.toHaveBeenCalled();
-    expect(readProgress).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "Text statistics" })).toBeInTheDocument();
   });
 
   it("renders the structured error when a poll returns ok:false", async () => {
@@ -147,12 +124,11 @@ describe("TextStatsForm", () => {
     expect(screen.getByText("Run failed")).toBeInTheDocument();
   });
 
-  it("surfaces a transport_error when the awaited action rejects", async () => {
-    blocking.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  it("surfaces a transport_error when the awaited start action rejects", async () => {
+    start.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     render(<TextStatsForm />);
     fireEvent.change(screen.getByLabelText("Text"), { target: { value: "Some prose." } });
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
     submitForm();
 
     await flush();

@@ -6,8 +6,8 @@ packages, which never share lifecycle code with each other.
 
 There is exactly one function here, and it exists for one reason: a **plural** output
 (a pipe whose output multiplicity is not `single`) arrives in two different shapes
-depending on the execution path, not on the method. The blocking `execute` response
-carries the pydantic dump of the runtime's list content — a `{"items": [...]}` envelope —
+depending on the execution path, not on the method. A one-request run on a self-hosted
+runner, which `widget attended` makes there, carries the pydantic dump of the runtime's list content — a `{"items": [...]}` envelope —
 and so does a durable run whose element concept the worker can hydrate; a durable run of
 a concept the method declares itself falls back to the transport dump, which is a bare
 array. A command that declared either shape would work in one mode and fail in another

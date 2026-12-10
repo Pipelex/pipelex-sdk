@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.83.0] - 2026-12-10
+
+### Changed
+
+- **`widget attended` runs through the SDK's `start_and_wait`, and runs against a self-hosted runner**: its lifecycle helper calls `client.start_and_wait`, printing the run id from `on_started` before the first poll, where it called `client.start` then `client.wait_for_result` itself. On the hosted API nothing changes: the run is durable, its id is printed first and a Ctrl-C still names `widget detached wait <id>`. Against a self-hosted open-source runner whose `/v1/version` answer names `pipelex-api`, as the open-source `pipelex-api` does, the pinned `pipelex-sdk` sends the method in one request and hands back the same result, so `widget attended` works there where it was refused, and there is no run id to print. A runner that names no implementation or another one, and declines the durable start with a `501` naming `asynchronous execution` rather than a missing route, is not yet sent the method in one request: that fallback arrives with a later `pipelex-sdk`. `widget detached` against such a runner now hints at `widget attended` where it hinted at `widget blocking`, and a server's refusal reaching `widget attended` now hints at `PIPELEX_BASE_URL` instead of sending you back to `widget attended`; `widget.errors.present_error` takes the failing group as `command`. A long text of a one-request result that fails to load says the result was kept nowhere and, only when a second try can pass, that trying again runs the method again.
+
+### Removed
+
+- **`widget blocking` is gone (Breaking)**: the hosted API refuses the blocking execute, since its gateway cuts a single request off at about 30 seconds, so the group, its `widget/blocking/` package, its `execute_pipe` helper and `MODE=blocking` in `make add-method` are removed, with the `blocking` flag of `widget.errors.present_error` and the error presentation that only served a blocking run cut off at the gateway. The CLI has two execution modes, `widget attended` and `widget detached`, and every demo runs in both. A command of your own under `widget blocking` moves to `widget attended`, which hands back the same `RunResults`.
+
 ## [v0.81.0] - 2026-12-07
 
 ### Changed

@@ -2,7 +2,7 @@
 
 Everything here runs with no API key and no network: the scaffolder's read-only half is pure
 derivation from a validate report, and the report is built here rather than fetched. What is
-deliberately NOT stubbed is the three mode files — `insert_into_mode_file` is exercised against
+deliberately NOT stubbed is the two mode files — `insert_into_mode_file` is exercised against
 the real `widget/<mode>/cli.py`, so a template edit that loses an anchor, renames a lifecycle
 helper's parameters or breaks the first-party import block fails this suite rather than the next
 person's scaffold run.
@@ -57,7 +57,7 @@ from widget.manifest import MethodSelector, write_manifest
 ROOT = Path(__file__).resolve().parents[2]
 # One string per path, the package name followed by a slash: the `/bootstrap` skill rewrites a
 # lone `"widget"` to the distribution name, which is not a directory.
-MODE_FILES = {mode: ROOT / f"widget/{mode}/cli.py" for mode in ("blocking", "attended", "detached")}
+MODE_FILES = {mode: ROOT / f"widget/{mode}/cli.py" for mode in ("attended", "detached")}
 MANIFEST_IMPORT = "from widget.manifest import MANIFEST_FILENAME, read_manifest"
 
 PIPE_REF = "stats.analyze_text"
@@ -349,14 +349,13 @@ class TestAddMethod:
             pipe_code=PIPE_REF, method_id=manifest.method_id, method_ref=manifest.method_ref, inputs={"text": "hello"}
         )
 
-    @pytest.mark.parametrize("mode", ["blocking", "attended"])
     @pytest.mark.parametrize("multiplicity", [IOMultiplicity.SINGLE, IOMultiplicity.VARIABLE])
-    def test_a_result_with_a_date_field_prints_as_json(self, tmp_path: Path, mocker: MockerFixture, mode: str, multiplicity: IOMultiplicity):
+    def test_a_result_with_a_date_field_prints_as_json(self, tmp_path: Path, mocker: MockerFixture, multiplicity: IOMultiplicity):
         """A generated model reads a wire date as a `datetime.date`, which `print_json` cannot encode unless the dump is in JSON mode.
 
         Without it the run is billed and the command then crashes on its own result.
         """
-        plan = build_plan(mode=mode, multiplicity=multiplicity)
+        plan = build_plan(mode="attended", multiplicity=multiplicity)
         models = types.ModuleType("widget.generated.fixture_method.models")
         models.TextStats = pydantic.create_model("TextStats", day=(datetime.date, ...))  # type: ignore[attr-defined]
         mocker.patch.dict(
@@ -370,7 +369,7 @@ class TestAddMethod:
         output = io.StringIO()
         mocker.patch.object(module, "METHODS_DIR", tmp_path / "methods")
         results = RunResults(pipeline_run_id="run-1", main_stuff=main_stuff, tokens_usages=None, usage_assembly_error=None)
-        mocker.patch.object(module, add_method.MODE_HELPERS[mode], mocker.AsyncMock(return_value=results))
+        mocker.patch.object(module, "start_and_wait", mocker.AsyncMock(return_value=results))
         mocker.patch.object(module, "output_console", Console(file=output))
         mocker.patch.object(module, "print_cost_report")
         mocker.patch.object(module, "print_downloads")
@@ -474,7 +473,7 @@ class TestAddMethod:
         with pytest.raises(add_method.Refusal, match="would replace it"):
             build_plan(mode=mode, slug=slug)
 
-    @pytest.mark.parametrize("name", ["start_and_wait", "execute_pipe", "upload_document_input", "output_console", "_run", "selector", "run_inputs"])
+    @pytest.mark.parametrize("name", ["start_and_wait", "start_pipe", "upload_document_input", "output_console", "_run", "selector", "run_inputs"])
     def test_an_input_named_like_a_name_the_command_uses_is_refused(self, name: str):
         """An attended command with a text input named `start_and_wait` would fail with `'str' object is not callable`."""
         with pytest.raises(add_method.Refusal, match="shadow"):
@@ -496,7 +495,7 @@ class TestAddMethod:
     @pytest.mark.parametrize("mode", sorted(MODE_FILES))
     @pytest.mark.parametrize("slug", ["wait", "status", "result"])
     def test_a_command_named_like_a_detached_lifecycle_command_is_refused_in_every_mode(self, mode: str, slug: str):
-        """`tests/unit/test_mode_symmetry.py` keeps these out of blocking and attended; detached already has them."""
+        """`tests/unit/test_mode_symmetry.py` keeps these out of attended; detached already has them."""
         with pytest.raises(add_method.Refusal, match="run-lifecycle command|already has"):
             build_plan(mode=mode, slug=slug)
 

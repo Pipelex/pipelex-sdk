@@ -11,11 +11,10 @@ includes the short-lived signed `public_url` of any produced file, which expires
 the file itself is downloaded beside it (`lib/artifacts.py`).
 
 **A plural output is read through `list_items`**, because the runtime renders a list in two shapes
-depending on the execution path, not on the method: the blocking `execute` response carries the
-runtime's list content as an `{"items": [...]}` envelope, and so does a durable run whose element
-concept the worker can hydrate, while a durable run of a concept the method declares itself falls
-back to a bare array. So a plural output is printed as the bare list of its elements in every mode,
-and the same command prints the same JSON with or without `--blocking`. It normalizes values, never
+depending on the concept, not on the method: a run whose element concept the worker can hydrate
+carries the runtime's list content as an `{"items": [...]}` envelope, while a run of a concept the
+method declares itself falls back to a bare array. So a plural output is printed as the bare list of
+its elements every time. It normalizes values, never
 names, and it is a workaround with an expiry: when the runtime settles on one shape, `list_items`
 becomes a one-liner or goes away. Whether the output is plural is the binding's to say
 (`OUTPUT_IS_LIST`), never guessed from the value, since a single output may well be an object with

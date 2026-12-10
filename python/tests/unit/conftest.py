@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import httpx
 import pytest
 
-from pipelex_sdk.client import PipelexAPIClient
+from pipelex_sdk.client import PipelexAPIClient, _RunTarget
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture, MockType
@@ -75,6 +75,16 @@ class SendPatcher(Protocol):
     """Patches a client's `_send` with a scripted response sequence and returns the spy."""
 
     def __call__(self, client: PipelexAPIClient, *responses: httpx.Response) -> MockType: ...
+
+
+def as_bare_runner(client: PipelexAPIClient) -> PipelexAPIClient:
+    """`client`, as if its `/v1/version` handshake had already answered a bare `pipelex-api` runner, so `execute`
+    posts to `/v1/execute` without asking the handshake first. A test about what the blocking execute sends or reads
+    starts from here, its mocked transport then seeing only the requests it is about;
+    `test_client_execute_target.py` tests the handshake that decides it.
+    """
+    client._run_target = _RunTarget.BARE_RUNNER
+    return client
 
 
 class UnreachableClientBuilder(Protocol):

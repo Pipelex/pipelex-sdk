@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ProblemError } from "mthds/protocol";
 import { PipelexApiClient } from "../src/client.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 import { problemDocument } from "./helpers/problems.js";
 import {
   ApiResponseError,
@@ -255,10 +256,11 @@ describe("PipelexApiClient.startAndWaitForResult (hosted — durable start+poll 
     ],
     ["JSON that is no version", () => jsonResponse(200, ["not", "a", "version"])],
   ])(
-    "assumes hosted when the handshake's answer is no usable version: %s",
+    "tries the durable start when the handshake's answer is no usable version: %s",
     async (_name, answer) => {
       // A body that arrived and cannot be decoded is an answer: the server is there, so the start is
-      // sent and surfaces whatever is wrong.
+      // sent and surfaces whatever is wrong. The target is not confirmed hosted, so a declined start
+      // would fall back to the blocking execute, and the handshake is asked again on the next call.
       const client = makeClient();
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
@@ -1036,7 +1038,7 @@ describe("PipelexApiClient answers it cannot read", () => {
     [
       "execute",
       (client: PipelexApiClient) =>
-        client.execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
+        asBareRunner(client).execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
       "POST /v1/execute",
       200,
       true,
@@ -1099,7 +1101,7 @@ describe("PipelexApiClient answers it cannot read", () => {
     [
       "execute",
       (client: PipelexApiClient) =>
-        client.execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
+        asBareRunner(client).execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
       "POST /v1/execute",
     ],
     [

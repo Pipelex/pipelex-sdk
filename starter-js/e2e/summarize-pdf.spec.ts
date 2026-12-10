@@ -10,7 +10,7 @@ import { requireLiveApi } from "./liveApi";
 // inputs reads. It skips cleanly when no key is set (see e2e/liveApi.ts).
 requireLiveApi();
 
-// Runs in the default execution mode (durable: start + poll).
+// The run is started and polled (`start`, then a poll of its status).
 test("summarizes the sample PDF", async ({ page }) => {
   await page.goto("/");
   // Until the page has hydrated, the shortcut's click handler is not attached.

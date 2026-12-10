@@ -9,7 +9,7 @@ The full project guide for AI coding agents is [`CLAUDE.md`](CLAUDE.md) — read
 <!-- template-only:end -->
 
 - **stdout is the result, as JSON, and nothing else.** Everything else a change prints (progress, ids, paths, costs, warnings, errors) goes to the stderr console. A stray `print` breaks every script that pipes the command.
-- **Never fall back from a durable run to a blocking one, and never call `start_and_wait`.** A server that cannot hold runs is an error that names `--blocking`; the person chooses the mode.
+- **Every run is durable: never add a blocking run, and never call `start_and_wait`.** The hosted API refuses the blocking `execute`, and a server that cannot hold runs is an error that names a server that can.
 - **One `asyncio.run`, in `cli.py`.** Everything under `lib/run.py` is a coroutine over the client `execute_plan` opened.
 - **Run tools through the Makefile, never with `uv run`**, which re-syncs the environment and silently undoes `make use-local`.
 - **Tests replace `lib/client.py`'s `make_client` with the `fake_client` fixture, never the `pipelex_sdk` package**, and keep stdout and stderr apart in every assertion.

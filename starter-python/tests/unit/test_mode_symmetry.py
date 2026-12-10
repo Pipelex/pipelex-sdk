@@ -1,9 +1,9 @@
 """The drift guard for the full demo matrix.
 
-Every demo exists in every mode group, with the same arguments — that symmetry is
-the pedagogy (diff two mode files and only the lifecycle helper differs), and the
+Every demo exists in both mode groups, with the same arguments — that symmetry is
+the pedagogy (diff the two mode files and only the lifecycle helper differs), and the
 duplication it implies is exactly what drifts. A demo added to one mode and
-forgotten in another fails here, and so does a demo whose call site no longer
+forgotten in the other fails here, and so does a demo whose call site no longer
 names its own bundle's pipe.
 """
 
@@ -19,18 +19,17 @@ from typer.testing import CliRunner
 
 import widget
 from widget.attended.cli import app as attended_app
-from widget.blocking.cli import app as blocking_app
 from widget.cli import app as root_app
 from widget.detached.cli import app as detached_app
 
-MODE_APPS = {"blocking": blocking_app, "attended": attended_app, "detached": detached_app}
+MODE_APPS = {"attended": attended_app, "detached": detached_app}
 DEMO_COMMANDS = {"extract-entities", "summarize-pdf", "generate-image"}
 LIFECYCLE_COMMANDS = {"wait", "status", "result"}
 # Each demo command runs the bundle in the method directory of the same name.
 METHODS_DIR = Path(widget.__file__).parent / "methods"
 # The one public lifecycle helper each mode's demos call, which is what gets patched below.
-LIFECYCLE_HELPERS = {"blocking": "execute_pipe", "attended": "start_and_wait", "detached": "start_pipe"}
-# Outputs each demo's generated model accepts, so blocking and attended get past their narrowing.
+LIFECYCLE_HELPERS = {"attended": "start_and_wait", "detached": "start_pipe"}
+# Outputs each demo's generated model accepts, so attended gets past its narrowing.
 DEMO_OUTPUTS: dict[str, dict[str, object]] = {
     "extract-entities": {"people": [], "orgs": [], "dates": []},
     "summarize-pdf": {"title": "Invoice", "doc_type": "invoice", "key_points": []},
@@ -64,26 +63,24 @@ class TestModeSymmetry:
 
         The assertion is containment rather than equality because `make add-method` writes a
         command into exactly one mode: a scaffolded command is a legitimate extra, and demanding
-        the three sets be equal would turn using the scaffolder into a test failure. What the
+        the two sets be equal would turn using the scaffolder into a test failure. What the
         symmetry is actually about is unchanged — a demo present in one mode and missing from
-        another still fails here.
+        the other still fails here.
         """
         for mode_name, mode_app in MODE_APPS.items():
             assert DEMO_COMMANDS <= _command_names(mode_app), mode_name
         # Detached owns the run-lifecycle commands — nobody else has them.
         assert LIFECYCLE_COMMANDS <= _command_names(detached_app)
-        assert not LIFECYCLE_COMMANDS & _command_names(blocking_app)
         assert not LIFECYCLE_COMMANDS & _command_names(attended_app)
 
     def test_the_demos_take_the_same_arguments_in_every_mode(self):
-        blocking_signatures = _demo_signatures(blocking_app)
-        assert set(blocking_signatures) == DEMO_COMMANDS
-        assert _demo_signatures(attended_app) == blocking_signatures
-        assert _demo_signatures(detached_app) == blocking_signatures
+        attended_signatures = _demo_signatures(attended_app)
+        assert set(attended_signatures) == DEMO_COMMANDS
+        assert _demo_signatures(detached_app) == attended_signatures
 
     def test_the_root_app_mounts_the_modes_in_reading_order(self):
         mounted = [group.name for group in root_app.registered_groups if group.name in MODE_APPS]
-        assert mounted == ["blocking", "attended", "detached"]
+        assert mounted == ["attended", "detached"]
 
     @pytest.mark.usefixtures("stub_upload", "stub_download")
     @pytest.mark.parametrize("demo", sorted(DEMO_COMMANDS))
