@@ -343,7 +343,7 @@ The server listens on loopback only, because anyone who can reach it runs method
 
 ### Where the app finds its key
 
-**In local development**, \`npm run dev\` and \`npm run serve\` take \`PIPELEX_API_KEY\` and \`PIPELEX_BASE_URL\` from your shell first, then from the env files \`next dev\` loads (\`.env.local\` among them; \`.env.example\` lists both variables), and last from the key the Pipelex login saved, \`npx -y @pipelex/mcp@latest login\`, in \`~/.pipelex/.env\` or the \`.env\` of your shell's \`PIPELEX_HOME\`. An empty value counts as none. The login's key is handed to the dev server when it starts and never written into the project, its base URL only when nothing else sets one, and the dev server says when it runs on it; restart it after putting a key of your own in \`.env.local\`.
+**In local development**, \`npm run dev\` and \`npm run serve\` take \`PIPELEX_API_KEY\` and \`PIPELEX_BASE_URL\` from your shell first, then from the env files \`next dev\` loads (\`.env.local\` among them; \`.env.example\` lists both variables), and last from the key the Pipelex login saved, \`npx -y @pipelex/code-mcp@latest login\`, in \`~/.pipelex/.env\` or the \`.env\` of your shell's \`PIPELEX_HOME\`. An empty value counts as none. The login's key is handed to the dev server when it starts and never written into the project, its base URL only when nothing else sets one, and the dev server says when it runs on it; restart it after putting a key of your own in \`.env.local\`.
 
 **In production**, \`npm run build\`, \`npm run start\` and any deployment read the server's own environment and env files alone, never the login's file, so give them a \`PIPELEX_API_KEY\` of their own.
 

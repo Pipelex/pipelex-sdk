@@ -265,7 +265,7 @@ describe("a run", () => {
     const last = output.trimEnd().split("\n").at(-1);
     assert.ok(
       last.includes(
-        `no key is saved in ${displayPath(path.join(root, "pipelex-home", ".env"))}: run npx -y @pipelex/mcp@latest login to save one there, export PIPELEX_API_KEY in this shell, or pass --no-create`,
+        `no key is saved in ${displayPath(path.join(root, "pipelex-home", ".env"))}: run npx -y @pipelex/code-mcp@latest login to save one there, export PIPELEX_API_KEY in this shell, or pass --no-create`,
       ),
       last,
     );
@@ -278,7 +278,7 @@ describe("a run", () => {
       env: runEnv(root, { key: false }),
       platform: "win32",
     });
-    assert.ok(output.includes("run npx.cmd -y @pipelex/mcp@latest login to save"), output);
+    assert.ok(output.includes("run npx.cmd -y @pipelex/code-mcp@latest login to save"), output);
   });
 
   it("does not read a relative PIPELEX_HOME, and says so", async () => {

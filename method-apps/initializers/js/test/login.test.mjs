@@ -60,9 +60,9 @@ describe("initializers/login-key.json", () => {
 
 describe("the login command", () => {
   it("is npx.cmd on Windows and npx elsewhere", () => {
-    assert.equal(loginCommand("win32"), "npx.cmd -y @pipelex/mcp@latest login");
-    assert.equal(loginCommand("darwin"), "npx -y @pipelex/mcp@latest login");
-    assert.equal(loginCommand("linux"), "npx -y @pipelex/mcp@latest login");
+    assert.equal(loginCommand("win32"), "npx.cmd -y @pipelex/code-mcp@latest login");
+    assert.equal(loginCommand("darwin"), "npx -y @pipelex/code-mcp@latest login");
+    assert.equal(loginCommand("linux"), "npx -y @pipelex/code-mcp@latest login");
   });
 });
 
@@ -70,10 +70,10 @@ describe("the no-key refusal", () => {
   it("names npx.cmd and npm.cmd on Windows, npx and npm elsewhere", () => {
     const read = { status: "missing", file: "/home/ann/.pipelex/.env" };
     const windows = noKeyDetail(read, { platform: "win32", homedir: () => "/home/ann" });
-    assert.match(windows, /run npx\.cmd -y @pipelex\/mcp@latest login /);
+    assert.match(windows, /run npx\.cmd -y @pipelex\/code-mcp@latest login /);
     assert.match(windows, /before running npm\.cmd run create;/);
     const linux = noKeyDetail(read, { platform: "linux", homedir: () => "/home/ann" });
-    assert.match(linux, /run npx -y @pipelex\/mcp@latest login /);
+    assert.match(linux, /run npx -y @pipelex\/code-mcp@latest login /);
     assert.match(linux, /before running npm run create;/);
   });
 });

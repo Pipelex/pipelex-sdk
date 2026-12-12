@@ -258,7 +258,7 @@ function present(value: string | null | undefined): string | undefined {
 
 // ── The login's key ─────────────────────────────────────────────────────────
 //
-// The key `npx -y @pipelex/mcp@latest login` saved, in `~/.pipelex/.env` or
+// The key `npx -y @pipelex/code-mcp@latest login` saved, in `~/.pipelex/.env` or
 // `PIPELEX_HOME`'s, is the last source of the key, after the shell and the env
 // files, read by `login.mts` under the rules written there, which the dev
 // server follows too. The gesture uses it for its own requests and never
