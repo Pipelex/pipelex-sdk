@@ -431,12 +431,12 @@ describe("resolveCreateDeps", () => {
     const shown = displayPath(path.join(root, "home", ".pipelex", ".env"), home());
     expect(() => resolveCreateDeps(root, { homedir: home(), platform: "linux" })).toThrow(
       `PIPELEX_API_KEY is not set, and no key is saved in ${shown}. Run ` +
-        "`npx -y @pipelex/mcp@latest login` to save one there, or put your own key in .env.local " +
+        "`npx -y @pipelex/code-mcp@latest login` to save one there, or put your own key in .env.local " +
         "or .env, or export it in your shell for this run: create reads each of them, and never " +
         "copies the key into a file.",
     );
     expect(() => resolveCreateDeps(root, { homedir: home(), platform: "win32" })).toThrow(
-      "Run `npx.cmd -y @pipelex/mcp@latest login` to save one there",
+      "Run `npx.cmd -y @pipelex/code-mcp@latest login` to save one there",
     );
   });
 
@@ -456,7 +456,7 @@ describe("resolveCreateDeps", () => {
       "PIPELEX_API_KEY is set only in .env.production, which a production build reads but " +
         "`npm run dev` never does, and create seeks the key as the dev server does. Move it to " +
         ".env or .env.development.local, or export it in your shell for this run: create never " +
-        "copies the key into a file. Or run `npx -y @pipelex/mcp@latest login` to save a key in " +
+        "copies the key into a file. Or run `npx -y @pipelex/code-mcp@latest login` to save a key in " +
         `${shown}, which the dev server reads while no env file or shell holds one.`,
     );
     expect(message).not.toContain("sk-prod");

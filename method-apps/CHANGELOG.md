@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The login line names `@pipelex/code-mcp`**: the local MCP server's npm package is now `@pipelex/code-mcp`, so when no source holds a key, `npm create @pipelex/method-app` and the web app template's `npm run create` and dev server now tell you to run `npx -y @pipelex/code-mcp@latest login` (`npx.cmd` on Windows), and the web app template's README and `docs/create.md` name the same command.
+
 ## [v0.83.0] - 2026-12-10
 
 ### Removed

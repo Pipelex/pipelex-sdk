@@ -3,7 +3,7 @@
  * whose NAME is a known secret file, or whose TEXT holds a well-known key format, in whatever
  * encoding the file is written, so that file never leaves the machine.
  *
- * The rule is the workshop's, pipelex-mcp's `src/capabilities/secret-guard.ts`, with the
+ * The rule is the workshop's, pipelex-code-mcp's `src/capabilities/secret-guard.ts`, with the
  * refinements this copy is ahead on until the workshop takes them up (L-261022-b4770f): an SSH key
  * is found by its default name only when the name is exactly that, and a PEM private key block
  * only when a key's body follows its header. Every other rule is the workshop's, and changes with
