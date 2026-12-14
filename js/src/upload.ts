@@ -348,9 +348,10 @@ function assetBytesFromBuffer(bytes: Uint8Array, options: UploadFileOptions): As
  *
  * The grant request's failures map onto the semantic input-preparation errors: a `413` is a
  * rejected asset, a test file refused for its role or its method a {@link TestFileRefusedError},
- * a workspace the caller may not upload to an auth failure naming it, any other `401`/`403` an auth failure, any other `404` an unsupported upload capability, an
- * unreachable host or the client's own time limit a transport failure. Storage's refusals and
- * failures are `uploadWithGrant`'s, whose messages name storage, never the API.
+ * a workspace the caller may not upload to an auth failure naming it, any other `401`/`403` an
+ * auth failure, any other `404` an unsupported upload capability, an unreachable host or the
+ * client's own time limit a transport failure. Storage's refusals and failures are
+ * `uploadWithGrant`'s, whose messages name storage, never the API.
  */
 export async function uploadFile(
   client: UploadCapableClient,
@@ -423,15 +424,20 @@ function testFileRefusalMessage(
   reason: TestFileRefusalReason,
   error: ApiResponseError,
   filename: string,
-  methodId: string | undefined,
+  claimed: UploadKindOptions,
 ): string {
-  const refused = `Upload of "${filename}" as a test file was refused (${error.status})`;
+  const { method_id: methodId, workspace_id: workspaceId } = claimed;
+  const where = workspaceId === undefined ? "" : ` to the workspace "${workspaceId}"`;
+  const refused = `Upload of "${filename}" as a test file${where} was refused (${error.status})`;
   const method = methodId === undefined ? "the method it names" : `the method "${methodId}"`;
   switch (reason) {
     case "role_not_permitted":
       return (
         `${refused}: ${withoutFinalPeriod(error.problem.detail)}. ` +
-        'Upload it as "uploaded", or with the credential of a member who may change methods.'
+        (workspaceId === undefined
+          ? 'Upload it as "uploaded", or with the credential of a member who may change methods.'
+          : "Upload it with the credential of a member who may change methods in that workspace, " +
+            'or as "uploaded" if you may upload there.')
       );
     case "method_not_found":
       return `${refused}: ${method} is not one of the organization's methods.`;
@@ -445,7 +451,7 @@ function testFileRefusalMessage(
  * for an upload that named one: `pipelex.org.not_found` is a workspace the caller is not in, or
  * that does not exist, and `auth.forbidden` one they may not upload to. Read by its status alone,
  * the first would pass for a deployment without the upload route and the second for a refused
- * credential.
+ * credential. A test file's `auth.forbidden` is read before this one, as a refusal of its kind.
  */
 function refusesWorkspace(error: ApiResponseError, workspaceId: string | undefined): boolean {
   return (
@@ -474,7 +480,7 @@ function mapUploadError(error: unknown, filename: string, claimed: UploadKindOpt
     // read as a refused credential or a deployment without upload.
     const refusal = testFileRefusalOf(error, methodId);
     if (refusal !== undefined) {
-      return new TestFileRefusedError(testFileRefusalMessage(refusal, error, filename, methodId), {
+      return new TestFileRefusedError(testFileRefusalMessage(refusal, error, filename, claimed), {
         cause: error,
         status: error.status,
         reason: refusal,

@@ -157,7 +157,7 @@ class TestWorkspaceId:
             asyncio.run(credential.client().upload_file(b"\x01", filename="a.png", workspace_id=_WORKSPACE_ID))
 
         role = _Server({"/v1/upload/grant": (403, problem_document("auth.forbidden", 403))})
-        with pytest.raises(TestFileRefusedError):
+        with pytest.raises(TestFileRefusedError, match=f'to the workspace "{_WORKSPACE_ID}" was refused'):
             asyncio.run(role.client().upload_file(b"\x01", filename="a.png", kind=UploadKind.TEST, method_id="mt_abc", workspace_id=_WORKSPACE_ID))
 
     # ── On a run ──

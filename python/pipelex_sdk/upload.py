@@ -302,19 +302,26 @@ def _refuses_workspace(error: ApiResponseError, workspace_id: str | None) -> boo
 
     `pipelex.org.not_found` is a workspace the caller is not in, or that does not exist, and `auth.forbidden` one they
     may not upload to. Read by its status alone, the first would pass for a deployment without the upload route and
-    the second for a refused credential. `@pipelex/sdk`'s `refusesWorkspace` reads the same codes.
+    the second for a refused credential. A test file's `auth.forbidden` is read before this one, as a refusal of its
+    kind. `@pipelex/sdk`'s `refusesWorkspace` reads the same codes.
     """
     return workspace_id is not None and error.problem.code in {"pipelex.org.not_found", "auth.forbidden"}
 
 
-def _test_file_refusal_message(reason: TestFileRefusalReason, error: ApiResponseError, filename: str, method_id: str | None) -> str:
-    """The message of a test file's refusal, naming the file, the method and what to do."""
-    refused = f'Upload of "{filename}" as a test file was refused ({error.status})'
-    method = "the method it names" if method_id is None else f'the method "{method_id}"'
+def _test_file_refusal_message(reason: TestFileRefusalReason, error: ApiResponseError, filename: str, *, claimed: UploadKindOptions) -> str:
+    """The message of a test file's refusal, naming the file, the method, the workspace when it named one and what to do."""
+    where = "" if claimed.workspace_id is None else f' to the workspace "{claimed.workspace_id}"'
+    refused = f'Upload of "{filename}" as a test file{where} was refused ({error.status})'
+    method = "the method it names" if claimed.method_id is None else f'the method "{claimed.method_id}"'
     match reason:
         case TestFileRefusalReason.ROLE_NOT_PERMITTED:
             detail = _without_final_period(error.problem.detail)
-            return f'{refused}: {detail}. Upload it as "uploaded", or with the credential of a member who may change methods.'
+            if claimed.workspace_id is None:
+                return f'{refused}: {detail}. Upload it as "uploaded", or with the credential of a member who may change methods.'
+            return (
+                f"{refused}: {detail}. Upload it with the credential of a member who may change methods in that workspace, "
+                'or as "uploaded" if you may upload there.'
+            )
         case TestFileRefusalReason.METHOD_NOT_FOUND:
             return f"{refused}: {method} is not one of the organization's methods."
         case TestFileRefusalReason.METHOD_BEING_DELETED:
@@ -371,7 +378,7 @@ def _map_upload_error(error: ApiResponseError | ApiUnreachableError, filename: s
     refusal = _test_file_refusal_of(error, method_id)
     if refusal is not None:
         return TestFileRefusedError(
-            _test_file_refusal_message(refusal, error, filename, method_id),
+            _test_file_refusal_message(refusal, error, filename, claimed=claimed),
             status=error.status,
             reason=refusal,
             filename=filename,
