@@ -48,7 +48,7 @@ A `LogoDescriptor` is what the platform recorded when it accepted the logo:
 
 | Field | Meaning |
 |---|---|
-| `uri` | The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never the upload URI the write sent: the platform copies every logo it accepts, under a fresh uuid each time, so the same bytes attached again get a new URI. Sending it back unchanged in its slot keeps the logo ([below](#writing-it)). `resolveStorageUrl` turns it into a short-lived link to its bytes; the Pipelex Studio serves it through its asset proxy instead. |
+| `uri` | The `pipelex-storage://` address of the platform's own copy of the logo, never the upload URI the write sent: the platform copies every logo it accepts, under a new address each time, so the same bytes attached again get a new URI. The address is opaque: pass it on as it is, and read nothing from its path. Sending it back unchanged in its slot keeps the logo ([below](#writing-it)). `resolveStorageUrl` turns it into a short-lived link to its bytes; the Pipelex Studio serves it through its asset proxy instead. |
 | `sha256` | The SHA-256 of the logo's bytes, 64 lower-case hexadecimal digits, which serves as a cache key for them. |
 | `content_type` | The type the platform read from the file's own bytes: `image/png`, `image/jpeg`, `image/webp` or `image/svg+xml`. |
 | `width`, `height` | The size in pixels for a raster, oriented as a browser draws it; for an SVG, its `width` and `height` in pixels when both are in absolute units, which is the size a browser draws it at, else the width and height of its `viewBox`; an SVG's may be fractional. Their ratio sizes the logo's box before the image loads. |
@@ -64,8 +64,8 @@ Every key of an `OrganizationBrandingUpdate` is optional: a value sets it, `null
 const branding = await client.updateOrganizationBranding(orgId, {
   colors: { action: "#14213d", accent: "#fca311" },
   dark_colors: null,
-  square_logo: "pipelex-storage://<org_id>/assets/<file>.png",
-  dark_square_logo: "pipelex-storage://<org_id>/assets/<dark-file>.png",
+  square_logo: squareLogo.uri, // the `uri` an upload of the logo answered, as `uploadFile` does
+  dark_square_logo: darkSquareLogo.uri,
   wide_logo: null,
   preset: "corporate",
   shell: "masthead",
@@ -124,7 +124,7 @@ A refused write changes nothing, whichever part of it was refused, and throws an
 
 | `params.reason` | What the platform logs, for example |
 |---|---|
-| `logo_not_an_upload` | The square logo must be a newly uploaded file (pipelex-storage://<organization>/assets/<file>), a logo of one of the organization's kits, or the URI the square logo already has. |
+| `logo_not_an_upload` | The square logo must be a newly uploaded file, a logo of one of the organization's kits, or the URI the square logo already has. |
 | `logo_not_found` | The square logo file was not found in the organization's uploads; upload it again. |
 | `logo_too_large` | The wide logo file is 2,048 KiB; a logo file can be at most 1 MiB (1,024 KiB). |
 | `logo_type_not_accepted` | The square logo file is a GIF image; a logo must be a PNG, JPEG, WebP or SVG image. (An animation reads "The square logo is an animated WebP; a logo must be a still image.", or "an animated PNG" for an APNG.) |
