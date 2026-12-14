@@ -339,7 +339,9 @@ class TestUploadKind:
         with pytest.raises(InputPreparationError) as caught:
             asyncio.run(client.prepare_inputs(method_id="mt_abc", inputs={"doc": b"\x01"}, upload=given))
 
-        assert str(caught.value) == "Cannot prepare inputs: `upload` must be an UploadKindOptions of `kind` and `method_id`, got dict."
+        assert (
+            str(caught.value) == "Cannot prepare inputs: `upload` must be an UploadKindOptions of `kind`, `method_id` and `workspace_id`, got dict."
+        )
         assert refused_argument(caught.value) == {"argument": "upload", "reason": "not_upload_kind_options"}
         assert sent == []
 
