@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Requires `mthds` 0.33.0, which carries MTHDS standard `12.0.0` and the `construct_field` site (Breaking)**: the exact pin moves from `mthds==0.32.0` to `mthds==0.33.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `MethodOptionalUnhandledSite` gains `CONSTRUCT_FIELD`, the site of a `method.optional_unhandled` error where a PipeCompose construct reads an optional input into a field that needs a value, so a `match` over it that names every case needs the new arm, and the standard version `12.0.0` no longer satisfies a manifest capped below it, such as `mthds_version = "^11.0.0"`. Nothing in `pipelex-sdk`'s own surface moves.
+
 ## [v0.84.0] - 2026-12-10
 
 ### Changed
