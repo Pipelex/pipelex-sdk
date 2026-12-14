@@ -139,11 +139,13 @@ export interface PrepareInputsBase {
    * What every file this preparation uploads is recorded as, sent with each grant request to
    * `POST /v1/upload/grant`: its `kind` and, for a test file, the `method_id` of the method it is for,
    * such as `{ kind: "test", method_id: "mt_abc123" }` for the inputs a build assistant makes to
-   * try a method. Omitted, each upload is a person's file (`uploaded`). It is nested so that its
+   * try a method. Omitted, each upload is a person's file (`uploaded`). Its `workspace_id` is the
+   * workspace every file goes to, the Default one when omitted: name the workspace the run will
+   * live in, since a run reads the files of its own workspace. It is nested so that its
    * `method_id`, the method a test file is for, never reads as the request's own `method_id`
    * selector. It is checked before any request, as `uploadFile` checks it: `kind: "test"` needs a
-   * bare `method_id`, and only a test file names one. A file the upload route refuses for it is a
-   * `TestFileRefusedError`.
+   * bare `method_id`, only a test file names one, and a `workspace_id` is a non-empty string. A
+   * test file the upload route refuses for it is a `TestFileRefusedError`.
    */
   upload?: UploadKindOptions;
 }
@@ -217,7 +219,7 @@ interface PrepareContext {
   signal: AbortSignal | undefined;
   /** False under `allowUploads: false`: every upload-needing value is refused before it is read. */
   allowUploads: boolean;
-  /** The kind and method every upload of the walk is sent with, already checked. */
+  /** The kind, method and workspace every upload of the walk is sent with, already checked. */
   uploadAs: UploadKindOptions;
   uploads: UploadRecord[];
   /** Dedup by source identity: same source (string value / bytes reference) uploads once. */
@@ -786,14 +788,16 @@ function resolveAllowUploads(raw: unknown): boolean {
 
 /**
  * The request's `upload`, checked once before any request as `uploadFile` checks its own: absent
- * or `null` sends neither member, and anything that is not an object of `kind` and `method_id`
- * the route would take is an `InputPreparationError` naming `upload.kind` or `upload.method_id`.
+ * or `null` sends no member, and anything that is not an object of `kind`, `method_id` and
+ * `workspace_id` the route would take is an `InputPreparationError` naming the member, such as
+ * `upload.kind`.
  */
 function resolveUploadAs(raw: unknown): UploadKindOptions {
   if (raw === undefined || raw === null) return {};
   if (!isPlainObject(raw)) {
     throw new InputPreparationError(
-      "Cannot prepare inputs: `upload` must be an object of `kind` and `method_id`, got " +
+      "Cannot prepare inputs: `upload` must be an object of `kind`, `method_id` and " +
+        "`workspace_id`, got " +
         `${describeNonMap(raw)}.`,
       { problem: argumentInvalidProblem("upload", "not_upload_kind_options") },
     );

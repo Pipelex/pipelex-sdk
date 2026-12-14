@@ -768,9 +768,8 @@ class MethodCopyRefusalReason(StrEnum):
 
     BUNDLE_NAMES_OTHER_STORAGE = "bundle_names_other_storage"
     """A `.mthds` file of the draft holds a `pipelex-storage://` reference the copy cannot rely on: one the
-    destination cannot read, which every run there would refuse, or, in a duplicate, one under the original
-    method's own run files (`pipelex-storage://<org_id>/<method_id>/…`), which erasing the original would remove,
-    failing every run of the duplicate."""
+    destination cannot read, which every run there would refuse, or, in a duplicate, one of the original method's
+    own run files, which erasing the original would remove, failing every run of the duplicate."""
 
 
 class BundleStorageReference(BaseModel):
@@ -1131,10 +1130,10 @@ class LogoDescriptor(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     uri: str
-    """The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never the upload
-    URI the write sent: the platform copies a logo it accepts, under a fresh uuid each time, so the same bytes
-    attached again get a new URI. Sending it back unchanged in its slot keeps the logo. `resolve_storage_url`
-    turns it into a short-lived link to its bytes."""
+    """The `pipelex-storage://` address of the platform's own copy of the logo, never the upload URI the write
+    sent: the platform copies a logo it accepts, under a new address each time, so the same bytes attached again
+    get a new URI. The address is opaque: pass it on as it is, and read nothing from its path. Sending it back
+    unchanged in its slot keeps the logo. `resolve_storage_url` turns it into a short-lived link to its bytes."""
 
     sha256: str
     """The SHA-256 of the logo's bytes, 64 lower-case hexadecimal digits: a cache key for them."""
@@ -1841,7 +1840,8 @@ class UploadGrantInput(BaseModel):
     only when given: the route refuses with a `422` a `kind="test"` without a `method_id`, a `method_id` without
     `kind="test"`, and a `method_id` that is not a bare catalog id, and `upload_file` and `prepare_inputs` check them
     first, before any file is read. `content_type` is the type the file is declared as; the platform types the stored object by
-    the name's extension and uses the declared type only for a name with none.
+    the name's extension and uses the declared type only for a name with none. `workspace_id` says where the file
+    goes, and is sent only when given too.
     """
 
     filename: str
@@ -1853,6 +1853,11 @@ class UploadGrantInput(BaseModel):
     method_id: str | None = None
     """The bare catalog id of the method a `test` file is for, required with `kind="test"` and refused
     without it."""
+    workspace_id: str | None = None
+    """The id of the workspace the file is uploaded to (`ws_…`), which is the one whose runs can read it; the
+    organization's Default workspace when it is `None`. A workspace the caller is not in is refused. It needs a
+    release of the hosted platform that takes it: an earlier one refuses the request as carrying an unknown field (a
+    `422` `request.invalid`), so leave it out unless the platform you call takes it."""
 
 
 class UploadGrant(BaseModel):
