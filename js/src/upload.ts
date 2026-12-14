@@ -49,11 +49,11 @@ export interface UploadRecord {
 }
 
 /**
- * What an upload is recorded as, sent with its grant request to `POST /v1/upload/grant`: its `kind` and, for a test
- * file, the method it is for. `uploadFile` takes these among its options and `prepareInputs` as
- * its `upload` member, for every file it uploads. Both are checked as the upload route checks
- * them, before any file is read: `kind: "test"` needs `method_id`, a bare catalog id, and only a
- * test file names a method.
+ * What an upload is recorded as and where, sent with its grant request to `POST /v1/upload/grant`:
+ * its `kind`, for a test file the method it is for, and the workspace it goes to. `uploadFile`
+ * takes these among its options and `prepareInputs` as its `upload` member, for every file it
+ * uploads. They are checked before any file is read: `kind: "test"` needs `method_id`, a bare
+ * catalog id, only a test file names a method, and a `workspace_id` is a non-empty string.
  */
 export interface UploadKindOptions {
   /** What the upload is recorded as; `uploaded` when omitted. */
@@ -63,11 +63,18 @@ export interface UploadKindOptions {
    * and refused without it.
    */
   method_id?: string;
+  /**
+   * The id of the workspace the file is uploaded to (`ws_…`), the organization's Default
+   * workspace when omitted. A run reads the files of its own workspace, so name the workspace of
+   * the run the file is for. It needs a release of the hosted platform that takes it; see
+   * `UploadGrantInput.workspace_id`.
+   */
+  workspace_id?: string;
 }
 
 /**
  * Per-call options for {@link uploadFile}. Fill in a filename/MIME for nameless byte sources, and
- * a `kind` with its `method_id` for a test file.
+ * a `kind` with its `method_id` for a test file, and the `workspace_id` the file goes to.
  */
 export interface UploadFileOptions extends UploadKindOptions {
   filename?: string;
@@ -100,11 +107,12 @@ function describedArgument(value: unknown): string {
 }
 
 /**
- * The `kind` and `method_id` an upload is sent with, checked as the upload route checks them, so
- * a request the route would refuse with a `422` is refused before any file is read: a `kind` is
- * `uploaded`, `attachment` or `test`, a `method_id` is a bare catalog id, `kind: "test"` needs one and only a
- * test file names one. Returns the members to send, each only when given; `null` reads as
- * absent, as it does on the route. A refusal is an `InputPreparationError` whose message opens
+ * The `kind`, `method_id` and `workspace_id` an upload is sent with, checked as the upload route
+ * checks them, so a request the route would refuse with a `422` is refused before any file is
+ * read: a `kind` is `uploaded`, `attachment` or `test`, a `method_id` is a bare catalog id,
+ * `kind: "test"` needs one and only a test file names one, and a `workspace_id` is a non-empty
+ * string. Returns the members to send, each only when given; `null` reads as absent, as it does on
+ * the route. A refusal is an `InputPreparationError` whose message opens
  * with `refusal` and names each member as `field` prefixes it, so `prepareInputs` names its
  * `upload.kind`.
  */
@@ -113,7 +121,7 @@ export function uploadKindFields(
   refusal: string,
   field = "",
 ): UploadKindOptions {
-  const raw = given as { kind?: unknown; method_id?: unknown };
+  const raw = given as { kind?: unknown; method_id?: unknown; workspace_id?: unknown };
   const kind = raw.kind ?? undefined;
   const methodId = raw.method_id ?? undefined;
   if (kind !== undefined && !(UPLOAD_KINDS as readonly unknown[]).includes(kind)) {
@@ -162,10 +170,33 @@ export function uploadKindFields(
       { problem: argumentInvalidProblem(`${field}method_id`, "without_test_kind") },
     );
   }
+  const workspaceFault = workspaceIdFault(raw.workspace_id);
+  if (workspaceFault !== undefined) {
+    throw new InputPreparationError(
+      `${refusal}: \`${field}workspace_id\` is a workspace's id, a non-empty string; got ${workspaceFault.got}.`,
+      { problem: argumentInvalidProblem(`${field}workspace_id`, workspaceFault.reason) },
+    );
+  }
+  const workspaceId = (raw.workspace_id ?? undefined) as string | undefined;
   return {
     ...(kind === undefined ? {} : { kind: kind as UploadKind }),
     ...(methodId === undefined ? {} : { method_id: methodId }),
+    ...(workspaceId === undefined ? {} : { workspace_id: workspaceId }),
   };
+}
+
+/**
+ * Why a `workspace_id` cannot be sent, as what was given in its place and the reason its problem
+ * carries, or `undefined` for one that can and for an absent one, `undefined` or `null`.
+ * An empty string is refused rather than read as absent: a file or a run sent without the
+ * workspace its caller meant would land in the Default one without a word. Whether the id names a
+ * workspace the caller is in is the platform's to say.
+ */
+export function workspaceIdFault(value: unknown): { got: string; reason: string } | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") return { got: typeof value, reason: "not_a_string" };
+  if (value === "") return { got: '""', reason: "empty" };
+  return undefined;
 }
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
@@ -304,9 +335,9 @@ function assetBytesFromBuffer(bytes: Uint8Array, options: UploadFileOptions): As
 }
 
 /**
- * Upload one local asset and return its {@link UploadRecord}. A `kind` and its `method_id` in
- * the options are checked before the asset is read and sent with it (see
- * {@link UploadKindOptions}).
+ * Upload one local asset and return its {@link UploadRecord}. A `kind` and its `method_id`, and
+ * the `workspace_id` the file goes to, in the options, are checked before the asset is read and
+ * sent with it (see {@link UploadKindOptions}).
  *
  * The file is described by its name, its size and the SHA-256 of its bytes, and
  * `POST /v1/upload/grant` answers either that the organization already holds those bytes, and
@@ -317,7 +348,7 @@ function assetBytesFromBuffer(bytes: Uint8Array, options: UploadFileOptions): As
  *
  * The grant request's failures map onto the semantic input-preparation errors: a `413` is a
  * rejected asset, a test file refused for its role or its method a {@link TestFileRefusedError},
- * any other `401`/`403` an auth failure, any other `404` an unsupported upload capability, an
+ * a workspace the caller may not upload to an auth failure naming it, any other `401`/`403` an auth failure, any other `404` an unsupported upload capability, an
  * unreachable host or the client's own time limit a transport failure. Storage's refusals and
  * failures are `uploadWithGrant`'s, whose messages name storage, never the API.
  */
@@ -346,7 +377,7 @@ export async function uploadFile(
   } catch (error) {
     // The caller's abort propagates as its own reason, never as an upload failure.
     if (options.signal?.aborted) throw options.signal.reason;
-    throw mapUploadError(error, filename, claimed.method_id);
+    throw mapUploadError(error, filename, claimed);
   }
   throwIfAborted(options.signal);
   // A stored grant sends nothing, so the bytes are not copied into a file for it.
@@ -409,8 +440,26 @@ function testFileRefusalMessage(
   }
 }
 
-/** Translate a `requestUploadGrant` failure into the matching preparation error. */
-function mapUploadError(error: unknown, filename: string, methodId?: string): Error {
+/**
+ * Whether an upload's error refuses the workspace it named, read off the problem's code and only
+ * for an upload that named one: `pipelex.org.not_found` is a workspace the caller is not in, or
+ * that does not exist, and `auth.forbidden` one they may not upload to. Read by its status alone,
+ * the first would pass for a deployment without the upload route and the second for a refused
+ * credential.
+ */
+function refusesWorkspace(error: ApiResponseError, workspaceId: string | undefined): boolean {
+  return (
+    workspaceId !== undefined &&
+    (error.code === "pipelex.org.not_found" || error.code === "auth.forbidden")
+  );
+}
+
+/**
+ * Translate a `requestUploadGrant` failure into the matching preparation error, `claimed` being
+ * the checked members the upload was sent with.
+ */
+function mapUploadError(error: unknown, filename: string, claimed: UploadKindOptions): Error {
+  const { method_id: methodId, workspace_id: workspaceId } = claimed;
   if (error instanceof ApiResponseError) {
     // A 2xx the client could not read: storage may hold the file, but under no reference the SDK
     // can return.
@@ -432,6 +481,14 @@ function mapUploadError(error: unknown, filename: string, methodId?: string): Er
         filename,
         ...(methodId === undefined ? {} : { methodId }),
       });
+    }
+    if (refusesWorkspace(error, workspaceId)) {
+      return new UploadAuthenticationError(
+        `Upload of "${filename}" to the workspace "${String(workspaceId)}" was refused ` +
+          `(${error.status}): ${withoutFinalPeriod(error.problem.detail)}.`,
+        error.status,
+        { cause: error, filename },
+      );
     }
     switch (error.status) {
       case 413:

@@ -723,9 +723,8 @@ export type MethodCopyOutcome = "copied" | "refused";
 /**
  * Why a copy was refused: `bundle_names_other_storage`, a `.mthds` file of the draft holds a
  * `pipelex-storage://` reference the copy cannot rely on: one the destination cannot read, which
- * every run there would refuse, or, in a duplicate, one under the original method's own run files
- * (`pipelex-storage://<org_id>/<method_id>/…`), which erasing the original would remove, failing
- * every run of the duplicate.
+ * every run there would refuse, or, in a duplicate, one of the original method's own run files,
+ * which erasing the original would remove, failing every run of the duplicate.
  */
 export type MethodCopyRefusalReason = "bundle_names_other_storage";
 
@@ -1087,10 +1086,10 @@ export interface BrandingColors {
  */
 export interface LogoDescriptor {
   /**
-   * The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never
-   * the upload URI the write sent: the platform copies a logo it accepts, under a fresh uuid each
-   * time, so the same bytes attached again get a new URI. Sending it back unchanged in its slot
-   * keeps the logo. `resolveStorageUrl` turns it into a short-lived link to its bytes.
+   * The `pipelex-storage://` address of the platform's own copy of the logo, never the upload URI
+   * the write sent: the platform copies a logo it accepts, under a new address each time, so the
+   * same bytes attached again get a new URI. The address is opaque: pass it on as it is, and read
+   * nothing from its path. Sending it back unchanged in its slot keeps the logo. `resolveStorageUrl` turns it into a short-lived link to its bytes.
    */
   uri: string;
   /** The SHA-256 of the logo's bytes, 64 lower-case hexadecimal digits: a cache key for them. */
@@ -1650,6 +1649,14 @@ export interface UploadGrantInput {
    * and refused without it.
    */
   method_id?: string;
+  /**
+   * The id of the workspace the file is uploaded to (`ws_…`), which is the one whose runs can
+   * read it. The organization's Default workspace when omitted; a workspace the caller is not in
+   * is refused. It needs a release of the hosted platform that takes it: an earlier one refuses
+   * the request as carrying an unknown field (a `422` `request.invalid`), so leave it out unless
+   * the platform you call takes it.
+   */
+  workspace_id?: string;
 }
 
 /**
