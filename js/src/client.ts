@@ -249,7 +249,7 @@ import type {
   WebhookSecret,
   WebhookSecretRotateOptions,
 } from "./webhooks.js";
-import { uploadFile as uploadFileImpl } from "./upload.js";
+import { uploadFile as uploadFileImpl, workspaceIdFault } from "./upload.js";
 import type { UploadableAsset, UploadFileOptions, UploadRecord } from "./upload.js";
 import { prepareInputs as prepareInputsImpl } from "./prepare-inputs.js";
 import type { PrepareInputsRequest, PreparedInputs } from "./prepare-inputs.js";
@@ -449,6 +449,23 @@ export interface PipelexHostedRunExtensions {
    * An empty string is treated as absent and is not sent.
    */
   method_id?: string | null;
+  /**
+   * The id of the workspace a run that names no saved method lives in (`ws_…`): a run of the
+   * method's tree, or of a published address (`method_ref`). The organization's Default workspace
+   * when absent. The run reads that workspace's files and no other's, so upload its inputs there
+   * too (`UploadKindOptions.workspace_id`). The platform refuses a workspace the caller may not
+   * build in, and one other than its method's for a run naming a saved method (`method_id`),
+   * which already lives in that method's workspace.
+   *
+   * It needs a release of the hosted platform that takes it: an earlier one refuses the start as
+   * carrying an unknown field (a `422` `request.invalid`), so leave it out unless the platform you
+   * call takes it.
+   *
+   * Not a run source: a run still needs something to run. A value that is not a string, and an
+   * empty one, are a `RequestArgumentError` before anything is sent, since a run sent without the
+   * workspace its caller meant would land in the Default one without a word.
+   */
+  workspace_id?: string | null;
 }
 
 /**
@@ -3359,8 +3376,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
   ): Promise<RunResults> {
     // Before the run starts: a refusal after it would carry no run id to re-poll by.
     assertWaitOptions(pollOptions);
-    // Before the handshake too: a key the start would refuse is the caller's to fix, whatever runs.
+    // Before the handshake too: a key or an argument the start would refuse is the caller's to fix,
+    // whatever runs.
     idempotencyKeyOf(options);
+    this.runParts("start", options);
     const { onStarted, onStarting, ...waitOptions } = pollOptions ?? {};
     const signal = waitOptions.signal;
     const target = await this.readRunTarget(signal);
@@ -6158,6 +6177,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * (`request.invalid`), and a deployment without the route answers a `404`. An answer with no
    * non-empty string `uri` names no file, so it is an answer the SDK cannot read, an
    * `ApiResponseError` whose problem is `client.response_unreadable`, held with its links hidden.
+   * `input.workspace_id` names the workspace the file goes to, on a platform release that takes
+   * it, and is left out of the request when not given.
    * `uploadFile` and `prepareInputs` upload every file through this grant. See
    * `docs/input-preparation.md`.
    */
@@ -6189,8 +6210,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * convenience over {@link requestUploadGrant} and `uploadWithGrant`. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
    * in every runtime; a path string is Node-only (it fails instructively elsewhere).
    * The record guarantees `uri`, `contentType`, `size`, and `filename`. A `kind` and its
-   * `method_id` in the options record the upload as a method's test file, checked before the
-   * asset is read. Transport failures surface as the semantic input-preparation errors
+   * `method_id` in the options record the upload as a method's test file, and a `workspace_id`
+   * says which workspace it goes to, each checked before the asset is read. Transport failures surface as the semantic input-preparation errors
    * (rejected asset, refused test file, auth, unsupported capability, transport). See
    * `docs/input-preparation.md`.
    */
@@ -7059,8 +7080,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const extensions = buildExtensions(options.extra);
     const api = buildApiRunExtensions(options);
     const hosted = buildHostedRunExtensions(options);
-    // Not a run source, so outside `api`, whose size the precondition below reads.
+    // Neither is a run source, so both stay outside the parts whose size the precondition reads.
     const webhooks = buildCallbackUrls(call, options);
+    const workspace = buildRunWorkspace(call, options);
     const forms = protocolTreeForms(call, options);
     const treeForms = treeFormsGiven(forms);
     if (
@@ -7077,16 +7099,16 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     assertMethodRefPairsWithNothing(options, treeForms);
     assertLinkageMethodIdIsBare(options, treeForms);
-    return { forms, extensions, api, hosted, webhooks };
+    return { forms, extensions, api, hosted, webhooks, workspace };
   }
 
   /**
    * Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner
    * path. Forwards every protocol field PLUS every extension surface: the
    * runner-resolved `method_ref`, the run's `callback_urls`, the hosted
-   * `method_id`, and the generic `extra` passthrough. An extension-only call (`{ extra }` with no
-   * pipe_code/bundle) or a vendor selector riding `extra` must survive this
-   * path, not just the durable one — a `method_ref` run must run the same
+   * `method_id` and `workspace_id`, and the generic `extra` passthrough. An
+   * extension-only call (`{ extra }` with no pipe_code/bundle) or a vendor
+   * selector riding `extra` must survive this path, not just the durable one — a `method_ref` run must run the same
    * fetched package here, and a hosted `method_id` must reach the server too,
    * so a runner that cannot resolve it says so (Rule 4) instead of the client
    * silently dropping it.
@@ -7116,6 +7138,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
         // A runner calls the run's webhooks once the blocking run has ended, as the platform does.
         callback_urls: options.callback_urls ?? undefined,
         method_id: options.method_id ?? undefined,
+        workspace_id: options.workspace_id ?? undefined,
         extra: options.extra ?? undefined,
       },
       signal,
@@ -7218,7 +7241,7 @@ const PIPELEX_API_REQUEST_KEYS: readonly string[] = ["method_ref", "callback_url
 // rejecting it — a protocol client talking to some other vendor's server must
 // keep passing that vendor's `method_id` straight through. That per-layer
 // split is normative for the whole layered client stack.
-const HOSTED_REQUEST_KEYS: readonly string[] = ["method_id"];
+const HOSTED_REQUEST_KEYS: readonly string[] = ["method_id", "workspace_id"];
 
 // The client-only options, which are never serialized as such: the three forms of
 // the method's tree the client turns into `files` (`directory`, `contents`, `tree`)
@@ -7347,6 +7370,8 @@ interface RunParts {
   readonly hosted: Record<string, unknown>;
   /** The run's `callback_urls`, when it registers any (`buildCallbackUrls`). */
   readonly webhooks: Record<string, unknown>;
+  /** The run's `workspace_id`, when it names one (`buildRunWorkspace`). */
+  readonly workspace: Record<string, unknown>;
 }
 
 /**
@@ -7376,6 +7401,7 @@ function runRequestBody(
     ...parts.api,
     ...parts.webhooks,
     ...parts.hosted,
+    ...parts.workspace,
     ...parts.extensions,
   };
 }
@@ -7520,6 +7546,26 @@ function buildCallbackUrls(
 function buildHostedRunExtensions(options: PipelexHostedRunExtensions): Record<string, unknown> {
   const methodId = nonEmptyString(options.method_id);
   return methodId === undefined ? {} : { method_id: methodId };
+}
+
+/**
+ * Copy a run's `workspace_id` onto the wire body, `call` naming the caller's method in a refusal:
+ * an absent or `null` one yields an empty object, so the key is not sent, and a value that names
+ * no workspace is refused (`workspaceIdFault`). It is kept apart from
+ * `buildHostedRunExtensions`, whose size counts as something to run, which a workspace is not.
+ */
+function buildRunWorkspace(
+  call: string,
+  options: PipelexHostedRunExtensions,
+): Record<string, unknown> {
+  const fault = workspaceIdFault(options.workspace_id);
+  if (fault !== undefined) {
+    throw new RequestArgumentError(
+      `${call}() takes workspace_id as a workspace's id, a non-empty string; got ${fault.got}.`,
+      { problem: argumentInvalidProblem("workspace_id", fault.reason) },
+    );
+  }
+  return options.workspace_id == null ? {} : { workspace_id: options.workspace_id };
 }
 
 /**

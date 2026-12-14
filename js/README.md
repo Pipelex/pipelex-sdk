@@ -76,6 +76,16 @@ console.log(ack.method_provenance); // { address, tag, commit_sha }
 // `mt_…@3` version 3 and `mt_…@draft` its draft; the ack says which version runs.
 const saved = await client.start({ method_id: "mt_abc123@3", inputs: {} });
 console.log(saved.method_version); // 3
+
+// Or run a tree or an address in a workspace other than your organization's Default one, its
+// files uploaded there first. Requires a release of the hosted platform that takes `workspace_id`.
+const workspace_id = "ws_abc123";
+const prepared = await client.prepareInputs({
+  directory: "methods/demo",
+  inputs: { document: "./report.pdf" },
+  upload: { workspace_id },
+});
+await client.start({ directory: "methods/demo", inputs: prepared.inputs, workspace_id });
 ```
 
 ### A start you can retry: `idempotencyKey`

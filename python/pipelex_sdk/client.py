@@ -208,7 +208,7 @@ from pipelex_sdk.runs import (
     WaitForResultOptions,
     is_fresher_run_progress,
 )
-from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource
+from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource, workspace_id_fault
 from pipelex_sdk.upload import upload_file as _upload_file_impl
 from pipelex_sdk.user_agent import AppInfo, build_user_agent
 from pipelex_sdk.validation_models import PipelexValidationResultAdapter
@@ -296,15 +296,15 @@ _MAY_START_RUN: ContextVar[bool] = ContextVar("_MAY_START_RUN", default=False)
 # as the time limit above is, and set only around the one request each of those methods sends.
 _IDEMPOTENCY_KEY: ContextVar[str | None] = ContextVar("_IDEMPOTENCY_KEY", default=None)
 
-# The `callback_urls` of the `execute` or `start` in flight, which the `_request` override adds to the run's body.
-# They do not ride `extra`, which the base counts towards its "something to run" precondition, webhooks naming no
-# run: a run naming them and nothing to run is refused by that precondition as one naming nothing, as
-# `@pipelex/sdk` refuses it. The base builds the run's body deep inside its own route, so the URLs travel as a
-# context variable, kept to the task that set it and set only around the one request the route sends, as the key
-# above is.
-_RUN_WEBHOOKS: ContextVar[list[str] | None] = ContextVar("_RUN_WEBHOOKS", default=None)
+# The named arguments of the `execute` or `start` in flight that are no run source, its `callback_urls` and its
+# `workspace_id`, each only when given, which the `_request` override adds to the run's body. They do not ride
+# `extra`, which the base counts towards its "something to run" precondition, neither naming a run: a run naming
+# them and nothing to run is refused by that precondition as one naming nothing, as `@pipelex/sdk` refuses it. The
+# base builds the run's body deep inside its own route, so they travel as a context variable, kept to the task that
+# set it and set only around the one request the route sends, as the key above is.
+_RUN_BODY_MEMBERS: ContextVar[dict[str, Any] | None] = ContextVar("_RUN_BODY_MEMBERS", default=None)
 
-# The inherited routes whose body carries a run's `callback_urls`.
+# The inherited routes whose body carries those members.
 _RUN_ROUTES: frozenset[str] = frozenset({"execute", "start"})
 
 # The request header the hosted API reads a request's idempotency key from.
@@ -332,13 +332,13 @@ def _creating_run() -> Generator[None, None, None]:
 
 
 @contextmanager
-def _sending_webhooks(callback_urls: list[str] | None) -> Generator[None, None, None]:
-    """Have the run route sent in this block carry `callback_urls` in its body (`_RUN_WEBHOOKS`)."""
-    token = _RUN_WEBHOOKS.set(callback_urls)
+def _sending_members(body_members: dict[str, Any]) -> Generator[None, None, None]:
+    """Have the run route sent in this block carry `body_members` in its body (`_RUN_BODY_MEMBERS`)."""
+    token = _RUN_BODY_MEMBERS.set(body_members)
     try:
         yield
     finally:
-        _RUN_WEBHOOKS.reset(token)
+        _RUN_BODY_MEMBERS.reset(token)
 
 
 @contextmanager
@@ -556,7 +556,7 @@ _VALIDATE_MARKDOWN_RENDER_FORMAT = "markdown"
 # which is no run source. Named parameters here. `method_ref` travels to the base client through its
 # generic `extra` passthrough exactly like the hosted args below; `callback_urls` does not, since the
 # base counts every key of `extra` as something to run, and is added to the run's body by the
-# `_request` override instead (`_RUN_WEBHOOKS`). Both are reserved on `extra` for the same reason:
+# `_request` override instead (`_RUN_BODY_MEMBERS`). Both are reserved on `extra` for the same reason:
 # a smuggled copy would arrive by a second path with different validation, bypassing the
 # selector-exclusivity checks, or counting webhooks as a run source. `mthds_contents`, the inline bundles the protocol carried before it
 # sent a method as its `files` tree, is no longer named: a caller that still needs it while the
@@ -566,14 +566,15 @@ _PIPELEX_API_RUN_ARGS: frozenset[str] = frozenset({"method_ref", "callback_urls"
 # The HOSTED API's own run args — the layer-3 extensions this client names itself, on top of
 # the MTHDS Protocol's basic run args. They are named parameters here and travel to the base
 # client through its generic `extra` passthrough, which is exactly the layering: the protocol
-# client merges them into the body without knowing what they mean.
+# client merges them into the body without knowing what they mean. `workspace_id`, which is no run
+# source, is the exception, and is added to the run's body as `callback_urls` is.
 #
 # Reserved on `extra` for the same reason the protocol args are: one argument must not arrive
 # by two paths with different validation. The guard is deliberately PER LAYER — it lives here
 # and must never be pushed down into `mthds`, because a protocol client talking to another
 # vendor's server has no business rejecting that vendor's arguments. This is the layered
 # extension policy: a hosted client types its own platform's arguments and guards them per layer.
-_HOSTED_RUN_ARGS: frozenset[str] = frozenset({"method_id"})
+_HOSTED_RUN_ARGS: frozenset[str] = frozenset({"method_id", "workspace_id"})
 
 # Every request arg this client names itself and therefore guards on `extra` — the union of
 # the layer-2 and layer-3 sets above.
@@ -1247,6 +1248,7 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
     ) -> PipelexExecuteResult:
         """Execute a method synchronously and wait for its completion — `POST /v1/execute`, on a bare
         `pipelex-api` runner.
@@ -1268,7 +1270,7 @@ class PipelexAPIClient(MthdsAPIClient):
         `runtime.unsupported` naming `synchronous execution` raises the same error, the answer's `ApiResponseError`
         as its `__cause__`. Only a readable handshake is kept, so one that failed is asked again on the next call.
         A run naming nothing to run, a tree given in two forms, a `method_ref` paired with another source, a
-        suffixed `method_id` beside a tree and a malformed `callback_urls` are refused with a `RequestArgumentError`
+        suffixed `method_id` beside a tree and a malformed `callback_urls` or `workspace_id` are refused with a `RequestArgumentError`
         before the handshake, whatever the target, sending nothing, and a handshake that got no answer raises its
         `ApiUnreachableError`.
 
@@ -1302,7 +1304,7 @@ class PipelexAPIClient(MthdsAPIClient):
             dynamic_output_concept_ref: Override for the dynamic output concept ref.
             extra: Server-specific extension args this client does not know about, merged into
                 the request body as top-level properties. Protocol args and this client's own
-                named args (`method_ref`, `method_id`) must be passed as named parameters, not
+                named args, such as `method_ref` and `method_id`, must be passed as named parameters, not
                 through `extra` (raises `RequestArgumentError`).
             tree: The method's tree: a `MethodTree` listed by `list_method_tree`, or the path
                 of a directory or of a `.mthds` file, a `Path` or a `str`, which the client lists the same way, with
@@ -1347,6 +1349,16 @@ class PipelexAPIClient(MthdsAPIClient):
                 `pipelex.webhook.secret_not_configured`. No run source: the run still needs something to run.
                 A value that is no sequence of strings, or is text or bytes, is refused before anything is
                 sent, and an empty one is treated as absent.
+            workspace_id: The id of the workspace a run that names no saved method lives in (`ws_…`): a run of
+                the method's tree, or of a published address (`method_ref`). The organization's Default
+                workspace when `None`. The run reads that workspace's files and no other's, so upload its
+                inputs there too (`UploadKindOptions.workspace_id`). The platform refuses a workspace the
+                caller may not build in, and one other than its method's for a run naming a saved method
+                (`method_id`), which already lives in that method's workspace. It needs a release of the
+                hosted platform that takes it: an earlier one refuses the run as carrying an unknown field (a
+                `422` `request.invalid`), so leave it out unless the platform you call takes it. No run
+                source: the run still needs something to run. A value that is not a string, and an empty
+                one, are refused before anything is sent.
 
         Raises:
             ExecuteUnsupportedError: The `/v1/version` handshake names the Pipelex Hosted API
@@ -1361,8 +1373,8 @@ class PipelexAPIClient(MthdsAPIClient):
                 of bytes or text, a `MethodTree` or `contents` holds no file, `contents` holds a lone
                 surrogate, `extra` carries a protocol arg or a reserved named arg, a selector is
                 present and is not a string, `method_ref` is combined with the tree or with
-                `method_id`, a suffixed `method_id` is combined with the tree, or `callback_urls` is no
-                sequence of strings.
+                `method_id`, a suffixed `method_id` is combined with the tree, `callback_urls` is no
+                sequence of strings, or `workspace_id` is present and is not a non-empty string.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the run was not started.
             TreeSourceError: A file of `tree` cannot be read, or changed since it was listed
@@ -1386,6 +1398,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         _refuse_nothing_to_run(
             route="execute",
@@ -1413,6 +1426,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
 
     async def _execute_run(
@@ -1430,6 +1444,7 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         caller: _ExecuteCaller = _ExecuteCaller.EXECUTE,
     ) -> PipelexExecuteResult:
         """`execute`'s blocking `POST /v1/execute`, sent with no handshake: `execute` and `start_and_wait` have each
@@ -1450,11 +1465,12 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         method_files = await self._method_tree_files(
             call="execute", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
-        with _creating_run(), _sending_webhooks(run_arguments.callback_urls), self._reading_inherited_answer(method="POST", endpoint="execute"):
+        with _creating_run(), _sending_members(run_arguments.body_members), self._reading_inherited_answer(method="POST", endpoint="execute"):
             try:
                 result = await super().execute(
                     pipe_code=pipe_code,
@@ -1498,6 +1514,7 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> PipelexRunResultStart:
         """Start a method asynchronously — `POST /v1/start` (202: `pipeline_run_id` only).
@@ -1527,6 +1544,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_id: A stored method's hosted catalog id, as on `execute`.
             callback_urls: Webhook URLs to call once the run has ended, as on `execute`. The 202 lists them
                 redacted, as its `callback_urls`, so the caller sees at once that they were taken.
+            workspace_id: The workspace a run that names no saved method lives in, as on `execute`.
             idempotency_key: The start's idempotency key, sent as the `Idempotency-Key` header, and not
                 sent at all when `None`. Generate one per run the caller means to start (a
                 `str(uuid.uuid4())` is a good key), and keep it, with every other argument unchanged,
@@ -1554,7 +1572,8 @@ class PipelexAPIClient(MthdsAPIClient):
                 one of the wrong type, as on `execute`, a `MethodTree` or `contents` holds no file,
                 `extra` carries a protocol arg or a reserved named arg, a selector is present and is
                 not a string, `method_ref` is combined with the tree or with `method_id`, a suffixed
-                `method_id` is combined with the tree, or `idempotency_key` is not 1 to 255 visible
+                `method_id` is combined with the tree, `callback_urls` is no sequence of strings,
+                `workspace_id` is present and is not a non-empty string, or `idempotency_key` is not 1 to 255 visible
                 ASCII characters.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the run was not started.
@@ -1576,6 +1595,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         # Prepared before the start's own time limit and idempotency key are set: the blob routes and
         # the uploads are requests of their own, which create no run.
@@ -1590,7 +1610,7 @@ class PipelexAPIClient(MthdsAPIClient):
         # handshake, which may have to be read, and that request creates no run.
         missing_route: ApiResponseError | None = None
         try:
-            with _creating_run(), _sending_webhooks(run_arguments.callback_urls), self._reading_inherited_answer(method="POST", endpoint="start"):
+            with _creating_run(), _sending_members(run_arguments.body_members), self._reading_inherited_answer(method="POST", endpoint="start"):
                 try:
                     result = await super().start(
                         pipe_code=pipe_code,
@@ -2230,6 +2250,7 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         artifacts: Sequence[RunArtifact] | None = None,
         load_stored_texts: bool = True,
         follow_artifact_links: bool = True,
@@ -2260,7 +2281,7 @@ class PipelexAPIClient(MthdsAPIClient):
         The method's tree, given as `files`, `tree` or `contents` as on `execute`, is prepared once,
         before the version handshake, its missing blobs uploaded then, and the `files` map it makes
         is what both paths send. That map, the method selectors — `method_ref` and `method_id`,
-        documented on `execute` — and the run's `callback_urls` are forwarded on BOTH paths: a `method_ref` run must run
+        documented on `execute` — and the run's `callback_urls` and `workspace_id` are forwarded on BOTH paths: a `method_ref` run must run
         the same fetched package on the blocking fallback, dropping `method_id` there would turn a server-side 422 that
         names the key into a silently different run, and a runner calls the webhooks once its blocking run has ended
         as the platform does.
@@ -2333,6 +2354,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         method_files = await self._method_tree_files(
             call="start_and_wait", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
@@ -2353,6 +2375,7 @@ class PipelexAPIClient(MthdsAPIClient):
                 method_ref=method_ref,
                 method_id=method_id,
                 callback_urls=callback_urls,
+                workspace_id=workspace_id,
                 load_stored_texts=load_stored_texts,
             )
             if durable:
@@ -2373,6 +2396,7 @@ class PipelexAPIClient(MthdsAPIClient):
                         method_ref=method_ref,
                         method_id=method_id,
                         callback_urls=callback_urls,
+                        workspace_id=workspace_id,
                         idempotency_key=idempotency_key,
                     )
                 except (RunLifecycleUnavailableError, ApiResponseError) as exc:
@@ -2416,6 +2440,7 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         load_stored_texts: bool = True,
         caller: _ExecuteCaller = _ExecuteCaller.BARE_RUNNER,
     ) -> RunResults:
@@ -2423,7 +2448,7 @@ class PipelexAPIClient(MthdsAPIClient):
         `start_and_wait`'s paths sends it.
 
         Forwards every protocol field PLUS every extension surface: the runner-resolved
-        `method_ref`, the hosted `method_id`, and the generic `extra` passthrough. An
+        `method_ref`, the hosted `method_id` and `workspace_id`, and the generic `extra` passthrough. An
         extension-only call (`{extra}` with no pipe_code) or a vendor selector riding `extra`
         must survive this path, not just the durable one — a `method_ref` run must run the
         same fetched package here, and a hosted `method_id` must reach the server too, so a
@@ -2449,6 +2474,7 @@ class PipelexAPIClient(MthdsAPIClient):
                 method_ref=method_ref,
                 method_id=method_id,
                 callback_urls=callback_urls,
+                workspace_id=workspace_id,
                 caller=caller,
             )
             lifted = results_from_execute(result)
@@ -2976,14 +3002,15 @@ class PipelexAPIClient(MthdsAPIClient):
         organization and ignores the query, as it ignores the request's `read_scope`. The base reads the
         answer under the endpoint it named, so an error about it names `/v1/blobs/missing`.
 
-        A run route sent while `execute` or `start` holds the run's `callback_urls` (`_RUN_WEBHOOKS`) carries them
-        in its body, added here because they cannot ride `extra` without counting as something to run.
+        A run route sent while `execute` or `start` holds the run's `callback_urls` and `workspace_id`
+        (`_RUN_BODY_MEMBERS`) carries them in its body, added here because they cannot ride `extra` without counting
+        as something to run.
         """
         if endpoint == _MISSING_BLOBS:
             endpoint = _missing_blobs_endpoint()
-        callback_urls = _RUN_WEBHOOKS.get()
-        if callback_urls is not None and endpoint in _RUN_ROUTES and content is not None:
-            content = _with_webhooks(content, callback_urls)
+        body_members = _RUN_BODY_MEMBERS.get()
+        if body_members and endpoint in _RUN_ROUTES and content is not None:
+            content = _with_members(content, body_members)
         return await super()._request(method, endpoint, content=content, creates_run=creates_run)
 
     async def method_tree_limits(self) -> TreeLimits:
@@ -4880,6 +4907,9 @@ class PipelexAPIClient(MthdsAPIClient):
         claims is the `ApiResponseError` the platform answered: `403` `auth.forbidden` for a role that may not change
         methods, `404` `pipelex.catalog.not_found` for a method that is not the organization's, `409`
         `pipelex.catalog.being_deleted` for one being erased, which `upload_file` raises as a `TestFileRefusedError`.
+
+        `grant_input.workspace_id` names the workspace the file goes to, on a platform release that takes it, and is
+        left out of the request when `None`.
         """
         body = grant_input.model_dump(mode="json", exclude_none=True)
         return await self._request_product("POST", "upload/grant", body=body, read=UploadGrant.model_validate, carries_links=True)
@@ -5451,17 +5481,21 @@ class PipelexAPIClient(MthdsAPIClient):
         content_type: str | None = None,
         kind: UploadKind | None = None,
         method_id: str | None = None,
+        workspace_id: str | None = None,
     ) -> UploadRecord:
         """Upload one local asset and return its `UploadRecord` — the single-asset convenience
         over the upload grant (`request_upload_grant` and `upload_with_grant`). `source` is a
         filesystem path (`str`/`Path`) or raw `bytes`. The record
         guarantees `uri`, `content_type`, `size`, and `filename`. `kind` and `method_id` record the
-        upload as a method's test file (`kind=UploadKind.TEST` with its bare catalog id), checked before
-        the asset is read. Transport failures surface as the semantic input-preparation errors
+        upload as a method's test file (`kind=UploadKind.TEST` with its bare catalog id), and
+        `workspace_id` says which workspace it goes to, the organization's Default one when `None`, each
+        checked before the asset is read. Transport failures surface as the semantic input-preparation errors
         (rejected asset, refused test file, auth, unsupported capability, transport). See
         `docs/input-preparation.md` and `docs/files.md`.
         """
-        return await _upload_file_impl(self, source, filename=filename, content_type=content_type, kind=kind, method_id=method_id)
+        return await _upload_file_impl(
+            self, source, filename=filename, content_type=content_type, kind=kind, method_id=method_id, workspace_id=workspace_id
+        )
 
     async def prepare_inputs(
         self,
@@ -5502,8 +5536,9 @@ class PipelexAPIClient(MthdsAPIClient):
 
         `upload` says what every file the preparation uploads is recorded as, such as
         `UploadKindOptions(kind=UploadKind.TEST, method_id="mt_abc")` for the inputs made to try a
-        method; omitted, each is a person's file. It is checked before any request, its members named
-        `upload.kind` and `upload.method_id` in a refusal, and is not sent to the pipe I/O route.
+        method, and which workspace it goes to (`workspace_id`); omitted, each is a person's file in the
+        organization's Default workspace. It is checked before any request, its members named as `upload`'s,
+        such as `upload.kind`, in a refusal, and is not sent to the pipe I/O route.
         """
         return await _prepare_inputs_impl(
             self,
@@ -5876,8 +5911,8 @@ def _merge_run_extensions(extra: dict[str, Any] | None, *, method_ref: object, m
     client because it is the client that types its own stack's arguments, and each reaches the wire
     as a top-level body property through the protocol client's extension mechanism — which merges it
     without knowing what it means. See `_PIPELEX_API_RUN_ARGS` / `_HOSTED_RUN_ARGS`. The run's
-    `callback_urls`, reserved on `extra` too, are no run source and reach the body by another path
-    (`_RUN_WEBHOOKS`).
+    `callback_urls` and `workspace_id`, reserved on `extra` too, are no run source and reach the body by
+    another path (`_RUN_BODY_MEMBERS`).
 
     Both selectors go through `_normalized_selector`: a non-string is refused, an absent or
     empty value contributes nothing. `None` is returned for an empty result, leaving the base's own
@@ -5937,6 +5972,24 @@ def _normalized_callback_urls(*, call: str, value: object) -> list[str] | None:
     return urls or None
 
 
+def _checked_run_workspace(*, call: str, value: object) -> str | None:
+    """A run's `workspace_id` as it is sent, or `None` when it names none.
+
+    A value that is not a string, and an empty one, are refused (`workspace_id_fault`), where an empty method
+    selector reads as absent: a run sent without the workspace its caller meant would land in the Default one without
+    a word. `@pipelex/sdk` reads the option the same way.
+
+    Raises:
+        RequestArgumentError: `value` is present and is not a non-empty string.
+    """
+    fault = workspace_id_fault(value)
+    if fault is not None:
+        given, reason = fault
+        msg = f"{call}() takes workspace_id as a workspace's id, a non-empty string; got {given}."
+        raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="workspace_id", reason=reason))
+    return cast("str | None", value)
+
+
 def _tree_given(*, call: str, files_given: bool, tree: object, contents: object) -> bool:
     """Whether the call carries the method's tree, refusing one given in two forms.
 
@@ -5956,11 +6009,12 @@ def _tree_given(*, call: str, files_given: bool, tree: object, contents: object)
 
 class _RunArguments(NamedTuple):
     """What a run hands on once checked: the `extra` the base client merges into the run's body, and the
-    `callback_urls` this client adds to it (`_RUN_WEBHOOKS`), or `None` for none.
+    `body_members` this client adds to it (`_RUN_BODY_MEMBERS`), its `callback_urls` and its `workspace_id`,
+    each only when given.
     """
 
     extra: dict[str, Any] | None
-    callback_urls: list[str] | None
+    body_members: dict[str, Any]
 
 
 def _checked_run_extensions(
@@ -5973,34 +6027,43 @@ def _checked_run_extensions(
     method_ref: object,
     method_id: object,
     callback_urls: object,
+    workspace_id: object,
 ) -> _RunArguments:
-    """The arguments a run hands on, once the run's sources and webhooks are checked, before its tree is prepared.
+    """The arguments a run hands on, once the run's sources, webhooks and workspace are checked, before its tree is
+    prepared.
 
-    Folds the named selectors into `extra` (`_merge_run_extensions`) and reads the run's webhooks
-    (`_normalized_callback_urls`), then refuses a tree given in two forms (`_tree_given`), a `method_ref` paired
-    with anything (`_assert_method_ref_pairs_with_nothing`) and a suffixed linkage id beside the tree
-    (`_assert_linkage_method_id_is_bare`), so a refused run lists, uploads and sends nothing. A run naming nothing
-    to run, whatever webhooks it names, is the base's own precondition to refuse.
+    Folds the named selectors into `extra` (`_merge_run_extensions`), reads the run's webhooks
+    (`_normalized_callback_urls`) and its workspace (`_checked_run_workspace`), then refuses a tree given in two
+    forms (`_tree_given`), a `method_ref` paired with anything (`_assert_method_ref_pairs_with_nothing`) and a
+    suffixed linkage id beside the tree (`_assert_linkage_method_id_is_bare`), so a refused run lists, uploads and
+    sends nothing. A run naming nothing to run, whatever webhooks and workspace it names, is the base's own
+    precondition to refuse.
 
     Raises:
-        RequestArgumentError: One of those checks refuses the run's sources or webhooks.
+        RequestArgumentError: One of those checks refuses the run's sources, webhooks or workspace.
     """
     merged_extra = _merge_run_extensions(extra, method_ref=method_ref, method_id=method_id)
+    body_members: dict[str, Any] = {}
     run_webhooks = _normalized_callback_urls(call=call, value=callback_urls)
+    if run_webhooks is not None:
+        body_members["callback_urls"] = run_webhooks
+    run_workspace = _checked_run_workspace(call=call, value=workspace_id)
+    if run_workspace is not None:
+        body_members["workspace_id"] = run_workspace
     carries_tree = _tree_given(call=call, files_given=files_given, tree=tree, contents=contents)
     _assert_method_ref_pairs_with_nothing(carries_tree=carries_tree, merged_extra=merged_extra)
     _assert_linkage_method_id_is_bare(carries_tree=carries_tree, merged_extra=merged_extra)
-    return _RunArguments(extra=merged_extra, callback_urls=run_webhooks)
+    return _RunArguments(extra=merged_extra, body_members=body_members)
 
 
-def _with_webhooks(content: bytes, callback_urls: list[str]) -> bytes:
-    """A run's body with its `callback_urls` added as its last member.
+def _with_members(content: bytes, body_members: dict[str, Any]) -> bytes:
+    """A run's body with `body_members`, which holds at least one, added as its last members.
 
     The base writes the body with `to_json`: a JSON object with no space in its structure, holding at least the
-    run's source once the base's precondition passed. The member is written into it, after its last, rather than
+    run's source once the base's precondition passed. The members are written into it, after its last, rather than
     the body being read and written again, which would cost a parse of a method sent inline.
     """
-    return content.removesuffix(b"}") + b',"callback_urls":' + _json_body(callback_urls) + b"}"
+    return content.removesuffix(b"}") + b"," + _json_body(body_members).removeprefix(b"{")
 
 
 def _json_body(body: object) -> bytes:

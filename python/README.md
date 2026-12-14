@@ -97,6 +97,15 @@ report = await client.validate(method_id="mt_123")
 # `mt_…@draft` its draft; the ack says which version runs.
 ack = await client.start(method_id="mt_123@3", inputs={...})
 print(ack.method_version)  # 3
+
+# A tree or an address runs in a workspace other than your organization's Default one when the run
+# names it, its files uploaded there first. It requires a release of the hosted platform that takes
+# `workspace_id`.
+from pipelex_sdk.upload import UploadKindOptions
+
+upload = UploadKindOptions(workspace_id="ws_abc123")
+prepared = await client.prepare_inputs(tree=method_dir, inputs={"document": "./report.pdf"}, upload=upload)
+ack = await client.start(tree=method_dir, inputs=prepared.inputs, workspace_id="ws_abc123")
 ```
 
 ### Draft, publish and pin a saved method
