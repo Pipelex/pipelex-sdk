@@ -73,8 +73,8 @@ describe("fixtures/login-key.json", () => {
   }
 
   it("spells the login with npx.cmd on Windows and npx elsewhere", () => {
-    expect(loginCommand("win32")).toBe("npx.cmd -y @pipelex/mcp@latest login");
-    expect(loginCommand("darwin")).toBe("npx -y @pipelex/mcp@latest login");
+    expect(loginCommand("win32")).toBe("npx.cmd -y @pipelex/code-mcp@latest login");
+    expect(loginCommand("darwin")).toBe("npx -y @pipelex/code-mcp@latest login");
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * The key the Pipelex login saved, read as the last source of the key.
  *
- * `npx -y @pipelex/mcp@latest login` saves its key as `PIPELEX_API_KEY` in
+ * `npx -y @pipelex/code-mcp@latest login` saves its key as `PIPELEX_API_KEY` in
  * `~/.pipelex/.env`, or in the `.env` of `PIPELEX_HOME` when that is set, and
  * the Pipelex plugin's tools read that file on every call. The initializer's
  * preflight reads it too, after the environment, so one login serves the tools
@@ -10,7 +10,7 @@
  * `scripts/lib/login.mts` restates because a template may import nothing from
  * outside its directory; both
  * suites execute the family's `initializers/login-key.json` to keep the two
- * readings identical, and both follow `pipelex-mcp`'s `src/credentials.ts`,
+ * readings identical, and both follow `pipelex-code-mcp`'s `src/credentials.ts`,
  * which owns the file.
  *
  * The rules:
@@ -60,7 +60,7 @@ export const MAX_LOGIN_FILE_BYTES = 1024 * 1024;
  * execution policy, where a typed `npx` may be refused.
  */
 export function loginCommand(platform = process.platform) {
-  return `${platform === "win32" ? "npx.cmd" : "npx"} -y @pipelex/mcp@latest login`;
+  return `${platform === "win32" ? "npx.cmd" : "npx"} -y @pipelex/code-mcp@latest login`;
 }
 
 /**

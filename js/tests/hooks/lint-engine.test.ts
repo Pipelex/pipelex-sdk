@@ -53,4 +53,28 @@ describe("the pinned lint engine", () => {
 
     expect(engine.lintMthds(content).diagnostics).toEqual([]);
   });
+
+  // The engine accepts MTHDS 11.2.0's pipe action and hints and an input slot's file_formats
+  // from 0.8.0, which 0.7.4 refused as unexpected keys.
+  it("accepts a pipe's action and hints and an input slot's file_formats", () => {
+    const content = fixture("sort-ticket.mthds");
+
+    expect(engine.lintMthds(content).diagnostics).toEqual([]);
+  });
+
+  it("still refuses a pipe key the schema does not know beside action and hints", () => {
+    const content = fixture("sort-ticket.mthds").replace(
+      'output      = "Text"',
+      'output      = "Text"\nmodle       = "gpt-5"',
+    );
+
+    const diagnostics = engine.lintMthds(content).diagnostics;
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      kind: "schema",
+      location: "pipe.sort_ticket",
+      message: expect.stringContaining("'modle' was unexpected") as unknown,
+    });
+  });
 });

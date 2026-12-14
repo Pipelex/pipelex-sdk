@@ -1,7 +1,7 @@
 /**
  * The key the Pipelex login saved, and the key the dev server runs with.
  *
- * `npx -y @pipelex/mcp@latest login` saves its key as `PIPELEX_API_KEY` in
+ * `npx -y @pipelex/code-mcp@latest login` saves its key as `PIPELEX_API_KEY` in
  * `~/.pipelex/.env`, or in the `.env` of `PIPELEX_HOME` when that is set, and
  * the Pipelex plugin's tools read that file on every call. The scripts here
  * read it as the last source of the key, after the shell and the env files,
@@ -9,7 +9,7 @@
  * is handed to the process that uses it and never copied into the project.
  *
  * This is the one reader of that file here, tested against the cases in
- * `fixtures/login-key.json`. It reads the file as `@pipelex/mcp`, which writes
+ * `fixtures/login-key.json`. It reads the file as `@pipelex/code-mcp`, which writes
  * it, reads it:
  *
  * - **Where it is**: `PIPELEX_HOME`, read from the shell alone (never from an
@@ -69,7 +69,7 @@ export type Homedir = () => string;
  * execution policy, where a typed `npx` may be refused.
  */
 export function loginCommand(platform: NodeJS.Platform = process.platform): string {
-  return `${platform === "win32" ? "npx.cmd" : "npx"} -y @pipelex/mcp@latest login`;
+  return `${platform === "win32" ? "npx.cmd" : "npx"} -y @pipelex/code-mcp@latest login`;
 }
 
 /** The directory that holds the login's file, or `null` for a `PIPELEX_HOME` this reader refuses. */

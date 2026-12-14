@@ -1,5 +1,5 @@
 {
-  "about": "How the key the Pipelex login saved is read, as @pipelex/mcp, which writes the file, reads it: PIPELEX_HOME's .env, or ~/.pipelex/.env, read only when the environment holds no key. Every reader of the file runs every case, each in a throwaway directory, written <root> below, whose home/ is the user's home directory.",
+  "about": "How the key the Pipelex login saved is read, as @pipelex/code-mcp, which writes the file, reads it: PIPELEX_HOME's .env, or ~/.pipelex/.env, read only when the environment holds no key. Every reader of the file runs every case, each in a throwaway directory, written <root> below, whose home/ is the user's home directory.",
   "legend": {
     "pipelex_home": "The PIPELEX_HOME the reader is given, <root> standing for the throwaway directory. Absent: not set.",
     "file": "Where something is put, as a path under <root>. Absent: nothing is put anywhere.",

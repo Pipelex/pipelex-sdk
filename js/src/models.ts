@@ -375,7 +375,7 @@ export interface PipelexValidationReport {
    * `null` is the server's verdict that there is none, and a consumer stops there
    * rather than deriving one of its own; an ABSENT field means the server predates
    * the field, and only then does a blueprint-derived default stand. That is the rule
-   * `pipelex-mcp` states in its `SPEC.md`. It is NOT `/v1/pipe-io`'s field of the same
+   * `pipelex-code-mcp` states in its `SPEC.md`. It is NOT `/v1/pipe-io`'s field of the same
    * name ({@link PipeIOValidReport.default_pipe_ref}), which refuses to choose among
    * several declaring domains where this one names the first.
    */
