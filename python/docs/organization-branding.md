@@ -64,13 +64,16 @@ from pipelex_sdk.product_models import BrandingColorsUpdate, OrganizationBrandin
 
 # Set the button and accent colours, keep the header colour, clear the whole dark set,
 # attach a square logo and its dark variant, remove the wide one, choose a preset and a shell,
-# clear the typeface and replace the design system.
+# clear the typeface and replace the design system. Each logo is uploaded first, and the write
+# takes the `uri` its upload answered.
+square_logo = await client.upload_file("./logo.png")
+dark_square_logo = await client.upload_file("./logo-dark.png")
 branding = await client.update_organization_branding(
     org_id,
     OrganizationBrandingUpdate(
         colors=BrandingColorsUpdate(action="#14213d", accent="#fca311"),
         dark_colors=None,
-        square_logo=square_logo.uri,  # the `uri` an upload of the logo answered, as `upload_file` does
+        square_logo=square_logo.uri,
         dark_square_logo=dark_square_logo.uri,
         wide_logo=None,
         preset="corporate",

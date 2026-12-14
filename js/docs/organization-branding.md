@@ -60,11 +60,14 @@ Every key of an `OrganizationBrandingUpdate` is optional: a value sets it, `null
 ```ts
 // Set the button and accent colours, keep the header colour, clear the whole dark set,
 // attach a square logo and its dark variant, remove the wide one, choose a preset and a shell,
-// clear the typeface and replace the design system.
+// clear the typeface and replace the design system. Each logo is uploaded first, and the write
+// takes the `uri` its upload answered.
+const squareLogo = await client.uploadFile("./logo.png");
+const darkSquareLogo = await client.uploadFile("./logo-dark.png");
 const branding = await client.updateOrganizationBranding(orgId, {
   colors: { action: "#14213d", accent: "#fca311" },
   dark_colors: null,
-  square_logo: squareLogo.uri, // the `uri` an upload of the logo answered, as `uploadFile` does
+  square_logo: squareLogo.uri,
   dark_square_logo: darkSquareLogo.uri,
   wide_logo: null,
   preset: "corporate",
