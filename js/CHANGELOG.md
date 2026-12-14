@@ -1,10 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [v0.85.1] - 2026-12-14
 
 ### Added
 
-- **An upload can name its workspace, `workspace_id`**: `requestUploadGrant`, `uploadFile` and `prepareInputs`, the last as `upload.workspace_id` for every file it uploads, take the id of the workspace the file goes to (`UploadGrantInput.workspace_id` and `UploadKindOptions.workspace_id`), the organization's Default one when it is left out, in which case nothing is sent for it. An empty or non-string value is refused before any file is read, and a workspace the platform refuses is an `UploadAuthenticationError` whose message names it, except for a test file's `403`, which stays a `TestFileRefusedError` naming the workspace in its message. It needs a release of the hosted platform that takes the field (`docs/input-preparation.md`, "Uploading to a workspace").
+- **An upload can name its workspace, `workspace_id`**: `requestUploadGrant`, `uploadFile` and `prepareInputs`, the last as `upload.workspace_id` for every file it uploads, take the id of the workspace the file goes to (`UploadGrantInput.workspace_id` and `UploadKindOptions.workspace_id`), the organization's Default one when it is left out, in which case nothing is sent for it. `uploadFile` and `prepareInputs` refuse an empty or non-string value before any file is read, and a workspace the platform refuses is an `UploadAuthenticationError` whose message names it, except for a test file's `403`, which stays a `TestFileRefusedError` naming the workspace in its message. It needs a release of the hosted platform that takes the field (`docs/input-preparation.md`, "Uploading to a workspace").
 - **A run of a tree or of a published address can name its workspace, `workspace_id`**: `start`, `execute` and `startAndWaitForResult` take it as `PipelexHostedRunExtensions.workspace_id`, on the blocking fallback too, and send nothing for it when it is left out, when the run lives in the organization's Default workspace. It is nothing to run on its own, it is refused inside `extra`, and an empty or non-string value is refused before anything is sent. It needs a release of the hosted platform that takes the field (`docs/architecture.md`, "A run's workspace").
 
 ### Changed
