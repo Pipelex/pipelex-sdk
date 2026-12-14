@@ -260,6 +260,7 @@ describe("an upload's workspace_id", () => {
     expect(credential).toBeInstanceOf(UploadAuthenticationError);
     expect((credential as Error).message).toContain("Check the configured Pipelex API key");
     expect(testFile).toBeInstanceOf(TestFileRefusedError);
+    expect((testFile as Error).message).toContain(`to the workspace "${WORKSPACE_ID}" was refused`);
   });
 });
 
@@ -330,16 +331,21 @@ describe("a run's workspace_id", () => {
   it.each(REFUSED)("refuses %s before anything is sent", async (_topic, value, reason) => {
     const spy = serve({});
 
-    const error = await failureOf(() =>
-      makeClient().start({ files: FILES, workspace_id: value as string }),
-    );
+    const options = { files: FILES, workspace_id: value as string };
+    const refusals = [
+      await failureOf(() => makeClient().start(options)),
+      await failureOf(() => makeClient().execute(options)),
+      await failureOf(() => makeClient().startAndWaitForResult(options)),
+    ];
 
-    expect(error).toBeInstanceOf(RequestArgumentError);
-    expect((error as Error).message).toMatch(/^start\(\) takes workspace_id as a workspace's id/);
-    expect((error as RequestArgumentError).problem.params).toEqual({
-      argument: "workspace_id",
-      reason,
-    });
+    for (const error of refusals) {
+      expect(error).toBeInstanceOf(RequestArgumentError);
+      expect((error as Error).message).toContain("() takes workspace_id as a workspace's id");
+      expect((error as RequestArgumentError).problem.params).toEqual({
+        argument: "workspace_id",
+        reason,
+      });
+    }
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -347,14 +353,19 @@ describe("a run's workspace_id", () => {
     const spy = serve({});
 
     const alone = await failureOf(() => makeClient().start({ workspace_id: WORKSPACE_ID }));
+    const waited = await failureOf(() =>
+      makeClient().startAndWaitForResult({ workspace_id: WORKSPACE_ID }),
+    );
     const smuggled = await failureOf(() =>
       makeClient().start({ files: FILES, extra: { workspace_id: WORKSPACE_ID } }),
     );
 
-    expect((alone as RequestArgumentError).problem.params).toEqual({
-      argument: "pipe_code",
-      reason: "nothing_to_run",
-    });
+    for (const error of [alone, waited]) {
+      expect((error as RequestArgumentError).problem.params).toEqual({
+        argument: "pipe_code",
+        reason: "nothing_to_run",
+      });
+    }
     expect((smuggled as Error).message).toContain("reserved request args [workspace_id]");
     expect(spy).not.toHaveBeenCalled();
   });

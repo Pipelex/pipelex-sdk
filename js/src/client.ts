@@ -3376,8 +3376,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
   ): Promise<RunResults> {
     // Before the run starts: a refusal after it would carry no run id to re-poll by.
     assertWaitOptions(pollOptions);
-    // Before the handshake too: a key the start would refuse is the caller's to fix, whatever runs.
+    // Before the handshake too: a key or an argument the start would refuse is the caller's to fix,
+    // whatever runs.
     idempotencyKeyOf(options);
+    this.runParts("start", options);
     const { onStarted, onStarting, ...waitOptions } = pollOptions ?? {};
     const signal = waitOptions.signal;
     const target = await this.readRunTarget(signal);
@@ -7104,9 +7106,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner
    * path. Forwards every protocol field PLUS every extension surface: the
    * runner-resolved `method_ref`, the run's `callback_urls`, the hosted
-   * `method_id` and `workspace_id`, and the generic `extra` passthrough. An extension-only call (`{ extra }` with no
-   * pipe_code/bundle) or a vendor selector riding `extra` must survive this
-   * path, not just the durable one — a `method_ref` run must run the same
+   * `method_id` and `workspace_id`, and the generic `extra` passthrough. An
+   * extension-only call (`{ extra }` with no pipe_code/bundle) or a vendor
+   * selector riding `extra` must survive this path, not just the durable one — a `method_ref` run must run the same
    * fetched package here, and a hosted `method_id` must reach the server too,
    * so a runner that cannot resolve it says so (Rule 4) instead of the client
    * silently dropping it.
