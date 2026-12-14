@@ -102,8 +102,8 @@ print(ack.method_version)  # 3
 # names it, its files uploaded there first. It requires a release of the hosted platform that takes
 # `workspace_id`.
 upload = UploadKindOptions(workspace_id="ws_abc123")  # from pipelex_sdk.upload
-prepared = await client.prepare_inputs(tree="my_method", inputs={"document": "./report.pdf"}, upload=upload)
-ack = await client.start(tree="my_method", inputs=prepared.inputs, workspace_id="ws_abc123")
+prepared = await client.prepare_inputs(tree=method_dir, inputs={"document": "./report.pdf"}, upload=upload)
+ack = await client.start(tree=method_dir, inputs=prepared.inputs, workspace_id="ws_abc123")
 ```
 
 ### Draft, publish and pin a saved method
