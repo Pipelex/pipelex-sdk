@@ -597,11 +597,36 @@ export interface BrandingKitWriteOptions {
   idempotencyKey?: string | null;
 }
 
-/** Options for `listBrandingTemplates`. */
-export interface ListBrandingTemplatesOptions {
+/**
+ * Options for `listBrandingKits` and `getBrandingKit`, and the owner half of
+ * `ListBrandingTemplatesOptions`: at most one owner whose kits are read, `workspaceId` or
+ * `projectId`; the organization's kits when neither is given. Options naming both are a
+ * `RequestArgumentError` before any request.
+ */
+export interface BrandingKitOwnerOptions {
   /**
-   * The kit whose templates to list, sent as the `kit_id` query parameter; the organization's
-   * default kit when left out.
+   * The workspace whose own kits are read, sent as the `workspace_id` query parameter; read by a
+   * Builder or a workspace admin of it. Never given beside `projectId`.
+   */
+  workspaceId?: string;
+  /**
+   * The project whose app's kits are read, sent as the `project_id` query parameter: the
+   * organization's, its workspace's, then its own, oldest first within each owner, the default
+   * being the kit its app wears when it was given none: its workspace's default, else the
+   * organization's. Read by a Builder or a workspace admin of its workspace. Never given beside
+   * `workspaceId`.
+   */
+  projectId?: string;
+}
+
+/**
+ * Options for `listBrandingTemplates`: the kit, and at most one owner whose kits it is read among,
+ * `workspaceId` or `projectId`; the organization's kits when neither is given.
+ */
+export interface ListBrandingTemplatesOptions extends BrandingKitOwnerOptions {
+  /**
+   * The kit whose templates to list, sent as the `kit_id` query parameter; the default kit of what
+   * was named when left out.
    */
   kitId?: string;
 }
@@ -960,6 +985,28 @@ function productQuery(params: Readonly<Record<string, ProductQueryValue>>): stri
   }
   const text = search.toString();
   return text ? `?${text}` : "";
+}
+
+/**
+ * The query parameters naming the owner whose branding kits a read is among, `workspace_id` or
+ * `project_id`, each left out when not given, so a read naming neither reads the organization's.
+ * The platform reads the kits of at most one owner, a project's already including its workspace's,
+ * so options naming both are a `RequestArgumentError` (`client.argument_invalid`, naming
+ * `project_id` with the reason `mutually_exclusive`) before any request, as the platform's own
+ * `422` names `project_id`.
+ */
+function brandingKitOwnerQuery(
+  call: string,
+  options: BrandingKitOwnerOptions,
+): { workspace_id: string | undefined; project_id: string | undefined } {
+  if (options.workspaceId !== undefined && options.projectId !== undefined) {
+    throw new RequestArgumentError(
+      `${call}() reads the kits of at most one owner, workspaceId or projectId; ` +
+        "got both. A project's kits already include its workspace's.",
+      { problem: argumentInvalidProblem("project_id", "mutually_exclusive") },
+    );
+  }
+  return { workspace_id: options.workspaceId, project_id: options.projectId };
 }
 
 /**
@@ -5576,17 +5623,28 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Every branding kit of the caller's active organization — `GET /v1/branding/kits`: the kits
-   * oldest first, each without its design system (`BrandingKitSummary`), and which is the default.
-   * Any role reads it, `runner` included, by web session or API key. An organization with no kit,
-   * a personal workspace among them, answers no kit and a `null` default. Each kit's dark logos,
-   * preset, shell and typeface are read as `getBranding` reads them.
+   * oldest first within each owner, each without its design system (`BrandingKitSummary`), and
+   * which is the default.
+   * The kits read are the organization's when no owner is named, a workspace's own with
+   * `options.workspaceId`, and those a project's app may wear with `options.projectId` (the
+   * organization's, its workspace's, then its own), the default being that owner's, and for
+   * `options.projectId` the kit its app wears when it was given none (its workspace's default,
+   * else the organization's), never a kit the app was given. Any role reads the organization's kits, `runner`
+   * included, by web session or API key; a workspace's or a project's take a Builder or a workspace
+   * admin of the workspace. An organization or a workspace with no kit, a personal workspace among
+   * them, answers no kit and a `null` default, and a project a `null` default only when its
+   * workspace and organization have none. Each kit's dark logos, preset, shell and typeface are read as
+   * `getBranding` reads them.
    *
-   * Throws `ApiResponseError`: `403` `pipelex.org.required` when the caller has no active
-   * organization, `404` `pipelex.org.not_found` when its row is missing, and an answer that is not
-   * a JSON object or whose `kits` is not an array of objects.
+   * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
+   * request. Throws `ApiResponseError`: `404` `pipelex.org.not_found` for a workspace the caller is
+   * not in, or a project of one, as for one that does not exist, and when the organization's row is
+   * missing; `403` `auth.forbidden` naming `member` for a Runner of the workspace; `403`
+   * `pipelex.org.required` when the caller has no active organization; and an answer that is not a
+   * JSON object or whose `kits` is not an array of objects.
    */
-  async listBrandingKits(): Promise<BrandingKitList> {
-    const endpoint = "branding/kits";
+  async listBrandingKits(options: BrandingKitOwnerOptions = {}): Promise<BrandingKitList> {
+    const endpoint = `branding/kits${productQuery(brandingKitOwnerQuery("listBrandingKits", options))}`;
     const res = await this.requestProductAnswer("GET", endpoint, undefined);
     const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
     const kits: unknown = answer.kits;
@@ -5603,20 +5661,27 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * One branding kit of the caller's active organization, with its design system — `GET
-   * /v1/branding/kits/{kit_id}`. Any role reads it, `runner` included, by web session or API key.
-   * Read as `getBranding` reads the default kit.
+   * /v1/branding/kits/{kit_id}`. The kit is read among the organization's kits when no owner is
+   * named, a workspace's own with `options.workspaceId`, and those a project's app may wear with
+   * `options.projectId` (the organization's, its workspace's, then its own). Any role reads the
+   * organization's kits, `runner` included, by web session or API key; a workspace's or a
+   * project's take a Builder or a workspace admin of the workspace. Read as `getBranding` reads the
+   * default kit.
    *
-   * Throws `RequestArgumentError` for a kit id that is empty, `.` or `..`, before any request.
-   * Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in `location.field` for a
-   * kit the organization does not have, another organization's included; `403`
-   * `pipelex.org.required` and `404` `pipelex.org.not_found` as `getBranding` answers them; and an
-   * answer that is not a JSON object.
+   * Throws `RequestArgumentError` for a kit id that is empty, `.` or `..`, and for options naming
+   * both a workspace and a project, before any request. Throws `ApiResponseError`: `422`
+   * `request.invalid` naming `kit_id` in `location.field` for a kit outside what was named, another
+   * organization's included; `404` `pipelex.org.not_found` for a workspace the caller is not in, or
+   * a project of one, as for one that does not exist; `403` `auth.forbidden` naming `member` for a
+   * Runner of the workspace; `403` `pipelex.org.required` and `404` `pipelex.org.not_found` as
+   * `getBranding` answers them; and an answer that is not a JSON object.
    */
-  async getBrandingKit(kitId: string): Promise<BrandingKit> {
+  async getBrandingKit(kitId: string, options: BrandingKitOwnerOptions = {}): Promise<BrandingKit> {
     const segment = idPathSegment(kitId, "getBrandingKit", KIT_ID_ARGUMENT);
+    const query = productQuery(brandingKitOwnerQuery("getBrandingKit", options));
     const answer = await this.requestProductObject<Record<string, unknown>>(
       "GET",
-      `branding/kits/${segment}`,
+      `branding/kits/${segment}${query}`,
     );
     return withCheckedKitChoices(answer);
   }
@@ -5793,22 +5858,33 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * The document templates of one branding kit of the caller's active organization — `GET
    * /v1/branding/templates`: the default kit's, or those of the kit `options.kitId` names, oldest
-   * first (`DocumentTemplateList`). Any role reads them, `runner` included, by web session or API
+   * first (`DocumentTemplateList`). The kits it is read among are the organization's when no owner
+   * is named, a workspace's own with `options.workspaceId`, and those a project's app may wear with
+   * `options.projectId` (the organization's, its workspace's, then its own), the default kit being
+   * that owner's. Any role reads the organization's kits, `runner` included, by web session or API
    * key, so a program holding only an API key, such as a method app or an agent, sees the kit's
-   * templates. An organization with no kit, a personal workspace among them, answers a `null`
-   * `kit_id` and no template. A template's `uri` is a `pipelex-storage://` reference, which
-   * `resolveStorageUrl` turns into a short-lived link to its bytes.
+   * templates; a workspace's or a project's take a Builder or a workspace admin of the workspace.
+   * An organization or a workspace with no kit, a personal workspace among them, answers a `null`
+   * `kit_id` and no template, and so does a project whose workspace and organization have none. A
+   * template's `uri` is a `pipelex-storage://` reference, which `resolveStorageUrl`
+   * turns into a short-lived link to its bytes.
    *
-   * Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in `location.field` for a
-   * kit the organization does not have, another organization's included; `403`
-   * `pipelex.org.required` when the caller has no active organization; `404`
-   * `pipelex.org.not_found` when its row is missing; and an answer that is not a JSON object or
-   * whose `templates` is not an array of objects.
+   * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
+   * request. Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in
+   * `location.field` for a kit outside what was named, another organization's included; `404`
+   * `pipelex.org.not_found` for a workspace the caller is not in, or a project of one, as for one
+   * that does not exist, and when the organization's row is missing; `403` `auth.forbidden` naming
+   * `member` for a Runner of the workspace; `403` `pipelex.org.required` when the caller has no
+   * active organization; and an answer that is not a JSON object or whose `templates` is not an
+   * array of objects.
    */
   async listBrandingTemplates(
     options: ListBrandingTemplatesOptions = {},
   ): Promise<DocumentTemplateList> {
-    const endpoint = `branding/templates${productQuery({ kit_id: options.kitId })}`;
+    const endpoint = `branding/templates${productQuery({
+      kit_id: options.kitId,
+      ...brandingKitOwnerQuery("listBrandingTemplates", options),
+    })}`;
     const res = await this.requestProductAnswer("GET", endpoint, undefined);
     const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
     const templates: unknown = answer.templates;

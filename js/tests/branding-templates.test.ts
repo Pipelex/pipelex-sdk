@@ -28,6 +28,8 @@ const BASE_URL = "http://localhost:8081";
 const ORG_ID = "0f6c2a4e-org";
 const DEFAULT_KIT_ID = "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const EVENT_KIT_ID = "kit_9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+const WORKSPACE_ID = "ws_3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+const PROJECT_ID = "prj_5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
 const LETTERHEAD_ID = "doctpl_1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const REPORT_ID = "doctpl_7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d";
 const TEMPLATES_URL = `${BASE_URL}/v1/organizations/${ORG_ID}/branding/templates`;
@@ -138,6 +140,49 @@ describe("listBrandingTemplates", { timeout: TEST_TIMEOUT_MS }, () => {
 
     expect(lastRequest(spy).url).toBe(`${BASE_URL}/v1/branding/templates?kit_id=${EVENT_KIT_ID}`);
     expect(list).toStrictEqual({ org_id: ORG_ID, kit_id: EVENT_KIT_ID, templates: [] });
+  });
+
+  it.each([
+    ["workspace", { workspaceId: WORKSPACE_ID }, `workspace_id=${WORKSPACE_ID}`],
+    ["project", { projectId: PROJECT_ID }, `project_id=${PROJECT_ID}`],
+  ] as const)(
+    "names the %s whose kits it reads in its query parameter, beside the kit",
+    async (_owner, owner, query) => {
+      const client = makeClient();
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(() =>
+          Promise.resolve(
+            jsonResponse(200, { org_id: ORG_ID, kit_id: EVENT_KIT_ID, templates: [] }),
+          ),
+        );
+
+      await client.listBrandingTemplates(owner);
+      await client.listBrandingTemplates({ kitId: EVENT_KIT_ID, ...owner });
+
+      const [ownerOnly, withKit] = spy.mock.calls.map(([url]) => String(url));
+      expect(ownerOnly).toBe(`${BASE_URL}/v1/branding/templates?${query}`);
+      expect(withKit).toBe(`${BASE_URL}/v1/branding/templates?kit_id=${EVENT_KIT_ID}&${query}`);
+    },
+  );
+
+  it("refuses a workspace and a project together before any request", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const err = await client
+      .listBrandingTemplates({ workspaceId: WORKSPACE_ID, projectId: PROJECT_ID })
+      .then(
+        () => expect.fail("expected the call to throw"),
+        (error: unknown) => error,
+      );
+
+    expect(err).toBeInstanceOf(RequestArgumentError);
+    expect((err as RequestArgumentError).problem.params).toStrictEqual({
+      argument: "project_id",
+      reason: "mutually_exclusive",
+    });
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("answers an organization with no kit as no kit and no template", async () => {

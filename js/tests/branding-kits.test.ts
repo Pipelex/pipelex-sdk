@@ -30,6 +30,8 @@ const ORG_ID = "0f6c2a4e-org";
 const METHOD_ID = "mt_3f2c9a";
 const DEFAULT_KIT_ID = "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const EVENT_KIT_ID = "kit_9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+const WORKSPACE_ID = "ws_3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+const PROJECT_ID = "prj_5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
 const KITS_URL = `${BASE_URL}/v1/organizations/${ORG_ID}/branding/kits`;
 const SQUARE_LOGO_URI = `pipelex-storage://${ORG_ID}/branding/3f9a1c2e-5b7d-4e8f-9a0b-1c2d3e4f5a6b.png`;
 const COPIED_LOGO_URI = `pipelex-storage://${ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png`;
@@ -224,6 +226,41 @@ describe("listBrandingKits", () => {
     expect(err.code).toBe("client.response_unreadable");
   });
 
+  it.each([
+    ["workspace", { workspaceId: WORKSPACE_ID }, `workspace_id=${WORKSPACE_ID}`],
+    ["project", { projectId: PROJECT_ID }, `project_id=${PROJECT_ID}`],
+  ] as const)(
+    "names the %s whose kits it reads in its query parameter",
+    async (_owner, owner, query) => {
+      const client = makeClient();
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, KIT_LIST));
+
+      const list = await client.listBrandingKits(owner);
+
+      expect(lastRequest(spy).url).toBe(`${BASE_URL}/v1/branding/kits?${query}`);
+      expect(list).toStrictEqual(KIT_LIST);
+    },
+  );
+
+  it("refuses a workspace and a project together before any request", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const err = await client
+      .listBrandingKits({ workspaceId: WORKSPACE_ID, projectId: PROJECT_ID })
+      .then(
+        () => expect.fail("expected the call to throw"),
+        (error: unknown) => error,
+      );
+
+    expect(err).toBeInstanceOf(RequestArgumentError);
+    expect((err as RequestArgumentError).problem.params).toStrictEqual({
+      argument: "project_id",
+      reason: "mutually_exclusive",
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("types a summary without the design system or the organization's members", () => {
     expectTypeOf<BrandingKitSummary>().not.toHaveProperty("design_system");
     expectTypeOf<BrandingKitSummary>().not.toHaveProperty("org_id");
@@ -244,6 +281,41 @@ describe("getBrandingKit", () => {
     expect(req.method).toBe("GET");
     expect(req.url).toBe(`${BASE_URL}/v1/branding/kits/${EVENT_KIT_ID}`);
     expect(kit).toStrictEqual(EVENT_KIT);
+  });
+
+  it.each([
+    ["workspace", { workspaceId: WORKSPACE_ID }, `workspace_id=${WORKSPACE_ID}`],
+    ["project", { projectId: PROJECT_ID }, `project_id=${PROJECT_ID}`],
+  ] as const)(
+    "names the %s whose kits it reads in its query parameter",
+    async (_owner, owner, query) => {
+      const client = makeClient();
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, EVENT_KIT));
+
+      const kit = await client.getBrandingKit(EVENT_KIT_ID, owner);
+
+      expect(lastRequest(spy).url).toBe(`${BASE_URL}/v1/branding/kits/${EVENT_KIT_ID}?${query}`);
+      expect(kit).toStrictEqual(EVENT_KIT);
+    },
+  );
+
+  it("refuses a workspace and a project together before any request", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const err = await client
+      .getBrandingKit(EVENT_KIT_ID, { workspaceId: WORKSPACE_ID, projectId: PROJECT_ID })
+      .then(
+        () => expect.fail("expected the call to throw"),
+        (error: unknown) => error,
+      );
+
+    expect(err).toBeInstanceOf(RequestArgumentError);
+    expect((err as RequestArgumentError).problem.params).toStrictEqual({
+      argument: "project_id",
+      reason: "mutually_exclusive",
+    });
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("reads a kit's choices, design system and entitlement as getBranding reads them", async () => {

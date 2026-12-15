@@ -1197,11 +1197,12 @@ export interface OrganizationBranding extends BrandingFields {
 export interface BrandingKit extends BrandingFields {
   /** The kit's id, `kit_<uuid4>`. */
   kit_id: string;
-  /** The kit's name, one to 60 characters, unique in the organization without case or width. */
+  /** The kit's name, one to 60 characters, unique among its owner's kits without case or width. */
   kit_name: string;
   /**
-   * Whether the kit is the organization's default, which its apps wear unless an app is given
-   * another through its design draft.
+   * Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit
+   * never is). A project's list can hold two such kits; the default of what was read is the list's
+   * `default_kit_id`.
    */
   is_default: boolean;
   /** When the kit was created, ISO 8601 UTC. */
@@ -1223,7 +1224,11 @@ export interface BrandingKitSummary {
   name: string;
   /** The kit's revision, read as `BrandingFields.revision` is. */
   revision: string | null;
-  /** Whether the kit is the organization's default. */
+  /**
+   * Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit
+   * never is). A project's list can hold two such kits; the default of what was read is the list's
+   * `default_kit_id`.
+   */
   is_default: boolean;
   colors: BrandingColors;
   dark_colors: BrandingColors;
@@ -1240,13 +1245,23 @@ export interface BrandingKitSummary {
   updated_at: string;
 }
 
-/** Every kit of the caller's active organization — what `listBrandingKits` answers. */
+/** The kits read for the organization, a workspace or a project — what `listBrandingKits` answers. */
 export interface BrandingKitList {
   /** The organization the kits belong to. */
   org_id: string;
-  /** The default kit's id, or `null` when the organization has no kit. */
+  /**
+   * The default of what was read: the organization's when no owner is named, the workspace's own
+   * with a workspace, or with a project the kit its app wears when it was given none (its
+   * workspace's default, else the organization's); `null` when there is no such default, for an
+   * organization or a workspace with no kit, or a project whose workspace and organization have
+   * none.
+   */
   default_kit_id: string | null;
-  /** Every kit, oldest first; empty when the organization has none. */
+  /**
+   * Every kit read, oldest first within each owner (the organization's, a workspace's, then a
+   * project's); empty when there is none, for an organization or a workspace with no kit, or a
+   * project with none of its own whose workspace and organization have none.
+   */
   kits: BrandingKitSummary[];
 }
 
@@ -1459,7 +1474,11 @@ export interface DocumentTemplate {
 export interface DocumentTemplateList {
   /** The organization the kit belongs to. */
   org_id: string;
-  /** The kit listed, or `null` when the organization has no kit, and so no template. */
+  /**
+   * The kit listed: the one `kitId` named, else the default of what was read; `null` when there
+   * is no such default, for an organization or a workspace with no kit, or a project whose
+   * workspace and organization have none, and so no template.
+   */
   kit_id: string | null;
   /** Its templates, oldest first. */
   templates: DocumentTemplate[];

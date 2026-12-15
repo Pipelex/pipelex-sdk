@@ -29,7 +29,7 @@ from pipelex_sdk.product_models import (
     BrandingKitUpdate,
     OrganizationBrandingUpdate,
 )
-from tests.unit.conftest import BASE_URL, problem_document
+from tests.unit.conftest import BASE_URL, problem_document, refused_argument
 from tests.unit.test_data import BrandingBodies, BrandingKitBodies
 
 _HEADER = "idempotency-key"
@@ -37,6 +37,12 @@ _ORG_ID = BrandingKitBodies.ORG_ID
 _METHOD_ID = BrandingKitBodies.METHOD_ID
 _DEFAULT_KIT_ID = BrandingKitBodies.DEFAULT_KIT_ID
 _EVENT_KIT_ID = BrandingKitBodies.EVENT_KIT_ID
+_WORKSPACE_ID = BrandingKitBodies.WORKSPACE_ID
+_PROJECT_ID = BrandingKitBodies.PROJECT_ID
+_OWNERS = [
+    pytest.param({"workspace_id": _WORKSPACE_ID}, f"workspace_id={_WORKSPACE_ID}", id="workspace"),
+    pytest.param({"project_id": _PROJECT_ID}, f"project_id={_PROJECT_ID}", id="project"),
+]
 _KITS_PATH = f"/v1/organizations/{_ORG_ID}/branding/kits"
 _METHOD_KIT_PATH = f"/v1/methods/{_METHOD_ID}/branding/kit"
 _KIT_LIST: dict[str, Any] = {
@@ -121,6 +127,24 @@ class TestClientBrandingKits:
 
         assert caught.value.problem.code == "client.response_unreadable"
 
+    @pytest.mark.parametrize(("owner", "query"), _OWNERS)
+    def test_lists_the_kits_of_the_owner_named_in_the_query(self, owner: dict[str, str], query: str) -> None:
+        server = _RecordingServer({"/v1/branding/kits": [httpx.Response(200, json=_KIT_LIST)]})
+
+        kit_list = asyncio.run(server.client().list_branding_kits(**owner))
+
+        assert [str(request.url) for request in server.requests] == [f"{BASE_URL}/v1/branding/kits?{query}"]
+        assert kit_list.model_dump(mode="json") == _KIT_LIST
+
+    def test_refuses_to_list_a_workspace_and_a_project_together_before_any_request(self) -> None:
+        server = _RecordingServer({})
+
+        with pytest.raises(RequestArgumentError) as caught:
+            asyncio.run(server.client().list_branding_kits(workspace_id=_WORKSPACE_ID, project_id=_PROJECT_ID))
+
+        assert refused_argument(caught.value) == {"argument": "project_id", "reason": "mutually_exclusive"}
+        assert server.requests == []
+
     def test_a_summary_carries_no_design_system_and_none_of_the_organization_fields(self) -> None:
         for field in ("design_system", "org_id", "org_name", "white_label", "kit_name"):
             assert field not in BrandingKitSummary.model_fields
@@ -134,11 +158,30 @@ class TestClientBrandingKits:
         kit = asyncio.run(server.client().get_branding_kit(_DEFAULT_KIT_ID))
 
         [request] = server.requests
-        assert (request.method, request.url.path) == ("GET", path)
+        assert (request.method, str(request.url)) == ("GET", f"{BASE_URL}{path}")
         assert isinstance(kit, BrandingKit)
         assert kit.model_dump(mode="json") == BrandingKitBodies.DEFAULT_KIT
         assert kit.is_default is True
         assert kit.design_system == {"color": {"$type": "color"}}
+
+    @pytest.mark.parametrize(("owner", "query"), _OWNERS)
+    def test_gets_a_kit_among_those_of_the_owner_named_in_the_query(self, owner: dict[str, str], query: str) -> None:
+        path = f"/v1/branding/kits/{_EVENT_KIT_ID}"
+        server = _RecordingServer({path: [httpx.Response(200, json=BrandingKitBodies.EVENT_KIT)]})
+
+        kit = asyncio.run(server.client().get_branding_kit(_EVENT_KIT_ID, **owner))
+
+        assert [str(request.url) for request in server.requests] == [f"{BASE_URL}{path}?{query}"]
+        assert kit.model_dump(mode="json") == BrandingKitBodies.EVENT_KIT
+
+    def test_refuses_to_get_a_kit_of_a_workspace_and_a_project_together_before_any_request(self) -> None:
+        server = _RecordingServer({})
+
+        with pytest.raises(RequestArgumentError) as caught:
+            asyncio.run(server.client().get_branding_kit(_EVENT_KIT_ID, workspace_id=_WORKSPACE_ID, project_id=_PROJECT_ID))
+
+        assert refused_argument(caught.value) == {"argument": "project_id", "reason": "mutually_exclusive"}
+        assert server.requests == []
 
     def test_reads_a_kit_choices_design_system_and_entitlement_as_get_branding_reads_them(self) -> None:
         path = f"/v1/branding/kits/{_DEFAULT_KIT_ID}"

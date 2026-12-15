@@ -28,7 +28,7 @@ from pipelex_sdk.product_models import (
     DocumentTemplateRole,
     DocumentTemplateUpdate,
 )
-from tests.unit.conftest import BASE_URL, problem_document
+from tests.unit.conftest import BASE_URL, problem_document, refused_argument
 from tests.unit.test_data import DocumentTemplateBodies
 
 if TYPE_CHECKING:
@@ -38,6 +38,8 @@ _HEADER = "idempotency-key"
 _ORG_ID = DocumentTemplateBodies.ORG_ID
 _DEFAULT_KIT_ID = DocumentTemplateBodies.DEFAULT_KIT_ID
 _EVENT_KIT_ID = DocumentTemplateBodies.EVENT_KIT_ID
+_WORKSPACE_ID = DocumentTemplateBodies.WORKSPACE_ID
+_PROJECT_ID = DocumentTemplateBodies.PROJECT_ID
 _LETTERHEAD_ID = DocumentTemplateBodies.LETTERHEAD_ID
 _REPORT_ID = DocumentTemplateBodies.REPORT_ID
 _UPLOAD_URI = DocumentTemplateBodies.UPLOAD_URI
@@ -103,6 +105,34 @@ class TestClientBrandingTemplates:
         [request] = server.requests
         assert str(request.url) == f"{BASE_URL}{_LIST_PATH}?kit_id={_EVENT_KIT_ID}"
         assert template_list.model_dump(mode="json") == body
+
+    @pytest.mark.parametrize(
+        ("owner", "query"),
+        [
+            pytest.param({"workspace_id": _WORKSPACE_ID}, f"workspace_id={_WORKSPACE_ID}", id="workspace"),
+            pytest.param({"project_id": _PROJECT_ID}, f"project_id={_PROJECT_ID}", id="project"),
+        ],
+    )
+    def test_names_the_owner_whose_kits_it_reads_in_the_query(self, owner: dict[str, str], query: str) -> None:
+        body: dict[str, Any] = {"org_id": _ORG_ID, "kit_id": _EVENT_KIT_ID, "templates": []}
+        server = _RecordingServer({_LIST_PATH: [httpx.Response(200, json=body), httpx.Response(200, json=body)]})
+
+        _run(server.client().list_branding_templates(**owner))
+        _run(server.client().list_branding_templates(kit_id=_EVENT_KIT_ID, **owner))
+
+        assert [str(request.url) for request in server.requests] == [
+            f"{BASE_URL}{_LIST_PATH}?{query}",
+            f"{BASE_URL}{_LIST_PATH}?kit_id={_EVENT_KIT_ID}&{query}",
+        ]
+
+    def test_refuses_a_workspace_and_a_project_together_before_any_request(self) -> None:
+        server = _RecordingServer({})
+
+        with pytest.raises(RequestArgumentError) as caught:
+            _run(server.client().list_branding_templates(workspace_id=_WORKSPACE_ID, project_id=_PROJECT_ID))
+
+        assert refused_argument(caught.value) == {"argument": "project_id", "reason": "mutually_exclusive"}
+        assert server.requests == []
 
     @pytest.mark.parametrize(
         "body",
