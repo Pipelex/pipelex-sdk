@@ -18,3 +18,6 @@ src/generated/
 # `.prettierignore`, so an unformatted one would fail `make format-check` on a
 # tree that is otherwise clean.
 .gstack/
+
+# A method snapshot handed to --snapshot, written as the API served it.
+/*.snapshot.json

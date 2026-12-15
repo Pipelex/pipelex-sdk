@@ -48,3 +48,6 @@ test-results/
 
 # internal planning notes — kept local, never shipped with the template
 /wip/
+
+# a method snapshot handed to --snapshot: as confidential as the method, and read once
+/*.snapshot.json
