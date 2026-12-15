@@ -286,7 +286,7 @@ function checkoutWithRunNext(): string {
   mkdirSync(path.join(dir, "scripts", "lib"), { recursive: true });
   const scripts = path.resolve(import.meta.dirname, "..");
   copyFileSync(path.join(scripts, "run-next.mts"), path.join(dir, "scripts", "run-next.mts"));
-  for (const file of ["run-next.mts", "login.mts"]) {
+  for (const file of ["run-next.mts", "login.mts", "shared.mts"]) {
     copyFileSync(path.join(scripts, "lib", file), path.join(dir, "scripts", "lib", file));
   }
   const next = path.join(dir, "node_modules", "next");
@@ -301,6 +301,14 @@ function checkoutWithRunNext(): string {
     path.join(import.meta.dirname, "..", "..", "node_modules", "@next", "env"),
     path.join(dir, "node_modules", "@next", "env"),
     { recursive: true },
+  );
+  // The real SDK, which says what the default API is. Linked, so that its own
+  // dependencies resolve where they are installed; a junction needs no privilege on Windows.
+  mkdirSync(path.join(dir, "node_modules", "@pipelex"));
+  symlinkSync(
+    realpathSync(path.join(scripts, "..", "node_modules", "@pipelex", "sdk")),
+    path.join(dir, "node_modules", "@pipelex", "sdk"),
+    "junction",
   );
   return dir;
 }
