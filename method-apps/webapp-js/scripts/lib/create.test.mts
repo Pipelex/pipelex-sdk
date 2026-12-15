@@ -12,7 +12,7 @@
 // `npm run all` is green. It reads no make and no shell, so it runs on Windows
 // as it does elsewhere.
 
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -41,6 +41,7 @@ import {
   productionOnlyKeyFile,
   renderEnvFile,
   resolveCreateDeps,
+  resolveSnapshotCreateDeps,
   runCreate,
   setEnvLine,
   titleFromName,
@@ -51,6 +52,7 @@ import { displayPath, loginCommand } from "./login.mts";
 import { npmCommand } from "./npm.mts";
 import { REPO_ROOT } from "./shared.mts";
 import RECEIPT_REVIEW_CODEGEN from "./fixtures/recorded/receipt-review.codegen.json" with { type: "json" };
+import RECEIPT_REVIEW_SNAPSHOT from "./fixtures/recorded/receipt-review.snapshot.json" with { type: "json" };
 import RECEIPT_REVIEW_PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
 import TEXT_STATS_CODEGEN from "./fixtures/recorded/text-stats.codegen.json" with { type: "json" };
 import TEXT_STATS_PIPE_IO from "./fixtures/recorded/text-stats.pipe-io.json" with { type: "json" };
@@ -91,6 +93,15 @@ describe("parseCreateArgs", () => {
       license: "proprietary",
       dryRun: true,
     });
+  });
+
+  it("takes a snapshot in a method's place, never beside one", () => {
+    expect(parseCreateArgs(["--snapshot", "x.json"])).toEqual({
+      snapshot: "x.json",
+      dryRun: false,
+    });
+    expect(() => parseCreateArgs(["mt_abc", "--snapshot", "x.json"])).toThrow(/pass one/);
+    expect(() => parseCreateArgs(["--snapshot", " "])).toThrow(/no method given/);
   });
 
   it("reads a blank value as not given — `TITLE=` clears, it does not blank the title", () => {
@@ -889,6 +900,131 @@ describe("runCreate", () => {
     expect(existsSync(path.join(root, BOOTSTRAP_DIR))).toBe(false);
     expect(existsSync(path.join(root, "methods/receipt-review/main.mthds"))).toBe(true);
     expect(output.join("\n")).toContain("create: done");
+  });
+
+  describe("from a method snapshot", () => {
+    const SNAPSHOT = path.join(
+      REPO_ROOT,
+      "scripts/lib/fixtures/recorded/receipt-review.snapshot.json",
+    );
+    const LINK = "https://api-dev.pipelex.com/v1/public/method-snapshots?token=secret-token";
+    let home: string;
+
+    beforeEach(async () => {
+      home = await mkdtemp(path.join(tmpdir(), "create-home-"));
+      for (const name of ["PIPELEX_API_KEY", "PIPELEX_BASE_URL", "PIPELEX_HOME"]) {
+        vi.stubEnv(name, "");
+      }
+    });
+
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      await rm(home, { recursive: true, force: true });
+    });
+
+    const fetcher: typeof fetch = async () => Response.json(RECEIPT_REVIEW_SNAPSHOT);
+
+    /** A real run's deps for this snapshot, its commands recorded rather than run. */
+    async function snapshotRun(given: string): Promise<CreateDeps & { calls: Call[] }> {
+      const { calls, run, npm } = deps();
+      const options = { homedir: () => home, fetcher };
+      return { ...(await resolveSnapshotCreateDeps(given, root, options)), calls, run, npm };
+    }
+
+    /** Every file of the project, by its path. */
+    async function projectFiles(): Promise<Record<string, string>> {
+      const entries = await readdir(root, { recursive: true, withFileTypes: true });
+      const files = entries.filter((entry) => entry.isFile());
+      return Object.fromEntries(
+        await Promise.all(
+          files.map(async (entry) => {
+            const file = path.join(entry.parentPath, entry.name);
+            return [path.relative(root, file), await readFile(file, "utf-8")] as const;
+          }),
+        ),
+      );
+    }
+
+    it("writes the project the same answers would have written live, byte for byte", async () => {
+      const pristine = await mkdtemp(path.join(tmpdir(), "create-pristine-"));
+      await cp(root, pristine, { recursive: true });
+
+      const fromSnapshot = await snapshotRun(LINK);
+      expect(await runCreate(["--snapshot", LINK], fromSnapshot), output.join("\n")).toBe(0);
+      const snapshotProject = await projectFiles();
+
+      await rm(root, { recursive: true, force: true });
+      await cp(pristine, root, { recursive: true });
+      await rm(pristine, { recursive: true, force: true });
+      const live = deps();
+      live.addMethod.client = {
+        version: async () => ({ extensions: ["method_id"] }),
+        getMethod: async () => ({ name: RECEIPT_REVIEW_SNAPSHOT.name }),
+        codegen: async () => RECEIPT_REVIEW_SNAPSHOT.codegen,
+        pipeIo: async () => RECEIPT_REVIEW_SNAPSHOT.pipe_io,
+      } as unknown as CreateDeps["addMethod"]["client"];
+      expect(await runCreate([RECEIPT_REVIEW_SNAPSHOT.method_id], live)).toBe(0);
+
+      expect(snapshotProject).toEqual(await projectFiles());
+      // The commands, the bootstrap's values among them, are the same too.
+      expect(fromSnapshot.calls).toEqual(live.calls);
+      expect(snapshotProject[path.join("methods", "receipt-review", "method.json")]).toContain(
+        `"method_id": "${STORED_ID}@3"`,
+      );
+    });
+
+    it("asks for no key, gives the app the link's API, and shows the token nowhere", async () => {
+      const d = await snapshotRun(LINK);
+      expect(await runCreate(["--snapshot", LINK], d), output.join("\n")).toBe(0);
+
+      const env = await readFile(path.join(root, ENV_FILE), "utf-8");
+      expect(env).toContain("PIPELEX_BASE_URL=https://api-dev.pipelex.com\n");
+      expect(env).toContain("PIPELEX_API_KEY=\n");
+      const said = output.join("\n");
+      expect(said).toContain("needs a PIPELEX_API_KEY of the organization that holds it");
+      expect(said).not.toContain("secret-token");
+      // Every file but this very test, which the copy carries with the scripts.
+      const written = Object.entries(await projectFiles()).filter(
+        ([file]) => !file.startsWith(`scripts${path.sep}`),
+      );
+      for (const [file, content] of written) {
+        expect(content, file).not.toContain("secret-token");
+      }
+    });
+
+    it("says so when the shell or an existing env file would run the app on another API", async () => {
+      vi.stubEnv("PIPELEX_BASE_URL", "https://api.pipelex.com");
+      const shell = await snapshotRun(LINK);
+      expect(await runCreate(["--snapshot", LINK, "--dry-run"], shell)).toBe(0);
+      expect(output.join("\n")).toContain(
+        "your shell sets PIPELEX_BASE_URL=https://api.pipelex.com",
+      );
+
+      output.length = 0;
+      vi.stubEnv("PIPELEX_BASE_URL", "");
+      await writeFile(path.join(root, ENV_FILE), "PIPELEX_BASE_URL=https://api.pipelex.com\n");
+      const file = await snapshotRun(LINK);
+      expect(await runCreate(["--snapshot", LINK, "--dry-run"], file)).toBe(0);
+      expect(output.join("\n")).toContain("the app will run on https://api.pipelex.com");
+    });
+
+    it("gives a file's app the base URL a run with a key would use, the login's included", async () => {
+      expect((await snapshotRun(SNAPSHOT)).addMethod.baseUrl).toBe("https://api.pipelex.com");
+
+      await mkdir(path.join(home, ".pipelex"));
+      await writeFile(
+        path.join(home, ".pipelex", ".env"),
+        "PIPELEX_API_KEY=sk-login\nPIPELEX_BASE_URL=https://api-dev.pipelex.com\n",
+      );
+      const d = await snapshotRun(SNAPSHOT);
+      expect(await runCreate(["--snapshot", SNAPSHOT], d)).toBe(0);
+      const env = await readFile(path.join(root, ENV_FILE), "utf-8");
+      expect(env).toContain("PIPELEX_BASE_URL=https://api-dev.pipelex.com\n");
+      expect(env).not.toContain("sk-login");
+
+      vi.stubEnv("PIPELEX_BASE_URL", "http://pipelex.example");
+      await expect(snapshotRun(SNAPSHOT)).rejects.toThrow(/plaintext http:[\s\S]*from your shell/);
+    });
   });
 
   it("names a stored method's app after its catalog entry, and describes it with the files it runs", async () => {

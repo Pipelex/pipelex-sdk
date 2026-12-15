@@ -3,11 +3,12 @@
   "default": "webapp-js",
   "templates": {
     "webapp-js": {
-      "extras": ["METHOD_NAME", "LABEL"]
+      "extras": ["SNAPSHOT", "METHOD_NAME", "LABEL"]
     }
   },
   "create": {
     "required": "METHOD",
+    "snapshot": "SNAPSHOT",
     "shared": [
       "METHOD",
       "NAME",

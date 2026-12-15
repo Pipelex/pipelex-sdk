@@ -15,7 +15,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { EXTRAS, REQUIRED, SHARED, SWITCHES } from "./create-contract.mjs";
+import { EXTRAS, REQUIRED, SHARED, SNAPSHOT, SWITCHES } from "./create-contract.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INITIALIZERS = path.join(ROOT, "initializers");
@@ -137,6 +137,7 @@ describe("the initializers", () => {
         `initializers/${name}: create.switches`,
       );
       assert.equal(table.create.required, REQUIRED, `initializers/${name}: create.required`);
+      assert.equal(table.create.snapshot, SNAPSHOT, `initializers/${name}: create.snapshot`);
       for (const [template, { extras }] of Object.entries(table.templates)) {
         assert.deepEqual(
           extras,

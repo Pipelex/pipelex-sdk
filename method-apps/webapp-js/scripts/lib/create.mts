@@ -6,7 +6,7 @@
  *
  * A fresh copy of the template is an app with no method and the template's own
  * name. This gesture takes the method the person has — a bundle path, a catalog
- * id or a published address — and leaves the app for it: the method scaffolded
+ * id, a published address, or a method snapshot, which needs no key — and leaves the app for it: the method scaffolded
  * by `add-method`, the project named after the method by the bootstrap, an env
  * file naming the base URL the gesture ran against, and `npm run all` green. The
  * key the gesture runs with is never copied into a file. Everything is decided by
@@ -42,12 +42,14 @@ import { DEFAULT_API_BASE_URL } from "@pipelex/sdk";
 
 import {
   AddMethodError,
+  BOTH_METHOD_AND_SNAPSHOT,
   METHOD_ARG_FORMS,
   planAddMethod,
   printPlan,
   ReportedFailure,
   resolveDeps,
   respellAcronyms,
+  snapshotDeps,
   writeAddMethod,
   type AddMethodDeps,
   type AddMethodPlan,
@@ -67,7 +69,8 @@ import {
   type LoginKeyRead,
 } from "./login.mts";
 import { npmCommand, npmInvocation, type NpmInvocation } from "./npm.mts";
-import { REPO_ROOT } from "./shared.mts";
+import { assertSecureBaseUrl, REPO_ROOT } from "./shared.mts";
+import { loadSnapshot, normalizedBaseUrl, SnapshotError } from "./snapshot.mts";
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -95,8 +98,11 @@ export class CreateError extends Error {
 
 // ── The command line ────────────────────────────────────────────────────────
 
+/** The parsed command line: a method, or a snapshot of one. */
 export interface CreateArgs {
-  method: string;
+  method?: string;
+  /** A method snapshot's link or file, which takes the place of the method and of the key. */
+  snapshot?: string;
   /** The package name. Defaults to the method's slug. */
   name?: string;
   title?: string;
@@ -118,6 +124,7 @@ type ValueFlag = Exclude<keyof CreateArgs, "method" | "dryRun">;
 
 /** Every flag that takes a value, and the field it fills. */
 const FLAGS: Record<string, ValueFlag> = {
+  "--snapshot": "snapshot",
   "--name": "name",
   "--title": "title",
   "--description": "description",
@@ -143,7 +150,7 @@ const BOOTSTRAP_PASSTHROUGH: readonly [ValueFlag, string][] = [
 ];
 
 export const USAGE =
-  "usage: npm run create -- <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag]> " +
+  "usage: npm run create -- <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag] | --snapshot <link or file>> " +
   "[--name <package>] [--title <title>] [--description <text>] [--method-name <dir-name>] " +
   "[--pipe <pipe_code>] [--label <label>] [--author-name <name>] [--author-email <email>] " +
   "[--repo-url <url>] [--license <mit|proprietary|spdx>] [--license-holder <holder>] " +
@@ -183,10 +190,16 @@ export function parseCreateArgs(argv: readonly string[]): CreateArgs {
     }
   }
 
-  if (method === undefined || method.trim() === "") {
-    throw new CreateError(`no method given — pass ${METHOD_ARG_FORMS}.\n  ${USAGE}`);
+  const given = method?.trim() ? method : undefined;
+  if (given !== undefined && values.snapshot !== undefined) {
+    throw new CreateError(`${BOTH_METHOD_AND_SNAPSHOT}\n  ${USAGE}`);
   }
-  return { method, ...values, dryRun };
+  if (given === undefined && values.snapshot === undefined) {
+    throw new CreateError(
+      `no method given — pass ${METHOD_ARG_FORMS}, or --snapshot with a method snapshot.\n  ${USAGE}`,
+    );
+  }
+  return { ...(given === undefined ? {} : { method: given }), ...values, dryRun };
 }
 
 // ── The identity ────────────────────────────────────────────────────────────
@@ -539,7 +552,9 @@ export function renderEnvFile(example: string | null, values: EnvValues): string
  * the app started without that shell variable will read the file instead.
  * `login` is set when the run's key is the one the login saved, which only the
  * local dev server reads again, so the file still gets an empty key line, for
- * the person's own key.
+ * the person's own key. `baseOrigin` is set when the run read a method snapshot,
+ * and says where the base URL came from: it may be another API than the shell's
+ * or the file's, and the method is only known to its own.
  */
 export async function planEnvFile(
   repoRoot: string,
@@ -547,6 +562,7 @@ export async function planEnvFile(
   effectiveBaseUrl: string,
   files: EnvFiles = {},
   login?: LoginUse,
+  snapshotOrigin?: string,
 ): Promise<EnvPlan> {
   const envPath = path.join(repoRoot, ENV_FILE);
   const loginNote =
@@ -565,6 +581,15 @@ export async function planEnvFile(
           "the app reads the file whenever the shell does not set it.",
       );
     }
+    if (snapshotOrigin !== undefined) {
+      const runsOn = shell.baseUrl ?? fileBase ?? DEFAULT_API_BASE_URL;
+      if (normalizedBaseUrl(runsOn) !== normalizedBaseUrl(effectiveBaseUrl)) {
+        notes.push(
+          `the app will run on ${runsOn}, which is not the API its method is on: set ` +
+            `${BASE_URL_KEY}=${effectiveBaseUrl} (${snapshotOrigin}) there.`,
+        );
+      }
+    }
     return { action: "keep", notes };
   }
 
@@ -581,13 +606,14 @@ export async function planEnvFile(
     keyFromLogin: login !== undefined,
   });
   const baseOrigin =
-    shell.baseUrl !== undefined
+    snapshotOrigin ??
+    (shell.baseUrl !== undefined
       ? "from your shell"
       : files.baseUrl !== undefined
         ? `from ${files.baseUrl}`
         : login?.baseUrl
           ? `from ${login.file}, beside the key the login saved`
-          : "the default";
+          : "the default");
   const keyNote =
     keyFile === undefined
       ? `, and an empty ${API_KEY_KEY} line: put your own key there before \`${npmCommand()} run dev\`` +
@@ -612,6 +638,16 @@ export async function planEnvFile(
         `login saves beside its key, else the default (this run: ${effectiveBaseUrl}, ${baseOrigin})${keyNote}`
       : `${ENV_FILE} is written with ${BASE_URL_KEY}=${effectiveBaseUrl} (${baseOrigin})${keyNote}`,
   ];
+  // Only a snapshot's link brings a base URL of its own, beside the shell's.
+  if (
+    shell.baseUrl !== undefined &&
+    normalizedBaseUrl(shell.baseUrl) !== normalizedBaseUrl(effectiveBaseUrl)
+  ) {
+    notes.push(
+      `your shell sets ${BASE_URL_KEY}=${shell.baseUrl}, which wins over ${ENV_FILE}: start the app ` +
+        "from one that does not, or it will not find its method.",
+    );
+  }
   return { action: "write", content, notes, keyNeeded: keyFile === undefined };
 }
 
@@ -631,6 +667,8 @@ export interface CreateDeps {
   envFiles?: EnvFiles;
   /** Set when no shell or env file holds a key, and the run uses the one the login saved. */
   login?: LoginUse;
+  /** Set when the run reads a method snapshot: where its base URL came from. */
+  snapshotOrigin?: string;
   /** The client, base URL and bundle-path base `add-method` runs with. */
   addMethod: AddMethodDeps;
   run: RunCommand;
@@ -710,7 +748,11 @@ export async function runCreate(argv: readonly string[], deps?: CreateDeps): Pro
     return await runCreateInner(argv, deps);
   } catch (error) {
     if (error instanceof ReportedFailure) return EXIT_FAILED;
-    if (error instanceof CreateError || error instanceof AddMethodError) {
+    if (
+      error instanceof CreateError ||
+      error instanceof AddMethodError ||
+      error instanceof SnapshotError
+    ) {
       console.error(`create: ${error.message}`);
       return EXIT_FAILED;
     }
@@ -790,6 +832,70 @@ export function resolveCreateDeps(
   };
 }
 
+/** What a run on a method snapshot reads from outside, so a test can substitute each. */
+export interface CreateSnapshotOptions {
+  homedir?: Homedir;
+  fetcher?: typeof fetch;
+}
+
+/**
+ * The deps of a run on a method snapshot, which holds the API's answers: no key
+ * is sought, and none is asked for.
+ *
+ * The base URL the app is given is the link's own API. A file does not say
+ * which API it came from, so for one it is the base URL a run with a key would
+ * use, sought the same way. The login's is written out rather than left for the
+ * dev server to pair with the login's key, as it is when that key serves the
+ * run: the method is known to one API, whichever login comes next.
+ */
+export async function resolveSnapshotCreateDeps(
+  given: string,
+  repoRoot: string = REPO_ROOT,
+  { homedir = os.homedir, fetcher }: CreateSnapshotOptions = {},
+): Promise<CreateDeps> {
+  const env = process.env;
+  const dev = devCredentials(env, repoRoot, homedir);
+  const productionKeyFile =
+    dev.files.key === undefined ? readEnvFiles(repoRoot, env, "production").key?.file : undefined;
+  const loaded = await loadSnapshot(given, {
+    cwd: env.INIT_CWD ?? process.cwd(),
+    configuredBaseUrl: dev.baseUrl?.value,
+    fetcher,
+  });
+
+  let baseUrl = loaded.linkBaseUrl;
+  let snapshotOrigin = "the API the snapshot came from";
+  if (baseUrl === undefined) {
+    baseUrl = dev.baseUrl?.value ?? DEFAULT_API_BASE_URL;
+    snapshotOrigin =
+      dev.baseUrl === undefined
+        ? "the default"
+        : dev.baseUrl.source === "shell"
+          ? "from your shell"
+          : `from ${dev.baseUrl.file}`;
+    try {
+      assertSecureBaseUrl(baseUrl);
+    } catch (error) {
+      throw new CreateError(
+        `${error instanceof Error ? error.message : String(error)}\n  It comes ${snapshotOrigin}.`,
+      );
+    }
+  }
+  return {
+    repoRoot,
+    // The shell's key is left out: it serves nothing here, and no message should say it did.
+    shell: { baseUrl: env.PIPELEX_BASE_URL?.trim() ? env.PIPELEX_BASE_URL : undefined },
+    envFiles: {
+      key: dev.files.key?.file ?? productionKeyFile,
+      baseUrl: dev.baseUrl?.source === "env-file" ? dev.baseUrl.file : undefined,
+    },
+    snapshotOrigin,
+    addMethod: snapshotDeps(loaded, { repoRoot, baseUrl }),
+    run: runInherited,
+    npm: npmInvocation(),
+  };
+}
+
 /**
  * Where the run's key and base URL came from, as the messages that name them
  * say it: the shell, an env file or the login's file. A base URL nothing set
@@ -821,7 +927,11 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
   const args = parseCreateArgs(argv);
   const repoRoot = given?.repoRoot ?? REPO_ROOT;
   await assertTemplate(repoRoot);
-  const deps = given ?? resolveCreateDeps(repoRoot);
+  const deps =
+    given ??
+    (args.snapshot === undefined
+      ? resolveCreateDeps(repoRoot)
+      : await resolveSnapshotCreateDeps(args.snapshot, repoRoot));
   const { run } = deps;
 
   // ── Read-only half ──
@@ -843,6 +953,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     deps.addMethod.baseUrl,
     deps.envFiles,
     deps.login,
+    deps.snapshotOrigin,
   );
   const bootstrap = bootstrapArgs(repoRoot, identity, args, plan.names.slug);
 

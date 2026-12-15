@@ -48,6 +48,8 @@ export function loadTable(file = TABLE_FILE) {
     defaultTemplate: raw.default,
     templates: raw.templates,
     required: raw.create.required,
+    /** The variable that takes the required one's place, and needs no key. */
+    snapshot: raw.create.snapshot,
     shared: raw.create.shared,
     switches,
     variables,

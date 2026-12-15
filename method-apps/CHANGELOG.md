@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **An app made or updated without an API key, from a method snapshot**: `--snapshot <link or file>` takes the place of the method in `npm create @pipelex/method-app` and in the web app template's `npm run create`, `npm run add-method` and `npm run codegen` (`SNAPSHOT=` to make). A method snapshot is one JSON file holding the API's answers about one saved method at one version, so a coding agent in a cloud environment can write the app with no key, and the app is the same, byte for byte, as one made live. A link is followed only to a Pipelex API, with no redirect and no key sent. Running the method still needs a key. `docs/method-snapshot.md` describes the format.
+
 ## [v0.86.0] - 2026-12-15
 
 ### Changed

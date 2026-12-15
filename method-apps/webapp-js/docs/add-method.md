@@ -10,16 +10,16 @@ npm run add-method -- mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df       # a method i
 
 ## The gesture
 
-|            |                                                                                                                                                                               |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Make       | `make add-method METHOD=<method> [PIPE=…] [NAME=…] [LABEL=…] [DRY_RUN=1]`                                                                                                     |
-| npm        | `npm run add-method -- <method> [--pipe …] [--name …] [--label …] [--dry-run]`                                                                                                |
-| Needs      | `PIPELEX_API_KEY`, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` and, for a selector, advertises its kind (see [The handshake](#the-handshake-and-the-base-url)) |
-| Exit codes | `0` written (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                      |
+|            |                                                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Make       | `make add-method METHOD=<method>\|SNAPSHOT=<link or file> [PIPE=…] [NAME=…] [LABEL=…] [DRY_RUN=1]`                                                                                                                                   |
+| npm        | `npm run add-method -- <method>\|--snapshot <link or file> [--pipe …] [--name …] [--label …] [--dry-run]`                                                                                                                            |
+| Needs      | `PIPELEX_API_KEY`, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` and, for a selector, advertises its kind (see [The handshake](#the-handshake-and-the-base-url)). Neither, from [a method snapshot](#a-method-snapshot) |
+| Exit codes | `0` written (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                             |
 
 It is out of `make all` for the same reason `codegen` and `test-e2e` are: it needs a key and a network.
 
-The method, `npm run add-method`'s first argument and `METHOD` to make, is the one required argument, and it is one of three forms:
+The method, `npm run add-method`'s first argument and `METHOD` to make, is the one required argument, unless `--snapshot` takes its place, and it is one of three forms:
 
 - **A bundle** — a path to a `.mthds` file, or to a directory holding several (at any depth). The files are copied into `methods/<name>/`, keeping their paths relative to what you named, and the action sends them as the method's tree, `contents`, each under its path in `methods/<name>/`. A path inside `methods/<name>/` — the directory or any file in it — scaffolds that directory **in place**, all of its `.mthds` files, since that is what `npm run codegen` reads. A relative path is read from the directory the command was typed in (for `make`, the app's root), and `~/` is your home directory.
 - **A catalog id** — `mt_…`, a method saved under your key's organization on [app.pipelex.com](https://app.pipelex.com). Sent as `method_id`. A bare id runs the method's latest published version, `mt_…@3` its version 3 for good and `mt_…@draft` its draft; the suffix stays in `method.json`, so the app keeps running the version it was scaffolded against, and the slug and the label come from the method's catalog name, read by the bare id. Any other suffix (`@0`, `@03`, `@Draft`, two of them) is refused before anything is sent.
@@ -39,6 +39,17 @@ The optional arguments:
 | `DRY_RUN=1` / `--dry-run` | Fetch, derive and print the whole plan; write nothing                                            | off                                       |
 
 A flag whose value is missing — or is itself another flag, which is what `--label --dry-run` looks like when the real label was dropped — is refused rather than swallowed. Through `make`, only a variable given on the command line counts (a `NAME` your shell exports is ignored), and each value is passed to the script exactly as typed.
+
+### A method snapshot
+
+`--snapshot <link or file>` (`SNAPSHOT=` to make) stands in for a catalog id **and for the API key**. A method snapshot is one JSON file holding what the API answers about a saved method at one version: its name, its typed artifacts, its contracts and its `.mthds` files. The gesture reads the answers from it and then does everything it does on the API's own, every refusal included. `method.json` gets the snapshot's selector, always with its version (`mt_…@3`) or `@draft`, so the app keeps running the version it was made from. Running the method still needs a key, one of the organization that holds it.
+
+- **A link** is followed only to a hosted Pipelex API, to the `https:` API `PIPELEX_BASE_URL` names, or to the local machine, because a snapshot is code this project then runs. No redirect is followed and no key is sent.
+- **A link expires**, within the hour. Once it has, the refusal says to ask for a new snapshot where you got this one.
+- **A link from another API than the project's** is a warning naming the `PIPELEX_BASE_URL` to set, since the method would not be found where the project runs its methods.
+- **A snapshot of another format, or for another language**, is refused, and so is one that does not name a version.
+
+The format is described at the top of `scripts/lib/snapshot.mts`.
 
 ## What it writes
 
@@ -86,7 +97,7 @@ A method whose pipe takes a file hands `prepareInputs` the same tree the run sen
 
 It sits under `methods/` rather than beside the generated tree, and that placement is why the codegen scripts treat it like a bundle. `methods/` stays the source of truth and `src/generated/` stays purely derived, so every rule the [trust chain](codegen.md#the-trust-chain) rests on holds by construction: `sources.json` hashes the manifest the way it hashes a bundle, orphan detection still reads "a generated tree with no `methods/<name>/`", and `npm run codegen` regenerates selector-sourced trees beside file-sourced ones. A method directory holds either `.mthds` files or a `method.json`, never both — the two would disagree about where the tree came from, and the check refuses that naming both.
 
-**To move to another version of a published method, edit the tag and run `npm run codegen`.** That is the whole upgrade: the manifest's hash changes, `make check` fails with the usual "run `npm run codegen`" remedy until you do, and the regenerated diff shows what the new tag changed. The run follows without an edit, because the scaffolded action does not carry a copy of the selector: it imports the manifest (`import MANIFEST from "@methods/<name>/method.json"`, the `@methods/*` alias being declared in `tsconfig.json` and `vitest.config.mts`) and sends `MANIFEST.method_ref` or `MANIFEST.method_id`. Switching a manifest from one selector kind to the other is the one edit that also needs the action changed, and `tsc` says so. See [Two source kinds](codegen.md#two-source-kinds) for the mechanics.
+**To move to another version of a published method, edit the tag and run `npm run codegen`.** That is the whole upgrade: the manifest's hash changes, `make check` fails with the usual "run `npm run codegen`" remedy until you do, and the regenerated diff shows what the new tag changed. The run follows without an edit, because the scaffolded action does not carry a copy of the selector: it imports the manifest (`import MANIFEST from "@methods/<name>/method.json"`, the `@methods/*` alias being declared in `tsconfig.json` and `vitest.config.mts`) and sends `MANIFEST.method_ref` or `MANIFEST.method_id`. Switching a manifest from one selector kind to the other is the one edit that also needs the action changed, and `tsc` says so. See [Two source kinds](codegen.md#two-source-kinds) for the mechanics. Without a key, a catalog method is moved the same way: edit the version in `method.json`, then run `npm run codegen -- --snapshot <link or file>` with a snapshot of that version ([Regenerating from a snapshot](codegen.md#regenerating-from-a-method-snapshot)).
 
 ## One-shot, on purpose
 

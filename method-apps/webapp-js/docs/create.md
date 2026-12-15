@@ -15,17 +15,32 @@ This document is part of the template, not of the projects it creates: the gestu
 
 ## The gesture
 
-|            |                                                                                                                                                                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Make       | `make create METHOD=<method> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                        |
-| npm        | `npm run create -- <method> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]` |
-| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url)                   |
-| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                            |
-| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                             |
+|            |                                                                                                                                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                                         |
+| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]`                |
+| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot) |
+| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                      |
+| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                       |
 
-`METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each.
+`METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each. `SNAPSHOT` takes its place, and giving both is refused.
 
 Nothing asks a question. A value the gesture cannot derive is a refusal naming the flag that supplies it, so a person runs the command exactly as an agent does. Only a variable given on the `make` command line counts: a `NAME` or `TITLE` your shell happens to export is ignored. A value is passed to the script exactly as typed, quotes and `$` included, and a blank one (`TITLE=`) counts as not given.
+
+## From a method snapshot
+
+```bash
+npm run create -- --snapshot "https://api.pipelex.com/v1/public/method-snapshots?token=…"
+npm run create -- --snapshot ./receipt-review.snapshot.json
+```
+
+A method snapshot is one file holding what the API answers about a saved method at one version, so the gesture reads it in the API's place and **needs no key**: none is sought, and none is asked for. It is meant for a machine that has none, such as a coding agent's cloud environment. [`add-method.md`](add-method.md#a-method-snapshot) says where a link may point and what a refusal means. The app is the one the same answers would have made live, byte for byte.
+
+Three things differ from a run with a key:
+
+- **The base URL `.env.local` gets is the API the link is on**, since the method is known to that API alone. A file does not say where it came from, so for one it is the base URL a run with a key would use.
+- **A shell or an existing `.env.local` that names another API is pointed out**, because it wins over what the gesture writes, and the app would then look for its method where it does not exist.
+- **The app still needs a key to run the method**, one of the organization that holds it. Put it in `.env.local` before `npm run dev`.
 
 ## What it derives, and how to override it
 

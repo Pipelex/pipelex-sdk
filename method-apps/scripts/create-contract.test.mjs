@@ -13,7 +13,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { EXTRAS, REQUIRED, SHARED, SWITCHES } from "./create-contract.mjs";
+import { EXTRAS, REQUIRED, SHARED, SNAPSHOT, SWITCHES } from "./create-contract.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -64,8 +64,8 @@ function cleanEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
-/** The words of the command `make -n create` prints to run the gesture: the line carrying METHOD. */
-function invocation(template, vars, env = cleanEnv()) {
+/** The words of the command `make -n create` prints to run the gesture: the line carrying METHOD, or `carrying`. */
+function invocation(template, vars, env = cleanEnv(), carrying = REQUIRED) {
   const args = Object.entries(vars).map(([name, value]) => `${name}=${value}`);
   const printed = execFileSync(
     "make",
@@ -76,8 +76,8 @@ function invocation(template, vars, env = cleanEnv()) {
     .split("\n")
     .filter(Boolean)
     .map(words)
-    .filter((w) => w.includes(valueOf(REQUIRED)));
-  assert.equal(lines.length, 1, `${template}: expected one line forwarding ${REQUIRED}`);
+    .filter((w) => w.includes(valueOf(carrying)));
+  assert.equal(lines.length, 1, `${template}: expected one line forwarding ${carrying}`);
   return lines[0];
 }
 
@@ -119,7 +119,7 @@ function recipeVariables(template) {
   assert.ok(rule, `${template}: no create rule`);
   const names = new Set();
   for (const m of rule[1].matchAll(
-    /\$\((?:call (?:opt|flag|given|require),|value )([A-Z][A-Z0-9_]*)/g,
+    /\$\((?:call (?:opt|flag|given|arg|require|require_either),|value )([A-Z][A-Z0-9_]*)/g,
   )) {
     names.add(m[1]);
   }
@@ -174,6 +174,19 @@ describe("make create", () => {
           `${template}'s create reads ${name}: add it to SHARED in scripts/create-contract.mjs if the scaffold passes it to every template, or to EXTRAS["${template}"] there`,
         );
       }
+    }
+  });
+
+  it("takes SNAPSHOT in METHOD's place, as a flag, in every template that declares it", () => {
+    for (const template of TEMPLATES.filter((t) => (EXTRAS[t] ?? []).includes(SNAPSHOT))) {
+      const line = invocation(
+        template,
+        { [SNAPSHOT]: valueOf(SNAPSHOT) },
+        cleanEnv({ [REQUIRED]: valueOf(REQUIRED) }),
+        SNAPSHOT,
+      );
+      assert.equal(line[line.indexOf(valueOf(SNAPSHOT)) - 1], "--snapshot", template);
+      assert.ok(!line.includes(valueOf(REQUIRED)), `${template}: no method beside a snapshot`);
     }
   });
 

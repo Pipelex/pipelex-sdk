@@ -763,6 +763,16 @@ export async function findOrphanTrees(
   return { orphans, caseMismatches };
 }
 
+/** Whether a URL's `hostname` is this machine: `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`. */
+export function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]"
+  );
+}
+
 /**
  * Refuse a plaintext-`http:` base URL anywhere but loopback.
  *
@@ -780,15 +790,7 @@ export function assertSecureBaseUrl(url: string): void {
   }
   if (parsed.protocol === "https:") return;
   if (parsed.protocol === "http:") {
-    const host = parsed.hostname;
-    if (
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "127.0.0.1" ||
-      host === "[::1]"
-    ) {
-      return;
-    }
+    if (isLoopbackHost(parsed.hostname)) return;
     throw new Error(
       `PIPELEX_BASE_URL uses plaintext http: for a non-local host (${url}). The codegen scripts ` +
         `send the API key as a bearer token and write server-supplied TypeScript into the repo, ` +
