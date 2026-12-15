@@ -1252,7 +1252,9 @@ export interface BrandingKitList {
   /**
    * The default of what was read: the organization's when no owner is named, the workspace's own
    * with a workspace, or with a project the kit its app wears when it was given none (its
-   * workspace's default, else the organization's); `null` when that owner has no kit.
+   * workspace's default, else the organization's); `null` when there is no such default, for an
+   * organization or a workspace with no kit, or a project whose workspace and organization have
+   * none.
    */
   default_kit_id: string | null;
   /**
@@ -1469,8 +1471,9 @@ export interface DocumentTemplateList {
   /** The organization the kit belongs to. */
   org_id: string;
   /**
-   * The kit listed: the one `kitId` named, else the default of what was read; `null` when that
-   * owner has no kit, and so no template.
+   * The kit listed: the one `kitId` named, else the default of what was read; `null` when there
+   * is no such default, for an organization or a workspace with no kit, or a project whose
+   * workspace and organization have none, and so no template.
    */
   kit_id: string | null;
   /** Its templates, oldest first. */

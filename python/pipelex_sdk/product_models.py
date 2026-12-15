@@ -1310,10 +1310,11 @@ class BrandingKitList(BaseModel):
     """The organization the kits belong to."""
 
     default_kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The default of what was read, `None` when that owner has no kit.
+    """The default of what was read, `None` when there is no such default.
 
     The organization's when no owner is named, the workspace's own with a workspace, or with a project the kit its app wears
-    when it was given none (its workspace's default, else the organization's).
+    when it was given none (its workspace's default, else the organization's). There is none for an organization or a
+    workspace with no kit, or for a project whose workspace and organization have none.
     """
 
     kits: list[BrandingKitSummary]
@@ -1576,7 +1577,10 @@ class DocumentTemplateList(BaseModel):
     """The organization the kit belongs to."""
 
     kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The kit listed: the one `kit_id` named, else the default of what was read; `None` when that owner has no kit, and so no template."""
+    """The kit listed: the one `kit_id` named, else the default of what was read; `None` when there is no such default, and so no template.
+
+    There is none for an organization or a workspace with no kit, or for a project whose workspace and organization have none.
+    """
 
     templates: list[DocumentTemplate]
     """Its templates, oldest first."""
