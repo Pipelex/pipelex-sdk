@@ -4559,25 +4559,43 @@ class PipelexAPIClient(MthdsAPIClient):
         checked_kit_id = None if kit_id is None else _require_non_empty_id(kit_id, call=call, what=_METHOD_KIT_ID_ARGUMENT)
         return await self._request_product("PUT", endpoint, body={"kit_id": checked_kit_id}, read=MethodBrandingKit.model_validate)
 
-    async def list_branding_templates(self, *, kit_id: str | None = None) -> DocumentTemplateList:
+    async def list_branding_templates(
+        self, *, kit_id: str | None = None, workspace_id: str | None = None, project_id: str | None = None
+    ) -> DocumentTemplateList:
         """The document templates of one branding kit of the caller's active organization — `GET /v1/branding/templates`.
 
-        The default kit's templates, or those of the kit `kit_id` names, oldest first (`DocumentTemplateList`). Any
-        role reads them, `runner` included, by web session or API key, so a program holding only an API key, such as
-        a method app or an agent, sees the kit's templates. An organization with no kit, a personal workspace among
-        them, answers a `None` `kit_id` and no template. A template's `uri` is a `pipelex-storage://` reference, which
-        `resolve_storage_url` turns into a short-lived link to its bytes.
+        The default kit's templates, or those of the kit `kit_id` names, oldest first (`DocumentTemplateList`). The kits
+        it is read among are the organization's when no owner is named, a workspace's own with `workspace_id`, and
+        those a project's app may wear with `project_id` (the organization's, its workspace's, then its own), the
+        default kit being that owner's. Any role reads the organization's kits, `runner` included, by web session or
+        API key, so a program holding only an API key, such as a method app or an agent, sees the kit's templates; a
+        workspace's or a project's take a Builder or a workspace admin of the workspace. An owner with no kit, a
+        personal workspace among them, answers a `None` `kit_id` and no template. A template's `uri` is a
+        `pipelex-storage://` reference, which `resolve_storage_url` turns into a short-lived link to its bytes.
 
         Args:
-            kit_id: The kit whose templates to list, sent as the `kit_id` query parameter; the default kit when `None`.
+            kit_id: The kit whose templates to list, sent as the `kit_id` query parameter; the default kit of what was
+                named when `None`.
+            workspace_id: The workspace whose own kits are read, sent as the `workspace_id` query parameter. Never
+                given beside `project_id`.
+            project_id: The project whose app's kits are read, sent as the `project_id` query parameter. Never given
+                beside `workspace_id`.
 
         Raises:
-            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit the organization does
-                not have, another organization's included; `403` `pipelex.org.required` when the caller has no active
-                organization; `404` `pipelex.org.not_found` when its row is missing; and an answer that is not the
-                template list.
+            RequestArgumentError: Both `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit outside what was
+                named, another organization's included; `404` `pipelex.org.not_found` for a workspace the caller is not
+                in, or a project of one, as for one that does not exist, and when the organization's row is missing;
+                `403` `auth.forbidden` naming `member` for a Runner of the workspace; `403` `pipelex.org.required` when
+                the caller has no active organization; and an answer that is not the template list.
         """
-        endpoint = f"branding/templates{_product_query({'kit_id': kit_id})}"
+        if workspace_id is not None and project_id is not None:
+            msg = (
+                "list_branding_templates() reads the kits of at most one owner, workspace_id or project_id; got both. "
+                "A project's kits already include its workspace's."
+            )
+            raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="project_id", reason="mutually_exclusive"))
+        endpoint = f"branding/templates{_product_query({'kit_id': kit_id, 'workspace_id': workspace_id, 'project_id': project_id})}"
         return await self._request_product("GET", endpoint, read=DocumentTemplateList.model_validate)
 
     async def add_branding_template(self, org_id: str, create: DocumentTemplateCreate, *, idempotency_key: str | None = None) -> DocumentTemplate:

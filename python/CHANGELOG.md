@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`list_branding_templates` reads a workspace's or a project's kit, `workspace_id` and `project_id`**: beside `kit_id`, it takes the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a `kit_id` of a workspace's or a project's kit is no longer refused as outside the organization's. Naming both is refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither reads the organization's kits as before (`docs/organization-branding.md`, "A kit's document templates").
+
 ## [v0.85.1] - 2026-12-14
 
 ### Added

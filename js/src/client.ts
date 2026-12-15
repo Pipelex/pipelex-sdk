@@ -597,13 +597,27 @@ export interface BrandingKitWriteOptions {
   idempotencyKey?: string | null;
 }
 
-/** Options for `listBrandingTemplates`. */
+/**
+ * Options for `listBrandingTemplates`: the kit, and at most one owner whose kits it is read among,
+ * `workspaceId` or `projectId`; the organization's kits when neither is given.
+ */
 export interface ListBrandingTemplatesOptions {
   /**
-   * The kit whose templates to list, sent as the `kit_id` query parameter; the organization's
-   * default kit when left out.
+   * The kit whose templates to list, sent as the `kit_id` query parameter; the default kit of what
+   * was named when left out.
    */
   kitId?: string;
+  /**
+   * The workspace whose own kits are read, sent as the `workspace_id` query parameter; read by a
+   * Builder or a workspace admin of it. Never given beside `projectId`.
+   */
+  workspaceId?: string;
+  /**
+   * The project whose app's kits are read, sent as the `project_id` query parameter: the
+   * organization's, its workspace's, then its own, the default being the kit its app wears. Read
+   * by a Builder or a workspace admin of its workspace. Never given beside `workspaceId`.
+   */
+  projectId?: string;
 }
 
 /** Options for `addBrandingTemplate` and `deleteBrandingTemplate`. */
@@ -5817,22 +5831,40 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * The document templates of one branding kit of the caller's active organization — `GET
    * /v1/branding/templates`: the default kit's, or those of the kit `options.kitId` names, oldest
-   * first (`DocumentTemplateList`). Any role reads them, `runner` included, by web session or API
+   * first (`DocumentTemplateList`). The kits it is read among are the organization's when no owner
+   * is named, a workspace's own with `options.workspaceId`, and those a project's app may wear with
+   * `options.projectId` (the organization's, its workspace's, then its own), the default kit being
+   * that owner's. Any role reads the organization's kits, `runner` included, by web session or API
    * key, so a program holding only an API key, such as a method app or an agent, sees the kit's
-   * templates. An organization with no kit, a personal workspace among them, answers a `null`
-   * `kit_id` and no template. A template's `uri` is a `pipelex-storage://` reference, which
-   * `resolveStorageUrl` turns into a short-lived link to its bytes.
+   * templates; a workspace's or a project's take a Builder or a workspace admin of the workspace.
+   * An owner with no kit, a personal workspace among them, answers a `null` `kit_id` and no
+   * template. A template's `uri` is a `pipelex-storage://` reference, which `resolveStorageUrl`
+   * turns into a short-lived link to its bytes.
    *
-   * Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in `location.field` for a
-   * kit the organization does not have, another organization's included; `403`
-   * `pipelex.org.required` when the caller has no active organization; `404`
-   * `pipelex.org.not_found` when its row is missing; and an answer that is not a JSON object or
-   * whose `templates` is not an array of objects.
+   * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
+   * request. Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in
+   * `location.field` for a kit outside what was named, another organization's included; `404`
+   * `pipelex.org.not_found` for a workspace the caller is not in, or a project of one, as for one
+   * that does not exist, and when the organization's row is missing; `403` `auth.forbidden` naming
+   * `member` for a Runner of the workspace; `403` `pipelex.org.required` when the caller has no
+   * active organization; and an answer that is not a JSON object or whose `templates` is not an
+   * array of objects.
    */
   async listBrandingTemplates(
     options: ListBrandingTemplatesOptions = {},
   ): Promise<DocumentTemplateList> {
-    const endpoint = `branding/templates${productQuery({ kit_id: options.kitId })}`;
+    if (options.workspaceId !== undefined && options.projectId !== undefined) {
+      throw new RequestArgumentError(
+        "listBrandingTemplates() reads the kits of at most one owner, workspaceId or projectId; " +
+          "got both. A project's kits already include its workspace's.",
+        { problem: argumentInvalidProblem("project_id", "mutually_exclusive") },
+      );
+    }
+    const endpoint = `branding/templates${productQuery({
+      kit_id: options.kitId,
+      workspace_id: options.workspaceId,
+      project_id: options.projectId,
+    })}`;
     const res = await this.requestProductAnswer("GET", endpoint, undefined);
     const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
     const templates: unknown = answer.templates;
