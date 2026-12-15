@@ -1368,6 +1368,9 @@ class BrandingKitBodies:
     METHOD_ID: ClassVar[str] = "mt_3f2c9a"
     DEFAULT_KIT_ID: ClassVar[str] = "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b"
     EVENT_KIT_ID: ClassVar[str] = "kit_9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+    #: A workspace and a project whose kits a read may name.
+    WORKSPACE_ID: ClassVar[str] = "ws_3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+    PROJECT_ID: ClassVar[str] = "prj_5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
     #: The new kit's own copy of a logo it was created with from another kit.
     COPIED_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"
 
@@ -1435,6 +1438,9 @@ class DocumentTemplateBodies:
     ORG_ID: ClassVar[str] = BrandingBodies.ORG_ID
     DEFAULT_KIT_ID: ClassVar[str] = BrandingKitBodies.DEFAULT_KIT_ID
     EVENT_KIT_ID: ClassVar[str] = BrandingKitBodies.EVENT_KIT_ID
+    #: A workspace and a project whose kits the list may be read among.
+    WORKSPACE_ID: ClassVar[str] = BrandingKitBodies.WORKSPACE_ID
+    PROJECT_ID: ClassVar[str] = BrandingKitBodies.PROJECT_ID
     LETTERHEAD_ID: ClassVar[str] = "doctpl_1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
     REPORT_ID: ClassVar[str] = "doctpl_7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d"
     #: An upload of the organization, which an addition names as its file.

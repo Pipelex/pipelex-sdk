@@ -1051,12 +1051,12 @@ export interface MembershipsResponse {
 // An organization may keep several branding kits, one of them the default: each a name, a square
 // and a wide logo, each with an optional dark-mode variant, two colour sets of three colours, a
 // preset, a page shell, a typeface and a design system, which its shared method apps and the apps
-// scaffolded from the method-app template wear. Its apps wear the default unless a method names
+// scaffolded from the method-app template wear. Its apps wear the default unless an app is given
 // another kit. Every member and every API key reads the default with `getBranding` and the kits
 // with `listBrandingKits` and `getBrandingKit`; a caller with the `admin` or the `member` role,
 // never a `runner`, writes the default with `updateOrganizationBranding` and the kits with
-// `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`, and
-// names a method's kit with `setMethodBrandingKit`. Every answer also says whether the
+// `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`;
+// `getMethodBrandingKit` answers the kit a method's app wears. Every answer also says whether the
 // organization holds the white-label entitlement, and carries the kit's `revision`, which a write
 // sends back as `expected_revision` so it lands only over the kit its caller read. See
 // `docs/organization-branding.md`.
@@ -1176,7 +1176,7 @@ export interface BrandingFields {
 
 /**
  * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer: its
- * default kit, which its apps wear unless a method names another (`setMethodBrandingKit`).
+ * default kit, which its apps wear unless an app is given another through its design draft.
  *
  * `kit_id` and `kit_name` name the kit answered, both `null` for an organization with no kit yet,
  * which answers as no branding at all; the client reads either as `null` when the answer leaves it
@@ -1197,9 +1197,13 @@ export interface OrganizationBranding extends BrandingFields {
 export interface BrandingKit extends BrandingFields {
   /** The kit's id, `kit_<uuid4>`. */
   kit_id: string;
-  /** The kit's name, one to 60 characters, unique in the organization without case or width. */
+  /** The kit's name, one to 60 characters, unique among its owner's kits without case or width. */
   kit_name: string;
-  /** Whether the kit is the organization's default, which its apps wear unless a method names another. */
+  /**
+   * Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit
+   * never is). A project's list can hold two such kits; the default of what was read is the list's
+   * `default_kit_id`.
+   */
   is_default: boolean;
   /** When the kit was created, ISO 8601 UTC. */
   created_at: string;
@@ -1220,7 +1224,11 @@ export interface BrandingKitSummary {
   name: string;
   /** The kit's revision, read as `BrandingFields.revision` is. */
   revision: string | null;
-  /** Whether the kit is the organization's default. */
+  /**
+   * Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit
+   * never is). A project's list can hold two such kits; the default of what was read is the list's
+   * `default_kit_id`.
+   */
   is_default: boolean;
   colors: BrandingColors;
   dark_colors: BrandingColors;
@@ -1237,13 +1245,23 @@ export interface BrandingKitSummary {
   updated_at: string;
 }
 
-/** Every kit of the caller's active organization — what `listBrandingKits` answers. */
+/** The kits read for the organization, a workspace or a project — what `listBrandingKits` answers. */
 export interface BrandingKitList {
   /** The organization the kits belong to. */
   org_id: string;
-  /** The default kit's id, or `null` when the organization has no kit. */
+  /**
+   * The default of what was read: the organization's when no owner is named, the workspace's own
+   * with a workspace, or with a project the kit its app wears when it was given none (its
+   * workspace's default, else the organization's); `null` when there is no such default, for an
+   * organization or a workspace with no kit, or a project whose workspace and organization have
+   * none.
+   */
   default_kit_id: string | null;
-  /** Every kit, oldest first; empty when the organization has none. */
+  /**
+   * Every kit read, oldest first within each owner (the organization's, a workspace's, then a
+   * project's); empty when there is none, for an organization or a workspace with no kit, or a
+   * project with none of its own whose workspace and organization have none.
+   */
   kits: BrandingKitSummary[];
 }
 
@@ -1263,18 +1281,21 @@ export interface BrandingKitDeletion {
   moved_method_ids: string[];
 }
 
-/** The kit a method's app wears — what `getMethodBrandingKit` and `setMethodBrandingKit` answer. */
+/** The kit a method's app wears — what `getMethodBrandingKit` answers. */
 export interface MethodBrandingKit {
   /** The method. */
   method_id: string;
   /**
-   * The kit the method names, or `null` when it names none, or names one deleted since, and so
-   * wears the default.
+   * The kit a method's own branding still names, or `null` when it names none or one deleted
+   * since. The platform retires it with per-method branding: do not rely on it, and read the kit
+   * the app wears from `kit.kit_id`.
    */
   kit_id: string | null;
   /**
-   * The kit the app wears: the one the method names, or the default; `null` when the organization
-   * has no kit.
+   * The kit the method's surfaces wear: the kit its app was given through its design draft, else
+   * the kit the method's own branding still names (`kit_id`), else its workspace's default kit,
+   * else the organization's default; `null` when none exists. The step through the method's own
+   * branding goes away when the platform retires per-method branding.
    */
   kit: BrandingKit | null;
 }
@@ -1453,7 +1474,11 @@ export interface DocumentTemplate {
 export interface DocumentTemplateList {
   /** The organization the kit belongs to. */
   org_id: string;
-  /** The kit listed, or `null` when the organization has no kit, and so no template. */
+  /**
+   * The kit listed: the one `kitId` named, else the default of what was read; `null` when there
+   * is no such default, for an organization or a workspace with no kit, or a project whose
+   * workspace and organization have none, and so no template.
+   */
   kit_id: string | null;
   /** Its templates, oldest first. */
   templates: DocumentTemplate[];

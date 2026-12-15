@@ -1090,12 +1090,12 @@ class MembershipsResponse(BaseModel):
 # An organization may keep several branding kits, one of them the default: each a name, a square and a wide
 # logo, each with an optional dark-mode variant, two colour sets of three colours, a preset, a page shell, a
 # typeface and a design system, which its shared method apps and the apps scaffolded from the method-app
-# template wear. Its apps wear the default unless a method names another kit. Every member and every API key
+# template wear. Its apps wear the default unless an app is given another kit. Every member and every API key
 # reads the default with `get_branding` and the kits with `list_branding_kits` and `get_branding_kit`; a caller
 # with the `admin` or the `member` role, never a `runner`, writes the default with `update_organization_branding`
 # and the kits with `create_branding_kit`, `update_branding_kit`, `set_default_branding_kit` and
-# `delete_branding_kit`, and names a method's kit with `set_method_branding_kit`. Every answer also says whether
-# the organization holds the white-label entitlement. See `docs/organization-branding.md`.
+# `delete_branding_kit`; `get_method_branding_kit` answers the kit a method's app wears. Every answer also says
+# whether the organization holds the white-label entitlement. See `docs/organization-branding.md`.
 
 
 class BrandingColors(BaseModel):
@@ -1221,8 +1221,8 @@ class BrandingFields(BaseModel):
 class OrganizationBranding(BrandingFields):
     """An organization's branding — what `get_branding` and `update_organization_branding` answer.
 
-    It is the organization's default kit, which its apps wear unless a method names another
-    (`set_method_branding_kit`). `kit_id` and `kit_name` name the kit answered, both `None` for an
+    It is the organization's default kit, which its apps wear unless an app is given another
+    (`get_method_branding_kit`). `kit_id` and `kit_name` name the kit answered, both `None` for an
     organization with no kit yet, which answers as no branding at all; either reads as `None` when the answer
     leaves it out, as a platform that predates several kits does, or sends a value that is not a string.
     """
@@ -1245,10 +1245,13 @@ class BrandingKit(BrandingFields):
     """The kit's id, `kit_<uuid4>`."""
 
     kit_name: str
-    """The kit's name, one to 60 characters, unique in the organization without case or width."""
+    """The kit's name, one to 60 characters, unique among its owner's kits without case or width."""
 
     is_default: bool
-    """Whether the kit is the organization's default, which its apps wear unless a method names another."""
+    """Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit never is).
+
+    A project's list can hold two such kits; the default of what was read is the list's `default_kit_id`.
+    """
 
     created_at: str
     """When the kit was created, ISO 8601 UTC."""
@@ -1277,7 +1280,10 @@ class BrandingKitSummary(BaseModel):
     """The kit's revision, read as `BrandingFields.revision` is."""
 
     is_default: bool
-    """Whether the kit is the organization's default."""
+    """Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit never is).
+
+    A project's list can hold two such kits; the default of what was read is the list's `default_kit_id`.
+    """
 
     colors: BrandingColors
     dark_colors: BrandingColors
@@ -1296,7 +1302,7 @@ class BrandingKitSummary(BaseModel):
 
 
 class BrandingKitList(BaseModel):
-    """Every kit of the caller's active organization — what `list_branding_kits` answers."""
+    """The kits read for the organization, a workspace or a project — what `list_branding_kits` answers."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1304,10 +1310,19 @@ class BrandingKitList(BaseModel):
     """The organization the kits belong to."""
 
     default_kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The default kit's id, or `None` when the organization has no kit."""
+    """The default of what was read, `None` when there is no such default.
+
+    The organization's when no owner is named, the workspace's own with a workspace, or with a project the kit its app wears
+    when it was given none (its workspace's default, else the organization's). There is none for an organization or a
+    workspace with no kit, or for a project whose workspace and organization have none.
+    """
 
     kits: list[BrandingKitSummary]
-    """Every kit, oldest first; empty when the organization has none."""
+    """Every kit read, oldest first within each owner (the organization's, a workspace's, then a project's).
+
+    Empty when there is none, for an organization or a workspace with no kit, or a project with none of its own whose workspace
+    and organization have none.
+    """
 
 
 class BrandingKitDeletion(BaseModel):
@@ -1330,7 +1345,7 @@ class BrandingKitDeletion(BaseModel):
 
 
 class MethodBrandingKit(BaseModel):
-    """The kit a method's app wears — what `get_method_branding_kit` and `set_method_branding_kit` answer."""
+    """The kit a method's app wears — what `get_method_branding_kit` answers."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1338,10 +1353,19 @@ class MethodBrandingKit(BaseModel):
     """The method."""
 
     kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The kit the method names, or `None` when it names none, or names one deleted since, and so wears the default."""
+    """The kit a method's own branding still names, or `None` when it names none or one deleted since.
+
+    The platform retires it with per-method branding: do not rely on it, and read the kit the app wears from
+    `kit.kit_id`.
+    """
 
     kit: BrandingKit | None
-    """The kit the app wears: the one the method names, or the default; `None` when the organization has no kit."""
+    """The kit the method's surfaces wear.
+
+    The kit its app was given through its design draft, else the kit the method's own branding still names
+    (`kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists. The step
+    through the method's own branding goes away when the platform retires per-method branding.
+    """
 
 
 class BrandingColorsUpdate(BaseModel):
@@ -1566,7 +1590,10 @@ class DocumentTemplateList(BaseModel):
     """The organization the kit belongs to."""
 
     kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The kit listed, or `None` when the organization has no kit, and so no template."""
+    """The kit listed: the one `kit_id` named, else the default of what was read; `None` when there is no such default, and so no template.
+
+    There is none for an organization or a workspace with no kit, or for a project whose workspace and organization have none.
+    """
 
     templates: list[DocumentTemplate]
     """Its templates, oldest first."""

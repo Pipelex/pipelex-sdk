@@ -4351,36 +4351,63 @@ class PipelexAPIClient(MthdsAPIClient):
         body = update.model_dump(mode="json", exclude_unset=True)
         return await self._request_product("PATCH", endpoint, body=body, read=OrganizationBranding.model_validate)
 
-    async def list_branding_kits(self) -> BrandingKitList:
+    async def list_branding_kits(self, *, workspace_id: str | None = None, project_id: str | None = None) -> BrandingKitList:
         """Every branding kit of the caller's active organization — `GET /v1/branding/kits`.
 
-        The kits oldest first, each without its design system (`BrandingKitSummary`), and which is the default. Any
-        role reads it, `runner` included, by web session or API key. An organization with no kit, a personal
-        workspace among them, answers no kit and a `None` default. Each kit's dark logos, preset, shell and typeface
-        are read as `get_branding` reads them.
+        The kits oldest first within each owner, each without its design system (`BrandingKitSummary`), and which is
+        the default. The kits read are the organization's when no owner is named, a workspace's own with `workspace_id`, and those a
+        project's app may wear with `project_id` (the organization's, its workspace's, then its own), the default
+        being that owner's, and for `project_id` the kit its app wears when it was given none (its workspace's
+        default, else the organization's), never a kit the app was given. Any role reads the organization's kits,
+        `runner` included, by web session or API key; a workspace's or a project's take a Builder or a workspace
+        admin of the workspace. An organization or a workspace with no kit, a personal workspace among them, answers
+        no kit and a `None` default, and a project a `None` default only when its workspace and organization have
+        none. Each kit's dark logos, preset, shell and typeface are read as `get_branding` reads them.
+
+        Args:
+            workspace_id: The workspace whose own kits are read, sent as the `workspace_id` query parameter. Never
+                given beside `project_id`.
+            project_id: The project whose app's kits are read, sent as the `project_id` query parameter. Never given
+                beside `workspace_id`.
 
         Raises:
-            ApiResponseError: `403` `pipelex.org.required` when the caller has no active organization, `404`
-                `pipelex.org.not_found` when its row is missing, and an answer that is not the kit list.
+            RequestArgumentError: Both `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `404` `pipelex.org.not_found` for a workspace the caller is not in, or a project of one,
+                as for one that does not exist, and when the organization's row is missing; `403` `auth.forbidden`
+                naming `member` for a Runner of the workspace; `403` `pipelex.org.required` when the caller has no
+                active organization; and an answer that is not the kit list.
         """
-        return await self._request_product("GET", "branding/kits", read=BrandingKitList.model_validate)
+        owner = _branding_kit_owner_query(call="list_branding_kits", workspace_id=workspace_id, project_id=project_id)
+        endpoint = f"branding/kits{_product_query({**owner})}"
+        return await self._request_product("GET", endpoint, read=BrandingKitList.model_validate)
 
-    async def get_branding_kit(self, kit_id: str) -> BrandingKit:
+    async def get_branding_kit(self, kit_id: str, *, workspace_id: str | None = None, project_id: str | None = None) -> BrandingKit:
         """One branding kit of the caller's active organization, with its design system — `GET /v1/branding/kits/{kit_id}`.
 
-        Any role reads it, `runner` included, by web session or API key. Read as `get_branding` reads the default kit.
+        The kit is read among the organization's kits when no owner is named, a workspace's own with `workspace_id`,
+        and those a project's app may wear with `project_id` (the organization's, its workspace's, then its own). Any
+        role reads the organization's kits, `runner` included, by web session or API key; a workspace's or a
+        project's take a Builder or a workspace admin of the workspace. Read as `get_branding` reads the default kit.
 
         Args:
             kit_id: The kit's `kit_id`.
+            workspace_id: The workspace whose own kits it is read among, sent as the `workspace_id` query parameter.
+                Never given beside `project_id`.
+            project_id: The project whose app's kits it is read among, sent as the `project_id` query parameter.
+                Never given beside `workspace_id`.
 
         Raises:
-            RequestArgumentError: `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`; nothing is
-                sent.
-            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit the organization does
-                not have, another organization's included; `403` `pipelex.org.required` and `404`
-                `pipelex.org.not_found` as `get_branding` answers them; and an answer that is not a kit.
+            RequestArgumentError: `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`, or both
+                `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit outside what was
+                named, another organization's included; `404` `pipelex.org.not_found` for a workspace the caller is
+                not in, or a project of one, as for one that does not exist; `403` `auth.forbidden` naming `member` for
+                a Runner of the workspace; `403` `pipelex.org.required` and `404` `pipelex.org.not_found` as
+                `get_branding` answers them; and an answer that is not a kit.
         """
-        endpoint = f"branding/kits/{_id_path_segment(kit_id, call='get_branding_kit', what=_KIT_ID_ARGUMENT)}"
+        segment = _id_path_segment(kit_id, call="get_branding_kit", what=_KIT_ID_ARGUMENT)
+        owner = _branding_kit_owner_query(call="get_branding_kit", workspace_id=workspace_id, project_id=project_id)
+        endpoint = f"branding/kits/{segment}{_product_query({**owner})}"
         return await self._request_product("GET", endpoint, read=BrandingKit.model_validate)
 
     async def create_branding_kit(self, org_id: str, create: BrandingKitCreate, *, idempotency_key: str | None = None) -> BrandingKit:
@@ -4515,11 +4542,15 @@ class PipelexAPIClient(MthdsAPIClient):
             _IDEMPOTENCY_KEY.reset(key_token)
 
     async def get_method_branding_kit(self, method_id: str) -> MethodBrandingKit:
-        """The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`.
+        """The kit a method's surfaces wear — `GET /v1/methods/{id}/branding/kit`.
 
-        The `kit_id` the method names, `None` when it names none or one deleted since, and the `kit` it wears, the
-        named one or the default, `None` when the organization has no kit (`MethodBrandingKit`). Any role reads it,
-        by web session or API key.
+        The `kit` its app was given through its design draft, else the kit the method's own branding still names (the
+        top-level `kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists
+        (`MethodBrandingKit`). Read its id from `kit.kit_id`. The step through the method's own branding goes away when
+        the platform retires per-method branding. The top-level `kit_id` is the kit a method's own
+        branding still names, which the platform retires with per-method branding: do not rely on it. A Builder of
+        the method's workspace reads it, by web session or API key; a `runner` is refused `403` `auth.forbidden` and
+        reads the brand an app shows through `/v1/apps`.
 
         Args:
             method_id: The method's bare catalog id.
@@ -4527,57 +4558,45 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `method_id` is empty, `.` or `..`, holds a lone surrogate, carries a version suffix,
                 or is not a `str`; nothing is sent.
-            ApiResponseError: `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an
-                answer that is not a method's kit.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found` for a method
+                the organization does not hold, and an answer that is not a method's kit.
         """
         endpoint = f"{_method_path(method_id, call='get_method_branding_kit')}/branding/kit"
         return await self._request_product("GET", endpoint, read=MethodBrandingKit.model_validate)
 
-    async def set_method_branding_kit(self, method_id: str, kit_id: str | None) -> MethodBrandingKit:
-        """Name the kit a method's app wears — `PUT /v1/methods/{id}/branding/kit`.
-
-        `kit_id` names one of the organization's kits, or `None` makes the app follow the organization's default,
-        whichever kit that is when it is read. The write changes the method, so it takes an `admin` or a `member` of
-        the method's organization, by web session or API key, never a `runner`.
-
-        Args:
-            method_id: The method's bare catalog id.
-            kit_id: The kit's `kit_id`, or `None` for the default.
-
-        Returns:
-            The method's kit, as `get_method_branding_kit` reads it.
-
-        Raises:
-            RequestArgumentError: `method_id` is one `get_method_branding_kit` refuses, or `kit_id` is neither a
-                non-empty `str` nor `None`; nothing is sent.
-            ApiResponseError: `403` `auth.forbidden` for a `runner`; `404` `pipelex.catalog.not_found` for a method the
-                organization does not hold; `409` `pipelex.catalog.being_deleted` while its erasure is pending, under
-                way or stopped; and `422` `request.invalid` naming `kit_id` for a kit the organization does not have.
-        """
-        call = "set_method_branding_kit"
-        endpoint = f"{_method_path(method_id, call=call)}/branding/kit"
-        checked_kit_id = None if kit_id is None else _require_non_empty_id(kit_id, call=call, what=_METHOD_KIT_ID_ARGUMENT)
-        return await self._request_product("PUT", endpoint, body={"kit_id": checked_kit_id}, read=MethodBrandingKit.model_validate)
-
-    async def list_branding_templates(self, *, kit_id: str | None = None) -> DocumentTemplateList:
+    async def list_branding_templates(
+        self, *, kit_id: str | None = None, workspace_id: str | None = None, project_id: str | None = None
+    ) -> DocumentTemplateList:
         """The document templates of one branding kit of the caller's active organization — `GET /v1/branding/templates`.
 
-        The default kit's templates, or those of the kit `kit_id` names, oldest first (`DocumentTemplateList`). Any
-        role reads them, `runner` included, by web session or API key, so a program holding only an API key, such as
-        a method app or an agent, sees the kit's templates. An organization with no kit, a personal workspace among
-        them, answers a `None` `kit_id` and no template. A template's `uri` is a `pipelex-storage://` reference, which
-        `resolve_storage_url` turns into a short-lived link to its bytes.
+        The default kit's templates, or those of the kit `kit_id` names, oldest first (`DocumentTemplateList`). The kits
+        it is read among are the organization's when no owner is named, a workspace's own with `workspace_id`, and
+        those a project's app may wear with `project_id` (the organization's, its workspace's, then its own), the
+        default kit being that owner's. Any role reads the organization's kits, `runner` included, by web session or
+        API key, so a program holding only an API key, such as a method app or an agent, sees the kit's templates; a
+        workspace's or a project's take a Builder or a workspace admin of the workspace. An organization or a
+        workspace with no kit, a personal workspace among them, answers a `None` `kit_id` and no template, and so
+        does a project whose workspace and organization have none. A template's `uri` is a
+        `pipelex-storage://` reference, which `resolve_storage_url` turns into a short-lived link to its bytes.
 
         Args:
-            kit_id: The kit whose templates to list, sent as the `kit_id` query parameter; the default kit when `None`.
+            kit_id: The kit whose templates to list, sent as the `kit_id` query parameter; the default kit of what was
+                named when `None`.
+            workspace_id: The workspace whose own kits are read, sent as the `workspace_id` query parameter. Never
+                given beside `project_id`.
+            project_id: The project whose app's kits are read, sent as the `project_id` query parameter. Never given
+                beside `workspace_id`.
 
         Raises:
-            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit the organization does
-                not have, another organization's included; `403` `pipelex.org.required` when the caller has no active
-                organization; `404` `pipelex.org.not_found` when its row is missing; and an answer that is not the
-                template list.
+            RequestArgumentError: Both `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit outside what was
+                named, another organization's included; `404` `pipelex.org.not_found` for a workspace the caller is not
+                in, or a project of one, as for one that does not exist, and when the organization's row is missing;
+                `403` `auth.forbidden` naming `member` for a Runner of the workspace; `403` `pipelex.org.required` when
+                the caller has no active organization; and an answer that is not the template list.
         """
-        endpoint = f"branding/templates{_product_query({'kit_id': kit_id})}"
+        owner = _branding_kit_owner_query(call="list_branding_templates", workspace_id=workspace_id, project_id=project_id)
+        endpoint = f"branding/templates{_product_query({'kit_id': kit_id, **owner})}"
         return await self._request_product("GET", endpoint, read=DocumentTemplateList.model_validate)
 
     async def add_branding_template(self, org_id: str, create: DocumentTemplateCreate, *, idempotency_key: str | None = None) -> DocumentTemplate:
@@ -6257,6 +6276,20 @@ def _loading_timeout_message(run_id: str, timeout_seconds: float) -> str:
     )
 
 
+def _branding_kit_owner_query(*, call: str, workspace_id: str | None, project_id: str | None) -> dict[str, str | None]:
+    """The query parameters naming the owner whose branding kits a read is among, `workspace_id` or `project_id`.
+
+    Each is `None`, and so left out by `_product_query`, when not given, so a read naming neither reads the
+    organization's kits. The platform reads the kits of at most one owner, a project's already including its
+    workspace's, so naming both is a `RequestArgumentError` (`client.argument_invalid`, naming `project_id` with the
+    reason `mutually_exclusive`) before any request, as the platform's own `422` names `project_id`.
+    """
+    if workspace_id is not None and project_id is not None:
+        msg = f"{call}() reads the kits of at most one owner, workspace_id or project_id; got both. A project's kits already include its workspace's."
+        raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="project_id", reason="mutually_exclusive"))
+    return {"workspace_id": workspace_id, "project_id": project_id}
+
+
 def _product_query(params: dict[str, str | int | Sequence[str] | None]) -> str:
     """Build the query string of a product list route, keeping entries on **presence**.
 
@@ -6428,8 +6461,6 @@ _ARCHIVE_ID_ARGUMENT = _Argument(name="archive_id", what="an archive id, the arc
 _DELIVERY_ID_ARGUMENT = _Argument(name="delivery_id", what="a delivery id, the delivery's non-empty `delivery_id`")
 _KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`")
 _TEMPLATE_ID_ARGUMENT = _Argument(name="template_id", what="a document template id, the template's non-empty `template_id`")
-#: What the kit a method's app wears is, as `set_method_branding_kit` refuses one.
-_METHOD_KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`, or None for the organization's default")
 _STORAGE_URI_ARGUMENT = _Argument(name="uri", what="a `pipelex-storage://` address, a non-empty string")
 _RENAME_NAME_ARGUMENT = _Argument(name="name", what="the file's new name, a string")
 _ARCHIVE_FILE_IDS_ARGUMENT = _Argument(name="file_ids", what="file_ids, a non-empty list of the file ids to zip")
