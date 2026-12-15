@@ -36,6 +36,7 @@ Field names are the wire's snake_case, and the two answers are carried as the AP
 
 - **One revision for both answers.** The builder resolves the method once, then asks both routes about that revision. A generator reading the live API checks this itself, by asking `/v1/codegen` before and after `/v1/pipe-io`; on a snapshot that check compares an answer with itself, so it proves nothing.
 - **Both answers are valid ones**, `is_valid: true`. A method that does not load has no snapshot. One whose pipes are still signatures (`is_runnable: false`) is refused by the generator, as it is live.
+- **A name git ignores.** A snapshot offered as a file is named `<slug>.snapshot.json`, which the web app template's `.gitignore` and `.prettierignore` leave out at the project's root.
 - **No secret.** A snapshot holds the method's files, so it is as confidential as the method, and it holds no key.
 
 ## The link
@@ -48,7 +49,9 @@ A reader accepts the link only when its API is one of these, because a snapshot 
 - the API `PIPELEX_BASE_URL` names, over `https:`;
 - the local machine, over `http:` too.
 
-It follows no redirect, sends no key, and words its errors without the token. A `404` or a `410` is reported as a link that has expired or was not copied whole, with the advice to ask for a new snapshot.
+The route follows the host directly: an API under a path is refused, since the app's client cannot call one. The reader follows no redirect, sends no key, and words its errors without the token. A `404` or a `410` is reported as a link that has expired or was not copied whole, with the advice to ask for a new snapshot.
+
+**The command line itself still shows the link.** npm prints the script it runs and writes it to its own debug log, make prints its recipe, and the initializer's line for running a stopped gesture again repeats the link so that it can be pasted. Whoever reads that output, such as a CI log or an agent's transcript, can read the snapshot until the link expires, so a snapshot for a shared log is better handed over as a file.
 
 A file is read as it is, whoever wrote it: giving the command a path is the decision to trust it.
 

@@ -51,6 +51,7 @@ import {
   ENV_FILE_SOURCES,
   type CredentialSources,
 } from "./api.mts";
+import { devCredentials, type Homedir } from "./login.mts";
 import {
   loadSnapshot,
   otherApiWarning,
@@ -679,7 +680,10 @@ export function methodsOfSnapshot(
 export interface SnapshotGenerateOptions {
   methodsDir?: string;
   generatedRoot?: string;
+  /** The project whose env files say which API it runs on. */
+  repoRoot?: string;
   fetcher?: typeof fetch;
+  homedir?: Homedir;
 }
 
 /**
@@ -691,10 +695,13 @@ async function generateFromSnapshot(
   {
     methodsDir = METHODS_DIR,
     generatedRoot = GENERATED_ROOT,
+    repoRoot = REPO_ROOT,
     fetcher,
+    homedir,
   }: SnapshotGenerateOptions = {},
 ): Promise<number> {
-  const configuredBaseUrl = process.env.PIPELEX_BASE_URL?.trim() || undefined;
+  // The API the app runs on is the dev server's, the login's included.
+  const configuredBaseUrl = devCredentials(process.env, repoRoot, homedir).baseUrl?.value;
   const loaded = await loadSnapshot(given, {
     cwd: process.env.INIT_CWD ?? process.cwd(),
     configuredBaseUrl,
@@ -723,8 +730,8 @@ async function runGenerateInner(
   options?: SnapshotGenerateOptions,
 ): Promise<number> {
   const snapshot = parseGenerateArgs(argv);
-  loadEnvConfig(REPO_ROOT, false, { info: () => {}, error: console.error });
   if (snapshot !== undefined) return generateFromSnapshot(snapshot, options);
+  loadEnvConfig(REPO_ROOT, false, { info: () => {}, error: console.error });
 
   const baseUrl = process.env.PIPELEX_BASE_URL ?? DEFAULT_API_BASE_URL;
   try {

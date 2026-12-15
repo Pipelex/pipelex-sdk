@@ -134,7 +134,10 @@ describe("a scaffolded slice, in a copy of this tree", () => {
       baseUrl: "https://api.example",
     };
     for (const slice of SLICES) {
-      const code = await runAddMethod(slice.argv, deps, { repoRoot: tree });
+      const code = await runAddMethod(slice.argv, deps, {
+        repoRoot: tree,
+        homedir: () => tree,
+      });
       if (code !== 0) throw new Error(`add-method failed for ${slice.kind}`);
     }
     vi.restoreAllMocks();

@@ -44,7 +44,7 @@ A flag whose value is missing — or is itself another flag, which is what `--la
 
 `--snapshot <link or file>` (`SNAPSHOT=` to make) stands in for a catalog id **and for the API key**. A method snapshot is one JSON file holding what the API answers about a saved method at one version: its name, its typed artifacts, its contracts and its `.mthds` files. The gesture reads the answers from it and then does everything it does on the API's own, every refusal included. `method.json` gets the snapshot's selector, always with its version (`mt_…@3`) or `@draft`, so the app keeps running the version it was made from. Running the method still needs a key, one of the organization that holds it.
 
-- **A link** is followed only to a hosted Pipelex API, to the `https:` API `PIPELEX_BASE_URL` names, or to the local machine, because a snapshot is code this project then runs. No redirect is followed and no key is sent.
+- **A link** is followed only to a hosted Pipelex API, to the `https:` API `PIPELEX_BASE_URL` names, or to the local machine, because a snapshot is code this project then runs. The project's API is the one its dev server runs on: your shell's, else an env file's, else the login's. No redirect is followed and no key is sent. npm prints the command it runs, link included, so treat the output as you would the link until it expires.
 - **A link expires**, within the hour. Once it has, the refusal says to ask for a new snapshot where you got this one.
 - **A link from another API than the project's** is a warning naming the `PIPELEX_BASE_URL` to set, since the method would not be found where the project runs its methods.
 - **A snapshot of another format, or for another language**, is refused, and so is one that does not name a version.

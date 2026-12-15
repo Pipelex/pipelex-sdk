@@ -40,7 +40,7 @@ import {
 import { z } from "zod";
 
 import type { AddMethodClient } from "./add-method.mts";
-import { describeSelector, isLoopbackHost } from "./shared.mts";
+import { describeSelector, expandHome, isLoopbackHost, isSameApi } from "./shared.mts";
 
 /** The one format this generator reads. */
 export const SNAPSHOT_FORMAT_VERSION = 1;
@@ -175,22 +175,13 @@ export function isSnapshotLink(given: string): boolean {
   return /^https?:\/\//i.test(given);
 }
 
-/** A base URL as two of them are compared: no trailing slash, the host in lower case. */
-export function normalizedBaseUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The base URL of the API a link names, or a refusal.
  *
  * Accepted: a hosted Pipelex API, the API `PIPELEX_BASE_URL` names
  * (`configured`), and the local machine. Plain `http:` is for the local machine
- * alone, whatever `PIPELEX_BASE_URL` says.
+ * alone, whatever `PIPELEX_BASE_URL` says. The route follows the host directly:
+ * the SDK refuses a base URL with a path, so an app given one could call nothing.
  */
 export function snapshotLinkBaseUrl(link: string, configured?: string): string {
   let url: URL;
@@ -199,17 +190,16 @@ export function snapshotLinkBaseUrl(link: string, configured?: string): string {
   } catch {
     throw new SnapshotError("--snapshot was given a link that is not a valid URL.");
   }
-  const at = `${url.origin}${url.pathname}`;
-  if (url.username !== "" || url.password !== "" || !url.pathname.endsWith(SNAPSHOT_PATH)) {
+  const baseUrl = url.origin;
+  if (url.username !== "" || url.password !== "" || url.pathname !== SNAPSHOT_PATH) {
     throw new SnapshotError(
-      `${at} is not a method snapshot's link, which is <a Pipelex API>${SNAPSHOT_PATH}?token=…`,
+      `${baseUrl}${url.pathname} is not a method snapshot's link, which is ` +
+        `https://<a Pipelex API's host>${SNAPSHOT_PATH}?token=…`,
     );
   }
-  const baseUrl = `${url.origin}${url.pathname.slice(0, -SNAPSHOT_PATH.length)}`;
   const local = isLoopbackHost(url.hostname);
   const known =
-    HOSTED_API.test(baseUrl) ||
-    (configured !== undefined && normalizedBaseUrl(configured) === baseUrl);
+    HOSTED_API.test(baseUrl) || (configured !== undefined && isSameApi(configured, baseUrl));
   if (!local && (!known || url.protocol !== "https:")) {
     throw new SnapshotError(
       `the snapshot's link is on ${baseUrl}, which is not a Pipelex API this project knows. ` +
@@ -268,7 +258,7 @@ async function download(link: string, baseUrl: string, fetcher: typeof fetch): P
 
 /** What reading a snapshot depends on. */
 export interface LoadSnapshotOptions {
-  /** Where a relative file path is resolved from. */
+  /** Where a relative file path is resolved from; a leading `~/` is the home directory. */
   cwd: string;
   /** `PIPELEX_BASE_URL`, when anything sets it: a link to that API is accepted too. */
   configuredBaseUrl?: string;
@@ -286,7 +276,7 @@ export async function loadSnapshot(
     const text = await download(given, linkBaseUrl, fetcher);
     return { snapshot: parseSnapshot(text, shown), shown, linkBaseUrl };
   }
-  const file = path.resolve(cwd, given);
+  const file = path.resolve(cwd, expandHome(given));
   let text: string;
   try {
     text = await readFile(file, "utf-8");
@@ -308,7 +298,7 @@ export async function loadSnapshot(
  */
 export function otherApiWarning(loaded: LoadedSnapshot, projectBaseUrl: string): string | null {
   const { linkBaseUrl } = loaded;
-  if (linkBaseUrl === undefined || normalizedBaseUrl(projectBaseUrl) === linkBaseUrl) return null;
+  if (linkBaseUrl === undefined || isSameApi(projectBaseUrl, linkBaseUrl)) return null;
   return (
     `this snapshot came from ${linkBaseUrl}, but this project runs its methods on ` +
     `${projectBaseUrl}, which does not know that method. Set PIPELEX_BASE_URL=${linkBaseUrl} ` +

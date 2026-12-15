@@ -168,6 +168,17 @@ describe("the key next is started with", () => {
     expect(relative.added).toEqual({});
   });
 
+  it("starts next dev without the login's key on another API an env file names, and says so", () => {
+    writeFileSync(path.join(project, ".env.local"), "PIPELEX_BASE_URL=https://api.pipelex.com\n");
+    const extra = nextEnv("dev", {}, project, homedir);
+    expect(extra.added).toEqual({});
+    expect(extra.note).toContain(
+      "is for https://api-dev.example.com, and .env.local sets PIPELEX_BASE_URL=https://api.pipelex.com",
+    );
+    expect(extra.note).toContain("the dev server starts without a key");
+    expect(extra.note).not.toContain("sk-login");
+  });
+
   it("gives next dev nothing when the shell or an env file holds a key", () => {
     expect(nextEnv("dev", { PIPELEX_API_KEY: "sk-shell" }, project, homedir)).toEqual({
       added: {},

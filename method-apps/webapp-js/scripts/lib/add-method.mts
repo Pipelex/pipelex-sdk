@@ -46,7 +46,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { access, lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -82,6 +81,7 @@ import {
   writeGenerated,
   type FetchedMethod,
 } from "./generate.mts";
+import { devCredentials, type Homedir } from "./login.mts";
 import {
   loadSnapshot,
   otherApiWarning,
@@ -91,6 +91,7 @@ import {
 } from "./snapshot.mts";
 import {
   assertSecureBaseUrl,
+  expandHome,
   hashSource,
   MANIFEST_FILENAME,
   NonUtf8FileError,
@@ -275,11 +276,6 @@ export interface Bundle {
   inPlace: string | null;
   /** How messages name the bundle as a whole. */
   display: string;
-}
-
-/** `~` and `~/…` the way a shell would have expanded them, had it been asked to. */
-function expandHome(given: string): string {
-  return given === "~" || given.startsWith("~/") ? path.join(os.homedir(), given.slice(1)) : given;
 }
 
 function isInside(root: string, candidate: string): boolean {
@@ -2501,12 +2497,13 @@ export function snapshotDeps(
 export interface SnapshotRunOptions {
   repoRoot?: string;
   fetcher?: typeof fetch;
+  homedir?: Homedir;
 }
 
 async function runAddMethodInner(
   argv: readonly string[],
   deps?: AddMethodDeps,
-  { repoRoot = REPO_ROOT, fetcher }: SnapshotRunOptions = {},
+  { repoRoot = REPO_ROOT, fetcher, homedir }: SnapshotRunOptions = {},
 ): Promise<number> {
   const args = parseArgs(argv);
   let resolved: AddMethodDeps;
@@ -2514,8 +2511,8 @@ async function runAddMethodInner(
   if (args.snapshot === undefined) {
     resolved = deps ?? resolveDeps(repoRoot);
   } else {
-    loadEnvConfig(repoRoot, false, { info: () => {}, error: console.error });
-    const configuredBaseUrl = process.env.PIPELEX_BASE_URL?.trim() || undefined;
+    // The API the app runs on is the dev server's, the login's included.
+    const configuredBaseUrl = devCredentials(process.env, repoRoot, homedir).baseUrl?.value;
     const loaded = await loadSnapshot(args.snapshot, {
       cwd: process.env.INIT_CWD ?? process.cwd(),
       configuredBaseUrl,

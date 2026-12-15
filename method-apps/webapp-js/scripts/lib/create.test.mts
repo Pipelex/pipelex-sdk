@@ -13,7 +13,7 @@
 // as it does elsewhere.
 
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PipelexApiClient } from "@pipelex/sdk";
 
-import type { AddMethodPlan } from "./add-method.mts";
+import { runAddMethod, type AddMethodPlan } from "./add-method.mts";
 import {
   appUrl,
   BOOTSTRAP_DIR,
@@ -48,7 +48,7 @@ import {
   type CreateDeps,
   type EnvPlan,
 } from "./create.mts";
-import { displayPath, loginCommand } from "./login.mts";
+import { devCredentials, displayPath, loginCommand } from "./login.mts";
 import { npmCommand } from "./npm.mts";
 import { REPO_ROOT } from "./shared.mts";
 import RECEIPT_REVIEW_CODEGEN from "./fixtures/recorded/receipt-review.codegen.json" with { type: "json" };
@@ -598,6 +598,17 @@ describe("resolveCreateDeps", () => {
     expect(resolved.login?.baseUrl).toBe(false);
   });
 
+  it("refuses the login's key for another API an env file names, saying what to do", async () => {
+    vi.stubEnv("PIPELEX_API_KEY", "");
+    vi.stubEnv("PIPELEX_BASE_URL", "");
+    vi.stubEnv("PIPELEX_HOME", "");
+    await saveLogin("PIPELEX_API_KEY=sk-login\n");
+    await writeFile(path.join(root, ".env"), "PIPELEX_BASE_URL=https://api.example\n");
+    expect(() => resolveCreateDeps(root, { homedir: home() })).toThrow(
+      /is for https:\/\/api\.pipelex\.com, and \.env sets PIPELEX_BASE_URL=https:\/\/api\.example[\s\S]*Put a key for https:\/\/api\.example/,
+    );
+  });
+
   it("reads a blank key in the shell as no key, as the initializer does, and goes on to the login", async () => {
     vi.stubEnv("PIPELEX_API_KEY", "   ");
     vi.stubEnv("PIPELEX_HOME", "");
@@ -1006,6 +1017,69 @@ describe("runCreate", () => {
       const file = await snapshotRun(LINK);
       expect(await runCreate(["--snapshot", LINK, "--dry-run"], file)).toBe(0);
       expect(output.join("\n")).toContain("the app will run on https://api.pipelex.com");
+    });
+
+    it("says so when a file the dev server reads first would run the app on another API", async () => {
+      const DEV_LOCAL = ".env.development.local";
+      await writeFile(path.join(root, DEV_LOCAL), "PIPELEX_BASE_URL=https://api.pipelex.com\n");
+      expect(await runCreate(["--snapshot", LINK, "--dry-run"], await snapshotRun(LINK))).toBe(0);
+      expect(output.join("\n")).toContain(
+        `${DEV_LOCAL} sets PIPELEX_BASE_URL=https://api.pipelex.com, which the dev server reads before`,
+      );
+
+      // Over an existing .env.local too, whichever API that one names.
+      output.length = 0;
+      await writeFile(path.join(root, ENV_FILE), "PIPELEX_BASE_URL=https://api-dev.pipelex.com\n");
+      expect(await runCreate(["--snapshot", LINK, "--dry-run"], await snapshotRun(LINK))).toBe(0);
+      expect(output.join("\n")).toContain(
+        "the app will run on https://api.pipelex.com, which is not the API its method is on: set " +
+          "PIPELEX_BASE_URL=https://api-dev.pipelex.com (the API the snapshot came from) in " +
+          `${DEV_LOCAL}.`,
+      );
+    });
+
+    it("reads an existing env file with the others, as the dev server does", async () => {
+      await writeFile(path.join(root, ENV_FILE), "PIPELEX_API_KEY=sk-own\n");
+      await writeFile(path.join(root, ".env"), "PIPELEX_BASE_URL=https://api-dev.pipelex.com\n");
+      expect(await runCreate(["--snapshot", LINK, "--dry-run"], await snapshotRun(LINK))).toBe(0);
+      expect(output.join("\n")).not.toContain("the app will run on");
+
+      await writeFile(path.join(root, ENV_FILE), "PIPELEX_BASE_URL=\n");
+      expect(await runCreate(["--snapshot", LINK, "--dry-run"], await snapshotRun(LINK))).toBe(0);
+      expect(output.join("\n")).toContain(`${ENV_FILE} leaves PIPELEX_BASE_URL empty`);
+    });
+
+    it("add-method knows the API of the login too, for the link and for the warning", async () => {
+      await mkdir(path.join(home, ".pipelex"));
+      const addMethod = (baseUrl: string, link: string): Promise<number> => {
+        output.length = 0;
+        writeFileSync(
+          path.join(home, ".pipelex", ".env"),
+          `PIPELEX_API_KEY=sk-login\nPIPELEX_BASE_URL=${baseUrl}\n`,
+        );
+        const argv = ["--snapshot", link, "--dry-run"];
+        return runAddMethod(argv, undefined, { repoRoot: root, fetcher, homedir: () => home });
+      };
+      const own = "https://pipelex.example";
+      const warning = "this project runs its methods on https://api.pipelex.com";
+      expect(await addMethod(own, LINK.replace("https://api-dev.pipelex.com", own))).toBe(0);
+      expect(await addMethod("https://api-dev.pipelex.com", LINK)).toBe(0);
+      expect(output.join("\n")).not.toContain(warning);
+      expect(await addMethod("https://api.pipelex.com", LINK)).toBe(0);
+      expect(output.join("\n")).toContain(warning);
+    });
+
+    it("says the login's key is not for the link's API, rather than offering it", async () => {
+      await mkdir(path.join(home, ".pipelex"));
+      const login = path.join(home, ".pipelex", ".env");
+      await writeFile(login, "PIPELEX_API_KEY=sk-login\n");
+      const d = await snapshotRun(LINK);
+      expect(await runCreate(["--snapshot", LINK], d), output.join("\n")).toBe(0);
+      const said = output.join("\n");
+      expect(said).toContain("is for https://api.pipelex.com, and .env.local sets");
+      expect(said).not.toContain("once and the dev server reads the key it saves");
+      // What the line says is what the dev server then does with the file as written.
+      expect(devCredentials({}, root, () => home).key).toBeUndefined();
     });
 
     it("gives a file's app the base URL a run with a key would use, the login's included", async () => {

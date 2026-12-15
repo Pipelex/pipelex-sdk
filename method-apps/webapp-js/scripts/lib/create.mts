@@ -65,12 +65,15 @@ import {
   displayPath,
   loginCommand,
   readEnvFiles,
+  withheldReason,
+  type DevValue,
   type Homedir,
   type LoginKeyRead,
+  type SavedLogin,
 } from "./login.mts";
 import { npmCommand, npmInvocation, type NpmInvocation } from "./npm.mts";
-import { assertSecureBaseUrl, REPO_ROOT } from "./shared.mts";
-import { loadSnapshot, normalizedBaseUrl, SnapshotError } from "./snapshot.mts";
+import { assertSecureBaseUrl, isSameApi, REPO_ROOT } from "./shared.mts";
+import { loadSnapshot, SnapshotError } from "./snapshot.mts";
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -414,11 +417,29 @@ export interface EnvValues {
 
 /**
  * What the gesture does about `.env.local`. A written file whose key line is
- * empty sets `keyNeeded`, so the closing lines can say where the key goes.
+ * empty sets `keyNeeded`, so the closing lines can say where the key goes, and
+ * `withheld`, why the login's key will not serve there, when one is saved for
+ * another API than the file names.
  */
 export type EnvPlan =
   | { action: "keep"; notes: string[] }
-  | { action: "write"; content: string; notes: string[]; keyNeeded: boolean };
+  | {
+      action: "write";
+      content: string;
+      notes: string[];
+      keyNeeded: boolean;
+      withheld?: string;
+    };
+
+/** What a run on a method snapshot says about the API its method is on. */
+export interface SnapshotEnv {
+  /** Where the run's base URL came from, as a message says it. */
+  origin: string;
+  /** The base URL the dev server runs with before anything is written, when anything sets one. */
+  runsOn?: DevValue;
+  /** The login, when it saved a key that nothing else stands before. */
+  login?: SavedLogin;
+}
 
 /** Used when the template's `.env.example` is missing. */
 const MINIMAL_ENV = `${BASE_URL_KEY}=${DEFAULT_API_BASE_URL}\n${API_KEY_KEY}=\n`;
@@ -552,9 +573,10 @@ export function renderEnvFile(example: string | null, values: EnvValues): string
  * the app started without that shell variable will read the file instead.
  * `login` is set when the run's key is the one the login saved, which only the
  * local dev server reads again, so the file still gets an empty key line, for
- * the person's own key. `baseOrigin` is set when the run read a method snapshot,
- * and says where the base URL came from: it may be another API than the shell's
- * or the file's, and the method is only known to its own.
+ * the person's own key. `snapshot` is set when the run read a method snapshot,
+ * whose API may be another than the one the project is set to run on, and the
+ * method is only known to its own: every setting that would win over what is
+ * written here is said, and so is a login's key that is for another API.
  */
 export async function planEnvFile(
   repoRoot: string,
@@ -562,7 +584,7 @@ export async function planEnvFile(
   effectiveBaseUrl: string,
   files: EnvFiles = {},
   login?: LoginUse,
-  snapshotOrigin?: string,
+  snapshot?: SnapshotEnv,
 ): Promise<EnvPlan> {
   const envPath = path.join(repoRoot, ENV_FILE);
   const loginNote =
@@ -581,12 +603,19 @@ export async function planEnvFile(
           "the app reads the file whenever the shell does not set it.",
       );
     }
-    if (snapshotOrigin !== undefined) {
-      const runsOn = shell.baseUrl ?? fileBase ?? DEFAULT_API_BASE_URL;
-      if (normalizedBaseUrl(runsOn) !== normalizedBaseUrl(effectiveBaseUrl)) {
+    if (snapshot !== undefined) {
+      const { origin, runsOn } = snapshot;
+      const fix = `set ${BASE_URL_KEY}=${effectiveBaseUrl} (${origin}) in`;
+      const runsOnUrl = runsOn?.value ?? DEFAULT_API_BASE_URL;
+      if (runsOn === undefined && fileBase === "") {
+        notes.push(`${ENV_FILE} leaves ${BASE_URL_KEY} empty, which no app can run on: ${fix} it.`);
+      } else if (!isSameApi(runsOnUrl, effectiveBaseUrl)) {
         notes.push(
-          `the app will run on ${runsOn}, which is not the API its method is on: set ` +
-            `${BASE_URL_KEY}=${effectiveBaseUrl} (${snapshotOrigin}) there.`,
+          `the app will run on ${runsOnUrl}, which is not the API its method is on: ${fix} ` +
+            (runsOn?.source === "env-file" ? runsOn.file : ENV_FILE) +
+            (runsOn?.source === "shell"
+              ? ", and start it from a shell that does not set it."
+              : "."),
         );
       }
     }
@@ -606,7 +635,7 @@ export async function planEnvFile(
     keyFromLogin: login !== undefined,
   });
   const baseOrigin =
-    snapshotOrigin ??
+    snapshot?.origin ??
     (shell.baseUrl !== undefined
       ? "from your shell"
       : files.baseUrl !== undefined
@@ -639,16 +668,37 @@ export async function planEnvFile(
       : `${ENV_FILE} is written with ${BASE_URL_KEY}=${effectiveBaseUrl} (${baseOrigin})${keyNote}`,
   ];
   // Only a snapshot's link brings a base URL of its own, beside the shell's.
-  if (
-    shell.baseUrl !== undefined &&
-    normalizedBaseUrl(shell.baseUrl) !== normalizedBaseUrl(effectiveBaseUrl)
-  ) {
+  if (shell.baseUrl !== undefined && !isSameApi(shell.baseUrl, effectiveBaseUrl)) {
     notes.push(
       `your shell sets ${BASE_URL_KEY}=${shell.baseUrl}, which wins over ${ENV_FILE}: start the app ` +
         "from one that does not, or it will not find its method.",
     );
   }
-  return { action: "write", content, notes, keyNeeded: keyFile === undefined };
+  const runsOn = snapshot?.runsOn;
+  if (
+    runsOn?.source === "env-file" &&
+    DEV_ENV_FILES.indexOf(runsOn.file) < DEV_ENV_FILES.indexOf(ENV_FILE) &&
+    !isSameApi(runsOn.value, effectiveBaseUrl)
+  ) {
+    notes.push(
+      `${runsOn.file} sets ${BASE_URL_KEY}=${runsOn.value}, which the dev server reads before ` +
+        `${ENV_FILE}: change it there, or the app will not find its method.`,
+    );
+  }
+  const saved = snapshot?.login;
+  const withheld =
+    saved !== undefined &&
+    shell.baseUrl === undefined &&
+    !isSameApi(saved.baseUrl, effectiveBaseUrl)
+      ? withheldReason(saved, { file: ENV_FILE, value: effectiveBaseUrl })
+      : undefined;
+  return {
+    action: "write",
+    content,
+    notes,
+    keyNeeded: keyFile === undefined,
+    ...(withheld === undefined ? {} : { withheld }),
+  };
 }
 
 // ── The orchestration ───────────────────────────────────────────────────────
@@ -667,8 +717,8 @@ export interface CreateDeps {
   envFiles?: EnvFiles;
   /** Set when no shell or env file holds a key, and the run uses the one the login saved. */
   login?: LoginUse;
-  /** Set when the run reads a method snapshot: where its base URL came from. */
-  snapshotOrigin?: string;
+  /** Set when the run reads a method snapshot. */
+  snapshot?: SnapshotEnv;
   /** The client, base URL and bundle-path base `add-method` runs with. */
   addMethod: AddMethodDeps;
   run: RunCommand;
@@ -805,6 +855,14 @@ export function resolveCreateDeps(
   // The dev server's files hold no key, so any production file holding one holds it alone.
   const productionKeyFile =
     dev.files.key === undefined ? readEnvFiles(repoRoot, env, "production").key?.file : undefined;
+  if (dev.savedLogin !== undefined && dev.withheld !== undefined) {
+    throw new CreateError(
+      `${API_KEY_KEY} is not set, and ${withheldReason(dev.savedLogin, dev.withheld)}. Put a key ` +
+        `for ${dev.withheld.value} in ${ENV_FILE} or .env, or export it in your shell for this ` +
+        `run, or remove that ${BASE_URL_KEY} to run on the login's: create never copies the key ` +
+        "into a file.",
+    );
+  }
   if (dev.key === undefined) {
     throw new CreateError(noKeyMessage(dev.loginRead!, homedir, platform, productionKeyFile));
   }
@@ -864,10 +922,10 @@ export async function resolveSnapshotCreateDeps(
   });
 
   let baseUrl = loaded.linkBaseUrl;
-  let snapshotOrigin = "the API the snapshot came from";
+  let origin = "the API the snapshot came from";
   if (baseUrl === undefined) {
     baseUrl = dev.baseUrl?.value ?? DEFAULT_API_BASE_URL;
-    snapshotOrigin =
+    origin =
       dev.baseUrl === undefined
         ? "the default"
         : dev.baseUrl.source === "shell"
@@ -877,7 +935,7 @@ export async function resolveSnapshotCreateDeps(
       assertSecureBaseUrl(baseUrl);
     } catch (error) {
       throw new CreateError(
-        `${error instanceof Error ? error.message : String(error)}\n  It comes ${snapshotOrigin}.`,
+        `${error instanceof Error ? error.message : String(error)}\n  It comes ${origin}.`,
       );
     }
   }
@@ -889,7 +947,7 @@ export async function resolveSnapshotCreateDeps(
       key: dev.files.key?.file ?? productionKeyFile,
       baseUrl: dev.baseUrl?.source === "env-file" ? dev.baseUrl.file : undefined,
     },
-    snapshotOrigin,
+    snapshot: { origin, runsOn: dev.baseUrl, login: dev.savedLogin },
     addMethod: snapshotDeps(loaded, { repoRoot, baseUrl }),
     run: runInherited,
     npm: npmInvocation(),
@@ -953,7 +1011,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     deps.addMethod.baseUrl,
     deps.envFiles,
     deps.login,
-    deps.snapshotOrigin,
+    deps.snapshot,
   );
   const bootstrap = bootstrapArgs(repoRoot, identity, args, plan.names.slug);
 
@@ -1093,6 +1151,12 @@ export function closingKeyLines(
     ];
   }
   if (envFiles?.key !== undefined || envPlan.action !== "write" || !envPlan.keyNeeded) return [];
+  if (envPlan.withheld !== undefined) {
+    return [
+      "",
+      `Put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npm} run dev\`: ${envPlan.withheld}.`,
+    ];
+  }
   return [
     "",
     `Put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npm} run dev\`, or run ` +

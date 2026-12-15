@@ -8,7 +8,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,7 +110,7 @@ describe("snapshotLinkBaseUrl", () => {
     ]) {
       expect(snapshotLinkBaseUrl(at(base))).toBe(base);
     }
-    const own = "https://pipelex.example/gateway";
+    const own = "https://pipelex.example";
     expect(snapshotLinkBaseUrl(at(own), `${own}/`)).toBe(own);
   });
 
@@ -122,9 +122,9 @@ describe("snapshotLinkBaseUrl", () => {
       "https://app.pipelex.com",
       "https://api.pipelex.com:8443",
       "http://api.pipelex.com",
-      "https://pipelex.example/other",
+      "https://other.example",
     ]) {
-      expect(() => snapshotLinkBaseUrl(at(base), "https://pipelex.example/gateway"), base).toThrow(
+      expect(() => snapshotLinkBaseUrl(at(base), "https://pipelex.example"), base).toThrow(
         /not a Pipelex API this project knows/,
       );
     }
@@ -133,6 +133,14 @@ describe("snapshotLinkBaseUrl", () => {
   it("refuses plain http beyond the local machine, even where PIPELEX_BASE_URL names it", () => {
     const plain = "http://pipelex.example";
     expect(() => snapshotLinkBaseUrl(at(plain), plain)).toThrow(/https: API/);
+  });
+
+  it("refuses an API under a path, which the app's client could not call", () => {
+    for (const base of ["http://localhost:8000/prefix", "https://pipelex.example/gateway"]) {
+      expect(() => snapshotLinkBaseUrl(at(base), base), base).toThrow(
+        /not a method snapshot's link/,
+      );
+    }
   });
 
   it("refuses another route of a Pipelex API, and a link carrying credentials", () => {
@@ -196,6 +204,16 @@ describe("loadSnapshot", () => {
     expect(await refusalOf(loadSnapshot("nowhere.json", { cwd }))).toContain(
       path.join(cwd, "nowhere.json"),
     );
+  });
+
+  it("expands a leading ~/ a shell left as it was typed", async () => {
+    vi.spyOn(os, "homedir").mockReturnValue(path.dirname(FIXTURE));
+    try {
+      const loaded = await loadSnapshot(`~/${path.basename(FIXTURE)}`, { cwd });
+      expect(loaded.shown).toBe(FIXTURE);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   describe("from a real server", () => {
@@ -314,8 +332,35 @@ describe("npm run codegen -- --snapshot", () => {
     );
   }
 
-  const run = (snapshot = FIXTURE): Promise<number> =>
-    runGenerate(["--snapshot", snapshot], { methodsDir, generatedRoot });
+  const run = (snapshot = FIXTURE, fetcher?: typeof fetch): Promise<number> =>
+    runGenerate(["--snapshot", snapshot], {
+      methodsDir,
+      generatedRoot,
+      repoRoot: root,
+      homedir: () => root,
+      fetcher,
+    });
+
+  it("knows the API of the login the dev server runs on, for the link and for the warning", async () => {
+    await addManifest("receipts", `${BARE_ID}@3`);
+    const saveLogin = async (baseUrl: string): Promise<void> => {
+      await mkdir(path.join(root, ".pipelex"), { recursive: true });
+      await writeFile(
+        path.join(root, ".pipelex", ".env"),
+        `PIPELEX_API_KEY=sk-login\nPIPELEX_BASE_URL=${baseUrl}\n`,
+      );
+    };
+    await saveLogin("https://pipelex.example");
+    const own = "https://pipelex.example/v1/public/method-snapshots?token=t";
+    expect(await run(own, answering(200, snapshotText())), output.join("\n")).toBe(0);
+    expect(output.join("\n")).not.toContain("this project runs its methods on");
+
+    await saveLogin("https://api-dev.pipelex.com");
+    expect(await run(LINK, answering(200, snapshotText()))).toBe(0);
+    expect(output.join("\n")).toContain(
+      "this project runs its methods on https://api-dev.pipelex.com",
+    );
+  });
 
   it("regenerates the method the snapshot holds, and leaves the others alone", async () => {
     await addManifest("receipts", `${BARE_ID}@3`);

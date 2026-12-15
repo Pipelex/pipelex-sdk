@@ -27,7 +27,7 @@ import { constants } from "node:os";
 import os from "node:os";
 import process from "node:process";
 
-import { devCredentials, displayPath, type Homedir } from "./login.mts";
+import { devCredentials, displayPath, withheldReason, type Homedir } from "./login.mts";
 
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = "4300";
@@ -102,6 +102,16 @@ export function nextEnv(
           : "") +
         ". It is read when the dev server starts: restart it once a key of your own is in " +
         ".env.local. A production server needs a key of its own.",
+    };
+  }
+  const { savedLogin, withheld } = credentials;
+  if (savedLogin !== undefined && withheld !== undefined) {
+    return {
+      added,
+      dropped,
+      note:
+        `run-next: ${withheldReason(savedLogin, withheld)}: the dev server starts without a key. ` +
+        `Put a PIPELEX_API_KEY for ${withheld.value} in .env.local and restart it.`,
     };
   }
   const read = credentials.loginRead;

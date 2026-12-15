@@ -121,16 +121,38 @@ describe("devCredentials", () => {
 
   it("reads the empty key line create writes in .env.local as no key", async () => {
     await saveLogin(LOGIN);
-    await envFile(".env.local", "PIPELEX_BASE_URL=https://api.example\nPIPELEX_API_KEY=\n");
+    await envFile(
+      ".env.local",
+      "PIPELEX_BASE_URL=https://api-dev.example.com/\nPIPELEX_API_KEY=\n",
+    );
     const credentials = devCredentials({}, project, homedir);
     expect(sourceOf(credentials)).toBe("login");
     // An env file sets the base URL, so the login's is not given.
     expect(credentials.baseUrl).toEqual({
       source: "env-file",
       file: ".env.local",
-      value: "https://api.example",
+      value: "https://api-dev.example.com/",
     });
     expect(credentials.added).toEqual({ PIPELEX_API_KEY: "sk-login" });
+  });
+
+  it("never sends the login's key to another API an env file names", async () => {
+    await saveLogin(LOGIN);
+    await envFile(".env.local", "PIPELEX_BASE_URL=http://localhost:9999\nPIPELEX_API_KEY=\n");
+    const credentials = devCredentials({}, project, homedir);
+    expect(credentials.key).toBeUndefined();
+    expect(credentials.added).toEqual({});
+    expect(credentials.withheld).toEqual({ file: ".env.local", value: "http://localhost:9999" });
+    expect(credentials.savedLogin).toEqual({
+      file: loginFile(),
+      baseUrl: "https://api-dev.example.com",
+    });
+
+    // A login that saved no base URL is for the default API.
+    await saveLogin("PIPELEX_API_KEY=sk-login\n");
+    expect(devCredentials({}, project, homedir).key).toBeUndefined();
+    await envFile(".env.local", "PIPELEX_BASE_URL=https://api.pipelex.com\n");
+    expect(sourceOf(devCredentials({}, project, homedir))).toBe("login");
   });
 
   it("gives the login's base URL with its key alone, never when the shell sets one", async () => {
