@@ -1176,7 +1176,7 @@ export interface BrandingFields {
 
 /**
  * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer: its
- * default kit, which its apps wear unless an app is given another (`getMethodBrandingKit`).
+ * default kit, which its apps wear unless an app is given another through its design draft.
  *
  * `kit_id` and `kit_name` name the kit answered, both `null` for an organization with no kit yet,
  * which answers as no branding at all; the client reads either as `null` when the answer leaves it
