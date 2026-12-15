@@ -1043,11 +1043,6 @@ const TEMPLATE_ID_ARGUMENT: CallArgument = {
   name: "template_id",
   what: "a document template id, the template's non-empty `template_id`",
 };
-/** What the kit a method's app wears is, as `setMethodBrandingKit` refuses one. */
-const METHOD_KIT_ID_ARGUMENT: CallArgument = {
-  name: "kit_id",
-  what: "a branding kit id, the kit's non-empty `kit_id`, or null for the organization's default",
-};
 
 /** What the run id of each example write is, as a refusal of it names it. */
 const CREATE_RUN_ID_ARGUMENT: CallArgument = {
@@ -5764,30 +5759,6 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const endpoint = `${methodPath(methodId, "getMethodBrandingKit")}/branding/kit`;
     const res = await this.requestProductAnswer("GET", endpoint, undefined);
     return this.readMethodBrandingKit("GET", endpoint, res);
-  }
-
-  /**
-   * Name the kit a method's app wears — `PUT /v1/methods/{id}/branding/kit` with `{ kit_id }`, or
-   * `null` so the app follows the organization's default, whichever kit that is when it is read.
-   * The write changes the method, so it takes an `admin` or a `member` of the method's
-   * organization, by web session or API key, never a `runner`. Answers as `getMethodBrandingKit`
-   * reads it. Takes a bare catalog id, as `getMethod` does.
-   *
-   * Throws `RequestArgumentError` for a method id `getMethodBrandingKit` refuses, and for a `kitId`
-   * that is neither a non-empty string nor `null`, before any request. Throws `ApiResponseError`:
-   * `403` `auth.forbidden` for a `runner`; `404` `pipelex.catalog.not_found` for a method the
-   * organization does not hold; `409` `pipelex.catalog.being_deleted` while its erasure is pending,
-   * under way or stopped; and `422` `request.invalid` naming `kit_id` for a kit the organization
-   * does not have.
-   */
-  async setMethodBrandingKit(methodId: string, kitId: string | null): Promise<MethodBrandingKit> {
-    const call = "setMethodBrandingKit";
-    const endpoint = `${methodPath(methodId, call)}/branding/kit`;
-    const body = {
-      kit_id: kitId === null ? null : requireNonEmptyId(kitId, call, METHOD_KIT_ID_ARGUMENT),
-    };
-    const res = await this.requestProductAnswer("PUT", endpoint, body);
-    return this.readMethodBrandingKit("PUT", endpoint, res);
   }
 
   /**

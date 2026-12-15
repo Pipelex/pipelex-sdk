@@ -1051,12 +1051,12 @@ export interface MembershipsResponse {
 // An organization may keep several branding kits, one of them the default: each a name, a square
 // and a wide logo, each with an optional dark-mode variant, two colour sets of three colours, a
 // preset, a page shell, a typeface and a design system, which its shared method apps and the apps
-// scaffolded from the method-app template wear. Its apps wear the default unless a method names
+// scaffolded from the method-app template wear. Its apps wear the default unless an app is given
 // another kit. Every member and every API key reads the default with `getBranding` and the kits
 // with `listBrandingKits` and `getBrandingKit`; a caller with the `admin` or the `member` role,
 // never a `runner`, writes the default with `updateOrganizationBranding` and the kits with
-// `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`, and
-// names a method's kit with `setMethodBrandingKit`. Every answer also says whether the
+// `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`;
+// `getMethodBrandingKit` answers the kit a method's app wears. Every answer also says whether the
 // organization holds the white-label entitlement, and carries the kit's `revision`, which a write
 // sends back as `expected_revision` so it lands only over the kit its caller read. See
 // `docs/organization-branding.md`.
@@ -1176,7 +1176,7 @@ export interface BrandingFields {
 
 /**
  * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer: its
- * default kit, which its apps wear unless a method names another (`setMethodBrandingKit`).
+ * default kit, which its apps wear unless an app is given another (`getMethodBrandingKit`).
  *
  * `kit_id` and `kit_name` name the kit answered, both `null` for an organization with no kit yet,
  * which answers as no branding at all; the client reads either as `null` when the answer leaves it
@@ -1263,7 +1263,7 @@ export interface BrandingKitDeletion {
   moved_method_ids: string[];
 }
 
-/** The kit a method's app wears — what `getMethodBrandingKit` and `setMethodBrandingKit` answer. */
+/** The kit a method's app wears — what `getMethodBrandingKit` answers. */
 export interface MethodBrandingKit {
   /** The method. */
   method_id: string;

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Documentation: the web app template's `docs/branding.md` no longer names `setMethodBrandingKit`**: the SDK dropped that call, so the page says only that a method's kit is named on the Pipelex platform.
+
 ## [v0.85.0] - 2026-12-14
 
 ### Changed

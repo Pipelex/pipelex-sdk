@@ -1090,12 +1090,12 @@ class MembershipsResponse(BaseModel):
 # An organization may keep several branding kits, one of them the default: each a name, a square and a wide
 # logo, each with an optional dark-mode variant, two colour sets of three colours, a preset, a page shell, a
 # typeface and a design system, which its shared method apps and the apps scaffolded from the method-app
-# template wear. Its apps wear the default unless a method names another kit. Every member and every API key
+# template wear. Its apps wear the default unless an app is given another kit. Every member and every API key
 # reads the default with `get_branding` and the kits with `list_branding_kits` and `get_branding_kit`; a caller
 # with the `admin` or the `member` role, never a `runner`, writes the default with `update_organization_branding`
 # and the kits with `create_branding_kit`, `update_branding_kit`, `set_default_branding_kit` and
-# `delete_branding_kit`, and names a method's kit with `set_method_branding_kit`. Every answer also says whether
-# the organization holds the white-label entitlement. See `docs/organization-branding.md`.
+# `delete_branding_kit`; `get_method_branding_kit` answers the kit a method's app wears. Every answer also says
+# whether the organization holds the white-label entitlement. See `docs/organization-branding.md`.
 
 
 class BrandingColors(BaseModel):
@@ -1221,8 +1221,8 @@ class BrandingFields(BaseModel):
 class OrganizationBranding(BrandingFields):
     """An organization's branding — what `get_branding` and `update_organization_branding` answer.
 
-    It is the organization's default kit, which its apps wear unless a method names another
-    (`set_method_branding_kit`). `kit_id` and `kit_name` name the kit answered, both `None` for an
+    It is the organization's default kit, which its apps wear unless an app is given another
+    (`get_method_branding_kit`). `kit_id` and `kit_name` name the kit answered, both `None` for an
     organization with no kit yet, which answers as no branding at all; either reads as `None` when the answer
     leaves it out, as a platform that predates several kits does, or sends a value that is not a string.
     """
@@ -1330,7 +1330,7 @@ class BrandingKitDeletion(BaseModel):
 
 
 class MethodBrandingKit(BaseModel):
-    """The kit a method's app wears — what `get_method_branding_kit` and `set_method_branding_kit` answer."""
+    """The kit a method's app wears — what `get_method_branding_kit` answers."""
 
     model_config = ConfigDict(extra="allow")
 

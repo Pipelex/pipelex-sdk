@@ -1,6 +1,6 @@
 """Tests for an organization's branding kits — `list_branding_kits` and `get_branding_kit`
 (`GET /v1/branding/kits[/{kit_id}]`), the kit writes under `/v1/organizations/{org_id}/branding/kits`, and the kit a
-method's app wears (`/v1/methods/{method_id}/branding/kit`).
+method's app wears (`GET /v1/methods/{method_id}/branding/kit`).
 
 The twin of `js/tests/branding-kits.test.ts`. Every request goes through an `httpx.MockTransport`, below the client's
 `_send`, so what is asserted is what goes on the wire, the `Idempotency-Key` header included; the bodies are the
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, cast
+from typing import Any
 
 import httpx
 import pytest
@@ -407,35 +407,3 @@ class TestClientBrandingKits:
             asyncio.run(server.client().get_method_branding_kit(_METHOD_ID))
 
         assert caught.value.problem.code == "client.response_unreadable"
-
-    @pytest.mark.parametrize("kit_id", [pytest.param(_EVENT_KIT_ID, id="a-kit"), pytest.param(None, id="the-default")])
-    def test_names_the_kit_a_method_app_wears(self, kit_id: str | None) -> None:
-        body = {"method_id": _METHOD_ID, "kit_id": kit_id, "kit": BrandingKitBodies.EVENT_KIT}
-        server = _RecordingServer({_METHOD_KIT_PATH: [httpx.Response(200, json=body)]})
-
-        method_kit = asyncio.run(server.client().set_method_branding_kit(_METHOD_ID, kit_id))
-
-        [request] = server.requests
-        assert (request.method, request.url.path) == ("PUT", _METHOD_KIT_PATH)
-        assert _sent_body(request) == {"kit_id": kit_id}
-        assert method_kit.kit_id == kit_id
-
-    @pytest.mark.parametrize("kit_id", [pytest.param("", id="empty"), pytest.param(7, id="not-a-string")])
-    def test_refuses_a_kit_id_that_is_neither_a_kit_nor_none_before_anything_is_sent(self, kit_id: object) -> None:
-        server = _RecordingServer({})
-
-        with pytest.raises(RequestArgumentError) as caught:
-            asyncio.run(server.client().set_method_branding_kit(_METHOD_ID, cast("str", kit_id)))
-
-        assert caught.value.problem.params is not None
-        assert caught.value.problem.params.as_wire()["argument"] == "kit_id"
-        assert server.requests == []
-
-    def test_surfaces_a_kit_the_organization_does_not_have_named_on_a_method(self) -> None:
-        server = _RecordingServer({_METHOD_KIT_PATH: [_refusal(422, "request.invalid", location={"field": "kit_id"})]})
-
-        with pytest.raises(ApiResponseError) as caught:
-            asyncio.run(server.client().set_method_branding_kit(_METHOD_ID, "kit_gone"))
-
-        assert caught.value.problem.location is not None
-        assert caught.value.problem.location.field == "kit_id"

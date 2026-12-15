@@ -1,6 +1,6 @@
 # An organization's branding
 
-An organization may carry brands, its branding kits, and keeps one of them as its default, which its apps wear unless a method names another kit ([below](#several-kits)). A kit is a name, a square logo and a wide one, each with an optional dark-mode variant, two colour sets of three colours, the light set and an optional dark one, a preset, a page shell, a typeface and a design system. The Pipelex Studio shows it on the organization's menu and on the apps of its methods, and an app scaffolded from the method-app template reads it with its API key to wear the same brand. A personal workspace never has one. Beside the brand, the branding says whether the organization holds the white-label entitlement, which Pipelex staff grant. A kit also holds the team's document templates ([below](#a-kits-document-templates)). The client reaches the default kit on two routes of the hosted API and the kits and their templates on their own, and the types are in `src/product-models.ts`.
+An organization may carry brands, its branding kits, and keeps one of them as its default, which its apps wear unless an app is given another kit through its design draft ([below](#several-kits)). A kit is a name, a square logo and a wide one, each with an optional dark-mode variant, two colour sets of three colours, the light set and an optional dark one, a preset, a page shell, a typeface and a design system. The Pipelex Studio shows it on the organization's menu and on the apps of its methods, and an app scaffolded from the method-app template reads it with its API key to wear the same brand. A personal workspace never has one. Beside the brand, the branding says whether the organization holds the white-label entitlement, which Pipelex staff grant. A kit also holds the team's document templates ([below](#a-kits-document-templates)). The client reaches the default kit on two routes of the hosted API and the kits and their templates on their own, and the types are in `src/product-models.ts`.
 
 ## The methods
 
@@ -157,7 +157,7 @@ try {
 
 ## Several kits
 
-An organization keeps several kits, one of them the default, and every kit has its own name and its own logos, colours, preset, shell, typeface and design system; the white-label entitlement belongs to the organization, so every kit answers the same. Its apps wear the default unless a method names another kit, and the organization's first kit is always the default. A personal workspace never has a kit.
+An organization keeps several kits, one of them the default, and every kit has its own name and its own logos, colours, preset, shell, typeface and design system; the white-label entitlement belongs to the organization, so every kit answers the same. Its apps wear the default unless an app is given another kit through its design draft, and the organization's first kit is always the default. A personal workspace never has a kit.
 
 | Method | Route | Who may call it | Answer |
 |---|---|---|---|
@@ -168,7 +168,6 @@ An organization keeps several kits, one of them the default, and every kit has i
 | `setDefaultBrandingKit(orgId, kitId)` | `POST /v1/organizations/{org_id}/branding/kits/{kit_id}/default` | As `createBrandingKit` | The `BrandingKit`, now the default. |
 | `deleteBrandingKit(orgId, kitId, { idempotencyKey? })` | `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}` | As `createBrandingKit` | A `BrandingKitDeletion`: `org_id`, `deleted_kit_id`, `default_kit_id` and `moved_method_ids`. |
 | `getMethodBrandingKit(methodId)` | `GET /v1/methods/{method_id}/branding/kit` | Every member, by web session or API key | A `MethodBrandingKit`. |
-| `setMethodBrandingKit(methodId, kitId)` | `PUT /v1/methods/{method_id}/branding/kit` | The `admin` or the `member` role, by web session or API key, never a `runner` | A `MethodBrandingKit`. |
 
 **A kit** (`BrandingKit`) carries the members of `OrganizationBranding` above, its `kit_id` and `kit_name` never `null`, and its `revision` never `null` from a platform that sends one, plus `is_default`, `created_at` and `updated_at`, both ISO 8601 UTC, and the client reads it as it reads the default kit. **A kit in the list** (`BrandingKitSummary`) carries everything but its design system, which `getBrandingKit` answers, and none of the organization's members, which the list carries once, its `revision` included; it names its kit `name`, where a `BrandingKit` says `kit_name`, as the platform sends it.
 
@@ -176,7 +175,7 @@ An organization keeps several kits, one of them the default, and every kit has i
 
 **Deleting a kit.** `deleteBrandingKit` erases the kit, its logos and its document templates, and every method whose app wore it moves to the default, listed in `moved_method_ids`. A move a failure interrupted lists the methods moved before it, and a method still naming the deleted kit wears the default all the same. **The default is never deleted**: make another kit the default first.
 
-**The kit a method's app wears.** `getMethodBrandingKit` answers the `kit_id` the method names, `null` when it names none or one deleted since, and the `kit` it wears, the named one or the default, `null` when the organization has no kit. `setMethodBrandingKit(methodId, kitId)` names a kit, and `setMethodBrandingKit(methodId, null)` makes the app follow the default, whichever kit that is when it is read.
+**The kit a method's app wears.** `getMethodBrandingKit` answers the kit the method's app wears: the `kit` itself, the one the method names or the default, `null` when the organization has no kit, and the `kit_id` the method names, `null` when it names none or one deleted since, and `404` `pipelex.catalog.not_found` for a method the organization does not hold. The client has no call that names a method's kit: an app is given its kit through its design draft.
 
 **Idempotency.** A creation sent again is refused as a name taken, and a deletion sent again as a kit the organization does not have, so a write whose answer was lost reads as a failure. `createBrandingKit` and `deleteBrandingKit` take an `idempotencyKey` (`BrandingKitWriteOptions`), sent as the `Idempotency-Key` header: under the same key the hosted API answers a retry with the first write's stored answer and runs nothing. The other kit writes give the same answer when sent again, and send no key.
 
@@ -187,10 +186,8 @@ Each kit write is held to `updateOrganizationBranding`'s guards and refusals, in
 | Status | `code` | When |
 |---|---|---|
 | `409` | `pipelex.org.not_manageable` | `params.reason` is `branding_kit_name_taken` for a name another kit of the organization carries, `branding_kit_limit` for one kit more than an organization may keep, `default_branding_kit` for a deletion of the default kit, `branding_kit_changed` for a write whose kit was written since the `expected_revision` it sent, or `personal_organization` for a personal workspace. The exported type `BrandingKitRefusalReason` names them all. |
-| `422` | `request.invalid` | A kit the organization does not have, another organization's included, naming `kit_id` in `location.field`, on every route that names a kit, a method's included; a name that is empty once trimmed, too long or holds a control character, naming `name`; or an `expected_revision` that is `null` on `updateBrandingKit`, longer than 64 characters, or sent to `createBrandingKit`, naming `expected_revision`. |
-| `403` | `auth.forbidden` | A runner writing a method's kit, or any kit. |
-| `404` | `pipelex.catalog.not_found` | A method the organization does not hold, on the method's kit routes. |
-| `409` | `pipelex.catalog.being_deleted` | A method being erased, on `setMethodBrandingKit`. |
+| `422` | `request.invalid` | A kit the organization does not have, another organization's included, naming `kit_id` in `location.field`, on every route that names a kit; a name that is empty once trimmed, too long or holds a control character, naming `name`; or an `expected_revision` that is `null` on `updateBrandingKit`, longer than 64 characters, or sent to `createBrandingKit`, naming `expected_revision`. |
+| `403` | `auth.forbidden` | A runner writing any kit. |
 
 ## A kit's document templates
 
