@@ -1245,10 +1245,13 @@ class BrandingKit(BrandingFields):
     """The kit's id, `kit_<uuid4>`."""
 
     kit_name: str
-    """The kit's name, one to 60 characters, unique in the organization without case or width."""
+    """The kit's name, one to 60 characters, unique among its owner's kits without case or width."""
 
     is_default: bool
-    """Whether the kit is the organization's default, which its apps wear unless a method names another."""
+    """Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit never is).
+
+    A project's list can hold two such kits; the default of what was read is the list's `default_kit_id`.
+    """
 
     created_at: str
     """When the kit was created, ISO 8601 UTC."""
@@ -1277,7 +1280,10 @@ class BrandingKitSummary(BaseModel):
     """The kit's revision, read as `BrandingFields.revision` is."""
 
     is_default: bool
-    """Whether the kit is the organization's default."""
+    """Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit never is).
+
+    A project's list can hold two such kits; the default of what was read is the list's `default_kit_id`.
+    """
 
     colors: BrandingColors
     dark_colors: BrandingColors
@@ -1296,7 +1302,7 @@ class BrandingKitSummary(BaseModel):
 
 
 class BrandingKitList(BaseModel):
-    """Every kit of the caller's active organization — what `list_branding_kits` answers."""
+    """The kits read for the organization, a workspace or a project — what `list_branding_kits` answers."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1304,7 +1310,11 @@ class BrandingKitList(BaseModel):
     """The organization the kits belong to."""
 
     default_kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The default kit's id, or `None` when the organization has no kit."""
+    """The default of what was read, `None` when that owner has no kit.
+
+    The organization's when no owner is named, the workspace's own with a workspace, or with a project the kit its app wears
+    when it was given none (its workspace's default, else the organization's).
+    """
 
     kits: list[BrandingKitSummary]
     """Every kit read, oldest first within each owner (the organization's, a workspace's, then a project's); empty when the owner read has none."""
@@ -1566,7 +1576,7 @@ class DocumentTemplateList(BaseModel):
     """The organization the kit belongs to."""
 
     kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The kit listed, or `None` when the organization has no kit, and so no template."""
+    """The kit listed: the one `kit_id` named, else the default of what was read; `None` when that owner has no kit, and so no template."""
 
     templates: list[DocumentTemplate]
     """Its templates, oldest first."""
