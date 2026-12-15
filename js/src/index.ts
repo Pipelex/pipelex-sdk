@@ -37,6 +37,7 @@ export type {
   MethodShowcaseWriteOptions,
   MethodFixedInputsReadOptions,
   MethodFixedInputWriteOptions,
+  BrandingKitOwnerOptions,
   BrandingKitWriteOptions,
   DocumentTemplateWriteOptions,
   ListBrandingTemplatesOptions,

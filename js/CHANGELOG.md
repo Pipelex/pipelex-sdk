@@ -5,6 +5,7 @@
 ### Added
 
 - **`listBrandingTemplates` reads a workspace's or a project's kit, `workspaceId` and `projectId`**: beside `kitId`, `ListBrandingTemplatesOptions` takes the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a `kitId` of a workspace's or a project's kit is no longer refused as outside the organization's. Options naming both are refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither reads the organization's kits as before (`docs/organization-branding.md`, "A kit's document templates").
+- **`listBrandingKits` and `getBrandingKit` read a workspace's or a project's kits, `workspaceId` and `projectId`**: both take a new `BrandingKitOwnerOptions`, the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a caller can list a workspace's or a project's kits and read one of them by id. Options naming both are refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither, `getBrandingKit(kitId)` included, reads the organization's kits as before. (`docs/organization-branding.md`, "Several kits").
 
 ## [v0.85.1] - 2026-12-14
 
