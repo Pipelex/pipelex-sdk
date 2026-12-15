@@ -4515,10 +4515,12 @@ class PipelexAPIClient(MthdsAPIClient):
             _IDEMPOTENCY_KEY.reset(key_token)
 
     async def get_method_branding_kit(self, method_id: str) -> MethodBrandingKit:
-        """The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`.
+        """The kit a method's surfaces wear — `GET /v1/methods/{id}/branding/kit`.
 
-        The `kit` the app was given through its design draft, else the default, `None` when the organization has no
-        kit (`MethodBrandingKit`); read its id from `kit.kit_id`. The top-level `kit_id` is the kit a method's own
+        The `kit` its app was given through its design draft, else the kit the method's own branding still names (the
+        top-level `kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists
+        (`MethodBrandingKit`). Read its id from `kit.kit_id`. The step through the method's own branding goes away when
+        the platform retires per-method branding. The top-level `kit_id` is the kit a method's own
         branding still names, which the platform retires with per-method branding: do not rely on it. A Builder of
         the method's workspace reads it, by web session or API key; a `runner` is refused `403` `auth.forbidden` and
         reads the brand an app shows through `/v1/apps`.

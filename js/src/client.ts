@@ -5745,9 +5745,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * The kit a method's app wears — `GET /v1/methods/{id}/branding/kit` (`MethodBrandingKit`): the
-   * `kit` the app was given through its design draft, else the default, `null` when the
-   * organization has no kit; read its id from `kit.kit_id`. The top-level `kit_id` is the kit a
+   * The kit a method's surfaces wear — `GET /v1/methods/{id}/branding/kit` (`MethodBrandingKit`):
+   * the `kit` its app was given through its design draft, else the kit the method's own branding
+   * still names (the top-level `kit_id`), else its workspace's default kit, else the organization's
+   * default; `null` when none exists. Read its id from `kit.kit_id`. The step through the method's
+   * own branding goes away when the platform retires per-method branding. The top-level `kit_id` is the kit a
    * method's own branding still names, which the platform retires with per-method branding: do not
    * rely on it. A Builder of the method's workspace reads it, by web session or API key; a `runner`
    * is refused `403` `auth.forbidden` and reads the brand an app shows through `/v1/apps`. Takes a

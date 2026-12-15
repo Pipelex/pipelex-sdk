@@ -10,9 +10,11 @@ import { METHODS, type RegisteredMethod } from "@/methods";
  * and an app on the platform is given its kit through its design draft. **The
  * app wears the kit its first method's app wears**: when that method lives in
  * the key's organization's catalog (`catalogId` on its registration),
- * `GET /v1/methods/{id}/branding/kit` answers it as `kit`, the kit that app
- * was given or the default, and the app wears no branding when the
- * organization has no kit. The answer's top-level `kit_id`, a field the
+ * `GET /v1/methods/{id}/branding/kit` answers it as `kit`: the kit that app
+ * was given through its design draft, else the kit the method's own branding
+ * still names (a step the platform drops when it retires per-method
+ * branding), else the workspace's default kit, else the organization's
+ * default, and the app wears no branding when none exists. The answer's top-level `kit_id`, a field the
  * platform retires, is never read. An app whose first method is a bundle or a
  * published address has no method in the catalog to ask, so it reads the
  * organization's default with `GET /v1/branding`. Either way the app wears its

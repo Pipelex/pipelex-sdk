@@ -1277,8 +1277,10 @@ export interface MethodBrandingKit {
    */
   kit_id: string | null;
   /**
-   * The kit the method's app wears: the one the app was given through its design draft, else the
-   * default; `null` when the organization has no kit.
+   * The kit the method's surfaces wear: the kit its app was given through its design draft, else
+   * the kit the method's own branding still names (`kit_id`), else its workspace's default kit,
+   * else the organization's default; `null` when none exists. The step through the method's own
+   * branding goes away when the platform retires per-method branding.
    */
   kit: BrandingKit | null;
 }

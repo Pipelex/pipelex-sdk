@@ -1348,9 +1348,11 @@ class MethodBrandingKit(BaseModel):
     """
 
     kit: BrandingKit | None
-    """The kit the method's app wears: the one the app was given through its design draft, else the default.
+    """The kit the method's surfaces wear.
 
-    `None` when the organization has no kit.
+    The kit its app was given through its design draft, else the kit the method's own branding still names
+    (`kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists. The step
+    through the method's own branding goes away when the platform retires per-method branding.
     """
 
 
