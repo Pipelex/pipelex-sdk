@@ -893,7 +893,7 @@ export interface RegistryEntry {
  * Register a scaffolded method in `src/methods.ts` — one import line above the
  * imports anchor, one array entry above the entries anchor. A method in the
  * catalog also gets its manifest's import, which its entry's `catalogId` reads:
- * the app wears the branding kit its first method names.
+ * the app wears the branding kit its first method's app wears on the platform.
  *
  * Pure over the source text: the orchestration does this in memory during its
  * read-only half, so a missing anchor or a duplicate id is a refusal before

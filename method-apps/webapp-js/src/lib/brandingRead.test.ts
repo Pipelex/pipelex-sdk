@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 describe("readAppBranding", () => {
-  it("wears the kit the app's first method names, read by its catalog id", async () => {
+  it("wears the kit the app's first method's app wears, read by its catalog id", async () => {
     methods.push(registered(CATALOG_ID), registered());
     const { readAppBranding } = await load();
     getMethodBrandingKit.mockResolvedValueOnce({
