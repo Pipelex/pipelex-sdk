@@ -1318,7 +1318,11 @@ class BrandingKitList(BaseModel):
     """
 
     kits: list[BrandingKitSummary]
-    """Every kit read, oldest first within each owner (the organization's, a workspace's, then a project's); empty when the owner read has none."""
+    """Every kit read, oldest first within each owner (the organization's, a workspace's, then a project's).
+
+    Empty when there is none, for an organization or a workspace with no kit, or a project with none of its own whose workspace
+    and organization have none.
+    """
 
 
 class BrandingKitDeletion(BaseModel):

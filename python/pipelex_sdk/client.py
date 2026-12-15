@@ -4360,8 +4360,9 @@ class PipelexAPIClient(MthdsAPIClient):
         being that owner's, and for `project_id` the kit its app wears when it was given none (its workspace's
         default, else the organization's), never a kit the app was given. Any role reads the organization's kits,
         `runner` included, by web session or API key; a workspace's or a project's take a Builder or a workspace
-        admin of the workspace. An owner with no kit, a personal workspace among them, answers no kit and a `None`
-        default. Each kit's dark logos, preset, shell and typeface are read as `get_branding` reads them.
+        admin of the workspace. An organization or a workspace with no kit, a personal workspace among them, answers
+        no kit and a `None` default, and a project a `None` default only when its workspace and organization have
+        none. Each kit's dark logos, preset, shell and typeface are read as `get_branding` reads them.
 
         Args:
             workspace_id: The workspace whose own kits are read, sent as the `workspace_id` query parameter. Never
@@ -4595,8 +4596,9 @@ class PipelexAPIClient(MthdsAPIClient):
         those a project's app may wear with `project_id` (the organization's, its workspace's, then its own), the
         default kit being that owner's. Any role reads the organization's kits, `runner` included, by web session or
         API key, so a program holding only an API key, such as a method app or an agent, sees the kit's templates; a
-        workspace's or a project's take a Builder or a workspace admin of the workspace. An owner with no kit, a
-        personal workspace among them, answers a `None` `kit_id` and no template. A template's `uri` is a
+        workspace's or a project's take a Builder or a workspace admin of the workspace. An organization or a
+        workspace with no kit, a personal workspace among them, answers a `None` `kit_id` and no template, and so
+        does a project whose workspace and organization have none. A template's `uri` is a
         `pipelex-storage://` reference, which `resolve_storage_url` turns into a short-lived link to its bytes.
 
         Args:

@@ -5636,8 +5636,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `options.projectId` the kit its app wears when it was given none (its workspace's default,
    * else the organization's), never a kit the app was given. Any role reads the organization's kits, `runner`
    * included, by web session or API key; a workspace's or a project's take a Builder or a workspace
-   * admin of the workspace. An owner with no kit, a personal workspace among them, answers no kit
-   * and a `null` default. Each kit's dark logos, preset, shell and typeface are read as
+   * admin of the workspace. An organization or a workspace with no kit, a personal workspace among
+   * them, answers no kit and a `null` default, and a project a `null` default only when its
+   * workspace and organization have none. Each kit's dark logos, preset, shell and typeface are read as
    * `getBranding` reads them.
    *
    * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
@@ -5887,8 +5888,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * that owner's. Any role reads the organization's kits, `runner` included, by web session or API
    * key, so a program holding only an API key, such as a method app or an agent, sees the kit's
    * templates; a workspace's or a project's take a Builder or a workspace admin of the workspace.
-   * An owner with no kit, a personal workspace among them, answers a `null` `kit_id` and no
-   * template. A template's `uri` is a `pipelex-storage://` reference, which `resolveStorageUrl`
+   * An organization or a workspace with no kit, a personal workspace among them, answers a `null`
+   * `kit_id` and no template, and so does a project whose workspace and organization have none. A
+   * template's `uri` is a `pipelex-storage://` reference, which `resolveStorageUrl`
    * turns into a short-lived link to its bytes.
    *
    * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
