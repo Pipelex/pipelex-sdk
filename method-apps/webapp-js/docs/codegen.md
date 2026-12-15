@@ -20,6 +20,8 @@ The npm scripts are the primary interface — this is a JS template and `npm run
 | `npm run codegen:check`  | Offline drift check of every generated tree against its `codegen.lock` and sources sidecar                                           | No — pure hashing                                            | CI action: part of `make check`, so `make all` runs it |
 | `npm run codegen:verify` | Re-run `codegen()` live and compare its `crate_fingerprint` to each committed lock's — the _semantic_ staleness gate. Writes nothing | Yes — same as `codegen`                                      | Before a release, or in a keyed CI job                 |
 
+`npm run codegen -- --snapshot <link or file>` (`make codegen SNAPSHOT=…`) regenerates one method with no key, as [Regenerating from a method snapshot](#regenerating-from-a-method-snapshot) says.
+
 Regeneration is the dev action, the offline check is the CI action — the split pipelex's codegen engine is designed around, so engine improvements never redden a consumer's CI. `npm run codegen` stays out of `make all` for the same reason `test-e2e` does: it needs a key and a network.
 
 ## Layout
@@ -71,11 +73,19 @@ Exactly one selector key, `method_ref` (a published package address) or `method_
 
 What actually differs is the closure each call carries. For a bundle source, `codegen({ contents, … })` and `pipeIo({ contents, all_pipes: true })`, where `contents` is the method's tree, each `.mthds` file's text keyed by its path inside `methods/<name>/`, the directory being the tree's root, which is the map a run of the method sends too, and which the SDK sends inline when it is small and by hash, after uploading the files the API lacks, when it is not; for a selector source, `codegen({ ...selector, … })` and `pipeIo({ ...selector, all_pipes: true, include_files: true })`, the echoed files, a map from tree path to bundle text, being where the generator reads a selector method's own description, which a bundle has on disk. `pipeIoRequest` (`scripts/lib/shared.mts`) is that request declared once, because `codegen:verify` re-renders a live response to compare against the bytes `codegen` wrote — one script describing every pipe and the other only the entry pipe would read as drift on a tree nobody touched. `codegen:verify` sends the same request, re-resolving by selector where it re-resolves by the tree.
 
-Two consequences worth stating plainly. A **`method_id`** slice regenerates only with a key of the same organization, since the catalog is org-scoped — which is why a published address is the portable form. And a selector is resolved **server-side**, so the base URL has to forward it; see the handshake below.
+Two consequences worth stating plainly. A **`method_id`** slice regenerates only with a key of the same organization, or from a method snapshot, since the catalog is org-scoped — which is why a published address is the portable form. And a selector is resolved **server-side**, so the base URL has to forward it; see the handshake below.
 
 [`docs/add-method.md`](add-method.md) is the reference for the gesture that adds a method of either kind — it copies a bundle into `methods/<name>/` or writes a manifest there — and writes the app files around it.
 
 **Committed, deliberately.** A template consumer must see the generated code without holding an API key, `git clone && make all` must pass keyless, and the diff of a regeneration is itself documentation of what a bundle edit changed. The offline check keeps the committed tree honest.
+
+### Regenerating from a method snapshot
+
+A method snapshot holds the API's answers about one catalog method at one version ([`add-method.md`](add-method.md#a-method-snapshot)), so `npm run codegen -- --snapshot <link or file>` regenerates that method where there is no key. It goes through the same checks and the same writer as a run on the API, and it rewrites the generated tree of every method directory whose `method.json` names exactly the snapshot's selector, leaving every other method alone.
+
+**It never moves a method to another version.** When `method.json` names another version of the snapshot's method, the bare id included, the command refuses and names the line to edit: that file says which version the app runs, so changing it is yours. Edit it, then run the command again. When no directory here holds the method, the refusal names `npm run add-method -- --snapshot`.
+
+`npm run codegen:verify` takes no snapshot: it asks the engine what it would generate today, which a snapshot cannot say.
 
 ## The contracts artifact
 

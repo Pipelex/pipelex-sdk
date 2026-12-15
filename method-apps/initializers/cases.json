@@ -317,6 +317,26 @@
       "expect": { "verdict": "refused: no-method", "written": false, "create": false }
     },
     {
+      "name": "a method snapshot needs neither a method nor a key, and reaches npm run create as given",
+      "destination": "missing",
+      "args": ["--snapshot", "https://api.pipelex.com/v1/public/method-snapshots?token=case"],
+      "method": false,
+      "key": false,
+      "expect": {
+        "verdict": "created",
+        "written": true,
+        "git": "initialized",
+        "create": true,
+        "forwarded": ["--snapshot", "https://api.pipelex.com/v1/public/method-snapshots?token=case"]
+      }
+    },
+    {
+      "name": "a method snapshot beside a method",
+      "destination": "missing",
+      "args": ["--snapshot", "./receipt-review.json"],
+      "expect": { "verdict": "refused: usage", "written": false, "create": false }
+    },
+    {
       "name": "no key",
       "destination": "missing",
       "key": false,

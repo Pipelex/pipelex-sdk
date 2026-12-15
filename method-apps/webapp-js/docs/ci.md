@@ -14,7 +14,7 @@ The Windows job proves what a person on Windows runs without make: `npm run serv
 The scaffold writes code into files nobody reviews line by line, so what it writes is proven twice inside `make test`:
 
 - **`scripts/lib/add-method.test.mts`** pins every decision the scaffold takes — the argument, the bundle it reads, the names, the pipe, the output binding, the files it renders — and the order of its two halves: every refusal before the first write, and a failed write that removes what it wrote.
-- **`scripts/lib/scaffold-tree.test.mts`** copies the whole tree to a temporary directory, runs the real `add-method` there once for each source kind — a published address, a catalog id, and a bundle copied in — against complete API responses recorded under `scripts/lib/fixtures/recorded/`, then runs `tsc` over the copy, ESLint over the emitted files, the offline codegen check over each new generated tree, and vitest over each emitted action test. A change to the shared code that breaks what the scaffold emits fails here rather than in the next project. The slices it writes are named `fixture-…`, so the test runs unchanged in a project that has methods of its own.
+- **`scripts/lib/scaffold-tree.test.mts`** copies the whole tree to a temporary directory, runs the real `add-method` there once for each source kind — a published address, a catalog id, a method snapshot, and a bundle copied in — against complete API responses recorded under `scripts/lib/fixtures/recorded/`, then runs `tsc` over the copy, ESLint over the emitted files, the offline codegen check over each new generated tree, and vitest over each emitted action test. A change to the shared code that breaks what the scaffold emits fails here rather than in the next project. The slices it writes are named `fixture-…`, so the test runs unchanged in a project that has methods of its own.
 
 The recorded responses are real, stamps included: each codegen response keeps the fields the scripts read verbatim, and each pipe-io response is whole. Both of `github.com/Pipelex/methods/text_stats@v0.2.0`'s were returned by `api-dev.pipelex.com` on 2026-10-31; for the bundle in `scripts/lib/fixtures/bundles/receipt-review/`, the codegen response was returned by `api-dev.pipelex.com` and the pipe-io response by `api.pipelex.com`. Re-record them when a change to the API's responses matters to the scaffold, with the two requests `fetchGenerated` sends:
 
@@ -22,6 +22,10 @@ The recorded responses are real, stamps included: each codegen response keeps th
 - `codegen` with `kind: "types"` and `target: "ts-zod"`, keeping `is_valid`, `kind`, `target`, `crate_fingerprint`, `engine_version`, `artifacts`, `lock` and `lock_filename`, into `<name>.codegen.json`.
 
 <!-- template-only:begin -->
+
+## The recorded method snapshot (template only)
+
+`receipt-review.snapshot.json`, beside those recordings, is the family's example of the method snapshot format. The `pipelex-sdk` repository's `method-apps/docs/method-snapshot.md` says what it holds and how to record it again.
 
 ## Where these workflows run (template only)
 

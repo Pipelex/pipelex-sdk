@@ -26,6 +26,11 @@
  *   alone**, and only when neither the shell nor an env file sets one, so a
  *   development key saved beside a development base URL is not sent to
  *   production.
+ * - **The key is for the API it was saved for**, that base URL or else the
+ *   default. When an env file of the project names another API, the key is left
+ *   out rather than sent there: the project says where it runs, and nobody
+ *   said that this key goes with it. A base URL the shell exports is the
+ *   person's own choice for this run, and the key is used with it.
  *
  * **The dev server reads it, and nothing else that serves the app does**
  * (`devCredentials`): `npm run dev` and `npm run serve` start `next dev` with the
@@ -41,6 +46,10 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { parseEnv } from "node:util";
+
+import { DEFAULT_API_BASE_URL } from "@pipelex/sdk";
+
+import { isSameApi } from "./shared.mts";
 
 /** The home directory's name under the user's home, when `PIPELEX_HOME` is not set. */
 export const LOGIN_HOME_DIR = ".pipelex";
@@ -238,6 +247,12 @@ export type DevValue = { value: string } & (
   | { source: "login"; file: string }
 );
 
+/** The key the login saved, without its value: its file as a message shows it, and the API it is for. */
+export interface SavedLogin {
+  file: string;
+  baseUrl: string;
+}
+
 /** The key and base URL `next dev` runs with, and what its environment needs for them. */
 export interface DevCredentials {
   /** The key, when anything holds one. */
@@ -246,6 +261,13 @@ export interface DevCredentials {
   baseUrl?: DevValue;
   /** What the dev server's env files set, whatever the shell sets. */
   files: EnvFilesRead;
+  /** The login's key, when nothing else holds one, whether it serves or is `withheld`. */
+  savedLogin?: SavedLogin;
+  /**
+   * Set when the login's key is left out because an env file names another API
+   * than the one it was saved for: that file, and the base URL it sets.
+   */
+  withheld?: EnvFileValue;
   /** Why the login gave no key, when nothing else holds one either. */
   loginRead?: Exclude<LoginKeyRead, { status: "key" }>;
   /** What `next dev`'s environment is given on top of this process's: the login's values, when they serve. */
@@ -293,6 +315,15 @@ export function devCredentials(
   const read = readLoginKey(env.PIPELEX_HOME || undefined, homedir);
   if (read.status !== "key") return { ...settled, baseUrl, loginRead: read };
   const file = displayPath(read.file, homedir);
+  const savedLogin: SavedLogin = { file, baseUrl: read.baseUrl ?? DEFAULT_API_BASE_URL };
+  if (baseUrl?.source === "env-file" && !isSameApi(baseUrl.value, savedLogin.baseUrl)) {
+    return {
+      ...settled,
+      baseUrl,
+      savedLogin,
+      withheld: { file: baseUrl.file, value: baseUrl.value },
+    };
+  }
   const loginBaseUrl: DevValue | undefined =
     baseUrl === undefined && read.baseUrl !== undefined
       ? { source: "login", file, value: read.baseUrl }
@@ -301,9 +332,18 @@ export function devCredentials(
     ...settled,
     key: { source: "login", file, value: read.key },
     baseUrl: baseUrl ?? loginBaseUrl,
+    savedLogin,
     added: {
       [API_KEY_KEY]: read.key,
       ...(loginBaseUrl !== undefined ? { [BASE_URL_KEY]: loginBaseUrl.value } : {}),
     },
   };
+}
+
+/** Why the login's key is left out, for the message that says what to do about it. */
+export function withheldReason(login: SavedLogin, withheld: EnvFileValue): string {
+  return (
+    `the key the login saved in ${login.file} is for ${login.baseUrl}, and ${withheld.file} sets ` +
+    `${BASE_URL_KEY}=${withheld.value}, so that key is not sent there`
+  );
 }

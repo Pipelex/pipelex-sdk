@@ -13,6 +13,10 @@
  *    published address** (`github.com/…`) —
  *    the method stays where it is and `methods/<name>/method.json` names it.
  *
+ * `--snapshot <link or file>` stands in for the last form and for the API key: a
+ * method snapshot (`snapshot.mts`) holds the API's answers about one catalog
+ * method, and everything below reads them as it would the API's own.
+ *
  * Two halves, in this order, and the ordering is the whole safety story:
  *
  *  1. **Read-only** (`planAddMethod`). Parse the argument, read the bundle or
@@ -42,7 +46,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { access, lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -70,6 +73,7 @@ import {
   ENV_FILE_SOURCES,
   explainSelectorFailure,
   type CredentialSources,
+  type VersionClient,
 } from "./api.mts";
 import {
   fetchGenerated,
@@ -77,8 +81,17 @@ import {
   writeGenerated,
   type FetchedMethod,
 } from "./generate.mts";
+import { devCredentials, type Homedir } from "./login.mts";
+import {
+  loadSnapshot,
+  otherApiWarning,
+  snapshotClient,
+  SnapshotError,
+  type LoadedSnapshot,
+} from "./snapshot.mts";
 import {
   assertSecureBaseUrl,
+  expandHome,
   hashSource,
   MANIFEST_FILENAME,
   NonUtf8FileError,
@@ -263,11 +276,6 @@ export interface Bundle {
   inPlace: string | null;
   /** How messages name the bundle as a whole. */
   display: string;
-}
-
-/** `~` and `~/…` the way a shell would have expanded them, had it been asked to. */
-function expandHome(given: string): string {
-  return given === "~" || given.startsWith("~/") ? path.join(os.homedir(), given.slice(1)) : given;
 }
 
 function isInside(root: string, candidate: string): boolean {
@@ -1674,11 +1682,15 @@ export function renderForm(plan: ScaffoldPlan): string {
 
 // ── The orchestration ───────────────────────────────────────────────────────
 
-/** The client surface the gesture needs — the two crate routes, the handshake, the catalog. */
-export type AddMethodClient = Pick<
-  PipelexApiClient,
-  "codegen" | "pipeIo" | "version" | "getMethod"
->;
+/**
+ * The client surface the gesture needs — the two crate routes, the handshake,
+ * the catalog — each no wider than it is read, so that a method snapshot
+ * (`snapshotClient`) can answer in the API client's place.
+ */
+export interface AddMethodClient
+  extends Pick<PipelexApiClient, "codegen" | "pipeIo">, VersionClient {
+  getMethod(methodId: string): Promise<CatalogEntry>;
+}
 
 /** What the tests swap out: the tree the gesture writes into, and the API it talks to. */
 export interface AddMethodDeps {
@@ -1692,19 +1704,34 @@ export interface AddMethodDeps {
    * to check them. Defaults to `.env.local`, where a person puts them.
    */
   sources?: CredentialSources;
+  /** Set when `client` answers from a method snapshot: the method it holds, in place of `args.method`. */
+  snapshot?: SnapshotSource;
 }
 
-/** The parsed command line. */
+/** The method snapshot a run reads instead of the API. */
+export interface SnapshotSource {
+  /** The snapshot's selector, always with its version or `@draft`. */
+  methodId: string;
+  /** Where it was read from, as a message shows it. */
+  shown: string;
+}
+
+/** The parsed command line: a method, or a snapshot of one. */
 export interface AddMethodArgs {
-  method: string;
+  method?: string;
+  snapshot?: string;
   pipe?: string;
   name?: string;
   label?: string;
   dryRun: boolean;
 }
 
+/** The refusal of a method given beside a snapshot, which names its own. */
+export const BOTH_METHOD_AND_SNAPSHOT =
+  "a method and --snapshot were both given, and a snapshot already holds its method — pass one.";
+
 const USAGE =
-  "usage: npm run add-method -- <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag]> " +
+  "usage: npm run add-method -- <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag] | --snapshot <link or file>> " +
   "[--pipe <pipe_code>] [--name <dir-name>] [--label <label>] [--dry-run]";
 
 /**
@@ -1715,10 +1742,11 @@ const USAGE =
  * rehearsal into a real run is exactly the accident worth failing loudly on.
  */
 export function parseArgs(argv: readonly string[]): AddMethodArgs {
-  const FLAGS: Record<string, "pipe" | "name" | "label"> = {
+  const FLAGS: Record<string, "pipe" | "name" | "label" | "snapshot"> = {
     "--pipe": "pipe",
     "--name": "name",
     "--label": "label",
+    "--snapshot": "snapshot",
   };
   const parsed: Partial<AddMethodArgs> = {};
   let dryRun = false;
@@ -1746,8 +1774,20 @@ export function parseArgs(argv: readonly string[]): AddMethodArgs {
     }
   }
 
-  if (method === undefined) throw new AddMethodError(`no method given.\n  ${USAGE}`);
-  return { method, pipe: parsed.pipe, name: parsed.name, label: parsed.label, dryRun };
+  const snapshot = parsed.snapshot?.trim() || undefined;
+  if (method !== undefined && snapshot !== undefined) {
+    throw new AddMethodError(`${BOTH_METHOD_AND_SNAPSHOT}\n  ${USAGE}`);
+  }
+  if (method === undefined && snapshot === undefined) {
+    throw new AddMethodError(`no method given.\n  ${USAGE}`);
+  }
+  return {
+    ...(method === undefined ? { snapshot } : { method }),
+    pipe: parsed.pipe,
+    name: parsed.name,
+    label: parsed.label,
+    dryRun,
+  };
 }
 
 async function exists(filePath: string): Promise<boolean> {
@@ -1828,6 +1868,8 @@ export interface AddMethodPlan {
   describe: string;
   warnings: string[];
   baseUrl: string;
+  /** Where the answers came from: the API at `baseUrl`, or a method snapshot. */
+  via: string;
 }
 
 export interface PlanOptions {
@@ -1875,9 +1917,13 @@ export async function planAddMethod(
     }
   }
 
-  const arg = parseMethodArg(args.method, (value) =>
-    existsSync(path.resolve(deps.cwd ?? repoRoot, expandHome(value))),
-  );
+  // A snapshot's selector is never a path, whatever stands on disk under its name.
+  const arg: MethodArg =
+    deps.snapshot !== undefined
+      ? { kind: "selector", selector: { method_id: deps.snapshot.methodId } }
+      : parseMethodArg(args.method ?? "", (value) =>
+          existsSync(path.resolve(deps.cwd ?? repoRoot, expandHome(value))),
+        );
   let catalog: CatalogEntry | null = null;
   let methodFiles: EmittedFile[];
   let fetched: FetchedMethod | null;
@@ -1925,9 +1971,14 @@ export async function planAddMethod(
       }
       catalog = { name: method.name };
       warnings.push(
-        "a method_id is scoped to your key's organization, so `npm run codegen` on this " +
-          "slice needs a key of that same org. A published address (method_ref) is the " +
-          "portable form.",
+        deps.snapshot === undefined
+          ? "a method_id is scoped to your key's organization, so `npm run codegen` on this " +
+              "slice needs a key of that same org. A published address (method_ref) is the " +
+              "portable form."
+          : `the snapshot replaces the key here, not when the method runs: running ${methodId} ` +
+              "needs a PIPELEX_API_KEY of the organization that holds it. To regenerate this " +
+              "slice without one, ask for a new snapshot and run `npm run codegen -- --snapshot " +
+              "<link or file>`.",
       );
     }
 
@@ -2102,6 +2153,7 @@ export async function planAddMethod(
     describe,
     warnings,
     baseUrl,
+    via: deps.snapshot === undefined ? `via ${baseUrl}` : `from ${deps.snapshot.shown}`,
   };
 }
 
@@ -2140,7 +2192,7 @@ async function refuseCollisions(
 /** Print what the plan will do — the same lines whether or not it is a rehearsal. */
 export function printPlan(plan: AddMethodPlan): void {
   const { scaffold, contract, names } = plan;
-  console.log(`add-method: ${plan.describe}, via ${plan.baseUrl}`);
+  console.log(`add-method: ${plan.describe}, ${plan.via}`);
   console.log(`  pipe:   ${scaffold.pipe.ref}`);
   console.log(
     `  output: ${contract.output.concept_ref}` +
@@ -2357,12 +2409,16 @@ async function writeSlice(plan: AddMethodPlan, deps: AddMethodDeps): Promise<voi
  * base URL and the key, and constructs the same client `npm run codegen` uses.
  * Never throws: a refusal is a printed line and exit 1.
  */
-export async function runAddMethod(argv: readonly string[], deps?: AddMethodDeps): Promise<number> {
+export async function runAddMethod(
+  argv: readonly string[],
+  deps?: AddMethodDeps,
+  options?: SnapshotRunOptions,
+): Promise<number> {
   try {
-    return await runAddMethodInner(argv, deps);
+    return await runAddMethodInner(argv, deps, options);
   } catch (error) {
     if (error instanceof ReportedFailure) return EXIT_FAILED;
-    if (error instanceof AddMethodError) {
+    if (error instanceof AddMethodError || error instanceof SnapshotError) {
       console.error(`add-method: ${error.message}`);
       return EXIT_FAILED;
     }
@@ -2424,10 +2480,50 @@ export function resolveDeps(
   };
 }
 
-async function runAddMethodInner(argv: readonly string[], deps?: AddMethodDeps): Promise<number> {
+/** The deps a run on a snapshot uses: no key, and the snapshot in the API's place. */
+export function snapshotDeps(
+  loaded: LoadedSnapshot,
+  { repoRoot, baseUrl }: { repoRoot: string; baseUrl: string },
+): AddMethodDeps {
+  return {
+    repoRoot,
+    client: snapshotClient(loaded.snapshot),
+    baseUrl,
+    snapshot: { methodId: loaded.snapshot.method_id, shown: loaded.shown },
+  };
+}
+
+/** What a run on a snapshot reads from outside, so a test can substitute each. */
+export interface SnapshotRunOptions {
+  repoRoot?: string;
+  fetcher?: typeof fetch;
+  homedir?: Homedir;
+}
+
+async function runAddMethodInner(
+  argv: readonly string[],
+  deps?: AddMethodDeps,
+  { repoRoot = REPO_ROOT, fetcher, homedir }: SnapshotRunOptions = {},
+): Promise<number> {
   const args = parseArgs(argv);
-  const resolved = deps ?? resolveDeps();
+  let resolved: AddMethodDeps;
+  let otherApi: string | null = null;
+  if (args.snapshot === undefined) {
+    resolved = deps ?? resolveDeps(repoRoot);
+  } else {
+    // The API the app runs on is the dev server's, the login's included.
+    const configuredBaseUrl = devCredentials(process.env, repoRoot, homedir).baseUrl?.value;
+    const loaded = await loadSnapshot(args.snapshot, {
+      cwd: process.env.INIT_CWD ?? process.cwd(),
+      configuredBaseUrl,
+      fetcher,
+    });
+    const projectBaseUrl = configuredBaseUrl ?? DEFAULT_API_BASE_URL;
+    otherApi = otherApiWarning(loaded, projectBaseUrl);
+    resolved = snapshotDeps(loaded, { repoRoot, baseUrl: loaded.linkBaseUrl ?? projectBaseUrl });
+  }
   const plan = await planAddMethod(args, resolved);
+  if (otherApi !== null) plan.warnings.push(otherApi);
   printPlan(plan);
 
   if (args.dryRun) {
