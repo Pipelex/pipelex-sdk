@@ -1248,7 +1248,10 @@ class BrandingKit(BrandingFields):
     """The kit's name, one to 60 characters, unique in the organization without case or width."""
 
     is_default: bool
-    """Whether the kit is the organization's default, which its apps wear unless a method names another."""
+    """Whether the kit is the organization's default.
+
+    Its apps wear it unless an app is given another through its design draft.
+    """
 
     created_at: str
     """When the kit was created, ISO 8601 UTC."""
@@ -1338,10 +1341,17 @@ class MethodBrandingKit(BaseModel):
     """The method."""
 
     kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The kit the method names, or `None` when it names none, or names one deleted since, and so wears the default."""
+    """The kit a method's own branding still names, or `None` when it names none or one deleted since.
+
+    The platform retires it with per-method branding: do not rely on it, and read the kit the app wears from
+    `kit.kit_id`.
+    """
 
     kit: BrandingKit | None
-    """The kit the app wears: the one the method names, or the default; `None` when the organization has no kit."""
+    """The kit the method's app wears: the one the app was given through its design draft, else the default.
+
+    `None` when the organization has no kit.
+    """
 
 
 class BrandingColorsUpdate(BaseModel):

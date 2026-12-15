@@ -5745,15 +5745,18 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`: the `kit_id` the method
-   * names, `null` when it names none or one deleted since, and the `kit` it wears, the named one or
-   * the default, `null` when the organization has no kit (`MethodBrandingKit`). Any role reads it,
-   * by web session or API key. Takes a bare catalog id, as `getMethod` does.
+   * The kit a method's app wears — `GET /v1/methods/{id}/branding/kit` (`MethodBrandingKit`): the
+   * `kit` the app was given through its design draft, else the default, `null` when the
+   * organization has no kit; read its id from `kit.kit_id`. The top-level `kit_id` is the kit a
+   * method's own branding still names, which the platform retires with per-method branding: do not
+   * rely on it. A Builder of the method's workspace reads it, by web session or API key; a `runner`
+   * is refused `403` `auth.forbidden` and reads the brand an app shows through `/v1/apps`. Takes a
+   * bare catalog id, as `getMethod` does.
    *
    * Throws `RequestArgumentError` for a method id that is empty, `.` or `..`, or carries a version
-   * suffix, before any request. Throws `ApiResponseError`: `404` `pipelex.catalog.not_found` for a
-   * method the organization does not hold, and an answer that is not a JSON object or whose `kit`
-   * is neither an object nor `null`.
+   * suffix, before any request. Throws `ApiResponseError`: `403` `auth.forbidden` for a `runner`,
+   * `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an answer
+   * that is not a JSON object or whose `kit` is neither an object nor `null`.
    */
   async getMethodBrandingKit(methodId: string): Promise<MethodBrandingKit> {
     const endpoint = `${methodPath(methodId, "getMethodBrandingKit")}/branding/kit`;

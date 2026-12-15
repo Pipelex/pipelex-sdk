@@ -4517,9 +4517,11 @@ class PipelexAPIClient(MthdsAPIClient):
     async def get_method_branding_kit(self, method_id: str) -> MethodBrandingKit:
         """The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`.
 
-        The `kit_id` the method names, `None` when it names none or one deleted since, and the `kit` it wears, the
-        named one or the default, `None` when the organization has no kit (`MethodBrandingKit`). Any role reads it,
-        by web session or API key.
+        The `kit` the app was given through its design draft, else the default, `None` when the organization has no
+        kit (`MethodBrandingKit`); read its id from `kit.kit_id`. The top-level `kit_id` is the kit a method's own
+        branding still names, which the platform retires with per-method branding: do not rely on it. A Builder of
+        the method's workspace reads it, by web session or API key; a `runner` is refused `403` `auth.forbidden` and
+        reads the brand an app shows through `/v1/apps`.
 
         Args:
             method_id: The method's bare catalog id.
@@ -4527,8 +4529,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `method_id` is empty, `.` or `..`, holds a lone surrogate, carries a version suffix,
                 or is not a `str`; nothing is sent.
-            ApiResponseError: `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an
-                answer that is not a method's kit.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found` for a method
+                the organization does not hold, and an answer that is not a method's kit.
         """
         endpoint = f"{_method_path(method_id, call='get_method_branding_kit')}/branding/kit"
         return await self._request_product("GET", endpoint, read=MethodBrandingKit.model_validate)

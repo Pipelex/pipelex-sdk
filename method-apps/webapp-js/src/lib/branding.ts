@@ -6,7 +6,7 @@ import { SITE } from "@/site";
  *
  * An organization's admin may give it up to two logos (a square one and a wide
  * one) and two sets of three colours (a light set and an optional dark one),
- * and the app reads the kit its method names with its own API key
+ * and the app reads the kit its method's app wears with its own API key
  * (`readAppBranding` in `brandingRead.ts`). This module turns that answer into
  * what the page paints: whether the app is branded at all, the seeds of each
  * theme, and the logos in the order the header tries them. It takes the

@@ -1199,7 +1199,10 @@ export interface BrandingKit extends BrandingFields {
   kit_id: string;
   /** The kit's name, one to 60 characters, unique in the organization without case or width. */
   kit_name: string;
-  /** Whether the kit is the organization's default, which its apps wear unless a method names another. */
+  /**
+   * Whether the kit is the organization's default, which its apps wear unless an app is given
+   * another through its design draft.
+   */
   is_default: boolean;
   /** When the kit was created, ISO 8601 UTC. */
   created_at: string;
@@ -1268,13 +1271,14 @@ export interface MethodBrandingKit {
   /** The method. */
   method_id: string;
   /**
-   * The kit the method names, or `null` when it names none, or names one deleted since, and so
-   * wears the default.
+   * The kit a method's own branding still names, or `null` when it names none or one deleted
+   * since. The platform retires it with per-method branding: do not rely on it, and read the kit
+   * the app wears from `kit.kit_id`.
    */
   kit_id: string | null;
   /**
-   * The kit the app wears: the one the method names, or the default; `null` when the organization
-   * has no kit.
+   * The kit the method's app wears: the one the app was given through its design draft, else the
+   * default; `null` when the organization has no kit.
    */
   kit: BrandingKit | null;
 }

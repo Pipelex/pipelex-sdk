@@ -7,15 +7,18 @@ import { METHODS, type RegisteredMethod } from "@/methods";
 /**
  * The branding the app wears, read with the deployment's API key — the server
  * half. An organization keeps several branding kits, one of them its default,
- * and a method may name the kit its app wears. **The app wears the kit its
- * first method names**: when that method lives in the key's organization's
- * catalog (`catalogId` on its registration), `GET /v1/methods/{id}/branding/kit`
- * answers the kit it names, or the default when it names none, and the app
- * wears no branding when the organization has no kit. An app whose first
- * method is a bundle or a published address has no method in the catalog to
- * ask, so it reads the organization's default with `GET /v1/branding`. Either
- * route answers any role, so the app wears its team's logo and colours without
- * being told which team that is.
+ * and an app on the platform is given its kit through its design draft. **The
+ * app wears the kit its first method's app wears**: when that method lives in
+ * the key's organization's catalog (`catalogId` on its registration),
+ * `GET /v1/methods/{id}/branding/kit` answers it as `kit`, the kit that app
+ * was given or the default, and the app wears no branding when the
+ * organization has no kit. The answer's top-level `kit_id`, a field the
+ * platform retires, is never read. An app whose first method is a bundle or a
+ * published address has no method in the catalog to ask, so it reads the
+ * organization's default with `GET /v1/branding`. Either way the app wears its
+ * team's logo and colours without being told which team that is; the method
+ * route takes a Builder of the method's workspace, so a `runner`'s key reads
+ * no kit there and the page renders unbranded.
  *
  * **Branding never stops the app.** A read that fails, including one whose
  * client cannot even be built, or that takes longer than `BRANDING_TIMEOUT_MS`

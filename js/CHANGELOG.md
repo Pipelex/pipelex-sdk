@@ -4,7 +4,7 @@
 
 ### Removed
 
-- **`setMethodBrandingKit` (Breaking)**: the call that named the kit a method's app wears is gone, since the hosted API no longer lets a method name its kit: an app is given its kit through its design draft. `getMethodBrandingKit` stays and answers the kit the method's app wears.
+- **`setMethodBrandingKit` (Breaking)**: the call that named the kit a method's app wears is gone, because the platform retires the route it called: an app is given its kit through its design draft. `getMethodBrandingKit` stays and answers the kit the method's app wears.
 
 ## [v0.85.1] - 2026-12-14
 
