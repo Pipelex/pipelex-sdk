@@ -1243,7 +1243,10 @@ export interface BrandingKitList {
   org_id: string;
   /** The default kit's id, or `null` when the organization has no kit. */
   default_kit_id: string | null;
-  /** Every kit, oldest first; empty when the organization has none. */
+  /**
+   * Every kit read, oldest first within each owner (the organization's, a workspace's, then a
+   * project's); empty when the owner read has none.
+   */
   kits: BrandingKitSummary[];
 }
 

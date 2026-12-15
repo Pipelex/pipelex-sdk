@@ -611,8 +611,10 @@ export interface BrandingKitOwnerOptions {
   workspaceId?: string;
   /**
    * The project whose app's kits are read, sent as the `project_id` query parameter: the
-   * organization's, its workspace's, then its own, the default being the kit its app wears. Read
-   * by a Builder or a workspace admin of its workspace. Never given beside `workspaceId`.
+   * organization's, its workspace's, then its own, oldest first within each owner, the default
+   * being the kit its app wears when it was given none: its workspace's default, else the
+   * organization's. Read by a Builder or a workspace admin of its workspace. Never given beside
+   * `workspaceId`.
    */
   projectId?: string;
 }
@@ -5626,11 +5628,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Every branding kit of the caller's active organization — `GET /v1/branding/kits`: the kits
-   * oldest first, each without its design system (`BrandingKitSummary`), and which is the default.
+   * oldest first within each owner, each without its design system (`BrandingKitSummary`), and
+   * which is the default.
    * The kits read are the organization's when no owner is named, a workspace's own with
    * `options.workspaceId`, and those a project's app may wear with `options.projectId` (the
-   * organization's, its workspace's, then its own), the default being that owner's, the kit a
-   * project's app wears for `options.projectId`. Any role reads the organization's kits, `runner`
+   * organization's, its workspace's, then its own), the default being that owner's, and for
+   * `options.projectId` the kit its app wears when it was given none (its workspace's default,
+   * else the organization's), never a kit the app was given. Any role reads the organization's kits, `runner`
    * included, by web session or API key; a workspace's or a project's take a Builder or a workspace
    * admin of the workspace. An owner with no kit, a personal workspace among them, answers no kit
    * and a `null` default. Each kit's dark logos, preset, shell and typeface are read as

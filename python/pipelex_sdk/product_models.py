@@ -1307,7 +1307,7 @@ class BrandingKitList(BaseModel):
     """The default kit's id, or `None` when the organization has no kit."""
 
     kits: list[BrandingKitSummary]
-    """Every kit, oldest first; empty when the organization has none."""
+    """Every kit read, oldest first within each owner (the organization's, a workspace's, then a project's); empty when the owner read has none."""
 
 
 class BrandingKitDeletion(BaseModel):

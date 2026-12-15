@@ -4354,10 +4354,11 @@ class PipelexAPIClient(MthdsAPIClient):
     async def list_branding_kits(self, *, workspace_id: str | None = None, project_id: str | None = None) -> BrandingKitList:
         """Every branding kit of the caller's active organization — `GET /v1/branding/kits`.
 
-        The kits oldest first, each without its design system (`BrandingKitSummary`), and which is the default. The
-        kits read are the organization's when no owner is named, a workspace's own with `workspace_id`, and those a
+        The kits oldest first within each owner, each without its design system (`BrandingKitSummary`), and which is
+        the default. The kits read are the organization's when no owner is named, a workspace's own with `workspace_id`, and those a
         project's app may wear with `project_id` (the organization's, its workspace's, then its own), the default
-        being that owner's, the kit a project's app wears for `project_id`. Any role reads the organization's kits,
+        being that owner's, and for `project_id` the kit its app wears when it was given none (its workspace's
+        default, else the organization's), never a kit the app was given. Any role reads the organization's kits,
         `runner` included, by web session or API key; a workspace's or a project's take a Builder or a workspace
         admin of the workspace. An owner with no kit, a personal workspace among them, answers no kit and a `None`
         default. Each kit's dark logos, preset, shell and typeface are read as `get_branding` reads them.
