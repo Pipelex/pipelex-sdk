@@ -20,8 +20,8 @@ export interface RegisteredMethod {
    * The method's catalog id, `mt_…`, when it lives in the key's organization's
    * catalog: the scaffold reads it from the method's own `method.json`, never a
    * copy of it. A method shipped as a bundle, or named by a published address,
-   * has none. The app wears the branding kit its first method names
-   * (`src/lib/brandingRead.ts`).
+   * has none. The app wears the branding kit its first method's app wears on
+   * the platform (`src/lib/brandingRead.ts`).
    */
   catalogId?: string;
 }

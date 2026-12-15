@@ -4542,11 +4542,15 @@ class PipelexAPIClient(MthdsAPIClient):
             _IDEMPOTENCY_KEY.reset(key_token)
 
     async def get_method_branding_kit(self, method_id: str) -> MethodBrandingKit:
-        """The kit a method's app wears — `GET /v1/methods/{id}/branding/kit`.
+        """The kit a method's surfaces wear — `GET /v1/methods/{id}/branding/kit`.
 
-        The `kit_id` the method names, `None` when it names none or one deleted since, and the `kit` it wears, the
-        named one or the default, `None` when the organization has no kit (`MethodBrandingKit`). Any role reads it,
-        by web session or API key.
+        The `kit` its app was given through its design draft, else the kit the method's own branding still names (the
+        top-level `kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists
+        (`MethodBrandingKit`). Read its id from `kit.kit_id`. The step through the method's own branding goes away when
+        the platform retires per-method branding. The top-level `kit_id` is the kit a method's own
+        branding still names, which the platform retires with per-method branding: do not rely on it. A Builder of
+        the method's workspace reads it, by web session or API key; a `runner` is refused `403` `auth.forbidden` and
+        reads the brand an app shows through `/v1/apps`.
 
         Args:
             method_id: The method's bare catalog id.
@@ -4554,37 +4558,11 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `method_id` is empty, `.` or `..`, holds a lone surrogate, carries a version suffix,
                 or is not a `str`; nothing is sent.
-            ApiResponseError: `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an
-                answer that is not a method's kit.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found` for a method
+                the organization does not hold, and an answer that is not a method's kit.
         """
         endpoint = f"{_method_path(method_id, call='get_method_branding_kit')}/branding/kit"
         return await self._request_product("GET", endpoint, read=MethodBrandingKit.model_validate)
-
-    async def set_method_branding_kit(self, method_id: str, kit_id: str | None) -> MethodBrandingKit:
-        """Name the kit a method's app wears — `PUT /v1/methods/{id}/branding/kit`.
-
-        `kit_id` names one of the organization's kits, or `None` makes the app follow the organization's default,
-        whichever kit that is when it is read. The write changes the method, so it takes an `admin` or a `member` of
-        the method's organization, by web session or API key, never a `runner`.
-
-        Args:
-            method_id: The method's bare catalog id.
-            kit_id: The kit's `kit_id`, or `None` for the default.
-
-        Returns:
-            The method's kit, as `get_method_branding_kit` reads it.
-
-        Raises:
-            RequestArgumentError: `method_id` is one `get_method_branding_kit` refuses, or `kit_id` is neither a
-                non-empty `str` nor `None`; nothing is sent.
-            ApiResponseError: `403` `auth.forbidden` for a `runner`; `404` `pipelex.catalog.not_found` for a method the
-                organization does not hold; `409` `pipelex.catalog.being_deleted` while its erasure is pending, under
-                way or stopped; and `422` `request.invalid` naming `kit_id` for a kit the organization does not have.
-        """
-        call = "set_method_branding_kit"
-        endpoint = f"{_method_path(method_id, call=call)}/branding/kit"
-        checked_kit_id = None if kit_id is None else _require_non_empty_id(kit_id, call=call, what=_METHOD_KIT_ID_ARGUMENT)
-        return await self._request_product("PUT", endpoint, body={"kit_id": checked_kit_id}, read=MethodBrandingKit.model_validate)
 
     async def list_branding_templates(
         self, *, kit_id: str | None = None, workspace_id: str | None = None, project_id: str | None = None
@@ -6483,8 +6461,6 @@ _ARCHIVE_ID_ARGUMENT = _Argument(name="archive_id", what="an archive id, the arc
 _DELIVERY_ID_ARGUMENT = _Argument(name="delivery_id", what="a delivery id, the delivery's non-empty `delivery_id`")
 _KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`")
 _TEMPLATE_ID_ARGUMENT = _Argument(name="template_id", what="a document template id, the template's non-empty `template_id`")
-#: What the kit a method's app wears is, as `set_method_branding_kit` refuses one.
-_METHOD_KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`, or None for the organization's default")
 _STORAGE_URI_ARGUMENT = _Argument(name="uri", what="a `pipelex-storage://` address, a non-empty string")
 _RENAME_NAME_ARGUMENT = _Argument(name="name", what="the file's new name, a string")
 _ARCHIVE_FILE_IDS_ARGUMENT = _Argument(name="file_ids", what="file_ids, a non-empty list of the file ids to zip")

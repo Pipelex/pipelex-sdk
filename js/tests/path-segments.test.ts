@@ -95,11 +95,6 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/branding/kit`,
   ],
   [
-    "setMethodBrandingKit",
-    (client, id) => client.setMethodBrandingKit(id, null),
-    (segment) => `${METHOD_URL(segment)}/branding/kit`,
-  ],
-  [
     "getMethodFixedInputs",
     (client, id) => client.getMethodFixedInputs(id),
     (segment) => `${METHOD_URL(segment)}/fixed-inputs`,

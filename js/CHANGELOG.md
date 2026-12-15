@@ -7,6 +7,10 @@
 - **`listBrandingTemplates` reads a workspace's or a project's kit, `workspaceId` and `projectId`**: beside `kitId`, `ListBrandingTemplatesOptions` takes the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a `kitId` of a workspace's or a project's kit is no longer refused as outside the organization's. Options naming both are refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither reads the organization's kits as before (`docs/organization-branding.md`, "A kit's document templates").
 - **`listBrandingKits` and `getBrandingKit` read a workspace's or a project's kits, `workspaceId` and `projectId`**: both take a new `BrandingKitOwnerOptions`, the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a caller can list a workspace's or a project's kits and read one of them by id. Options naming both are refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither, `getBrandingKit(kitId)` included, reads the organization's kits as before. (`docs/organization-branding.md`, "Several kits").
 
+### Removed
+
+- **`setMethodBrandingKit` (Breaking)**: the call that named the kit a method's app wears is gone, because the platform retires the route it called: an app is given its kit through its design draft. `getMethodBrandingKit` stays and answers the kit the method's app wears.
+
 ## [v0.85.1] - 2026-12-14
 
 ### Added

@@ -1,7 +1,7 @@
 /**
  * An organization's branding kits — `listBrandingKits` and `getBrandingKit` (`GET
  * /v1/branding/kits[/{kit_id}]`), the kit writes under `/v1/organizations/{org_id}/branding/kits`,
- * and the kit a method's app wears (`/v1/methods/{method_id}/branding/kit`).
+ * and the kit a method's app wears (`GET /v1/methods/{method_id}/branding/kit`).
  *
  * The bodies are the platform's own `BrandingKitResponse`, `BrandingKitListResponse`,
  * `DeleteBrandingKitResponse`, `MethodBrandingKitResponse` and problem documents, so these tests pin
@@ -716,56 +716,5 @@ describe("getMethodBrandingKit", () => {
       RequestArgumentError,
     );
     expect(spy).not.toHaveBeenCalled();
-  });
-});
-
-describe("setMethodBrandingKit", () => {
-  it("PUTs the kit the method names", async () => {
-    const client = makeClient();
-    const answer = { method_id: METHOD_ID, kit_id: EVENT_KIT_ID, kit: EVENT_KIT };
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, answer));
-
-    const methodKit = await client.setMethodBrandingKit(METHOD_ID, EVENT_KIT_ID);
-
-    const req = lastRequest(spy);
-    expect(req.method).toBe("PUT");
-    expect(req.url).toBe(`${BASE_URL}/v1/methods/${METHOD_ID}/branding/kit`);
-    expect(req.body).toEqual({ kit_id: EVENT_KIT_ID });
-    expect(methodKit).toStrictEqual(answer);
-  });
-
-  it("PUTs null so the app follows the default", async () => {
-    const client = makeClient();
-    const answer = { method_id: METHOD_ID, kit_id: null, kit: DEFAULT_KIT };
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, answer));
-
-    await client.setMethodBrandingKit(METHOD_ID, null);
-
-    expect(lastRequest(spy).body).toEqual({ kit_id: null });
-  });
-
-  it.each([
-    ["an empty kit id", ""],
-    ["a missing kit id", undefined],
-    ["a kit id that is not a string", 7],
-  ])("refuses %s before any request", async (_topic, kitId) => {
-    const client = makeClient();
-    const spy = vi.spyOn(globalThis, "fetch");
-
-    await expect(
-      client.setMethodBrandingKit(METHOD_ID, kitId as unknown as string),
-    ).rejects.toBeInstanceOf(RequestArgumentError);
-    expect(spy).not.toHaveBeenCalled();
-  });
-
-  it("hands back the refusal of a kit the organization does not have, naming kit_id", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      problemAnswer("request.invalid", 422, { location: { field: "kit_id" } }),
-    );
-
-    const err = await caught(client.setMethodBrandingKit(METHOD_ID, "kit_gone"));
-
-    expect(err.problem.location?.field).toBe("kit_id");
   });
 });
