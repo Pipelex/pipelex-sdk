@@ -120,3 +120,19 @@ describe("ErrorDisplay — a refusal", () => {
     expect(alert).not.toHaveTextContent(/needs|failed on its side/);
   });
 });
+
+describe("ErrorDisplay — the words of another service", () => {
+  it("captions them with who said them, and the Pipelex API's when nobody is named", () => {
+    const error = {
+      kind: "auth_invalid",
+      title: "Key rejected",
+      message: "No.",
+      apiMessage: "Bad key",
+      details: "HTTP 401",
+    } as const;
+    const { rerender } = render(<ErrorDisplay error={{ ...error, apiName: "Mistral" }} />);
+    expect(screen.getByText("What Mistral returned")).toBeInTheDocument();
+    rerender(<ErrorDisplay error={error} />);
+    expect(screen.getByText("What the Pipelex API returned")).toBeInTheDocument();
+  });
+});

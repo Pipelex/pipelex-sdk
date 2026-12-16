@@ -15,13 +15,13 @@ This document is part of the template, not of the projects it creates: the gestu
 
 ## The gesture
 
-|            |                                                                                                                                                                                                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                                         |
-| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]`                |
-| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot) |
-| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                      |
-| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                       |
+|            |                                                                                                                                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [MISTRAL_WORKFLOW=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                            |
+| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--mistral-workflow …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]` |
+| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot)         |
+| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                              |
+| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                               |
 
 `METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each. `SNAPSHOT` takes its place, and giving both is refused.
 
@@ -41,6 +41,17 @@ Three things differ from a run with a key:
 - **The base URL `.env.local` gets is the API the link is on**, since the method is known to that API alone. A file does not say where it came from, so for one it is the base URL a run with a key would use.
 - **A setting that would run the app on another API is pointed out**, with the place to change it: your shell, an existing `.env.local`, or `.env.development.local`, which the dev server reads first. It wins over what the gesture writes, and the app would then look for its method where it does not exist.
 - **The app still needs a key to run the method**, one of the organization that holds it. Put it in `.env.local` before `npm run dev`. A key [the login](#the-logins-key) saved for that same API serves the dev server as usual; one saved for another API is never sent to the link's, and the closing lines say so.
+
+## For a method that runs on Mistral Workflows
+
+```bash
+npm run create -- path/to/returns.mthds --mistral-workflow returns-decision
+```
+
+`--mistral-workflow <name>` (`MISTRAL_WORKFLOW=` to make) creates an app whose method runs as the workflow `<name>` in a Mistral workspace, where a worker holds the method. [`mistral-workflows.md`](mistral-workflows.md) says what the app needs and what the workflow must accept and return. The gesture still reads the method through the Pipelex API, or from a snapshot, and then:
+
+- **`.env.local` and `.env.example` name `WORKFLOWS_API_KEY`, a Mistral API key, and `WORKFLOWS_DEPLOYMENT`**, and no Pipelex variable, since the app calls the Pipelex API for nothing while it serves. An existing `.env.local` is left alone.
+- **The project's `README.md` and `CLAUDE.md` say where the method runs**, and the README which key goes where.
 
 ## What it derives, and how to override it
 

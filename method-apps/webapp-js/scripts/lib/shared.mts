@@ -27,7 +27,7 @@
  *    `current`.
  */
 import { createHash } from "node:crypto";
-import type { Dirent } from "node:fs";
+import { existsSync, readdirSync, type Dirent } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -76,6 +76,30 @@ export const SOURCES_SIDECAR = "sources.json";
  * regenerate" the same `stale-source` verdict with the same remedy.
  */
 export const MANIFEST_FILENAME = "method.json";
+
+/**
+ * The file naming the Mistral workflow that runs a method, at the root of its
+ * directory, for a method the Pipelex API does not run. It says where the
+ * method runs and nothing about what it is, so no generated tree is stamped
+ * with it and changing it needs no codegen.
+ */
+export const WORKFLOW_FILENAME = "workflow.json";
+
+/**
+ * Whether every method of the project runs as a Mistral workflow, and there is
+ * at least one: such an app never calls the Pipelex API while it serves.
+ */
+export function runsOnWorkflowsAlone(repoRoot: string): boolean {
+  const methods = path.join(repoRoot, "methods");
+  if (!existsSync(methods)) return false;
+  const directories = readdirSync(methods, { withFileTypes: true }).filter((entry) =>
+    entry.isDirectory(),
+  );
+  return (
+    directories.length > 0 &&
+    directories.every((entry) => existsSync(path.join(methods, entry.name, WORKFLOW_FILENAME)))
+  );
+}
 
 /**
  * The method's three I/O artifacts — the pipe IO contracts and both wire form

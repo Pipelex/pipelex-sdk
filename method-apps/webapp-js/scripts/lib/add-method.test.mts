@@ -41,6 +41,7 @@ import {
   IMPORTS_ANCHOR,
   kebabCase,
   looksLikePath,
+  checkWorkflowName,
   parseArgs,
   parseMethodArg,
   pascalCase,
@@ -421,6 +422,7 @@ describe("the name derivations", () => {
       action: "src/actions/runTextStatsPipeline.ts",
       actionTest: "src/actions/runTextStatsPipeline.test.ts",
       form: "src/components/TextStatsForm.tsx",
+      workflow: "methods/text-stats/workflow.json",
       registry: "src/methods.ts",
     });
   });
@@ -1035,6 +1037,29 @@ describe("renderAction", () => {
   });
 });
 
+describe("a method that runs as a Mistral workflow", () => {
+  it("takes the workflow's name, and refuses one that no worker registers", () => {
+    expect(parseArgs(["a.mthds", "--mistral-workflow", "returns-decision"]).mistralWorkflow).toBe(
+      "returns-decision",
+    );
+    expect(checkWorkflowName(" returns-decision ")).toBe("returns-decision");
+    expect(checkWorkflowName("  ")).toBeUndefined();
+    for (const name of ["two words", "../agents", "a/b", "?x"]) {
+      expect(() => checkWorkflowName(name)).toThrow(/not a workflow's name/);
+    }
+  });
+
+  it("gates the inputs, then starts and reads the workflow its file names", () => {
+    const action = renderAction({ ...TEXT_STATS_PLAN, workflow: "text-stats-flow" });
+    expect(action).toContain('from "@methods/text-stats/workflow.json"');
+    expect(action).toContain("gateRunInputs(CONTRACT, data)");
+    expect(action).toContain("startWorkflowRun(WORKFLOW, CONTRACT, DESCRIPTOR, gated.inputs)");
+    // The name lives in the file alone, and nothing of the Pipelex run is left.
+    expect(action).not.toContain("text-stats-flow");
+    expect(action).not.toContain("startDurableRun");
+  });
+});
+
 describe("renderUploads", () => {
   it("holds the media types the method's file inputs take, for both halves to import", () => {
     const source = renderUploads(DOCUMENTS_PLAN);
@@ -1295,6 +1320,50 @@ describe("runAddMethod", () => {
     await walkInto("");
     return found.sort();
   }
+
+  it("writes the workflow's name beside the method, and the action that starts it", async () => {
+    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps())).toBe(0);
+    expect(await written()).toContain("methods/text-stats/workflow.json");
+    expect(await readFile(path.join(root, "methods/text-stats/workflow.json"), "utf-8")).toBe(
+      '{\n  "workflow": "stats"\n}\n',
+    );
+    const action = await readFile(path.join(root, "src/actions/runTextStatsPipeline.ts"), "utf-8");
+    expect(action).toContain("startWorkflowRun");
+    expect(await readFile(path.join(root, "src/methods.ts"), "utf-8")).toContain(
+      'runsOn: "mistral-workflows"',
+    );
+    const said = (console.log as unknown as Mock).mock.calls.flat().join("\n");
+    expect(said).toContain("put WORKFLOWS_API_KEY");
+  });
+
+  it("refuses to run a method that takes files as a Mistral workflow, and writes nothing", async () => {
+    const before = await written();
+    expect(
+      await runAddMethod([RECEIPTS_DIR, "--mistral-workflow", "receipts"], deps(receiptsClient())),
+    ).toBe(1);
+    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toMatch(
+      /this method takes a file \(\w+\[\]\)[\s\S]*without --mistral-workflow/,
+    );
+    expect(await written()).toEqual(before);
+  });
+
+  it("refuses to run a method that produces a file as a Mistral workflow", async () => {
+    const report = structuredClone(await fakeClient().pipeIo({} as never)) as unknown as {
+      output_form: Record<string, { field: Record<string, unknown> }>;
+    };
+    report.output_form["text_stats.analyze_text"]!.field = {
+      kind: "object",
+      name: "output",
+      fields: [{ kind: "image", name: "chart" }],
+    };
+    const client = fakeClient({ pipeIo: vi.fn().mockResolvedValue(report) });
+    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps(client))).toBe(
+      1,
+    );
+    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toContain(
+      "output.chart",
+    );
+  });
 
   it("writes the manifest, the tree and the four app files, and edits the registry", async () => {
     expect(await runAddMethod([TEXT_STATS_REF], deps())).toBe(0);

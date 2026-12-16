@@ -3,7 +3,7 @@
   "default": "webapp-js",
   "templates": {
     "webapp-js": {
-      "extras": ["SNAPSHOT", "METHOD_NAME", "LABEL"]
+      "extras": ["SNAPSHOT", "METHOD_NAME", "LABEL", "MISTRAL_WORKFLOW"]
     }
   },
   "create": {

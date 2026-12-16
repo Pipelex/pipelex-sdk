@@ -50,6 +50,7 @@ describe("a run", () => {
       ["--license-year", "LICENSE_YEAR", "2026"],
       ["--method-name", "METHOD_NAME", "receipts"],
       ["--label", "LABEL", tricky("LABEL")],
+      ["--mistral-workflow", "MISTRAL_WORKFLOW", "receipts-workflow"],
     ];
     const argv = [
       "app",
@@ -92,6 +93,8 @@ describe("a run", () => {
       "receipts",
       "--label",
       tricky("LABEL"),
+      "--mistral-workflow",
+      "receipts-workflow",
     ];
     assert.deepEqual(record.create.args, ["run", "create", "--", ...words]);
     for (const call of record.calls) {

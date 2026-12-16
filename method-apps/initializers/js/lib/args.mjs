@@ -18,6 +18,7 @@ export const USAGE =
   "[--name <package>] [--title <title>] [--description <text>] [--pipe <pipe_code>] " +
   "[--author-name <name>] [--author-email <email>] [--repo-url <url>] [--license <mit|proprietary|spdx>] " +
   "[--license-holder <holder>] [--license-year <year>] [--dry-run] [--method-name <dir-name>] [--label <label>] " +
+  "[--mistral-workflow <name>] " +
   "[--template webapp-js] [--no-create] [--no-git] [--quiet]";
 
 /** Appended to a refusal of the command line, which stays one line. */
