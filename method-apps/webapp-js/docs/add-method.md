@@ -12,8 +12,8 @@ npm run add-method -- mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df       # a method i
 
 |            |                                                                                                                                                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Make       | `make add-method METHOD=<method>\|SNAPSHOT=<link or file> [PIPE=…] [NAME=…] [LABEL=…] [DRY_RUN=1]`                                                                                                                                   |
-| npm        | `npm run add-method -- <method>\|--snapshot <link or file> [--pipe …] [--name …] [--label …] [--dry-run]`                                                                                                                            |
+| Make       | `make add-method METHOD=<method>\|SNAPSHOT=<link or file> [PIPE=…] [NAME=…] [LABEL=…] [MISTRAL_WORKFLOW=…] [DRY_RUN=1]`                                                                                                              |
+| npm        | `npm run add-method -- <method>\|--snapshot <link or file> [--pipe …] [--name …] [--label …] [--mistral-workflow …] [--dry-run]`                                                                                                     |
 | Needs      | `PIPELEX_API_KEY`, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` and, for a selector, advertises its kind (see [The handshake](#the-handshake-and-the-base-url)). Neither, from [a method snapshot](#a-method-snapshot) |
 | Exit codes | `0` written (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                             |
 
@@ -31,12 +31,13 @@ A bundle is refused when the path does not exist, when a file is not a `.mthds` 
 
 The optional arguments:
 
-| Argument                  | What it does                                                                                     | Default                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| `PIPE` / `--pipe`         | Which pipe of the method to wire, bare (`analyze_text`) or qualified (`text_stats.analyze_text`) | The pipe rule below                       |
-| `NAME` / `--name`         | The kebab-case slug every derived name is built from                                             | Derived from the method                   |
-| `LABEL` / `--label`       | The method's label: its tab when the app runs several, and its Run button                        | The catalog name, else the humanized slug |
-| `DRY_RUN=1` / `--dry-run` | Fetch, derive and print the whole plan; write nothing                                            | off                                       |
+| Argument                                  | What it does                                                                                                                                 | Default                                   |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `PIPE` / `--pipe`                         | Which pipe of the method to wire, bare (`analyze_text`) or qualified (`text_stats.analyze_text`)                                             | The pipe rule below                       |
+| `NAME` / `--name`                         | The kebab-case slug every derived name is built from                                                                                         | Derived from the method                   |
+| `LABEL` / `--label`                       | The method's label: its tab when the app runs several, and its Run button                                                                    | The catalog name, else the humanized slug |
+| `MISTRAL_WORKFLOW` / `--mistral-workflow` | The workflow that runs the method on Mistral instead of the Pipelex API: see [A method that runs on Mistral Workflows](mistral-workflows.md) | The method runs on the Pipelex API        |
+| `DRY_RUN=1` / `--dry-run`                 | Fetch, derive and print the whole plan; write nothing                                                                                        | off                                       |
 
 A flag whose value is missing — or is itself another flag, which is what `--label --dry-run` looks like when the real label was dropped — is refused rather than swallowed. Through `make`, only a variable given on the command line counts (a `NAME` your shell exports is ignored), and each value is passed to the script exactly as typed.
 
@@ -64,6 +65,8 @@ src/actions/runTextStatsPipeline.test.ts
 src/components/TextStatsForm.tsx        # useRunInputs + RunInputsForm + useRun + RunResult
 src/methods.ts                          # one import line (two for a catalog id), one registry entry
 ```
+
+With `--mistral-workflow`, `methods/<name>/workflow.json` is written too, whatever form the method takes, and the action starts that workflow instead of a run on the Pipelex API.
 
 For a bundle, `methods/<name>/` holds the copied `.mthds` files instead of a manifest — or nothing new at all, for a bundle already there — and the rest is the same file set.
 

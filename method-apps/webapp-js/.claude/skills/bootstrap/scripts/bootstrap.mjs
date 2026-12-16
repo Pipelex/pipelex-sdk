@@ -340,30 +340,11 @@ function licenseLine(lic) {
   return `This project is licensed under the [${label} license](LICENSE).`;
 }
 
-/**
- * The project's own README, written whole. The template's README is about the
- * template, so nothing of it is kept but the one link that says where the
- * project came from.
- */
-export function renderReadme(_text, names, opts) {
-  return `# ${names.title}
-
-${opts.description}
-
-A Next.js app that runs its methods through the [Pipelex](https://pipelex.com) API, with each method's input form and result view generated from the method's own contract. It was created from the [${TEMPLATE_NAME}](${TEMPLATE_URL}) template.
-
-## Run it
-
-\`\`\`bash
-npm install     # once
-npm run dev     # http://127.0.0.1:4300, in this terminal
-\`\`\`
-
-\`npm run serve\` starts the same server in the background instead, prints its URL once the page answers, and \`npm run serve -- stop\` stops it. These commands run on every system, Windows included; with \`make\`, they are also \`make install\`, \`make dev\`, \`make serve\` and \`make stop\`. In Windows PowerShell 5.1, whose default execution policy refuses a typed \`npm\`, type \`npm.cmd\` in its place, as in \`npm.cmd run serve\`.
-
-The server listens on loopback only, because anyone who can reach it runs methods billed to the server's key. \`APP_HOST=0.0.0.0\` in the environment opens it to your network — do that only on a network you trust — and \`APP_PORT=4301\` moves it off port 4300. \`npm run dev\` reads both from the environment, and \`make dev\` also takes them on its command line, as in \`make dev APP_HOST=0.0.0.0\`.
-
-### Where the app finds its key
+/** The README's two passages that depend on where the project's method runs. */
+const README = {
+  intro:
+    "A Next.js app that runs its methods through the [Pipelex](https://pipelex.com) API, with each method's input form and result view generated from the method's own contract.",
+  keyAndDeploy: `### Where the app finds its key
 
 **In local development**, \`npm run dev\` and \`npm run serve\` take \`PIPELEX_API_KEY\` and \`PIPELEX_BASE_URL\` from your shell first, then from the env files \`next dev\` loads (\`.env.local\` among them; \`.env.example\` lists both variables), and last from the key the Pipelex login saved, \`npx -y @pipelex/code-mcp@latest login\`, in \`~/.pipelex/.env\` or the \`.env\` of your shell's \`PIPELEX_HOME\`. An empty value counts as none. The login's key is handed to the dev server when it starts and never written into the project, its base URL only when nothing else sets one, and the dev server says when it runs on it; restart it after putting a key of your own in \`.env.local\`.
 
@@ -379,7 +360,59 @@ The \`Dockerfile\` builds and serves the app on any container host. Give the run
 2. In Mistral Studio, open the app's **Secrets** tab and add \`PIPELEX_API_KEY\` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
 3. Commit and push \`mistral.json\`, into which the first deployment wrote a \`deployment\` block, then run \`mistral deploy\` again: a secret takes effect at the next deployment. \`mistral deploy\` refuses a project with uncommitted changes; with \`--from-disk\`, you can commit the file later.
 
-Keep the \`deployment\` block: the next deployment updates the same app through it, and without it makes a new one.
+Keep the \`deployment\` block: the next deployment updates the same app through it, and without it makes a new one.`,
+};
+
+/** The same two, for a project whose method runs as a Mistral workflow (`--mistral-workflow`). */
+const WORKFLOW_README = {
+  intro: (opts) =>
+    `A Next.js app that starts the workflow \`${opts.workflow}\` on [Mistral Workflows](https://docs.mistral.ai/studio/workflows/) and shows its result, with the input form and the result view generated from the method's own contract. The method runs on the workflow's worker, and the app calls the Pipelex API for nothing while it serves.`,
+  keyAndDeploy: () => `### Where the app finds its key
+
+The app takes two variables from its server's environment, or from the env files Next.js loads. \`.env.example\` lists both, and in local development they go in \`.env.local\`:
+
+- \`WORKFLOWS_API_KEY\`, a Mistral API key of the workspace that holds the workflow. It is not named \`MISTRAL_API_KEY\`, which Mistral's app hosting reserves.
+- \`WORKFLOWS_DEPLOYMENT\`, the deployment whose worker runs the workflow. It can stay empty.
+
+No Pipelex key is read while the app serves. \`npm run codegen\`, after an edit to the method, does call the Pipelex API, with a \`PIPELEX_API_KEY\` from your shell or the one the Pipelex login saved, \`npx -y @pipelex/code-mcp@latest login\`.
+
+## Deploy it
+
+The \`Dockerfile\` builds and serves the app on any container host. Give the running container the two variables above; the image holds neither. Nothing in the app signs its visitors in, so anyone who can reach it starts runs billed to its key: put the host's own sign-in in front of it.
+
+**On Mistral**, \`mistral.json\` is ready for the [Mistral CLI](https://docs.mistral.ai/studio/apps/deploy):
+
+1. Commit the project and push it to GitHub, then run \`mistral deploy\`. \`mistral deploy --from-disk\`, which Mistral marks experimental, uploads the directory as it is instead, with no commit and no GitHub repository.
+2. In Mistral Studio, open the app's **Secrets** tab and add \`WORKFLOWS_API_KEY\` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
+3. Commit and push \`mistral.json\`, into which the first deployment wrote a \`deployment\` block, then run \`mistral deploy\` again: a secret takes effect at the next deployment. \`mistral deploy\` refuses a project with uncommitted changes; with \`--from-disk\`, you can commit the file later.
+
+Keep the \`deployment\` block: the next deployment updates the same app through it, and without it makes a new one.`,
+};
+
+/**
+ * The project's own README, written whole. The template's README is about the
+ * template, so nothing of it is kept but the one link that says where the
+ * project came from.
+ */
+export function renderReadme(_text, names, opts) {
+  return `# ${names.title}
+
+${opts.description}
+
+${opts.workflow ? WORKFLOW_README.intro(opts) : README.intro} It was created from the [${TEMPLATE_NAME}](${TEMPLATE_URL}) template.
+
+## Run it
+
+\`\`\`bash
+npm install     # once
+npm run dev     # http://127.0.0.1:4300, in this terminal
+\`\`\`
+
+\`npm run serve\` starts the same server in the background instead, prints its URL once the page answers, and \`npm run serve -- stop\` stops it. These commands run on every system, Windows included; with \`make\`, they are also \`make install\`, \`make dev\`, \`make serve\` and \`make stop\`. In Windows PowerShell 5.1, whose default execution policy refuses a typed \`npm\`, type \`npm.cmd\` in its place, as in \`npm.cmd run serve\`.
+
+The server listens on loopback only, because anyone who can reach it runs methods billed to the server's key. \`APP_HOST=0.0.0.0\` in the environment opens it to your network — do that only on a network you trust — and \`APP_PORT=4301\` moves it off port 4300. \`npm run dev\` reads both from the environment, and \`make dev\` also takes them on its command line, as in \`make dev APP_HOST=0.0.0.0\`.
+
+${opts.workflow ? WORKFLOW_README.keyAndDeploy(opts) : README.keyAndDeploy}
 
 ## Work on it
 
@@ -390,6 +423,7 @@ Keep the \`deployment\` block: the next deployment updates the same app through 
 ## Documentation
 
 - [\`docs/add-method.md\`](docs/add-method.md) — adding a method, and removing one.
+- [\`docs/mistral-workflows.md\`](docs/mistral-workflows.md) — a method that runs as a workflow on Mistral.
 - [\`docs/codegen.md\`](docs/codegen.md) — the generated types and the checks that keep them current.
 - [\`docs/input-form.md\`](docs/input-form.md) — how the input form and the result view are rendered from a method's contract.
 - [\`docs/errors.md\`](docs/errors.md) — what a person reads when something fails, and where a failed run's reason comes from.
@@ -430,8 +464,16 @@ export function stripTemplateParagraph(text) {
  * coding-agent session in the project loads `CLAUDE.md` as instructions, and a
  * description derived from a method is its author's text.
  */
-export function claudeDescriptionLine(methodDir) {
+export function claudeDescriptionLine(methodDir, workflow = null) {
   if (!methodDir) return CLAUDE_DESCRIPTION;
+  if (workflow) {
+    return (
+      `A Next.js 16 app, created for the MTHDS method in [\`methods/${methodDir}/\`](methods/${methodDir}/),` +
+      " which runs as a workflow on Mistral rather than through the [Pipelex](https://pipelex.com) API:" +
+      " see [`docs/mistral-workflows.md`](docs/mistral-workflows.md). Each method's input form and" +
+      " result view are rendered from its own contract."
+    );
+  }
   return (
     `A Next.js 16 app, created for the MTHDS method in [\`methods/${methodDir}/\`](methods/${methodDir}/),` +
     " that runs its methods through the [Pipelex](https://pipelex.com) API with" +
@@ -443,7 +485,10 @@ export function claudeDescriptionLine(methodDir) {
 export function transformClaudeMd(text, names, opts) {
   text = stripTemplateOnly(text, "CLAUDE.md");
   if (text.includes(CLAUDE_DESCRIPTION)) {
-    text = text.replace(CLAUDE_DESCRIPTION, literally(claudeDescriptionLine(opts.methodDir)));
+    text = text.replace(
+      CLAUDE_DESCRIPTION,
+      literally(claudeDescriptionLine(opts.methodDir, opts.workflow)),
+    );
   } else {
     warn("CLAUDE.md: template description line not found; left as-is.");
   }
@@ -690,6 +735,7 @@ const FLAGS = {
   "--title": "title",
   "--description": "description",
   "--method-dir": "methodDir",
+  "--mistral-workflow": "workflow",
   "--author-name": "authorName",
   "--author-email": "authorEmail",
   "--repo-url": "repoUrl",
@@ -752,6 +798,7 @@ export async function main(argv) {
   const opts = {
     description,
     methodDir,
+    workflow: (args.workflow || "").trim() || null,
     authorName,
     authorEmail,
     repoUrl: (args.repoUrl || "").trim().replace(/\/+$/, "") || null,

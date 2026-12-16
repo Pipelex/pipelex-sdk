@@ -191,8 +191,8 @@ codegen-verify: ## Ask the engine whether the committed crates are still current
 # that resolves a package address. A relative bundle path is read from the
 # directory make runs in.
 add-method: ## Scaffold a method into the app from METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> (needs PIPELEX_API_KEY), or from SNAPSHOT=<link or file> (no key)
-	$(call require_either,METHOD,SNAPSHOT,usage: make add-method METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [PIPE=<pipe_code>] [NAME=<dir-name>] [LABEL=<label>] [DRY_RUN=1])
-	npm run add-method -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,PIPE,--pipe) $(call opt,NAME,--name) $(call opt,LABEL,--label) $(call flag,DRY_RUN,--dry-run)
+	$(call require_either,METHOD,SNAPSHOT,usage: make add-method METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [PIPE=<pipe_code>] [NAME=<dir-name>] [LABEL=<label>] [MISTRAL_WORKFLOW=<name>] [DRY_RUN=1])
+	npm run add-method -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,PIPE,--pipe) $(call opt,NAME,--name) $(call opt,LABEL,--label) $(call opt,MISTRAL_WORKFLOW,--mistral-workflow) $(call flag,DRY_RUN,--dry-run)
 
 # template-only:begin — the bootstrap removes this block, with the gesture it runs.
 # Turns this template into the app for one method, in one go: scaffolds the
@@ -206,9 +206,9 @@ add-method: ## Scaffold a method into the app from METHOD=<path/to/bundle | mt_�
 # first check then does not reinstall what is already there.
 .PHONY: create
 create: ## Turn this template into the app for METHOD=<path/to/bundle | mt_…[@<version>|@draft] | address> (needs PIPELEX_API_KEY), or for SNAPSHOT=<link or file> (no key); one-shot
-	$(call require_either,METHOD,SNAPSHOT,usage: make create METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [NAME=<package>] [TITLE=<title>] [DESCRIPTION=<text>] [METHOD_NAME=<dir-name>] [PIPE=<pipe_code>] [LABEL=<label>] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=mit|proprietary|<spdx>] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1])
+	$(call require_either,METHOD,SNAPSHOT,usage: make create METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [NAME=<package>] [TITLE=<title>] [DESCRIPTION=<text>] [METHOD_NAME=<dir-name>] [PIPE=<pipe_code>] [LABEL=<label>] [MISTRAL_WORKFLOW=<name>] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=mit|proprietary|<spdx>] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1])
 	@[ -d node_modules ] || { npm install && touch $(INSTALL_STAMP); }
-	npm run create -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,NAME,--name) $(call opt,TITLE,--title) $(call opt,DESCRIPTION,--description) $(call opt,METHOD_NAME,--method-name) $(call opt,PIPE,--pipe) $(call opt,LABEL,--label) $(call opt,AUTHOR_NAME,--author-name) $(call opt,AUTHOR_EMAIL,--author-email) $(call opt,REPO_URL,--repo-url) $(call opt,LICENSE,--license) $(call opt,LICENSE_HOLDER,--license-holder) $(call opt,LICENSE_YEAR,--license-year) $(call flag,DRY_RUN,--dry-run)
+	npm run create -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,NAME,--name) $(call opt,TITLE,--title) $(call opt,DESCRIPTION,--description) $(call opt,METHOD_NAME,--method-name) $(call opt,PIPE,--pipe) $(call opt,LABEL,--label) $(call opt,MISTRAL_WORKFLOW,--mistral-workflow) $(call opt,AUTHOR_NAME,--author-name) $(call opt,AUTHOR_EMAIL,--author-email) $(call opt,REPO_URL,--repo-url) $(call opt,LICENSE,--license) $(call opt,LICENSE_HOLDER,--license-holder) $(call opt,LICENSE_YEAR,--license-year) $(call flag,DRY_RUN,--dry-run)
 	$(if $(call flag,DRY_RUN,1),@:,@[ ! -f $(INSTALL_STAMP) ] || touch $(INSTALL_STAMP))
 # template-only:end
 

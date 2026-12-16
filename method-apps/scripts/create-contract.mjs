@@ -31,7 +31,7 @@ export const SWITCHES = new Set(["DRY_RUN"]);
  * one only to that template, in answer to a refusal that names it.
  */
 export const EXTRAS = {
-  "webapp-js": ["SNAPSHOT", "METHOD_NAME", "LABEL"],
+  "webapp-js": ["SNAPSHOT", "METHOD_NAME", "LABEL", "MISTRAL_WORKFLOW"],
 };
 
 /** The required variable, forwarded in every run but one that gives `SNAPSHOT`. */

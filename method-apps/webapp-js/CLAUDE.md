@@ -59,6 +59,7 @@ src/
     pipelexClient.ts          # PipelexApiClient singleton factory
     loadBundle.ts             # loadMethodBundles(name) — every .mthds file under methods/<name>/, as the tree's contents map
     durableRun.ts             # startDurableRun + pollDurableRun — the durable start/poll path (server)
+    workflowRun.ts            # startWorkflowRun + pollWorkflowRun — the same pair for a method that runs as a Mistral workflow (server)
     wireOutput.ts             # wireOutput + wireListOutput (plural) + describeSchemaFailure (pure; `import "server-only"` build-enforces the boundary)
     errors.ts                 # classifyPipelineError + classifyTransportError + PipelineError model
     serverEnv.ts              # readClassifyEnv + allowPlainHttpArtifacts — the process.env reads (server)
@@ -112,6 +113,7 @@ For a method named `<name>` (kebab-case; `<Pascal>` and `<camel>` are the same n
 ```
 methods/<name>/                            # the bundle's .mthds files, copied in (or already there) —
   method.json                              #   or, for a method that lives elsewhere, the selector
+  workflow.json                            # only with --mistral-workflow: the Mistral workflow that runs the method
 src/generated/<name>/                      # COMMITTED and GENERATED — never hand-edit (see "Generated types")
   types.ts                                 # zod schemas + z.infer types, stamped
   binder.ts                                # parseXxx / serializeXxx over those schemas, stamped
@@ -125,6 +127,8 @@ src/actions/run<Pascal>Pipeline.test.ts    # one fixture-free test of the trust 
 src/components/<Pascal>Form.tsx            # client component — the composition, no method-specific markup
 src/methods.ts                             # + one import (two for a catalog id) and one METHODS entry, at the anchors
 ```
+
+**A method added with `--mistral-workflow <name>` runs as a workflow in a Mistral workspace, never on the Pipelex API.** Its action calls `startWorkflowRun` and `pollWorkflowRun` (`src/lib/workflowRun.ts`) in place of `startDurableRun` and `pollDurableRun`, which answer with the same outcomes, so the form, the gate, the poll loop and the result view are unchanged. That module is the one place that calls Mistral's API, with `fetch` and no client library. When every method of the app has a `workflow.json`, `run-next.mts` gives the dev server no Pipelex key. [`docs/mistral-workflows.md`](docs/mistral-workflows.md) is the reference.
 
 The slice is the same for every source kind; only `methods/<name>/` and the way the action names its method differ (see "Adding a method" below).
 

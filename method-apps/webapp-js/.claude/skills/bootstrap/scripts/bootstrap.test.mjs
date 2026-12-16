@@ -491,6 +491,21 @@ describe("bootstrap.mjs helpers", () => {
     expect(readme).not.toContain("&&");
   });
 
+  it("says in the README where the app's one key comes from, whichever service runs the method", () => {
+    const lic = resolveLicense(undefined, "Acme", 2026);
+    const readme = (workflow) =>
+      renderReadme("", { title: "Returns" }, { description: "Decides.", lic, workflow });
+    expect(readme(null)).toContain("add `PIPELEX_API_KEY` with the type **Secret**");
+    expect(readme(null)).not.toContain("WORKFLOWS_API_KEY");
+    const onMistral = readme("returns-decision");
+    expect(onMistral).toContain("starts the workflow `returns-decision`");
+    expect(onMistral).toContain("add `WORKFLOWS_API_KEY` with the type **Secret**");
+    expect(onMistral).not.toContain("add `PIPELEX_API_KEY`");
+    expect(claudeDescriptionLine("returns", "returns-decision")).toContain(
+      "as a workflow on Mistral",
+    );
+  });
+
   it("derives titles from package names, scope stripped", () => {
     expect(titleFromName("invoice-extractor")).toBe("Invoice Extractor");
     expect(titleFromName("@acme/invoice-extractor")).toBe("Invoice Extractor");
