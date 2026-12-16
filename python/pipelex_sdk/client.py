@@ -3310,7 +3310,7 @@ class PipelexAPIClient(MthdsAPIClient):
             A `MethodVersionPage` of `MethodVersionSummary` rows, without their files. `next_cursor`
             is `None` on the last page; a page may be short while it is set, because the platform
             reads versions whole. A method never published answers an empty page. Another
-            organization's public method lists its versions too, each without its `published_by`.
+            organization's public method lists its versions too, each without its `published_by` and its `note`.
 
         Raises:
             ApiResponseError: `404` `pipelex.catalog.not_found` for an unknown method and for another
@@ -3327,7 +3327,7 @@ class PipelexAPIClient(MthdsAPIClient):
 
         `files` lists the version's tree in tree path order, each file with a link to its bytes valid
         for about fifteen minutes; `write_method_tree` brings the tree to disk. Another organization's
-        public method reads its versions too, without their `published_by`, the files linked in the
+        public method reads its versions too, without their `published_by` and `note`, the files linked in the
         organization that holds it.
 
         Args:

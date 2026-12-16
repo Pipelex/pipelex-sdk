@@ -5,6 +5,7 @@
 ### Added
 
 - **A method snapshot, `createMethodSnapshot`**: `createMethodSnapshot(methodId, { signal })` calls `POST /v1/methods/{id}/snapshots` and answers a `MethodSnapshotLink`, `{ url, expires_at, method_id }`: a link to the method's typed models and pipe contracts, which anyone holding it reads with no API key for an hour, for a code generator running where there is none. It takes a catalog id, bare or with `@<version>` or `@draft`, and the answer's `method_id` names the revision the snapshot holds, a bare id being pinned to its latest published version. A method never published is a `409` `pipelex.catalog.not_published`, and a caller who may not build the method a `403` `auth.forbidden`. It needs a release of the hosted platform that serves the route (`docs/errors.md`, "A refused method snapshot").
+- **A method version's `note`**: `MethodVersionSummary`, and so `MethodVersion` and a method's `latest_published`, types `note?: string | null`, the line saying where a version the platform published itself came from, such as "Copied from the template Invoices" on version 1 of a copy made from a template. It is `null` on a version a person published, and absent when another organization reads a public method.
 
 ## [v0.86.0] - 2026-12-15
 

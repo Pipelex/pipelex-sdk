@@ -155,7 +155,7 @@ class MethodVersionSummary(BaseModel):
 
     What `list_method_versions` lists, what a method read carries as `latest_published`, and
     what a publish answers as `version`. Read from another organization's public method, it carries
-    no `published_by`: the publisher's user id does not cross organizations.
+    no `published_by`, since the publisher's user id does not cross organizations, and no `note`.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -197,14 +197,19 @@ class MethodVersionSummary(BaseModel):
     migration wrote for a method saved before versions existed. `None` when another organization reads
     a public method."""
 
+    note: str | None = None
+    """Where the version came from when the platform published it itself, such as "Copied from the
+    template Invoices" on version 1 of a copy made from a template. `None` on a version a person
+    published, when another organization reads a public method, and from a platform that predates it."""
+
 
 class MethodVersion(MethodVersionSummary):
     """One published version with its files — `get_method_version`.
 
     It carries no `name`, which belongs to the method and changes without a publish, and no
     `input_data`, which is the editor's form state and not part of what a caller runs. Read from
-    another organization's public method, it carries no `published_by`, and its files are linked in
-    the organization that holds it.
+    another organization's public method, it carries no `published_by` and no `note`, and its files are
+    linked in the organization that holds it.
     """
 
     method_id: str
@@ -341,7 +346,7 @@ class PublicMethodDetail(BaseModel):
     `PipelexAPIClient.write_method_tree` writes as it writes any listing. It carries nothing of the
     draft and nothing of the owner's people: no `updated_at` (the draft's token), `draft_digest`,
     `input_data`, `pipe_output`, `created_by_user_id`, `copied_from` or `deletion_state`, and its
-    `latest_published` no `published_by`. Every write of it is the owner's alone: from another
+    `latest_published` no `published_by` or `note`. Every write of it is the owner's alone: from another
     organization a write answers `404` `pipelex.catalog.not_found`, while `copy_method` copies it and the
     run routes run it by its bare id or `mt_…@<n>`, never `@draft`.
     """

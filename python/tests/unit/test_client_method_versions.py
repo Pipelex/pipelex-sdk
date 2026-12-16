@@ -497,6 +497,19 @@ class TestClientMethodVersions:
         assert page.items[1].crate_fingerprint is None
         assert page.next_cursor == "c/2"
 
+    def test_a_version_reads_the_note_the_platform_published_it_with(
+        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
+    ) -> None:
+        """A version a person published has none, and neither has one from a platform that predates the field."""
+        copied = {**MethodVersionBodies.SUMMARY, "version": 1, "note": "Copied from the template Invoices"}
+        published = {**MethodVersionBodies.SUMMARY, "version": 2, "note": None}
+        patch_send(api_client, wire_response(200, json_body={"items": [published, copied, MethodVersionBodies.SUMMARY], "next_cursor": None}))
+
+        page = asyncio.run(api_client.list_method_versions("mt_receipts01"))
+
+        assert [summary.note for summary in page.items] == [None, "Copied from the template Invoices", None]
+        assert page.items[1].model_extra == {}
+
     def test_list_method_versions_passes_the_limit_and_cursor(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
     ) -> None:

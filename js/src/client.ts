@@ -4494,7 +4494,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Pass the page's `nextCursor` back as `cursor` to continue; `null` is the last page. A page
    * may be short while `nextCursor` is set, because the platform reads versions whole. A method
    * never published answers an empty page. Another organization's public method lists its
-   * versions too, each without its `published_by`.
+   * versions too, each without its `published_by` and its `note`.
    *
    * Takes a bare catalog id, as `getMethod` does. Throws `ApiResponseError`: `404`
    * `pipelex.catalog.not_found` for an unknown method and for another organization's internal
@@ -4516,7 +4516,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * One published version of a method, with its files — `GET /v1/methods/{id}/versions/{n}`.
    * `files` lists the version's tree as `getMethod` lists the draft's, each file with a link to
    * its bytes valid for about fifteen minutes, which `writeMethodTree` writes to disk. Another
-   * organization's public method reads its versions too, without their `published_by`, the files
+   * organization's public method reads its versions too, without their `published_by` and `note`, the files
    * linked in the organization that holds it.
    *
    * Takes a bare catalog id, as `getMethod` does, and the version number. Throws
