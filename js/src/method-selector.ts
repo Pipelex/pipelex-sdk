@@ -5,7 +5,8 @@
  * `n`, and `mt_…@draft` its draft. The run routes and the tooling routes take a selector as
  * their `method_id`, and the platform resolves it. The method routes (`getMethod`,
  * `writeDraft`, `renameMethod`, `publishMethod`, the version reads) take the bare id and
- * address the method itself, so a caller holding a selector strips it here first.
+ * address the method itself, so a caller holding a selector strips it here first. The exception
+ * is `createMethodSnapshot`, which takes a selector, since a snapshot is of one revision.
  *
  * The grammar is the hosted platform's, case-sensitive:
  *
