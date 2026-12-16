@@ -5,6 +5,12 @@
 ### Added
 
 - **A method version's `note`**: `MethodVersionSummary`, and so `MethodVersion` and a method's `latest_published`, types `note: str | None`, the line saying where a version the platform published itself came from, such as "Copied from the template Invoices" on version 1 of a copy made from a template. It is `None` on a version a person published, and when another organization reads a public method.
+- **Every filter of the run history, on `list_runs` and `iterate_runs`**: `method_id` and `created_by` take one value or any iterable of them, `created_by` naming members by user id as well as `"me"`; `method_version` keeps the runs of one or several versions, numbers or `"draft"`; `status` takes a single status as well as an iterable; and `q` searches by run id. An empty iterable of any of them, or a `method_version` that is neither a positive integer nor `"draft"`, raises `RequestArgumentError` before any request.
+- **The counts of the run history's filters**: `list_runs` takes `include=RunListInclude.FACETS`, with exactly one `method_id`, and the page then carries `facets`, a `RunListFacets`: the method's runs (`total`), those the filters keep (`matched`), and how many each choice of version, member, status and date would show (`RunChoiceCount`), with `is_exact` saying whether they are exact or lower bounds. `facet_created_from` sends the instants of the date choices to count. `iterate_runs` never asks for them, and `facets` is `None` on a page from a platform that does not serve them (`docs/architecture.md`, "The counts of the filters").
+
+### Changed
+
+- **A single `RunStatus` is a `status` filter of `list_runs` and `iterate_runs`**: it raised `TypeError`, where it now lists the runs in that one status.
 
 ## [v0.86.0] - 2026-12-15
 

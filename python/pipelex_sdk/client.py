@@ -184,6 +184,7 @@ from pipelex_sdk.product_models import (
     RunDetail,
     RunFilesPage,
     RunHistoryItem,
+    RunListInclude,
     RunPage,
     SavedMethodFile,
     SubscriptionResponse,
@@ -5576,11 +5577,15 @@ class PipelexAPIClient(MthdsAPIClient):
     async def list_runs(
         self,
         *,
-        method_id: str | None = None,
+        method_id: str | Iterable[str] | None = None,
         created_from: str | None = None,
         created_to: str | None = None,
-        created_by: Literal["me"] | None = None,
-        status: Iterable[RunStatus] | None = None,
+        created_by: str | Iterable[str] | None = None,
+        status: RunStatus | Iterable[RunStatus] | None = None,
+        method_version: int | Literal["draft"] | Iterable[int | Literal["draft"]] | None = None,
+        q: str | None = None,
+        include: RunListInclude | Iterable[RunListInclude] | None = None,
+        facet_created_from: str | Iterable[str] | None = None,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> RunPage:
@@ -5595,56 +5600,89 @@ class PipelexAPIClient(MthdsAPIClient):
         whose `get_run_result` would answer `404 run.results_not_stored`. A platform that predates
         the field leaves it out, and the row then reads `None`, which does not mean `False`.
 
+        `method_id`, `created_by`, `status` and `method_version` each take one value or several, any
+        iterable read once, a generator included, and keep the runs that match any of them; a run is
+        listed when every filter given keeps it. Several values are sent as one repeated parameter
+        per value.
+
+        `include=RunListInclude.FACETS`, with exactly one `method_id`, adds `facets` to the page: how
+        many runs the method has, how many the filters keep, and how many each choice of version,
+        member, status and date would show (`RunListFacets`).
+
         Args:
-            method_id: Only the runs of this method, by its bare catalog id, sent as `method_id`;
+            method_id: Only the runs of this method, or of these, by bare catalog id, sent as `method_id`;
                 `None` lists the organization's runs of every method. The history files the runs of
                 every version and of the draft together under the bare id, so `mt_…@3` names no
                 history of its own and the platform refuses it as `request.invalid`; strip a suffix
-                with `parse_method_selector`, and read which version a run ran from its
-                `method_version`. An empty string is sent, and refused, rather than dropped into the
-                list of every method.
+                with `parse_method_selector`, and filter on the version with `method_version`. An empty string
+                is sent, and refused, rather than dropped into the list of every method.
             created_from: Inclusive lower bound on creation, an **instant**: ISO-8601 with a
                 UTC offset. These are index key conditions rather than filters, so a bare date
                 or a naive timestamp is refused by the platform as `request.invalid`, surfaced as
                 `ApiResponseError`.
             created_to: Inclusive upper bound, same instant-only rule.
-            created_by: `"me"` lists only the runs the caller started, resolved by the platform from
-                the authenticated identity, sent as `created_by=me`; `None` lists every member's
-                runs. It takes no other value: the list never narrows to another member.
-            status: Only runs in one of these statuses, any iterable of `RunStatus` read once, a
-                generator included, sent as one repeated `status=` parameter per status, deduplicated
-                into `RunStatus` order; `None` lists every status. The caller's
+            created_by: Only the runs this member started, or any of these, by user id, as a row's
+                `created_by_user_id` names them, or `"me"` for the caller, whom the platform resolves
+                from the authenticated identity; `None` lists every run the caller may see. Naming
+                another member never widens that: a caller who sees only their own runs lists nothing
+                under somebody else's id, and an id that names nobody matches no run.
+            status: Only runs in this status, or in one of these, sent as one repeated `status=`
+                parameter per status, deduplicated into `RunStatus` order; `None` lists every status.
+                The caller's
                 own latest unfinished run of a method is `method_id=…`, `created_by="me"`,
                 `status=[RunStatus.PENDING, RunStatus.STARTED, RunStatus.RUNNING]`, `limit=1`.
+            method_version: Only the runs of this version of their method, or of any of these: a
+                version's number, from 1, or `"draft"`, as a row's `method_version` says it. A facet's
+                `value` is the text of one, so `int(value)` unless it is `"draft"`.
+            q: Only the runs whose run id contains this text, without regard to case, applied
+                server-side; at most 200 characters. A blank one searches nothing.
+            include: What to add to the page: `RunListInclude.FACETS`, the counts of the filters. They
+                count one method's runs, so the platform refuses them without exactly one `method_id`,
+                as `request.invalid` naming `include`. They are the same on every page of a list and
+                cost a read of the method's runs, so ask for them when the filters change, not with
+                every page. An empty iterable asks for nothing.
+            facet_created_from: The date choices the facets count, each an instant as `created_from` is
+                one, at most 10: how many runs were created at or after it. Send the instants of your
+                own presets, such as today or the last 7 days, since only the caller knows whose day
+                they mean; `RunListFacets.created_from` answers one count per instant, in the order
+                given. The platform refuses it without the facets. An empty iterable asks for none.
             limit: Page size. The API supplies the default and caps the maximum.
             cursor: The `next_cursor` of the previous page, passed back opaquely with the same
-                `method_id`: a cursor is bound to the list that issued it, so the cursor of one
+                filters: a cursor is bound to the list that issued it, so the cursor of one
                 method's runs is refused on the organization's, and the other way round.
 
         Returns:
             A `RunPage` of `RunHistoryItem` rows — what a history row shows, nothing more. Open
-            one run with `get_run_detail` for the whole record. The platform may apply `created_by`
-            and `status` after its index read, so a filtered page can hold fewer runs than `limit`,
+            one run with `get_run_detail` for the whole record. The platform may apply any
+            filter but the dates after its index read, so a filtered page can hold fewer runs than `limit`,
             or none, and still carry a `next_cursor`: an empty page is not the end, a `None` cursor
             is. For the whole history, prefer `iterate_runs`.
 
         Raises:
-            TypeError: `status` is a bare `str`, which read as an iterable would name its characters.
-            RequestArgumentError: `status` is empty or names a status that is no `RunStatus`, raised
-                before any request rather than sent as a query that lists every status.
+            TypeError: `method_id`, `created_by`, `include` or `facet_created_from` is neither a `str` nor
+                an iterable of them, or `status` or `method_version` is neither one value nor an iterable.
+            RequestArgumentError: `method_id`, `created_by`, `status` or `method_version` is an empty
+                iterable, which sent as no parameter would list everything; `status` names a status that
+                is no `RunStatus`; or `method_version` holds a value that is neither a positive integer
+                nor `"draft"`, a `bool`, a `float` and a numeric `str` included. Nothing is sent.
             ApiResponseError: On any non-2xx, and on a page the SDK cannot read, a row without its
-                `method_id` or `created_by_user_id` included. Note that every `/v1/runs*` product
+                `method_id` or `created_by_user_id` and `facets` that are not the counts declared
+                included. Note that every `/v1/runs*` product
                 route sits behind the platform's surface-access gate, which for API-key auth demands
                 the `ff_api_keys` feature flag and fails closed — so a `403` here means "flag", not
                 "wrong key".
         """
         query = _product_query(
             {
-                "method_id": method_id,
+                "method_id": _one_or_more_filter(method_id, call="list_runs", name="method_id"),
                 "created_from": created_from,
                 "created_to": created_to,
-                "created_by": created_by,
+                "created_by": _one_or_more_filter(created_by, call="list_runs", name="created_by"),
                 "status": _status_filter(status),
+                "method_version": _method_version_texts(_method_version_filter(method_version, call="list_runs")),
+                "q": q,
+                "include": _asked_values(include, call="list_runs", name="include"),
+                "facet_created_from": _asked_values(facet_created_from, call="list_runs", name="facet_created_from"),
                 "limit": limit,
                 "cursor": cursor,
             }
@@ -5654,17 +5692,19 @@ class PipelexAPIClient(MthdsAPIClient):
     def iterate_runs(
         self,
         *,
-        method_id: str | None = None,
+        method_id: str | Iterable[str] | None = None,
         created_from: str | None = None,
         created_to: str | None = None,
-        created_by: Literal["me"] | None = None,
-        status: Iterable[RunStatus] | None = None,
+        created_by: str | Iterable[str] | None = None,
+        status: RunStatus | Iterable[RunStatus] | None = None,
+        method_version: int | Literal["draft"] | Iterable[int | Literal["draft"]] | None = None,
+        q: str | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[RunHistoryItem]:
         """Yield every run the filters select, following the cursors — `GET /v1/runs`.
 
         The same loop as `iterate_methods`: it keeps going **through an empty page that carries a
-        live cursor**, because `created_by` and `status` may be applied after the index read, so a
+        live cursor**, because every filter but the dates may be applied after the index read, so a
         filtered page can hold no run and still not be the end. It stops when `next_cursor` is
         `None`, and when the server hands back the cursor it was just sent — checked *before*
         yielding, so a stuck cursor never double-counts a page.
@@ -5674,29 +5714,37 @@ class PipelexAPIClient(MthdsAPIClient):
         does not see. Tracking every cursor seen would cost unbounded memory for the same
         protection.
 
-        Takes the filters `list_runs` takes, the cursor aside, and sends them with every page: with
-        a `method_id`, that method's runs; without one, the organization's runs of every method.
-        `status` is checked at the call, as `list_runs` checks it, and its checked copy is what every
-        page sends, so a one-shot iterable such as a generator filters every page rather than only
-        the first.
+        Takes the filters `list_runs` takes and sends them with every page: with a `method_id`, that
+        method's runs; without one, the organization's runs of every method. `method_id`,
+        `created_by`, `status` and `method_version` are checked at the call, as `list_runs` checks
+        them, and their checked copies are what every page sends, so a one-shot iterable such as a
+        generator filters every page rather than only the first.
+
+        **It never asks for the facets**, which it would have nowhere to yield: it takes no `include`
+        and no `facet_created_from`. Read them with `list_runs`.
 
         Raises:
-            TypeError: At the call, for a `status` that is a bare `str`.
-            RequestArgumentError: At the call, before anything is sent, for a `status` that is empty
-                or names a status that is no `RunStatus`.
+            TypeError: At the call, for a filter `list_runs` refuses with one.
+            RequestArgumentError: At the call, before anything is sent, for a filter `list_runs` refuses
+                with one.
             PagingNotTerminatingError: If the server never stops handing out cursors.
         """
         # Checked here rather than in an async generator's body, which runs only once it is iterated, and copied once,
         # so a one-shot iterable is sent whole with every page rather than exhausted by the first.
+        checked_method_ids = _one_or_more_filter(method_id, call="iterate_runs", name="method_id")
+        checked_creators = _one_or_more_filter(created_by, call="iterate_runs", name="created_by")
         checked_status = _status_filter(status)
+        checked_versions = _method_version_filter(method_version, call="iterate_runs")
         return _follow_cursor(
             "Run",
             lambda cursor: self.list_runs(
-                method_id=method_id,
+                method_id=checked_method_ids,
                 created_from=created_from,
                 created_to=created_to,
-                created_by=created_by,
+                created_by=checked_creators,
                 status=checked_status,
+                method_version=checked_versions,
+                q=q,
                 limit=limit,
                 cursor=cursor,
             ),
@@ -6356,7 +6404,7 @@ async def _follow_cursor(noun: str, read_page: Callable[[str | None], Awaitable[
         cursor = page.next_cursor
 
 
-def _status_filter(status: Iterable[RunStatus] | None) -> tuple[RunStatus, ...] | None:
+def _status_filter(status: RunStatus | Iterable[RunStatus] | None) -> tuple[RunStatus, ...] | None:
     """Normalise a run-history status filter: `None` lists every status, anything else is
     deduplicated into the enum's declaration order, so the same filter always builds the same
     query, as `@pipelex/sdk` builds it. The filter is read once, so any iterable works, a one-shot
@@ -6367,20 +6415,21 @@ def _status_filter(status: Iterable[RunStatus] | None) -> tuple[RunStatus, ...] 
     caller passing plain strings can send, is one the platform refuses with a `422`. Both are
     refused here first, before any request, with `RequestArgumentError`.
 
-    A bare `str`, a single `RunStatus` member included since a `StrEnum` member is one, is no
-    filter: read as an iterable it would name its characters. It raises `TypeError`, a bug in the
-    calling code that carries no problem.
+    A `str`, a `RunStatus` member or its name, is a filter of that one status: read as an iterable it
+    would name its characters. A value that is neither a `str` nor iterable raises `TypeError`, a bug
+    in the calling code that carries no problem.
 
     Raises:
-        TypeError: `status` is a bare `str`.
+        TypeError: `status` is neither a `str` nor iterable.
         RequestArgumentError: The filter is empty or names a status that is no `RunStatus`.
     """
     if status is None:
         return None
-    if isinstance(status, str):
-        msg = f'"status" must be a list or tuple naming one or more of {", ".join(RunStatus)}.'
+    candidate = cast("object", status)
+    if not isinstance(candidate, Iterable):
+        msg = f'"status" must be a status, or a list or tuple naming one or more of {", ".join(RunStatus)}.'
         raise TypeError(msg)
-    requested = set(status)
+    requested: set[str] = {candidate} if isinstance(candidate, str) else set(cast("Iterable[RunStatus]", candidate))
     if not requested:
         msg = f'"status" must name one or more of {", ".join(RunStatus)}; pass status=None to list every status.'
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="status", reason="empty"))
@@ -6391,7 +6440,7 @@ def _status_filter(status: Iterable[RunStatus] | None) -> tuple[RunStatus, ...] 
     return tuple(run_status for run_status in RunStatus if run_status in requested)
 
 
-def _repeated_filter(values: Sequence[str] | None, *, call: str, name: str) -> list[str] | None:
+def _repeated_filter(values: Iterable[str] | None, *, call: str, name: str) -> list[str] | None:
     """A file list's repeated filter (`formats`, `media_types`), checked: `None` filters nothing, anything else is
     sent as one repeated parameter per value, as `@pipelex/sdk`'s `repeatedFilter` sends it.
 
@@ -6422,6 +6471,78 @@ def _repeated_filter(values: Sequence[str] | None, *, call: str, name: str) -> l
         msg = f'{call}() takes "{name}" as one or more values; omit it to list every one.'
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument=name, reason="empty"))
     return cast("list[str]", copied)
+
+
+def _one_or_more_filter(values: str | Iterable[str] | None, *, call: str, name: str) -> list[str] | None:
+    """One of the run list's filters given as one `str` or several, as the list sent as one repeated parameter per value.
+
+    A `str` is a list of that one, an empty one included, which the API refuses; anything else is checked and
+    copied once, as `_repeated_filter` does it.
+
+    Raises:
+        TypeError: `values` is neither a `str` nor an iterable of them.
+        RequestArgumentError: `values` is an empty iterable.
+    """
+    if isinstance(values, str):
+        return [values]
+    return _repeated_filter(values, call=call, name=name)
+
+
+def _asked_values(values: str | Iterable[str] | None, *, call: str, name: str) -> list[str] | None:
+    """What a list is asked to add or to count (`include` and `facet_created_from` of `list_runs`), one `str` or several.
+
+    Unlike a filter's, an empty iterable says what it means when it is sent as no parameter, nothing asked, so it
+    reads as `None`.
+
+    Raises:
+        TypeError: `values` is neither a `str` nor an iterable of them.
+    """
+    if isinstance(cast("object", values), Iterable) and not isinstance(values, str):
+        values = list(cast("Iterable[str]", values))
+        if not values:
+            return None
+    return _one_or_more_filter(values, call=call, name=name)
+
+
+def _method_version_filter(
+    values: int | Literal["draft"] | Iterable[int | Literal["draft"]] | None, *, call: str
+) -> list[int | Literal["draft"]] | None:
+    """The run list's `method_version` filter, one version or several, checked and copied once.
+
+    Each is a positive integer or `"draft"`, never coerced: a `bool`, a `float` or a numeric `str` is refused, as
+    `get_method_version` refuses a version that is none.
+
+    Raises:
+        TypeError: `values` is neither one version nor an iterable.
+        RequestArgumentError: `values` is an empty iterable, or holds a value that names no version.
+    """
+    if values is None:
+        return None
+    candidate = cast("object", values)
+    versions: list[object]
+    if isinstance(candidate, (str, int, float)):
+        versions = [candidate]
+    elif isinstance(candidate, Iterable):
+        versions = list(cast("Iterable[object]", candidate))
+    else:
+        msg = f'{call}() takes "method_version" as a version or a list of versions.'
+        raise TypeError(msg)
+    if not versions:
+        msg = f'{call}() takes "method_version" as one or more values; omit it to list every one.'
+        raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_version", reason="empty"))
+    for version in versions:
+        is_number = isinstance(version, int) and not isinstance(version, bool) and version >= 1
+        if not is_number and version != "draft":
+            msg = f'{call}() takes "method_version" as version numbers, positive integers, or "draft"; got {version!r}.'
+            raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_version", reason="not_a_method_version"))
+    return cast('list[int | Literal["draft"]]', versions)
+
+
+def _method_version_texts(versions: Sequence[int | Literal["draft"]] | None) -> list[str] | None:
+    """The checked versions as the query sends them."""
+    if versions is None:
+        return None
+    return [str(version) for version in versions]
 
 
 class _Argument(NamedTuple):

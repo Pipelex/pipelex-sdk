@@ -2647,14 +2647,81 @@ class RunDetail(PipelineRun):
     `list_run_webhook_deliveries`."""
 
 
+class RunListInclude(StrEnum):
+    """What the run list adds to its page on request — the `include` of `list_runs`."""
+
+    FACETS = "facets"
+    """The page's `facets`, the counts of the filters (`RunListFacets`)."""
+
+
+class RunCount(BaseModel):
+    """How many runs a count found, and whether it read them all: when `is_exact` is `False`, at least `count`."""
+
+    model_config = ConfigDict(extra="allow")
+
+    count: StrictInt
+    is_exact: StrictBool
+
+
+class RunChoiceCount(BaseModel):
+    """How many runs one choice of a filter would show."""
+
+    model_config = ConfigDict(extra="allow")
+
+    value: str
+    """The choice, as its filter's query parameter takes it: a version's number or `draft`, a member's
+    user id, a status, or a date choice's instant exactly as it was sent."""
+
+    count: StrictInt
+    """The runs ticking it alone would list, over every page; `0` for a choice the other filters empty."""
+
+
+class RunListFacets(BaseModel):
+    """What a filter bar shows beside one method's run list — `RunPage.facets`, when
+    `include=RunListInclude.FACETS` asked for it.
+
+    **Each choice is counted with the search and every other filter, never its own**, so its count is
+    what ticking that choice alone would show. The period is the date filter: the `created_from`
+    counts ignore the list's `created_from` and `created_to`, and every other count applies them. The
+    counts are of the whole list, whatever the page's `limit` and `cursor`, and only of the runs the
+    caller may see.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    total: RunCount
+    """The method's runs, with no search and no filter."""
+
+    matched: RunCount
+    """The runs the search and every filter keep."""
+
+    versions: list[RunChoiceCount]
+    """Every version the method's runs used, newest first and `draft` last, the ones at `0` included."""
+
+    created_by: list[RunChoiceCount]
+    """Every member who started one of the method's runs, largest count first, the ones at `0` included."""
+
+    statuses: list[RunChoiceCount]
+    """Every run status, in the platform's order, the ones at `0` included."""
+
+    created_from: list[RunChoiceCount]
+    """One count per `facet_created_from` sent, in the order sent; empty when none was."""
+
+    is_exact: StrictBool
+    """Whether the platform read every run of the method. When `False`, it read the newest ones alone:
+    every count is a lower bound, and a version or a member found only in older runs is missing from
+    `versions` or `created_by`, even while its own filter is set. Keep showing a choice that is ticked,
+    with no number when the facets hold none."""
+
+
 class RunPage(BaseModel):
-    """One page of the run list — `{items, next_cursor}`.
+    """One page of the run list — `{items, next_cursor}`, and `facets` when asked for.
 
     Same opaque-cursor contract as `MethodPage`: pass `next_cursor` straight back, with the same
-    `method_id`, since the cursor of one list is refused on another, and a `None` means the last
+    filters, since the cursor of one list is refused on another, and a `None` means the last
     page.
 
-    Under `created_by` or `status` a page can hold fewer rows than `limit`, or none, and still
+    Under any filter but the dates a page can hold fewer rows than `limit`, or none, and still
     carry a `next_cursor`: the platform may apply them after its index read, so an empty page is
     not the end of the history, and only a `None` cursor is. `iterate_runs` keeps following the
     cursor through such a page.
@@ -2664,6 +2731,10 @@ class RunPage(BaseModel):
 
     items: list[RunHistoryItem]
     next_cursor: str | None
+
+    facets: RunListFacets | None = None
+    """The counts of the filters, when `include=RunListInclude.FACETS` asked for them; `None` otherwise,
+    and from a platform that does not serve them."""
 
 
 class UpdateRunInput(BaseModel):

@@ -29,11 +29,12 @@ from pipelex_sdk.product_models import (
     OnboardingSubmission,
     OrgRole,
     RunHistoryItem,
+    RunListInclude,
     SavedMethodFile,
     UpdateRunInput,
 )
 from pipelex_sdk.runs import RunStatus
-from tests.unit.conftest import problem_document
+from tests.unit.conftest import problem_document, refused_argument
 
 _BASE_URL = "http://localhost:8081"
 
@@ -75,6 +76,18 @@ class _Sent:
         self.method = method
         self.url = url
         self.body = body
+
+
+#: The counts of one method's run list, as the platform serializes them.
+_RUN_FACETS: dict[str, Any] = {
+    "total": {"count": 214, "is_exact": True},
+    "matched": {"count": 37, "is_exact": True},
+    "versions": [{"value": "12", "count": 20}, {"value": "draft", "count": 2}],
+    "created_by": [{"value": "u1", "count": 30}],
+    "statuses": [{"value": "PENDING", "count": 0}, {"value": "COMPLETED", "count": 30}],
+    "created_from": [{"value": "2026-12-16T00:00:00+01:00", "count": 3}],
+    "is_exact": True,
+}
 
 
 class TestClientProduct:
@@ -795,13 +808,134 @@ class TestClientProduct:
 
         send.assert_not_called()
 
-    def test_list_runs_refuses_a_bare_string_status(self, mocker: MockerFixture) -> None:
-        """Read as a sequence, `"RUNNING"` would name its characters."""
+    def test_list_runs_sends_every_filter_each_value_of_a_repeating_one_as_its_own_parameter(self, mocker: MockerFixture) -> None:
+        """The query `@pipelex/sdk` builds; a one-shot iterable filters as a list does."""
         client = self._client()
         send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
 
-        with pytest.raises(TypeError, match="list or tuple"):
-            asyncio.run(client.list_runs(method_id="m1", status=cast("list[RunStatus]", RunStatus.RUNNING)))
+        asyncio.run(
+            client.list_runs(
+                method_id=["m1", "m2"],
+                created_by=(creator for creator in ["me", "u7"]),
+                status=[RunStatus.FAILED, RunStatus.PENDING],
+                method_version=[12, "draft"],
+                q="A1 b",
+                limit=10,
+            )
+        )
+
+        assert self._sent(send).url == (
+            f"{_BASE_URL}/v1/runs?method_id=m1&method_id=m2&created_by=me&created_by=u7"
+            "&status=PENDING&status=FAILED&method_version=12&method_version=draft&q=A1+b&limit=10"
+        )
+
+    def test_list_runs_takes_a_single_value_of_each_repeating_filter(self, mocker: MockerFixture) -> None:
+        client = self._client()
+        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
+
+        asyncio.run(
+            client.list_runs(
+                method_id="m1",
+                created_by="u7",
+                status=RunStatus.FAILED,
+                method_version=3,
+                include=RunListInclude.FACETS,
+                facet_created_from="2026-12-16T00:00:00+01:00",
+            )
+        )
+
+        assert self._sent(send).url == (
+            f"{_BASE_URL}/v1/runs?method_id=m1&created_by=u7&status=FAILED&method_version=3"
+            "&include=facets&facet_created_from=2026-12-16T00%3A00%3A00%2B01%3A00"
+        )
+
+    def test_list_runs_reads_the_facets_it_asked_for(self, mocker: MockerFixture) -> None:
+        """The date choices go in the order given, and a field a later platform adds to the facets stays readable."""
+        client = self._client()
+        facets = {**_RUN_FACETS, "origins": [{"value": "app", "count": 1}]}
+        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": "c1", "facets": facets}))
+
+        page = asyncio.run(
+            client.list_runs(method_id="m1", include=[RunListInclude.FACETS], facet_created_from=["2026-12-16T00:00:00Z", "2026-12-01T00:00:00Z"])
+        )
+
+        assert self._sent(send).url == (
+            f"{_BASE_URL}/v1/runs?method_id=m1&include=facets&facet_created_from=2026-12-16T00%3A00%3A00Z&facet_created_from=2026-12-01T00%3A00%3A00Z"
+        )
+        assert page.facets is not None
+        assert (page.facets.total.count, page.facets.matched.count, page.facets.is_exact) == (214, 37, True)
+        assert [(choice.value, choice.count) for choice in page.facets.versions] == [("12", 20), ("draft", 2)]
+        assert page.facets.model_dump(mode="json") == facets
+
+    def test_list_runs_asks_for_nothing_with_an_empty_include_or_no_date_choice(self, mocker: MockerFixture) -> None:
+        client = self._client()
+        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
+
+        asyncio.run(client.list_runs(method_id="m1", include=[], facet_created_from=[]))
+
+        assert self._sent(send).url == f"{_BASE_URL}/v1/runs?method_id=m1"
+
+    @pytest.mark.parametrize("extra", [{}, {"facets": None}])
+    def test_a_run_page_without_facets_reads_none(self, mocker: MockerFixture, extra: dict[str, Any]) -> None:
+        """A platform that serves no facets leaves them out, and its page still reads."""
+        client = self._client()
+        self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None, **extra}))
+
+        page = asyncio.run(client.list_runs(method_id="m1", include=RunListInclude.FACETS))
+
+        assert page.facets is None
+
+    @pytest.mark.parametrize(
+        "facets",
+        [
+            pytest.param("many", id="no-object"),
+            pytest.param({key: value for key, value in _RUN_FACETS.items() if key != "versions"}, id="no-versions"),
+            pytest.param({**_RUN_FACETS, "total": {"count": "214", "is_exact": True}}, id="count-no-integer"),
+            pytest.param({**_RUN_FACETS, "statuses": [{"value": "FAILED"}]}, id="choice-without-count"),
+            pytest.param({**_RUN_FACETS, "is_exact": None}, id="no-exactness"),
+        ],
+    )
+    def test_run_facets_that_are_not_the_counts_are_an_answer_it_cannot_read(self, mocker: MockerFixture, facets: object) -> None:
+        client = self._client()
+        self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None, "facets": facets}))
+
+        with pytest.raises(ApiResponseError) as exc_info:
+            asyncio.run(client.list_runs(method_id="m1", include=RunListInclude.FACETS))
+
+        assert exc_info.value.problem.code == "client.response_unreadable"
+
+    @pytest.mark.parametrize(
+        ("filters", "argument", "reason"),
+        [
+            ({"method_id": []}, "method_id", "empty"),
+            ({"created_by": []}, "created_by", "empty"),
+            ({"method_version": []}, "method_version", "empty"),
+            ({"method_version": 0}, "method_version", "not_a_method_version"),
+            ({"method_version": True}, "method_version", "not_a_method_version"),
+            ({"method_version": [1, 2.0]}, "method_version", "not_a_method_version"),
+            ({"method_version": "3"}, "method_version", "not_a_method_version"),
+        ],
+    )
+    def test_list_runs_refuses_a_filter_naming_nothing_before_any_request(
+        self, mocker: MockerFixture, filters: dict[str, Any], argument: str, reason: str
+    ) -> None:
+        client = self._client()
+        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
+
+        with pytest.raises(RequestArgumentError) as exc_info:
+            asyncio.run(client.list_runs(**filters))
+
+        assert refused_argument(exc_info.value) == {"argument": argument, "reason": reason}
+        send.assert_not_called()
+
+    @pytest.mark.parametrize("name", ["method_id", "created_by", "status", "method_version", "include", "facet_created_from"])
+    def test_list_runs_refuses_a_filter_that_is_neither_a_value_nor_an_iterable(self, mocker: MockerFixture, name: str) -> None:
+        client = self._client()
+        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
+        filters: dict[str, Any] = {name: object()}
+
+        with pytest.raises(TypeError, match=name):
+            asyncio.run(client.list_runs(**filters))
 
         send.assert_not_called()
 
