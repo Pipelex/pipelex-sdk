@@ -50,12 +50,19 @@ The method is fetched once, and everything below is read from that one fetch.
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | The method's directory name     | `add-method`'s rule: a bundle's domain, a catalog method's name, an address's package — kebab-cased                                                                                                                                                                   | `METHOD_NAME` / `--method-name`                                                        |
 | Package name                    | The method's directory name                                                                                                                                                                                                                                           | `NAME` / `--name`                                                                      |
+| Name on Mistral's app hosting   | The package name, reduced to what Mistral accepts: see [`mistral.json`](#mistraljson)                                                                                                                                                                                 | `NAME` / `--name`                                                                      |
 | Title                           | A catalog method's name; otherwise the package name, title-cased (`receipt-review` → `Receipt Review`)                                                                                                                                                                | `TITLE` / `--title`                                                                    |
 | Description                     | The domain's own `description`, read from the files the app runs (for a catalog id, the version its selector names, never the draft's description the catalog entry carries); otherwise the chosen pipe's; otherwise a sentence naming the method. Always on one line | `DESCRIPTION` / `--description`                                                        |
 | Pipe, label                     | `add-method`'s pipe rule and label rule                                                                                                                                                                                                                               | `PIPE`, `LABEL`                                                                        |
 | Author, repository URL, license | Nothing: the bootstrap's own rules — optional, never invented, MIT unless asked                                                                                                                                                                                       | `AUTHOR_NAME`, `AUTHOR_EMAIL`, `REPO_URL`, `LICENSE`, `LICENSE_HOLDER`, `LICENSE_YEAR` |
 
 `NAME` and `METHOD_NAME` are separate on purpose: the package names the app and the directory names the method, and they coincide only until one of them is overridden.
+
+## `mistral.json`
+
+Every copy of the template carries `mistral.json`, which describes the app to the Mistral CLI, so `mistral deploy` needs no file written first ([the README](../README.md#deploy-it) has the steps). The bootstrap writes one value in it, the app's `name`, derived from the package name. Mistral accepts 1 to 63 lowercase letters, digits and hyphens, where npm accepts more, so the scope is dropped, any other character becomes a hyphen, and what is past 63 characters is cut: `@acme/invoice_extractor.v2` becomes `invoice-extractor-v2`. A name with no letter or digit becomes `method-app`.
+
+There is no `deployment` block in it: the CLI writes that one at the first deployment, with the organization, the workspace and the app it created. No other gesture touches the file, `npm run add-method` and `npm run codegen` included, and Prettier leaves it as the CLI writes it. The `Dockerfile` it names is the same in every project.
 
 ## Where the method's prose goes
 
@@ -89,7 +96,7 @@ The gesture runs in two halves, like `make add-method`, and nothing is written u
 **Write.**
 
 1. **Scaffold the method** with `add-method`'s write half. If it fails, it removes what it wrote, so the template is exactly as it was and the gesture can be run again.
-2. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
+2. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the name in `mistral.json`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
 3. **Write `.env.local`**, unless it already exists (see below).
 4. **Re-sync `package-lock.json`** with `npm install --package-lock-only`, since the package was renamed and CI installs with `npm ci`.
 5. **Run `npm run all`**, the checks, the unit tests and the build, which `make all` runs too.

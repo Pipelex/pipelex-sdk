@@ -32,11 +32,13 @@ import {
   TEMPLATE_TITLE,
   TEMPLATE_URL,
   claudeDescriptionLine,
+  mistralAppName,
   renderReadme,
   resolveLicense,
   stripTemplateOnly,
   stripTemplateParagraph,
   titleFromName,
+  transformMistralJson,
   transformPackageJson,
   transformSite,
 } from "./bootstrap.mjs";
@@ -113,7 +115,9 @@ function keptTextFiles() {
       else if (
         entry.isFile() &&
         !rewritten.has(child) &&
-        /\.(md|mts|ts|tsx|mjs|js|json|yml|css)$|^Makefile$/.test(entry.name)
+        /\.(md|mts|ts|tsx|mjs|js|json|yml|css)$|^(Makefile|Dockerfile|\.dockerignore)$/.test(
+          entry.name,
+        )
       )
         found.push(child);
     }
@@ -172,6 +176,12 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     expect(pkg.author).toBe("Ada Lovelace <ada@example.com>");
     expect(pkg.repository).toBe("https://github.com/acme/invoice-extractor");
     expect(pkg.description).toBe("Extracts invoices.");
+
+    const mistral = JSON.parse(read(root, "mistral.json"));
+    expect(mistral).toEqual({
+      ...JSON.parse(read(REPO_ROOT, "mistral.json")),
+      name: "invoice-extractor",
+    });
 
     // The README is the project's own; the template is named once, as provenance.
     const readme = read(root, "README.md");
@@ -485,6 +495,23 @@ describe("bootstrap.mjs helpers", () => {
     expect(titleFromName("invoice-extractor")).toBe("Invoice Extractor");
     expect(titleFromName("@acme/invoice-extractor")).toBe("Invoice Extractor");
     expect(titleFromName("my_cool.app")).toBe("My Cool App");
+  });
+
+  it("reduces a package name to one Mistral's app hosting accepts", () => {
+    expect(mistralAppName("invoice-extractor")).toBe("invoice-extractor");
+    expect(mistralAppName("@acme/invoice_extractor.v2")).toBe("invoice-extractor-v2");
+    expect(mistralAppName("-_odd..~name~-")).toBe("odd-name");
+    expect(mistralAppName("2026-report")).toBe("2026-report");
+    expect(mistralAppName("@acme/~")).toBe("method-app");
+    // Cut at 63 characters, and not left on the hyphen that falls there.
+    expect(mistralAppName("a".repeat(214))).toBe("a".repeat(63));
+    expect(mistralAppName(`${"a".repeat(62)}-b`)).toBe("a".repeat(62));
+  });
+
+  it("names the app in mistral.json and keeps the rest, a saved deployment included", () => {
+    const before = { schemaVersion: 2, name: "old", modules: [], deployment: { appId: "x" } };
+    const after = transformMistralJson(JSON.stringify(before), { name: "@acme/new" });
+    expect(JSON.parse(after)).toEqual({ ...before, name: "new" });
   });
 
   it("resolves license choices to npm field values", () => {
