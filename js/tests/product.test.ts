@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { PipelexApiClient } from "../src/client.js";
+import { PipelexApiClient, RUN_CHARGES_BATCH_SIZE } from "../src/client.js";
 import {
   ApiResponseError,
   PagingNotTerminatingError,
@@ -703,6 +703,72 @@ describe("billing", () => {
     expect(req.url).toBe("http://localhost:8081/v1/billing/checkout");
     expect(req.body).toEqual({ plan: "pro" });
     expect(result.checkout_url).toBe("https://stripe");
+  });
+
+  function runCharges(runId: string): Record<string, unknown> {
+    return {
+      pipeline_run_id: runId,
+      inference: { amount: 0.0412, calls: 3, unpriced_calls: 0 },
+      usage: { amount: 12.5, pipes: 4, calls: 2, unpriced_calls: 1, amount_usd: 0.125 },
+      total_usd: 0.1662,
+      settled: true,
+      settles_at: "2026-11-18T10:05:00Z",
+      ended_at: "2026-11-18T10:00:00Z",
+    };
+  }
+
+  it("POSTs /v1/billing/run-charges with each repeated run id once", async () => {
+    const client = makeClient();
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { items: [runCharges("run_a")] }));
+
+    const result = await client.readRunCharges(["run_a", "run_b", "run_a"]);
+
+    const req = lastRequest(spy);
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe("http://localhost:8081/v1/billing/run-charges");
+    expect(req.body).toEqual({ pipeline_run_ids: ["run_a", "run_b"] });
+    expect(result).toEqual([runCharges("run_a")]);
+  });
+
+  it("reads run charges in batches, in order, and sends nothing for no runs", async () => {
+    const client = makeClient();
+    const runIds = Array.from({ length: RUN_CHARGES_BATCH_SIZE + 1 }, (_, index) => `run_${index}`);
+    const lastId = runIds[runIds.length - 1] as string;
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { items: [runCharges("run_0")] }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [runCharges(lastId)] }));
+
+    const result = await client.readRunCharges(runIds);
+
+    const bodies = spy.mock.calls.map(
+      (call) => JSON.parse(String((call[1] as RequestInit).body)) as { pipeline_run_ids: string[] },
+    );
+    expect(bodies.map((body) => body.pipeline_run_ids.length)).toEqual([RUN_CHARGES_BATCH_SIZE, 1]);
+    expect(bodies[1]?.pipeline_run_ids).toEqual([lastId]);
+    expect(result.map((item) => item.pipeline_run_id)).toEqual(["run_0", lastId]);
+
+    spy.mockClear();
+    expect(await client.readRunCharges([])).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("refuses run charges for a lone run id before any request", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const error: unknown = await client
+      .readRunCharges("run_a" as unknown as string[])
+      .catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(RequestArgumentError);
+    expect((error as RequestArgumentError).problem.params).toEqual({
+      argument: "runIds",
+      reason: "not_a_list",
+    });
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("surfaces a 409 conflict on change-plan via ApiResponseError.code", async () => {

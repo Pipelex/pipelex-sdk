@@ -106,6 +106,8 @@ import type {
   GetFilePreviewOptions,
   GetFilesByUriOptions,
   InvoiceView,
+  RunCharges,
+  RunChargesResponse,
   Membership,
   MembershipsResponse,
   OrganizationBranding,
@@ -884,6 +886,8 @@ const RUNS = "runs";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 1_200_000; // 20 min — matches the runner's blocking execute ceiling.
 const POLL_REQUEST_TIMEOUT_MS = 30_000; // single status/result GETs; the hosted gateway caps responses at ~30s.
+/** The most runs `POST /v1/billing/run-charges` reads in one request; `readRunCharges` sends larger sets in batches. */
+export const RUN_CHARGES_BATCH_SIZE = 100;
 const DEFAULT_DEGRADED_RETRY_SECONDS = 5; // matches the platform's `_DEGRADE_RETRY_AFTER_SECONDS`.
 const VALIDATE_MARKDOWN_RENDER_FORMAT = "markdown";
 /** What the stored-text load reads: the main stuff, and the artifacts telling its texts by concept. */
@@ -6210,6 +6214,41 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /** Past invoices — `GET /v1/billing/invoices`. */
   async listInvoices(): Promise<InvoiceView[]> {
     return this.requestProduct("GET", "billing/invoices");
+  }
+
+  /**
+   * What each run was charged on both credit ledgers — `POST /v1/billing/run-charges`.
+   *
+   * The figures are the platform's charges, read from its ledgers, never the runtime's own estimate
+   * (`summarizeUsage`): the inference credits in US dollars, the usage credits with their dollar
+   * value, and whether they are `settled`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per
+   * request, a repeated id once; the items come back in the order the ids were first given, and an
+   * empty list sends nothing. A run that is unknown, erased, another organization's or made in a
+   * workspace the caller does not build in has no item, and never fails the call.
+   *
+   * Throws `RequestArgumentError` when `runIds` is not an array, before any request, so a lone id is
+   * never read as its characters. Throws `ApiResponseError`: `403` `auth.forbidden` for a caller
+   * who builds in no workspace of the organization, a Runner everywhere.
+   */
+  async readRunCharges(runIds: readonly string[]): Promise<RunCharges[]> {
+    if (!Array.isArray(runIds)) {
+      throw new RequestArgumentError(
+        "readRunCharges takes an array of run ids, so nothing was sent.",
+        { problem: argumentInvalidProblem("runIds", "not_a_list") },
+      );
+    }
+    const uniqueIds = [...new Set(runIds)];
+    const charges: RunCharges[] = [];
+    for (let start = 0; start < uniqueIds.length; start += RUN_CHARGES_BATCH_SIZE) {
+      const batch = uniqueIds.slice(start, start + RUN_CHARGES_BATCH_SIZE);
+      const response = await this.requestProductObject<RunChargesResponse>(
+        "POST",
+        "billing/run-charges",
+        { pipeline_run_ids: batch },
+      );
+      charges.push(...response.items);
+    }
+    return charges;
   }
 
   /** Open a Stripe checkout for a plan — `POST /v1/billing/checkout`. */

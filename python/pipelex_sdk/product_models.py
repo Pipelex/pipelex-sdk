@@ -1757,7 +1757,10 @@ class RunCharges(BaseModel):
 
 
 class RunChargesResponse(BaseModel):
-    """One item per run found, in the request's order; a run id with no item is unknown, erased, another organization's or out of reach — `POST /v1/billing/run-charges`."""
+    """One item per run found, in the request's order — `POST /v1/billing/run-charges`.
+
+    A run id with no item is unknown, erased, another organization's or out of the caller's reach.
+    """
 
     model_config = ConfigDict(extra="allow")
 

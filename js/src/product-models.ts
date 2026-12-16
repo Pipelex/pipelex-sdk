@@ -1596,6 +1596,70 @@ export interface CheckoutResponse {
   checkout_url?: string;
 }
 
+/**
+ * A run's model calls, as the inference ledger charged them; zeros for a run of one of Pipelex's
+ * own methods, charged in usage credits.
+ */
+export interface InferenceCharges {
+  /** The charges added up, in US dollars, unrounded. */
+  amount: number;
+  /** How many charges the gateway wrote for the run, aborted calls included. */
+  calls: number;
+  /** How many of those no price applied to; each charged nothing, so `amount` is then a lower bound. */
+  unpriced_calls: number;
+}
+
+/** A run's operator pipes, and a Pipelex method's model calls, as the usage ledger charged them. */
+export interface UsageCharges {
+  /** The charges added up, in usage credits, unrounded. */
+  amount: number;
+  /** How many pipe charges the run has. */
+  pipes: number;
+  /**
+   * How many model-call charges it has: the model calls of a run of one of Pipelex's own methods,
+   * converted into usage credits; zero on any other run, whose calls are on the inference ledger.
+   */
+  calls: number;
+  /**
+   * How many of those calls no price applied to, each charged nothing, so `amount` is then a lower
+   * bound; zero on any other run.
+   */
+  unpriced_calls: number;
+  /** `amount` in US dollars, at the environment's usage credits per US dollar, unrounded. */
+  amount_usd: number;
+}
+
+/**
+ * What one run was charged on both credit ledgers, and whether those figures are final — an item
+ * of `POST /v1/billing/run-charges`.
+ */
+export interface RunCharges {
+  pipeline_run_id: string;
+  /** Its model calls, on the inference ledger (inference credits count US dollars). */
+  inference: InferenceCharges;
+  /** Its operator pipes, and a Pipelex method's model calls, on the usage ledger (usage credits). */
+  usage: UsageCharges;
+  /** `inference.amount` plus `usage.amount_usd`, in US dollars, unrounded. */
+  total_usd: number;
+  /**
+   * Whether the run has ended and the platform's grace for late inference charges has passed: the
+   * figures are final.
+   */
+  settled: boolean;
+  /** When the figures become final; `null` exactly when `ended_at` is. */
+  settles_at: string | null;
+  /** When the run ended; `null` while it has not. */
+  ended_at: string | null;
+}
+
+/**
+ * One item per run found, in the request's order — `POST /v1/billing/run-charges`. A run id with
+ * no item is unknown, erased, another organization's or out of the caller's reach.
+ */
+export interface RunChargesResponse {
+  items: RunCharges[];
+}
+
 export interface ChangePlanResponse {
   plan?: string;
   status?: string;

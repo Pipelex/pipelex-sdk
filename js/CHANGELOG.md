@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **What a run was charged**: `readRunCharges(runIds)` reads `POST /v1/billing/run-charges` and returns a `RunCharges` per run found, in the order given: its inference credits (`inference.amount` in US dollars, `calls`, `unpriced_calls`), its usage credits (`usage.amount`, `pipes`, `calls` and `unpriced_calls` for the model calls of a run of one of Pipelex's own methods, `amount_usd`), `total_usd`, and whether the figures are `settled`, with `settles_at` and `ended_at`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per request, a repeated id once; a run the caller cannot reach is left out, a value that is not an array is refused with `RequestArgumentError` before any request, and a caller who builds in no workspace, a Runner everywhere, is refused with `403`. `InferenceCharges`, `UsageCharges`, `RunCharges`, `RunChargesResponse` and `RUN_CHARGES_BATCH_SIZE` are exported (`docs/architecture.md`, "Billing").
+
 ## [v0.88.1] - 2026-12-16
 
 ### Added
