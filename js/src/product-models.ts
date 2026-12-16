@@ -2579,8 +2579,9 @@ export interface RunChoiceCount {
  *
  * **Each choice is counted with the search and every other filter, never its own**, so its count is
  * what ticking that choice alone would show. The period is the date filter: `created_from` ignores
- * `createdFrom` and `createdTo`, and every other count applies them. The counts are of the whole
- * list, whatever the page's `limit` and `cursor`, and only of the runs the caller may see.
+ * `createdFrom` and `createdTo`, and every other count applies them but `total`, which applies no
+ * filter at all. The counts are of the whole list, whatever the page's `limit` and `cursor`, and
+ * only of the runs the caller may see.
  */
 export interface RunListFacets {
   /** The method's runs, with no search and no filter. */
