@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.88.1] - 2026-12-16
+
+### Added
+
+- **`getFilePreview` takes a `format`**: `getFilePreview(uri, { format: "mp3" })` asks for a recording's playable copy in MP3 alone, for a browser that refuses the copy a run kept, which is nearly always Ogg Opus. The platform refuses any other format with a `422`, and a call without one sends the same request as before. `GetFilePreviewOptions` is exported, and the comments and `docs/files.md` now say that a recording has a preview too, not only an Office file. Both need a release of the hosted platform that serves a recording's copy.
+
 ## [v0.88.0] - 2026-12-16
 
 ### Added
