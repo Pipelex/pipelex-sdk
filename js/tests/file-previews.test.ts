@@ -1,6 +1,6 @@
 /**
- * The PDF preview of an Office file: `getFilePreview` (`GET /v1/files/preview?uri=`), a `200`
- * discriminated on `state`. Pins the request it sends, each state read back with exactly the
+ * The preview of an Office file or a recording: `getFilePreview`
+ * (`GET /v1/files/preview?uri=&format=`), a `200` discriminated on `state`. Pins the request it sends, each state read back with exactly the
  * members it fills, the argument refused before sending anything, the platform's refusals surfaced
  * as its problems, and a ready preview's link kept out of every error. The fetch boundary is
  * mocked, so the client's real request pipeline runs.
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import { ProblemError } from "mthds/protocol";
 import { PipelexApiClient } from "../src/client.js";
 import { ApiResponseError, RequestArgumentError } from "../src/errors.js";
-import type { FilePreview, FilePreviewFailure } from "../src/index.js";
+import type { FilePreview, FilePreviewFailure, GetFilePreviewOptions } from "../src/index.js";
 import { problemResponse } from "./helpers/problems.js";
 
 const BASE_URL = "http://localhost:8081";
@@ -82,6 +82,20 @@ describe("getFilePreview", () => {
     if (preview.state === "ready") {
       expectTypeOf(preview.url).toEqualTypeOf<string>();
     }
+  });
+
+  it("sends the format it is given, the only one typed being mp3", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, PREPARING));
+    const recording = "pipelex-storage://org_1/assets/memo.amr";
+
+    await makeClient().getFilePreview(recording, { format: "mp3" });
+
+    const sent = new URL((spy.mock.calls[0] as [string, RequestInit])[0]);
+    expect([...sent.searchParams.entries()]).toEqual([
+      ["uri", recording],
+      ["format", "mp3"],
+    ]);
+    expectTypeOf<GetFilePreviewOptions["format"]>().toEqualTypeOf<"mp3" | undefined>();
   });
 
   it.each([

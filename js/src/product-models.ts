@@ -2165,24 +2165,36 @@ export interface FileArchiveLimit {
   reached: number;
 }
 
+/** Options of `getFilePreview`. */
+export interface GetFilePreviewOptions {
+  /**
+   * `"mp3"` asks for a recording's copy in MP3 alone, which every browser plays, and never for the
+   * copy a run kept in another format. Left out, either is answered. It changes nothing for an
+   * Office file.
+   */
+  format?: "mp3";
+}
+
 /**
- * Where the PDF preview of an Office file stands — what `getFilePreview` answers, the field a
- * caller branches on: `ready`, its `url` reads the PDF; `preparing`, a conversion is on its way,
- * so ask again shortly; `failed`, the last conversion failed and `failure` says why; `unavailable`,
- * the file gets no preview (a type that is not converted, a file over 50 MB, or an address holding
- * nothing).
+ * Where a file's preview stands, the PDF of an Office file or the playable copy of a recording —
+ * what `getFilePreview` answers, the field a caller branches on: `ready`, its `url` reads the PDF
+ * or the copy; `preparing`, a conversion is on its way, so ask again shortly; `failed`, the last
+ * conversion failed and `failure` says why; `unavailable`, the file gets no preview (a type that is
+ * not converted, an MP3 included, an Office file over 50 MB, a recording over 50 MiB, or an address
+ * holding nothing).
  */
 export type FilePreviewState = "ready" | "preparing" | "failed" | "unavailable";
 
 /**
  * Why a conversion failed, as the platform names it today:
  *
- * - `file_unreadable`, the converter could not open the file, damaged or protected by a password,
- *   which cannot be told apart; the file will fail the same way.
- * - `file_too_large`, the converter refused the file as over its input cap; it will fail the same
- *   way.
- * - `conversion_too_slow`, the conversion ran out of the converter's two minutes; it will almost
- *   certainly fail the same way.
+ * - `file_unreadable`, the converter could not open the file: an Office file is damaged or protected
+ *   by a password, which cannot be told apart, and a recording is damaged or holds no sound; the
+ *   file will fail the same way.
+ * - `file_too_large`, the converter refused the file as over its input cap, or a recording's copy as
+ *   over its output cap; it will fail the same way.
+ * - `conversion_too_slow`, the conversion ran out of the converter's two minutes, or of the five a
+ *   recording has; it will almost certainly fail the same way.
  * - `file_gone`, the bytes were deleted between the request and the conversion.
  * - `conversion_failed`, the cause is not the file's; a later ask tries again once the failure's
  *   day has passed.
@@ -2199,16 +2211,17 @@ export interface FilePreviewFailure {
 }
 
 /**
- * The PDF preview of an Office file — what `getFilePreview`, `GET /v1/files/preview`, answers: a
- * `200` discriminated on `state`. Every arm carries all four members, the ones its state does not
- * fill `null`.
+ * A file's preview, the PDF of an Office file or the playable copy of a recording — what
+ * `getFilePreview`, `GET /v1/files/preview`, answers: a `200` discriminated on `state`. Every arm
+ * carries all four members, the ones its state does not fill `null`.
  */
 export type FilePreview =
   | {
       state: "ready";
       /**
-       * A presigned `GET` of the PDF, signed fresh on each read, valid for fifteen minutes and
-       * answered `inline` under the file's name with its extension swapped to `.pdf`. A bearer
+       * A presigned `GET` of the PDF or the copy, signed fresh on each read, valid for fifteen
+       * minutes and answered `inline` under the file's name with its extension swapped to the
+       * preview's. The `Content-Type` it answers says what a recording's copy is. A bearer
        * capability: keep it out of logs and ask again rather than store it.
        */
       url: string;

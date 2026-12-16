@@ -103,6 +103,7 @@ import type {
   FileRenameInput,
   FileSummary,
   GetFileQuery,
+  GetFilePreviewOptions,
   GetFilesByUriOptions,
   InvoiceView,
   Membership,
@@ -6851,32 +6852,41 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * Where the PDF preview of an Office file stands — `GET /v1/files/preview?uri=` — naming the file
-   * by its `pipelex-storage://` address. The platform converts Word, Excel and PowerPoint files and
-   * their OpenDocument and older counterparts (`docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`, `odt`,
-   * `ods`, `odp`), chosen by the address's extension.
+   * Where a file's preview stands — `GET /v1/files/preview?uri=&format=` — naming the file by its
+   * `pipelex-storage://` address, whose extension decides what its preview is:
+   *
+   * - **An Office file's is a PDF of it**: Word, Excel and PowerPoint files and their OpenDocument
+   *   and older counterparts (`docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`, `odt`, `ods`, `odp`).
+   * - **A recording's is a copy to listen to**, for one the caller's browser refused to play (`wav`,
+   *   `flac`, `ogg`, `oga`, `opus`, `m4a`, `aac`, `aif`, `aiff`, `caf`, `weba`, `webm`, `mka`,
+   *   `wma`, `3gp`, `3g2`, `amr`). It is the copy a run kept of the recording when there is one,
+   *   nearly always Ogg Opus, else an MP3 the platform makes: read its type from the `Content-Type`
+   *   the link answers. A browser may refuse the run's copy too, as Safari before 18.4 does Ogg
+   *   Opus: ask again with `options.format` `"mp3"`, which leaves that copy out. `format` changes
+   *   nothing for an Office file.
    *
    * **The answer is always a `200`: branch on `state`.** The platform never waits on a conversion:
    * the first ask queues one and answers `preparing` at once, and asking again queues nothing more,
    * so polling is safe (the Pipelex Studio polls for up to three minutes). `ready` carries `url`, a presigned
-   * `GET` of the PDF signed fresh on each read and valid for fifteen minutes, with its
+   * `GET` of the PDF or the copy signed fresh on each read and valid for fifteen minutes, with its
    * `url_expires_at`; it is a bearer capability, so keep it out of logs. `failed` carries
    * `failure`, `{ code, detail }`, which stands for a day from when it failed, asking again within
    * it answering the same failure. `unavailable` means the file gets no preview: a type that is not
-   * converted, a file over 50 MB, or an address holding nothing. The SDK has no waiting helper,
-   * since how long to wait and how to show it is the caller's.
+   * converted, an MP3 included, an Office file over 50 MB, a recording over 50 MiB, or an address
+   * holding nothing. The SDK has no waiting helper, since how long to wait and how to show it is the
+   * caller's.
    *
    * Throws `RequestArgumentError` for a `uri` that is not a non-empty string, before any request.
    * Throws `ApiResponseError`: `422` `pipelex.storage.uri_invalid` for a malformed address, `403`
    * `pipelex.org.mismatch` for another organization's, `422` `request.invalid` for an address over
-   * 512 characters, and `503` `runtime.unavailable`, `retry` `yes`, when the conversion could not
-   * be queued, so the same request can be sent again. An
+   * 512 characters or any `format` but `mp3`, and `503` `runtime.unavailable`, `retry` `yes`, when
+   * the conversion could not be queued, so the same request can be sent again. An
    * answer that is not a preview, an object with a known `state` and the members that state fills,
    * is an answer the SDK cannot read, thrown as an `ApiResponseError` whose body hides the link.
    */
-  async getFilePreview(uri: string): Promise<FilePreview> {
+  async getFilePreview(uri: string, options: GetFilePreviewOptions = {}): Promise<FilePreview> {
     const checkedUri = requireNonEmptyId(uri, "getFilePreview", STORAGE_URI_ARGUMENT);
-    const endpoint = `files/preview${productQuery({ uri: checkedUri })}`;
+    const endpoint = `files/preview${productQuery({ uri: checkedUri, format: options.format })}`;
     const res = withLinks(await this.requestProductAnswer("GET", endpoint, undefined));
     const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
     const unreadable = (what: string): ApiResponseError =>
