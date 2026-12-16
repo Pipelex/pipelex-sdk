@@ -164,6 +164,7 @@ import type {
   RunDetail,
   RunFilesPage,
   RunFilesState,
+  RunListFacets,
   RunPage,
   PlanView,
   ResolvedStorageUrl,
@@ -289,7 +290,7 @@ import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
 // It counts TOTAL pages, not empty ones. An earlier version capped consecutive
 // empty pages, which is the wrong axis: an empty page whose cursor ADVANCED is
 // real progress through the index — the platform applies the list filters
-// (`q`, `published` and `createdBy` on methods, `createdBy` and `status` on runs) after a
+// (`q`, `published` and `createdBy` on methods, all but the dates on runs) after a
 // bounded read per request, so a sparse match legitimately yields runs of
 // empty pages — and capping them turns a valid sparse search into a thrown
 // error. The stuck case is already caught by the no-progress check (the
@@ -1042,6 +1043,68 @@ function repeatedFilter(
     );
   }
   return values;
+}
+
+/**
+ * One of `listRuns`' filters given as one string or a list of them, as the list `productQuery` sends
+ * as one repeated parameter per value: a single string is a list of that one, an empty string
+ * included, which the API refuses, and a list is checked as `repeatedFilter` checks one.
+ */
+function oneOrMoreFilter(
+  call: string,
+  name: string,
+  values: string | readonly string[] | undefined,
+): readonly string[] | undefined {
+  return repeatedFilter(call, name, typeof values === "string" ? [values] : values);
+}
+
+/**
+ * What a list is asked to add or to count (`listRuns`' `include` and `facetCreatedFrom`), given as
+ * one string or a list of them. Unlike a filter's, an empty list says what it means when it is sent
+ * as no parameter, nothing asked, so it reads as not given.
+ */
+function askedValues(
+  call: string,
+  name: string,
+  values: string | readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (Array.isArray(values) && values.length === 0) return undefined;
+  return oneOrMoreFilter(call, name, values);
+}
+
+/**
+ * A filter's value with a list copied, so that the caller changing their own list between two pages
+ * does not send the next page's cursor with other filters. Anything else is given back as it is, for
+ * `listRuns` to check.
+ */
+function ownList<T>(value: T): T {
+  return Array.isArray(value) ? ([...value] as T) : value;
+}
+
+/**
+ * `listRuns`' `methodVersion` filter, one version or a list of them, as the texts sent. Each is a
+ * positive integer or `"draft"`; anything else is a `RequestArgumentError` before any request, as
+ * `getMethodVersion` refuses a version that is none, and so is an empty list.
+ */
+function methodVersionFilter(
+  call: string,
+  given: number | "draft" | readonly (number | "draft")[] | undefined,
+): readonly string[] | undefined {
+  if (given === undefined) return undefined;
+  const versions: readonly unknown[] = Array.isArray(given) ? given : [given];
+  const texts = versions.map((version) => {
+    if (version === "draft" || isPositiveInteger(version)) return String(version);
+    throw argumentRefusal(
+      call,
+      {
+        name: "methodVersion",
+        what: '"methodVersion" as version numbers, positive integers, or "draft"',
+      },
+      typeof version === "string" ? JSON.stringify(version) : describeNumberArgument(version),
+      "not_a_method_version",
+    );
+  });
+  return repeatedFilter(call, "methodVersion", texts);
 }
 
 /** `items` joined as a sentence names them, the last after `conjunction`: `a`, `a or b`, `a, b or c`. */
@@ -1959,14 +2022,27 @@ export class PipelexApiClient implements HostedProtocolSurface {
     endpoint: string,
     rows?: { parse: JsonReader; item: (row: unknown, res: RawResponse) => T },
   ): Promise<{ items: T[]; nextCursor: string | null }> {
+    const { res, items, nextCursor } = await this.requestPageAnswer(endpoint, rows?.parse);
+    if (rows === undefined) return { items: items as T[], nextCursor };
+    return { items: items.map((row: unknown) => rows.item(row, res)), nextCursor };
+  }
+
+  /**
+   * The read behind `requestPage`, which checks the page the same way and also answers the whole
+   * `page` and the response it came in, for a route whose page carries more than its rows and its
+   * cursor (`listRuns`' `facets`).
+   */
+  private async requestPageAnswer(
+    endpoint: string,
+    parse?: JsonReader,
+  ): Promise<{
+    res: RawResponse;
+    page: Record<string, unknown>;
+    items: unknown[];
+    nextCursor: string | null;
+  }> {
     const res = await this.requestProductAnswer("GET", endpoint, undefined);
-    const page = this.readObjectAnswer<Record<string, unknown>>(
-      "GET",
-      endpoint,
-      res,
-      {},
-      rows?.parse,
-    );
+    const page = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res, {}, parse);
     const { items, next_cursor: nextCursor } = page;
     if (!Array.isArray(items)) {
       throw this.unreadableAnswer(
@@ -1984,8 +2060,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
         "a page whose `next_cursor` is neither a string nor null",
       );
     }
-    if (rows === undefined) return { items: items as T[], nextCursor };
-    return { items: items.map((row: unknown) => rows.item(row, res)), nextCursor };
+    return { res, page, items, nextCursor };
   }
 
   /**
@@ -4494,7 +4569,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Pass the page's `nextCursor` back as `cursor` to continue; `null` is the last page. A page
    * may be short while `nextCursor` is set, because the platform reads versions whole. A method
    * never published answers an empty page. Another organization's public method lists its
-   * versions too, each without its `published_by`.
+   * versions too, each without its `published_by` and its `note`.
    *
    * Takes a bare catalog id, as `getMethod` does. Throws `ApiResponseError`: `404`
    * `pipelex.catalog.not_found` for an unknown method and for another organization's internal
@@ -4516,7 +4591,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * One published version of a method, with its files — `GET /v1/methods/{id}/versions/{n}`.
    * `files` lists the version's tree as `getMethod` lists the draft's, each file with a link to
    * its bytes valid for about fifteen minutes, which `writeMethodTree` writes to disk. Another
-   * organization's public method reads its versions too, without their `published_by`, the files
+   * organization's public method reads its versions too, without their `published_by` and `note`, the files
    * linked in the organization that holds it.
    *
    * Takes a bare catalog id, as `getMethod` does, and the version number. Throws
@@ -6934,12 +7009,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * time-ordered index, so its cost is the page size rather than the size of
    * the history; a method with 100k runs answers as fast as one with 50. To
    * read further, pass the previous response's `nextCursor` back as
-   * `query.cursor`, with the same `methodId`, until it comes back `null`. A
+   * `query.cursor`, with the same filters, until it comes back `null`. A
    * cursor is bound to the list that issued it: the cursor of one method's runs
    * is refused on the organization's, and the other way round.
    *
    * The method is one filter among the others. `methodId` lists that method's
-   * runs; omitted, the page holds the organization's runs of every method. Each
+   * runs, or those of several methods; omitted, the page holds the organization's runs of every method. Each
    * row names its method (`method_id`), the version it ran (`method_version`)
    * and who started it (`created_by_user_id`), so a list across methods can name
    * each from the catalog and the organization's members.
@@ -6958,13 +7033,22 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * conditions, so a bounded page genuinely reads less. They are INSTANTS,
    * not days — see `ListRunsQuery`.
    *
-   * `createdBy: "me"` keeps the caller's own runs and `status` the runs in any of the given
-   * statuses, sent as `created_by=me` and one repeated `status=` parameter per status. The
-   * platform may apply either after its index read, so a filtered page can hold fewer runs than
-   * `limit`, or none, and still carry a `nextCursor`: an empty page is not the end, a `null`
-   * cursor is. An empty `status` list, or a name that is no `RunStatus`, is a
-   * `RequestArgumentError` before any request, and so is a `query` that is not an object, such as
-   * the method id a call written for the former `listRuns(methodId, query)` passes first.
+   * `createdBy` keeps the runs of the members it names, by user id or `"me"` for the caller,
+   * `methodVersion` those of the given versions, numbers or `"draft"`, `status` those in any of the
+   * given statuses, and `q` those whose run id contains the text. `methodId`, `createdBy`,
+   * `methodVersion` and `status` each take one value or a list, sent as one repeated parameter per
+   * value. The platform may apply any of them after its index read, so a filtered page can hold fewer
+   * runs than `limit`, or none, and still carry a `nextCursor`: an empty page is not the end, a
+   * `null` cursor is. An empty list of any of the four, a `methodVersion` that is neither a positive
+   * integer nor `"draft"`, or a `status` that is no `RunStatus`, is a `RequestArgumentError` before
+   * any request, and so is a `query` that is not an object, such as the method id a call written for
+   * the former `listRuns(methodId, query)` passes first.
+   *
+   * `include: "facets"`, with exactly one `methodId`, adds `facets` to the page: how many runs the
+   * method has, how many the filters keep, and how many each choice of version, member, status and
+   * date would show, the date choices being the instants of `facetCreatedFrom`. See `RunListFacets`.
+   * A platform that does not serve them leaves `facets` out; facets that are not the counts declared
+   * are an answer the SDK cannot read, thrown as an `ApiResponseError`.
    *
    * `methodId` is a bare catalog id: the history files the runs of every
    * version and of the draft together under it, so `mt_…@3` names no history of
@@ -6981,16 +7065,35 @@ export class PipelexApiClient implements HostedProtocolSurface {
     // An empty date or method id is sent, not dropped: it reaches the API's parse and comes back
     // refused, where dropping it would return every run (`productQuery`).
     const search = productQuery({
-      method_id: query.methodId,
+      method_id: oneOrMoreFilter("listRuns", "methodId", query.methodId),
       created_from: query.createdFrom,
       created_to: query.createdTo,
-      created_by: query.createdBy,
+      created_by: oneOrMoreFilter("listRuns", "createdBy", query.createdBy),
       status: runStatusFilter(query.status),
+      method_version: methodVersionFilter("listRuns", query.methodVersion),
+      q: query.q,
+      include: askedValues("listRuns", "include", query.include),
+      facet_created_from: askedValues("listRuns", "facetCreatedFrom", query.facetCreatedFrom),
       limit: query.limit,
       cursor: query.cursor,
     });
-    const page = await this.requestPage<RunHistoryItem>(`runs${search}`);
-    return { items: page.items.map(withCheckedProblem), nextCursor: page.nextCursor };
+    const endpoint = `runs${search}`;
+    const { res, page, items, nextCursor } = await this.requestPageAnswer(endpoint);
+    const runs: RunPage = {
+      items: (items as RunHistoryItem[]).map(withCheckedProblem),
+      nextCursor,
+    };
+    const { facets } = page;
+    if (facets === undefined || facets === null) return runs;
+    if (!isRunListFacets(facets)) {
+      throw this.unreadableAnswer(
+        "GET",
+        `/${API_PREFIX}/${endpoint}`,
+        res,
+        "a page whose `facets` are not the counts of a run list's filters",
+      );
+    }
+    return { ...runs, facets };
   }
 
   /**
@@ -7015,24 +7118,38 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * when to stop, and only one page is ever in memory. If you truly want an
    * array, `Array.fromAsync` makes that your explicit choice.
    *
-   * It keeps going **through an empty page that carries a cursor**: under `createdBy` or
-   * `status` such a page means "nothing matched in the slice just read", not "done". It stops on
+   * It keeps going **through an empty page that carries a cursor**: under any filter but the
+   * dates such a page means "nothing matched in the slice just read", not "done". It stops on
    * a `null` cursor or on a cursor the server failed to advance, and throws
    * `PagingNotTerminatingError` past a page ceiling no real history reaches.
    *
-   * Takes the query `listRuns` takes, the cursor aside, and sends it with every page: with a
-   * `methodId`, that method's runs; without one, the organization's runs of every method. A
-   * `query` that is not an object, such as the method id a call written for the former
+   * Takes the filters `listRuns` takes and sends them with every page: with a `methodId`, that
+   * method's runs; without one, the organization's runs of every method. The query is copied at the
+   * call, its lists included, so changing it while iterating changes no page. **It never asks for the
+   * facets**, which it would have nowhere to yield: its query has no `include` and no
+   * `facetCreatedFrom`, and one that carries them all the same sends neither. Read them with
+   * `listRuns`. A `query` that is not an object, such as the method id a call written for the former
    * `iterateRuns(methodId)` passes, is a `RequestArgumentError` thrown at the call, before the
    * iterator exists.
    */
   iterateRuns(
-    query: Omit<ListRunsQuery, "cursor"> = {},
+    query: Omit<ListRunsQuery, "cursor" | "include" | "facetCreatedFrom"> = {},
   ): AsyncGenerator<RunHistoryItem, void, undefined> {
     // Checked here rather than left to `listRuns`: spread into a page's query, a string becomes
     // an object of its characters, which `listRuns` would take for a query naming no filter.
     checkRunListQuery("iterateRuns", query);
-    return followCursor("listRuns", (cursor) => this.listRuns({ ...query, cursor }));
+    // A `ListRunsQuery` held in a variable passes the type above with its `include`, and every page
+    // would then pay for the same counts, which nothing yields.
+    const filters: ListRunsQuery = {
+      ...query,
+      methodId: ownList(query.methodId),
+      createdBy: ownList(query.createdBy),
+      status: ownList(query.status),
+      methodVersion: ownList(query.methodVersion),
+      include: undefined,
+      facetCreatedFrom: undefined,
+    };
+    return followCursor("listRuns", (cursor) => this.listRuns({ ...filters, cursor }));
   }
 
   /**
@@ -7985,6 +8102,31 @@ function methodReadFault(method: Record<string, unknown>): string | null {
     return "read as another organization's public method whose `latest_published` is not an object";
   }
   return null;
+}
+
+/** Whether a run page's `facets` hold every count `RunListFacets` declares; what else they hold is kept. */
+function isRunListFacets(facets: unknown): facets is RunListFacets {
+  if (!isPlainObject(facets) || typeof facets.is_exact !== "boolean") return false;
+  const counts = [facets.total, facets.matched];
+  const choices = [facets.versions, facets.created_by, facets.statuses, facets.created_from];
+  return (
+    counts.every(
+      (count) =>
+        isPlainObject(count) &&
+        Number.isInteger(count.count) &&
+        typeof count.is_exact === "boolean",
+    ) &&
+    choices.every(
+      (list) =>
+        Array.isArray(list) &&
+        list.every(
+          (choice) =>
+            isPlainObject(choice) &&
+            typeof choice.value === "string" &&
+            Number.isInteger(choice.count),
+        ),
+    )
+  );
 }
 
 function isPositiveInteger(value: unknown): value is number {

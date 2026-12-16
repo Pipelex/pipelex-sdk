@@ -497,6 +497,28 @@ describe("listMethodVersions", () => {
     expect(onlyRequest(spy).url).toBe(`${BASE_URL}/v1/methods/mt_receipts01/versions?cursor=`);
   });
 
+  it("reads the note of a version the platform published itself, and null on a person's", async () => {
+    const copied = {
+      ...SUMMARY,
+      version: 1,
+      note: "Copied from the template Invoices",
+    } satisfies MethodVersionSummary;
+    const published = { ...SUMMARY, version: 2, note: null } satisfies MethodVersionSummary;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(200, { items: [published, copied, SUMMARY], next_cursor: null }),
+    );
+
+    const page = await makeClient().listMethodVersions("mt_receipts01");
+
+    // The last is a version from a platform that predates the field.
+    expect(page.items.map((item) => item.note)).toEqual([
+      null,
+      "Copied from the template Invoices",
+      undefined,
+    ]);
+    expectTypeOf<MethodVersionSummary["note"]>().toEqualTypeOf<string | null | undefined>();
+  });
+
   it("reads a never-published method's empty last page", async () => {
     const client = makeClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

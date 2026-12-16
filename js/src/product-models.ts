@@ -80,8 +80,8 @@ export interface MethodThumbnail {
  * One published version without its files — what `listMethodVersions` lists, what a
  * method read carries as `latest_published`, and what a publish answers as `version`.
  *
- * Read from another organization's public method, it carries no `published_by`: the
- * publisher's user id does not cross organizations.
+ * Read from another organization's public method, it carries no `published_by`, since the
+ * publisher's user id does not cross organizations, and no `note`.
  */
 export interface MethodVersionSummary {
   /** The version number, from 1, never reused and never renumbered. */
@@ -122,13 +122,21 @@ export interface MethodVersionSummary {
    * reads a public method.
    */
   published_by?: string;
+  /**
+   * Where the version came from when the platform published it itself, such as
+   * "Copied from the template Invoices" on version 1 of a copy made from a template; `null` on a
+   * version a person published. Absent when another organization reads a public method, and from a
+   * platform that predates it.
+   */
+  note?: string | null;
 }
 
 /**
  * One published version with its files — `getMethodVersion`. It carries no `name`, which
  * belongs to the method and changes without a publish, and no `input_data`, which is the
  * editor's form state and not part of what a caller runs. Read from another organization's public
- * method, it carries no `published_by`, and its files are linked in the organization that holds it.
+ * method, it carries no `published_by` and no `note`, and its files are linked in the organization
+ * that holds it.
  */
 export interface MethodVersion extends MethodVersionSummary {
   method_id: string;
@@ -265,7 +273,7 @@ export interface MethodDetail extends MethodData {
  *
  * It carries nothing of the draft and nothing of the owner's people: no `updated_at` (the draft's
  * token), `draft_digest`, `input_data`, `pipe_output`, `created_by_user_id`, `copied_from` or
- * `deletion_state`, and its `latest_published` no `published_by`. So `"updated_at" in method`
+ * `deletion_state`, and its `latest_published` no `published_by` or `note`. So `"updated_at" in method`
  * tells a `MethodDetail` from it. Every write of it is the owner's alone: from another
  * organization, a write answers `404` `pipelex.catalog.not_found`, while `copyMethod` copies it and
  * the run routes run it by its bare id or `mt_…@<n>`, never `@draft`.
@@ -2466,16 +2474,27 @@ export interface RunDetail extends PipelineRun {
   callback_urls?: string[] | null;
 }
 
-/** Query for one page of run history. */
+/** What a run list adds to its page on request: `facets`, the counts of the filters (`RunListFacets`). */
+export type RunListInclude = "facets";
+
+/**
+ * Query for one page of run history.
+ *
+ * `methodId`, `createdBy`, `methodVersion` and `status` each take one value or several, and keep the
+ * runs that match any of them; a run is listed when every filter given keeps it. Several values are
+ * sent as one repeated parameter per value. An empty list of any of the four names nothing to keep
+ * and is a `RequestArgumentError` before any request, since sent as no parameter it would list
+ * everything.
+ */
 export interface ListRunsQuery {
   /**
-   * Only the runs of this method, by its bare catalog id, sent as `method_id`; omitted, the
+   * Only the runs of this method, or of these, by bare catalog id, sent as `method_id`; omitted, the
    * organization's runs of every method. The history files the runs of every version and of the
    * draft together under the bare id, so `mt_…@3` names no history of its own and the platform
-   * refuses it as `request.invalid`. An empty string is sent, and refused, rather than dropped
-   * into the list of every method.
+   * refuses it as `request.invalid`: filter on `methodVersion` instead. An empty string is sent, and
+   * refused, rather than dropped into the list of every method.
    */
-  methodId?: string;
+  methodId?: string | readonly string[];
   /**
    * Only runs created at or after this INSTANT — ISO-8601 with a UTC offset
    * (`2026-06-02T00:00:00+09:00`). Inclusive. A bare `YYYY-MM-DD` or a naive
@@ -2486,19 +2505,48 @@ export interface ListRunsQuery {
   /** Only runs created at or before this instant. Same rules as `createdFrom`. */
   createdTo?: string;
   /**
-   * `"me"` lists only the runs the caller started, resolved by the platform from the
-   * authenticated identity; omitted, every member's runs. It takes no other value: the list
-   * never narrows to another member. Sent as `created_by=me`.
+   * Only the runs this member started, or any of these, by user id, as a row's `created_by_user_id`
+   * names them, or `"me"` for the caller, whom the platform resolves from the authenticated
+   * identity; omitted, every run the caller may see. Naming another member never widens that: a
+   * caller who sees only their own runs lists nothing under somebody else's id, and an id that names
+   * nobody matches no run. Sent as `created_by`.
    */
-  createdBy?: "me";
+  createdBy?: string | readonly string[];
   /**
-   * Only runs in one of these statuses, sent as one repeated `status=` parameter per status;
-   * omitted, every status. The caller's own latest unfinished run is
-   * `{ createdBy: "me", status: ["PENDING", "STARTED", "RUNNING"], limit: 1 }`. An empty list
-   * names no status and is a `RequestArgumentError` before any request, as is a name that is no
-   * `RunStatus`.
+   * Only the runs of this version of their method, or of any of these: a version's number, from 1,
+   * or `"draft"`, as a row's `method_version` says it. Sent as `method_version`. Any other value is
+   * a `RequestArgumentError` before any request. A facet's `value` is the text of one:
+   * `value === "draft" ? "draft" : Number(value)`.
    */
-  status?: readonly RunStatus[];
+  methodVersion?: number | "draft" | readonly (number | "draft")[];
+  /**
+   * Only runs in this status, or in one of these, sent as one repeated `status=` parameter per
+   * status; omitted, every status. The caller's own latest unfinished run is
+   * `{ createdBy: "me", status: ["PENDING", "STARTED", "RUNNING"], limit: 1 }`. A name that is no
+   * `RunStatus` is a `RequestArgumentError` before any request.
+   */
+  status?: RunStatus | readonly RunStatus[];
+  /**
+   * Only the runs whose run id contains this text, without regard to case, applied server-side; at
+   * most 200 characters. A blank one searches nothing.
+   */
+  q?: string;
+  /**
+   * What to add to the page: `"facets"`, the counts of the filters, which the page then carries as
+   * `facets`. They count one method's runs, so the platform refuses them without exactly one
+   * `methodId`, as `request.invalid` naming `include`. They are the same on every page of a list and
+   * cost a read of the method's runs, so ask for them when the filters change, not with every page.
+   * An empty list asks for nothing.
+   */
+  include?: RunListInclude | readonly RunListInclude[];
+  /**
+   * The date choices the facets count, each an INSTANT as `createdFrom` is one, at most 10: how many
+   * runs were created at or after it. Send the instants of your own presets, such as today or the
+   * last 7 days, since only the caller knows whose day they mean; `RunListFacets.created_from`
+   * answers one count per instant, in the order given. Sent as `facet_created_from`, which the
+   * platform refuses without `include: "facets"`. An empty list asks for none.
+   */
+  facetCreatedFrom?: string | readonly string[];
   /** Page size. The API defaults to 50 and caps at 200. */
   limit?: number;
   /**
@@ -2508,15 +2556,64 @@ export interface ListRunsQuery {
   cursor?: string;
 }
 
+/** How many runs a count found, and whether it read them all: when `is_exact` is `false`, at least `count`. */
+export interface RunCount {
+  count: number;
+  is_exact: boolean;
+}
+
+/** How many runs one choice of a filter would show. */
+export interface RunChoiceCount {
+  /**
+   * The choice, as its filter's query parameter takes it: a version's number or `draft`, a member's
+   * user id, a status, or a date choice's instant exactly as it was sent.
+   */
+  value: string;
+  /** The runs ticking it alone would list, over every page; `0` for a choice the other filters empty. */
+  count: number;
+}
+
+/**
+ * What a filter bar shows beside one method's run list — `RunPage.facets`, when
+ * `include: "facets"` asked for it.
+ *
+ * **Each choice is counted with the search and every other filter, never its own**, so its count is
+ * what ticking that choice alone would show. The period is the date filter: `created_from` ignores
+ * `createdFrom` and `createdTo`, and every other count applies them but `total`, which applies no
+ * filter at all. The counts are of the whole list, whatever the page's `limit` and `cursor`, and
+ * only of the runs the caller may see.
+ */
+export interface RunListFacets {
+  /** The method's runs, with no search and no filter. */
+  total: RunCount;
+  /** The runs the search and every filter keep. */
+  matched: RunCount;
+  /** Every version the method's runs used, newest first and `draft` last, the ones at `0` included. */
+  versions: RunChoiceCount[];
+  /** Every member who started one of the method's runs, largest count first, the ones at `0` included. */
+  created_by: RunChoiceCount[];
+  /** Every run status, in the platform's order, the ones at `0` included. */
+  statuses: RunChoiceCount[];
+  /** One count per `facetCreatedFrom` sent, in the order sent; empty when none was. */
+  created_from: RunChoiceCount[];
+  /**
+   * Whether the platform read every run of the method. When `false`, it read the newest ones alone:
+   * every count is a lower bound, and a version or a member found only in older runs is missing from
+   * `versions` or `created_by`, even while its own filter is set. Keep showing a choice that is
+   * ticked, with no number when the facets hold none.
+   */
+  is_exact: boolean;
+}
+
 /**
  * One page of run history, newest first.
  *
- * `nextCursor` is opaque — pass it straight back to `listRuns`, with the same `methodId`, to
- * continue; `null` means this was the last page. There is deliberately no total: counting
- * would mean reading the whole history, which is the cost paging exists to
- * avoid.
+ * `nextCursor` is opaque — pass it straight back to `listRuns`, with the same filters, to
+ * continue; `null` means this was the last page. The page says nothing of how many runs the list
+ * holds, since counting reads far more than a page does: ask for the counts of one method's list
+ * with `include: "facets"`.
  *
- * Under `createdBy` or `status` a page can hold fewer rows than `limit`, or none, and still
+ * Under any filter but the dates a page can hold fewer rows than `limit`, or none, and still
  * carry a `nextCursor`: the platform may apply them after its index read, so an empty page is
  * not the end of the history, and only a `null` cursor is. `iterateRuns` keeps following the
  * cursor through such a page.
@@ -2524,6 +2621,11 @@ export interface ListRunsQuery {
 export interface RunPage {
   items: RunHistoryItem[];
   nextCursor: string | null;
+  /**
+   * The counts of the filters, when `include: "facets"` asked for them; absent otherwise, and from a
+   * platform that does not serve them.
+   */
+  facets?: RunListFacets;
 }
 
 /** The admin/manual run-status patch — `status` is a free string here. */

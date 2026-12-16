@@ -66,19 +66,20 @@ export const RUN_STATUSES: readonly RunStatus[] = [
 
 /**
  * The statuses a run-history filter sends, deduplicated into `RUN_STATUSES` order so the same
- * filter always builds the same query, as the Python twin builds it. `undefined` is no filter,
- * which lists every status. An empty list names no status, and a name that is no `RunStatus`
+ * filter always builds the same query, as the Python twin builds it. A single status is a filter of
+ * that one, and `undefined` is no filter, which lists every status. An empty list names no status, and a name that is no `RunStatus`
  * names one the platform refuses with a `422`; each is a `RequestArgumentError`, its problem
  * `client.argument_invalid` naming `status`, before any request, rather than a query that lists every status or fails late. A
- * value that is not an array at all is a `TypeError`, a bug in the calling code.
+ * value that is neither a string nor an array is a `TypeError`, a bug in the calling code.
  */
 export function runStatusFilter(
-  status: readonly RunStatus[] | undefined,
+  given: RunStatus | readonly RunStatus[] | undefined,
 ): readonly RunStatus[] | undefined {
-  if (status === undefined) return undefined;
+  if (given === undefined) return undefined;
+  const status: readonly RunStatus[] = typeof given === "string" ? [given] : given;
   if (!Array.isArray(status)) {
     throw new TypeError(
-      `"status" must be an array naming one or more of ${RUN_STATUSES.join(", ")}.`,
+      `"status" must be a status or an array naming one or more of ${RUN_STATUSES.join(", ")}.`,
     );
   }
   if (status.length === 0) {
