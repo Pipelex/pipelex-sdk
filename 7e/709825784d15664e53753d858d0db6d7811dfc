@@ -1,0 +1,44 @@
+js/docs/architecture.md
+  s_d2d8b113c67fcb::t_eafdc455b8ed94 184
+python/pipelex_sdk/product_models.py
+  s_d2d8b113c67fcb::t_38d346819a26e5 1740,1751-1753,1755
+js/docs/run-usage.md
+  s_d2d8b113c67fcb::t_eafdc455b8ed94 159
+js/src/client.ts
+  s_d2d8b113c67fcb::t_eb0ea616d66287 6241-6246
+  s_d2d8b113c67fcb::t_38d346819a26e5 6228-6231,6240,6247-6248,6253-6263
+js/src/product-models.ts
+  s_d2d8b113c67fcb::t_09070bfe41e00a 1633,1645-1648,1651
+python/pipelex_sdk/client.py
+  s_d2d8b113c67fcb::t_38d346819a26e5 4793-4796,4798,6046-6066
+  s_d2d8b113c67fcb::t_1cb39398a4d3b5 6067-6068
+js/CHANGELOG.md
+  s_d2d8b113c67fcb::t_eafdc455b8ed94 7
+python/docs/architecture.md
+  s_d2d8b113c67fcb::t_eafdc455b8ed94 296
+js/tests/product.test.ts
+  s_d2d8b113c67fcb::t_af19673bcd5cf7 758-784
+python/tests/unit/test_client_product.py
+  s_d2d8b113c67fcb::t_af19673bcd5cf7 546-560,562-565
+  s_d2d8b113c67fcb::t_3d3287a63ed616 561
+python/CHANGELOG.md
+  s_d2d8b113c67fcb::t_eafdc455b8ed94 7
+python/docs/run-usage.md
+  s_d2d8b113c67fcb::t_eafdc455b8ed94 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e709825784d15664e53753d858d0db6d7811dfc",
+  "prompts": {},
+  "sessions": {
+    "s_d2d8b113c67fcb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbadcbb7-d81d-4168-aefa-0e1c802ff46c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thomas Hebrard <thomas@pipelex.com>"
+    }
+  }
+}
