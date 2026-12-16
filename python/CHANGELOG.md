@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-### Security
+### Fixed
 
 - **`pylint` 4.0.9 in the `dev` extra, and a lockfile refresh**: the `dev` extra pins `pylint==4.0.9`, past its advisory, and `uv.lock` moves `anyio` to 4.14.2 and `certifi` to 2026.11.20. The runtime dependencies' ranges are unchanged.
 

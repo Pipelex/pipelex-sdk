@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-### Security
+### Fixed
 
 - **Lockfile refresh past open advisories**: `package-lock.json` moves `axios`, `follow-redirects`, `undici`, `zod`, `smol-toml`, `cross-spawn`, `js-yaml`, `source-map-js`, `vite`, `vitest` and its `@vitest/*` packages, `brace-expansion`, `minimatch` (through `typescript-eslint` 8.76) and `semver`, but for the copy `dependency-cruiser` pins, past their patched versions, within the declared ranges. The published package's ranges are unchanged, so an installation resolves as before; development and CI run on the patched versions.
 
