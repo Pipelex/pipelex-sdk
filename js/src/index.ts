@@ -418,8 +418,12 @@ export type {
   UploadKind,
   ListRunsQuery,
   PipelineRun,
+  RunChoiceCount,
+  RunCount,
   RunDetail,
   RunHistoryItem,
+  RunListFacets,
+  RunListInclude,
   RunPage,
   UpdateRunInput,
 } from "./product-models.js";

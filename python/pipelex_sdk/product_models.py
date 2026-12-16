@@ -155,7 +155,7 @@ class MethodVersionSummary(BaseModel):
 
     What `list_method_versions` lists, what a method read carries as `latest_published`, and
     what a publish answers as `version`. Read from another organization's public method, it carries
-    no `published_by`: the publisher's user id does not cross organizations.
+    no `published_by`, since the publisher's user id does not cross organizations, and no `note`.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -197,14 +197,19 @@ class MethodVersionSummary(BaseModel):
     migration wrote for a method saved before versions existed. `None` when another organization reads
     a public method."""
 
+    note: str | None = None
+    """Where the version came from when the platform published it itself, such as "Copied from the
+    template Invoices" on version 1 of a copy made from a template. `None` on a version a person
+    published, when another organization reads a public method, and from a platform that predates it."""
+
 
 class MethodVersion(MethodVersionSummary):
     """One published version with its files — `get_method_version`.
 
     It carries no `name`, which belongs to the method and changes without a publish, and no
     `input_data`, which is the editor's form state and not part of what a caller runs. Read from
-    another organization's public method, it carries no `published_by`, and its files are linked in
-    the organization that holds it.
+    another organization's public method, it carries no `published_by` and no `note`, and its files are
+    linked in the organization that holds it.
     """
 
     method_id: str
@@ -341,7 +346,7 @@ class PublicMethodDetail(BaseModel):
     `PipelexAPIClient.write_method_tree` writes as it writes any listing. It carries nothing of the
     draft and nothing of the owner's people: no `updated_at` (the draft's token), `draft_digest`,
     `input_data`, `pipe_output`, `created_by_user_id`, `copied_from` or `deletion_state`, and its
-    `latest_published` no `published_by`. Every write of it is the owner's alone: from another
+    `latest_published` no `published_by` or `note`. Every write of it is the owner's alone: from another
     organization a write answers `404` `pipelex.catalog.not_found`, while `copy_method` copies it and the
     run routes run it by its bare id or `mt_…@<n>`, never `@draft`.
     """
@@ -2642,14 +2647,81 @@ class RunDetail(PipelineRun):
     `list_run_webhook_deliveries`."""
 
 
+class RunListInclude(StrEnum):
+    """What the run list adds to its page on request — the `include` of `list_runs`."""
+
+    FACETS = "facets"
+    """The page's `facets`, the counts of the filters (`RunListFacets`)."""
+
+
+class RunCount(BaseModel):
+    """How many runs a count found, and whether it read them all: when `is_exact` is `False`, at least `count`."""
+
+    model_config = ConfigDict(extra="allow")
+
+    count: StrictInt
+    is_exact: StrictBool
+
+
+class RunChoiceCount(BaseModel):
+    """How many runs one choice of a filter would show."""
+
+    model_config = ConfigDict(extra="allow")
+
+    value: str
+    """The choice, as its filter's query parameter takes it: a version's number or `draft`, a member's
+    user id, a status, or a date choice's instant exactly as it was sent."""
+
+    count: StrictInt
+    """The runs ticking it alone would list, over every page; `0` for a choice the other filters empty."""
+
+
+class RunListFacets(BaseModel):
+    """What a filter bar shows beside one method's run list — `RunPage.facets`, when
+    `include=RunListInclude.FACETS` asked for it.
+
+    **Each choice is counted with the search and every other filter, never its own**, so its count is
+    what ticking that choice alone would show. The period is the date filter: the `created_from`
+    counts ignore the list's `created_from` and `created_to`, and every other count applies them but
+    `total`, which applies no filter at all. The counts are of the whole list, whatever the page's
+    `limit` and `cursor`, and only of the runs the caller may see.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    total: RunCount
+    """The method's runs, with no search and no filter."""
+
+    matched: RunCount
+    """The runs the search and every filter keep."""
+
+    versions: list[RunChoiceCount]
+    """Every version the method's runs used, newest first and `draft` last, the ones at `0` included."""
+
+    created_by: list[RunChoiceCount]
+    """Every member who started one of the method's runs, largest count first, the ones at `0` included."""
+
+    statuses: list[RunChoiceCount]
+    """Every run status, in the platform's order, the ones at `0` included."""
+
+    created_from: list[RunChoiceCount]
+    """One count per `facet_created_from` sent, in the order sent; empty when none was."""
+
+    is_exact: StrictBool
+    """Whether the platform read every run of the method. When `False`, it read the newest ones alone:
+    every count is a lower bound, and a version or a member found only in older runs is missing from
+    `versions` or `created_by`, even while its own filter is set. Keep showing a choice that is ticked,
+    with no number when the facets hold none."""
+
+
 class RunPage(BaseModel):
-    """One page of the run list — `{items, next_cursor}`.
+    """One page of the run list — `{items, next_cursor}`, and `facets` when asked for.
 
     Same opaque-cursor contract as `MethodPage`: pass `next_cursor` straight back, with the same
-    `method_id`, since the cursor of one list is refused on another, and a `None` means the last
+    filters, since the cursor of one list is refused on another, and a `None` means the last
     page.
 
-    Under `created_by` or `status` a page can hold fewer rows than `limit`, or none, and still
+    Under any filter but the dates a page can hold fewer rows than `limit`, or none, and still
     carry a `next_cursor`: the platform may apply them after its index read, so an empty page is
     not the end of the history, and only a `None` cursor is. `iterate_runs` keeps following the
     cursor through such a page.
@@ -2659,6 +2731,10 @@ class RunPage(BaseModel):
 
     items: list[RunHistoryItem]
     next_cursor: str | None
+
+    facets: RunListFacets | None = None
+    """The counts of the filters, when `include=RunListInclude.FACETS` asked for them; `None` otherwise,
+    and from a platform that does not serve them."""
 
 
 class UpdateRunInput(BaseModel):

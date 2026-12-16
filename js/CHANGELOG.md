@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.88.0] - 2026-12-16
+
+### Added
+
+- **A method version's `note`**: `MethodVersionSummary`, and so `MethodVersion` and a method's `latest_published`, types `note?: string | null`, the line saying where a version the platform published itself came from, such as "Copied from the template Invoices" on version 1 of a copy made from a template. It is `null` on a version a person published, and absent when another organization reads a public method.
+- **Every filter of the run history, on `listRuns` and `iterateRuns`**: `methodId` and `createdBy` take one value or a list, `createdBy` naming members by user id as well as `"me"`; `methodVersion` keeps the runs of one or several versions, numbers or `"draft"`; `status` takes a single status as well as a list; and `q` searches by run id. An empty list of any of them, or a `methodVersion` that is neither a positive integer nor `"draft"`, is a `RequestArgumentError` before any request. `q`, `methodVersion`, several `methodId` and a `createdBy` other than `"me"` need a release of the hosted platform that takes them.
+- **The counts of the run history's filters**: `listRuns` takes `include: "facets"`, with exactly one `methodId`, and the page then carries `facets`, a `RunListFacets`: the method's runs (`total`), those the filters keep (`matched`), and how many each choice of version, member, status and date would show, with `is_exact` saying whether they are exact or lower bounds. `facetCreatedFrom` sends the instants of the date choices to count. `iterateRuns` never asks for them. The types `RunListFacets`, `RunChoiceCount`, `RunCount` and `RunListInclude` are exported. The facets need a release of the hosted platform that serves them, and a page from one that does not comes without them (`docs/architecture.md`, "The counts of the filters").
+
+### Changed
+
+- **`ListRunsQuery`'s `methodId`, `createdBy` and `status` are wider types (Breaking)**: code that reads these fields of a query must handle both forms, since each is one value or a list, where `methodId` was a `string`, `createdBy` the literal `"me"` and `status` a list. A call that passes what it passed before sends the same query.
+
 ## [v0.87.0] - 2026-12-16
 
 ### Added
