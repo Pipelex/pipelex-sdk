@@ -560,7 +560,8 @@ class TestClientProduct:
         with pytest.raises(RequestArgumentError) as exc_info:
             asyncio.run(client.read_run_charges(cast("list[str]", run_ids)))
 
-        assert exc_info.value.problem.params == {"argument": "run_ids", "reason": reason}
+        assert exc_info.value.problem.params is not None
+        assert exc_info.value.problem.params.as_wire() == {"argument": "run_ids", "reason": reason}
         send.assert_not_called()
 
     def test_create_checkout(self, mocker: MockerFixture) -> None:
