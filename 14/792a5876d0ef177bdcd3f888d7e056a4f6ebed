@@ -1,0 +1,1014 @@
+js/docs/organization-branding.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,12,19-21,27-30,32,35,37-41,45,51,62-66,70-71,73-74,76,81-83,88-106,116-118,122-124,126,128,130,141,148-149,151-152,157-232
+python/tests/unit/test_client_branding_kits.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-452
+starter-js/docs/codegen.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 141
+js/CHANGELOG.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-230
+python/tests/unit/test_client_product.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 32,37,81-92,492,516-517,870-991,994,996-997
+method-apps/webapp-js/scripts/lib/npm.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-52
+method-apps/webapp-js/src/lib/brandingRead.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2,5,8-23,31-33,54-56,58,64-65,71-87,89-90,100,110-113,115-121,135,148,161,164-165
+js/src/upload-grant.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14-15,30-31,39-44,46-47,215-216,280,313,315-319,337,345-347,364,388,406,430,455,462,467,514-531,548-549,553,566-567,662
+js/src/method-selector.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8-9
+method-apps/initializers/js/test/npm.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-278
+method-apps/webapp-js/AGENTS.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,11,13,15-17,25
+method-apps/webapp-js/CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 24-25,33-34,41,43-46,49,62,74,77,80,116,125,128,131-132,140-143,158,177,179,187,216,223,234,236,238,241,243,251-252,254,256-260,266,268-269,272,277,280-281,291,337-338,359-383,397,399,401,406,437-439,441-442
+method-apps/webapp-js/src/hooks/useFileInputs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 59,93-98
+method-apps/cli-python/src/pipelex_method_cli_python/lib/output.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14-17
+starter-js/src/hooks/useRun.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 28-32,45-46,54,65,67,91-94,96,111-112,154,158,186,273-274
+js/tests/method-fixed-inputs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-513
+starter-js/src/components/RunProgressPanel.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 69
+starter-python/pyproject.toml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,28-29
+method-apps/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 19-20,23
+js/docs/artifact-download.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,13,53,55,57,79-80,83,87,122,153,161,184
+js/docs/method-layouts.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 28,55,64,67,77,83,85,99,164,176
+js/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2,36-37,69,73-98,197,201
+python/tests/unit/test_client_lifecycle.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14,36,760,819
+starter-js/src/lib/fetchRunProgress.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 100-119,121-122,124-125
+js/src/product-models.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,7,83-84,125-131,138-139,276,589-608,754-755,1077,1079-1089,1117-1120,1131-1144,1148-1151,1153-1157,1159,1161-1168,1177-1180,1182-1183,1185-1190,1193-1194,1198-1200,1205-1330,1344-1348,1352-1366,1369-1373,1375,1380-1383,1385-1559,1656,1665-1668,1670,1705-1712,1768-1771,1773,1813-1817,2168-2235,2490-2501,2504,2507-2508,2510,2521-2552,2554,2556-2560,2562,2572-2620,2624-2627,2629,2637-2641
+python/docs/organization-branding.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,12,19-21,27-30,32,37-41,45,51,66-70,76-77,79-80,82,88-90,95-116,126-128,132-134,136,138,140,151,157-164,168-243
+method-apps/initializers/js/templates.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6,11
+starter-js/src/types/generateImagePipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6
+method-apps/webapp-js/.claude/skills/bootstrap/scripts/hosting.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-97
+method-apps/docs/cli-python-lineage.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,24
+method-apps/webapp-js/src/lib/assetHeaders.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 22-23,30,107-112,115,145-156
+python/pipelex_sdk/upload_grant.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-459
+method-apps/webapp-js/src/lib/errors.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12,150-152,321,326,331,337,343,376-399,402-409,411-447,451,471-482
+  s_d2d8b113c67fcb::t_55b22d24a34b18 483
+python/pipelex_sdk/command/source.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15,154,156-169
+js/tests/path-segments.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 69-73,97-116,194-205,260-338
+starter-js/src/components/RunStatus.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,10,45-47
+starter-js/e2e/generate-image.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 10,15-16,22
+.github/workflows/method-apps-cli-python-next-sdk-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 38,59,63
+starter-js/src/lib/uploadGrant.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 67-69
+Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2,11-16,48,121,126,130-167,228-229,336,348,381
+starter-python/widget/usage.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16-18
+method-apps/webapp-js/src/lib/serverEnv.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5-6
+method-apps/webapp-js/Dockerfile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-36
+js/docs/public-methods.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 68,85
+js/tests/tree-sending.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 19,331-332,338-344,362,383,427-429,468,484-486,530,553,567,584
+starter-js/AGENTS.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16
+js/tests/workspace-id.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-372
+method-apps/cli-python/docs/cli-kernel.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16,28
+js/src/version.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6
+starter-js/src/components/ImageForm.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,61,119-120
+js/src/models.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 378,526,573,844-852
+method-apps/initializers/js/test/cases.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,16,27-33,171-173,203-212,263-304
+  s_d2d8b113c67fcb::t_5245dfc74da463 305
+python/tests/unit/test_workspace_id.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-241
+method-apps/webapp-js/src/lib/brandRoles.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-329
+starter-python/tests/unit/test_attended_cli.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,3,5,8,12,37-96
+  s_d2d8b113c67fcb::t_c89830b35e5caf 97-98
+method-apps/webapp-js/scripts/lib/fixtures/login-key.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-143
+scripts/install-if-needed.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-230
+method-apps/webapp-js/src/lib/uploadGrant.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 67-69
+python/pipelex_sdk/method_layout_models.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 36,51-55,64,105,121-122
+python/pipelex_sdk/method_fixed_input_models.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-115
+method-apps/webapp-js/src/lib/fileInputs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 30-41,46-81,194-208
+  s_d2d8b113c67fcb::t_7a76e401b9a0cb 209
+method-apps/webapp-js/src/lib/brandStyle.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4
+.github/workflows/method-apps-webapp-js-next-sdk-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18-24,31,37,58,69-111
+method-apps/webapp-js/src/lib/runInputs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 141
+python/docs/method-fixed-inputs.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-110
+method-apps/webapp-js/src/lib/brandRoles.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-338
+method-apps/webapp-js/docs/create.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,3,6-7,10-12,18-24,26,30-55,64,72-77,99,110,113-114,116,123,127-136
+  s_d2d8b113c67fcb::t_4de50088da2dfe 137
+method-apps/webapp-js/scripts/serve.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-6
+starter-python/.env.example
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6-7
+starter-python/CHANGELOG.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-36
+python/pipelex_sdk/client.py
+  s_d2d8b113c67fcb::t_1b293160b9e046 4790-4792
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14,21-22,32,42,49-50,52,55,69,72,79-86,89-90,109,128,141-143,146-148,161,189,193-194,199,203,214,234-237,276-277,294-296,302-308,310,338-350,354,395-398,517-518,521-554,564,574-575,582,715-723,767-769,817-819,1215-1238,1256,1258-1259,1267-1282,1286,1304-1305,1312,1357-1366,1369-1375,1381-1382,1392-1462,1473,1478,1489-1492,1522,1552,1580-1581,1603,1614-1616,1618,1632-1634,1640-1644,1648-1656,1706-1707,1824,1876,1908-1914,1919-1921,1948,1953-1962,1977-1980,1982,1985,1996,2011-2016,2034-2041,2047,2055,2057,2060,2062-2076,2081-2083,2088,2092,2104,2108,2119-2120,2122-2129,2134-2141,2201,2211-2213,2215-2219,2222-2223,2225-2240,2258,2261,2269-2272,2274-2280,2289,2301-2302,2333-2335,2362,2367-2388,2390-2425,2427,2429-2433,2448,2450,2452-2453,2456,2467-2468,2471,2482-2483,2497,2701,2745,2807-2808,2846-2848,2873-2947,3010-3012,3016-3018,3318,3335,3374-3377,3384-3385,3734-3861,4291-4301,4312-4313,4316-4317,4319-4323,4327,4339-4353,4359-4713,4858-4863,4873-4875,4896-4918,4937-4955,4958-4960,4962-4963,5287,5347,5465,5532,5535-5536,5538-5540,5544-5546,5587-5589,5608,5611-5616,5631-5639,5641,5645-5646,5652-5659,5662-5676,5679,5684-5685,5690-5695,5697-5698,5705,5708,5710-5713,5723,5726-5729,5735,5745-5752,5755-5757,5762-5763,5765,5769,5772,5774-5775,6009-6010,6070-6087,6107-6108,6112,6125,6127-6128,6130-6135,6138,6141,6143-6147,6151,6154-6155,6158,6161,6181-6183,6189-6194,6345-6347,6349-6351,6355-6368,6435,6446-6448,6451,6456-6458,6460,6471,6504-6575,6611-6612,6643-6651,6820-6886,7042-7054,7078-7109,7175-7183,7186-7189,7191-7193,7196-7224,7344,7355
+  s_d2d8b113c67fcb::t_66dde2556d2009 4714
+js/tests/fixtures/hook-engine/transcribe-meeting.mthds
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-12
+method-apps/webapp-js/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,11,16-17,20,22,24,26,30,32,36-37,39,43,45,49,60-63,65,69-76,79,86-88,90-100,104-105,137
+starter-js/src/types/extractEntitiesPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21
+method-apps/initializers/js/lib/templates.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 51-52
+python/tests/unit/test_client_path_segments.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,22-30,59,109-138,265-348
+method-apps/webapp-js/scripts/lib/npm.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-61
+starter-python/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 49,68,105,162-166,171,175-186,193-194,197-200,254,284,286,382,473
+js/tests/run-artifact-links.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-482
+method-apps/docs/family.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,36,71,75-76,87-88,121-123
+method-apps/webapp-js/mistral.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-28
+method-apps/cli-python/docs/ci.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21
+method-apps/cli-python/docs/create.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 91,95,116
+method-apps/webapp-js/.prettierignore
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21-27
+python/tests/unit/test_upload_grant.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-356
+.worktree.toml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 17-20
+starter-python/widget/detached/cli.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12-14,18-19,46,257
+python/tests/unit/test_data.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 337,383,387,1151,1153-1154,1157-1159,1168-1182,1192-1193,1196-1198,1204-1207,1209,1213-1214,1217-1219,1225-1228,1230,1234-1241,1243-1245,1247-1248,1250-1251,1256-1257,1259-1270,1274,1289,1357-1516
+method-apps/webapp-js/docs/errors.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,29,57,63-80,84
+docs/ci.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,9,11,21-29
+  s_d2d8b113c67fcb::t_0edb58798377d7 30
+js/src/cli/source.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5-6,22-27,127-131,140-155,159-161,187,193-195
+python/docs/input-preparation.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,9,21,26-27,38-54,134-142,161,168-169,197,199,213-215,217,219,227,231
+starter-js/src/actions/runGenerateImagePipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,17,34-37,39,44,47,50,59,63,66,93-104
+  s_d2d8b113c67fcb::t_720b92d11a6fb2 105
+starter-js/src/components/EntityForm.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 81,130,133
+starter-js/src/app/api/runs/[runId]/progress/route.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 116
+method-apps/cli-python/src/pipelex_method_cli_python/lib/errors.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20-21,23-24,33,39,46,90,99-102,113,116-117,122-155,238,257,332,335-336,339-346
+method-apps/webapp-js/src/lib/durableRun.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7-8,287-311
+  s_d2d8b113c67fcb::t_988e66fd3661a5 312
+js/docs/input-preparation.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,9,17,23-24,32,35-36,38-40,44,69,74,92,197-205,232,234,241,246,260,262,278,281,293
+js/src/method-fixed-inputs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-108
+method-apps/webapp-js/methods/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3
+method-apps/webapp-js/src/components/ErrorDisplay.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 123-138
+js/tests/hooks/lint-engine.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-80
+python/tests/unit/test_client_paging.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,12,219,238-270
+  s_d2d8b113c67fcb::t_4075cb52eb3371 271
+python/pipelex_sdk/upload.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-6,9,11-12,20,23-24,48-49,73-80,92-95,114,140-168,171-173,179,182,185,197,205-206,210-238,242-248,299-315,319-324,343-350,354-356,358,360-365,367,381,388-395,415,434,440-456,459-460,462-464,466-468,470-478,480,482-490
+python/tests/unit/test_client_branding_templates.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-396
+starter-js/src/components/ImageForm.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,27-28
+.github/workflows/starter-python-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 36
+.github/workflows/method-apps-cli-python-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 34
+method-apps/webapp-js/scripts/lib/serve.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-4,6-14,21-22,29,37-40,87-125,144-146,158-159,161,172-176,190-193,195-199,201-202,206-261,264,270-272,286-290,298,300-305,307,316,325,353-366,368-385,394-398,408,422-423,426-430,440-490,531,537-547,551-561,571-644,653-802,805-823,839-841,848-853,855-860,940-944,949,951-959,961-963,965-1061,1067,1070-1088,1095,1097-1098,1100,1110-1120,1122,1138-1142,1149-1151,1158-1160,1170,1174-1198,1204,1207-1209,1319,1338,1345-1346,1349,1355,1426,1431,1433,1437-1444,1458,1465-1479,1483,1485-1494,1498,1509,1516,1525-1527,1536-1559,1567,1572-1573,1592,1601-1602,1609,1611,1613,1623-1626,1639-1640,1671-1673,1675,1678-1683,1689,1698,1704,1709,1712,1717-1718,1722-1728,1730,1741-1742,1746-1747,1763,1768,1780,1785-1786,1792-1796,1798,1807-1811,1822,1832,1834-1837,1846,1860-1862,1868,1870-1884,1887-1888,1897,1917,1928,1945,1954-1959,1961,1979-1981,1989,1992,1995,2005-2010,2019-2022,2033,2036,2047-2048,2055-2056,2060,2062,2089,2095-2117,2125,2133
+starter-js/docs/add-method.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,53,124,130,132,140,144
+js/src/hooks/claude-mthds-check.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 10-11,71,192,194
+js/tests/fixtures/malformed-input-forms.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 550,895,1191
+.claude/skills/release/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 91,94,103,111
+starter-js/docs/input-form.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 100,103,135,137,159,163,168,170,248,255
+starter-js/src/components/ComplexForm.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3
+js/package.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,70,83
+starter-js/src/components/RunResult.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 63-64,97-104,108-110,162-169
+starter-js/CHANGELOG.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-47
+starter-python/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 11,33,48,61,67,72-74,80-81,88,91,106,121,125,130,168,170,180,182,184,201-203,205,232,235,237,243
+js/tests/fixtures/sdk-problems.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,626-642,837-842
+method-apps/scripts/initializers.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,140
+js/tests/upload-kind.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-3,10,19,37,60,71-74,80-81,89,97-98,126,136
+starter-js/src/components/ComplexForm.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,108
+python/tests/unit/test_stored_texts.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5-6,13,16-26,31,38,56-61,128,131-132,135-139,142,163-165,168,174-175,242-255,367-369,551-564,639-640,643-923
+  s_d2d8b113c67fcb::t_be385754e7f036 924
+method-apps/webapp-js/src/components/ResultEnv.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 129-135,140-143,204-207
+python/tests/unit/test_client_run_fallback.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,625,643,672,678,680-683,689,693,795,813-816,823
+js/tests/method-versions.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 500-521
+python/tests/unit/test_client_upload_timeout.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-84
+method-apps/webapp-js/src/lib/brandingRead.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,8-9,15-30,45,47,57-131,133,135,141-142,148,151-152,156,161,164-165,174,180,182,186,192,197,199,207,211,218,224,229,237,243,247,249,254,261,264,266,274,281,287,291
+js/tests/fixtures/cli-cases.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1095,1122,1126-1127,1131-1139,1183,1210,1214-1215,1249,1276,1280-1281,1301,1328,1332-1333,1363,1390,1394-1395,3173-3234,3328,3464-3647,3999-4049,4052-4053
+  s_d2d8b113c67fcb::t_8be7ea86217399 4050-4051
+method-apps/cli-python/src/pipelex_method_cli_python/lib/inputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 114-116,118-119,163,172,734-745,754
+python/tests/fixtures/malformed-input-forms.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 550,895,1191
+starter-js/e2e/run-timeline.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 33,44
+js/tests/product.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,1048-1051,1343-1541
+  s_d2d8b113c67fcb::t_59c67043fca274 1542
+js/tests/run-trees.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,116,119
+python/tests/fixtures/cli-cases.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1095,1122,1126-1127,1131-1139,1183,1210,1214-1215,1249,1276,1280-1281,1301,1328,1332-1333,1363,1390,1394-1395,3173-3234,3328,3464-3647,3999-4049,4052-4053
+  s_d2d8b113c67fcb::t_904434a728d97f 4050-4051
+js/docs/hook-bundle.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,25-36,39
+python/pipelex_sdk/artifact_models.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14,27-29,50-55,59-62,95-99,106-112,127-129,133,157-161,170-172,174-177,180-181,263
+starter-js/src/actions/runExtractEntitiesPipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,17,34,37-40,42,47,50,53,62,66,69
+starter-js/docs/chrome-lineage.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15,29
+starter-python/widget/outputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9-10
+method-apps/webapp-js/scripts/lib/fixtures/recorded/receipt-review.snapshot.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-242
+js/docs/files.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,15,17,48,73,202-254,282,301,317
+js/tests/runs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 478
+method-apps/cli-python/scripts/create.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20-21,107,703,851-852,905
+method-apps/scripts/create-contract.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 34,37,39-46
+method-apps/webapp-js/scripts/lib/makefile.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,27-31,63,70-75,95-111,122,168,230,333
+starter-python/docs/codegen.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14
+method-apps/docs/method-snapshot.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-70
+python/tests/unit/test_client_method_ref.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,85,114,128,140,160
+.github/workflows/starter-python-next-sdk-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 39,64,68
+method-apps/webapp-js/scripts/lib/add-method.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16-19,63,69,71-78,85-92,95,106,430,599-600,614,788,791-797,799-801,828-849,853-863,868-875,899,904-912,917-919,948-954,958,960-962,964-968,972,996-1035,1066-1068,1106,1135-1136,1139,1202-1205,1214-1219,1227,1232-1233,1236,1350,1373,1400,1429,1436,1446-1493,1501,1504,1507,1511,1535-1536,1539,1549,1557,1574-1576,1605-1652,1718-1719,1762,1839-1847,1856-1870,1873,1875-1876,1880-1881,1885-1888,1890-1891,1901,1905-1906,1934-1948,2029-2030,2054,2056,2079-2085,2106,2126,2133-2143,2169-2175,2208,2273,2275-2277,2280-2281,2284-2290,2302,2324,2347,2364,2373-2377,2381-2388,2396,2586-2590,2592,2595,2604-2609,2615-2620,2622-2626,2628,2632-2637,2639,2647-2650,2653-2666,2670-2681,2683-2698,2700-2702,2722-2729
+python/tests/unit/test_prepare_inputs_no_uploads.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 33,44,65,67
+method-apps/cli-python/src/pipelex_method_cli_python/cli.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,224,227-228,233-235,244
+js/src/stored-texts.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 75,78,152-161,171-182,264-268,279
+method-apps/initializers/cases.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2,9-12,14,18-20,30-31,37,43,49,54,63,73,79,84,89,95,101,108,114,120,126,133,139,145,151,157,163,169,180,191,203,210,216-217,225,235-287,298-299,303,305-311,317-337,343,346,348-364,369-370,376,386,393,399,405,411,417,423,429
+python/tests/unit/test_artifacts.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 73-74,91,93-94,109-117,137-139,141-142,391-397,546-603,620-668,1110-1145
+  s_d2d8b113c67fcb::t_4d185077860794 1146
+method-apps/webapp-js/docs/chrome-lineage.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 17
+starter-js/src/components/TextStatsForm.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,84-85
+method-apps/webapp-js/scripts/lib/scaffold-tree.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23,66-77,85-96,149-152,162-177
+  s_d2d8b113c67fcb::t_49ab7696540a60 178-179
+method-apps/initializers/js/lib/args.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,17,21
+js/src/client.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 61-62,75,99-100,106,113-124,151,168,184,203,210-211,228,232,255,261,269-274,294,455-471,479-481,561-569,595-690,717-718,889-890,893-894,898-933,1002-1023,1049-1110,1131-1134,1163-1170,1305-1318,1433-1444,1456-1523,1545-1552,1637-1654,1751-1753,2026-2044,2046,2064,2129-2133,2329-2352,2355,2385,2418,2424-2440,2452-2462,2470-2474,2480,2493-2496,2500-2502,2504-2505,2507-2519,2521,2523-2524,2528-2557,2636-2638,2679-2680,3173,3209,3288-3294,3331,3336-3346,3374-3380,3383,3403-3404,3410,3412-3426,3431-3436,3438,3440-3442,3444-3457,3459-3466,3472-3475,3477-3482,3513-3515,3523-3524,3526,3529,3533-3543,3550-3553,3556-3562,3570-3576,3582,3591,3593,3599,3851-3852,3867-3873,3887-3888,3903-3908,3917-3918,3932-3934,3941,3944,3948,3960,4086,4094-4097,4116,4168-4169,4171,4179-4183,4187-4277,4573,4595,4625-4679,4694,4699-4700,5095-5215,5705-5717,5730-5731,5734-5743,5751-5760,5762-5766,5781-6161,6271-6277,6289-6291,6324-6352,6368-6369,6386-6392,6398-6414,6419,6422-6423,6854-6936,7022,7027,7046-7061,7078,7081,7083-7086,7090-7106,7131-7132,7136-7141,7146,7151-7162,7343,7345,7362,7369-7371,7381,7401,7406,7415-7419,7504,7569-7570,7573-7585,7598,7633-7634,7664,7811-7830,7976-7977,8117-8141,8231,8433-8439,8442-8471,8474-8478,8480-8493
+starter-js/src/test/fixtures/refusals.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5
+starter-js/src/lib/runProgress.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 11-18,42-55,116,130
+method-apps/cli-python/.claude/skills/bump-sdk/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 27
+method-apps/webapp-js/docs/ci.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5-10,17,26-29,32
+method-apps/webapp-js/scripts/lib/login.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-297
+python/docs/method-trees.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,65-79
+  s_d2d8b113c67fcb::t_c957f1635b9ac9 80-81
+python/pipelex_sdk/crate_models.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 50-51
+starter-js/src/components/PdfForm.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 33-35,38-39,116,125-126
+python/pipelex_sdk/artifacts.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,14-17,21-23,42,46,59-60,64,86,94,100-101,118-120,168-179,204,212-225,236,267,674-676,739,756,802,808,831,836,840,852-872,875-880,890-898,902,905,908,910-911,915,918,983,1001,1014-1023,1028-1036,1041-1044,1047-1058,1060-1064,1090-1147,1152,1168,1178-1182,1184,1198,1200-1201,1203,1210-1224,1228-1235,1243-1247,1250-1252,1254-1255,1257-1259,1268-1284,1292,1346-1348,1350-1353,1355-1365,1368,1372,1376,1379-1382,1385-1394,1396-1398,1400-1441,1444,1446-1456,1458,1460-1466,1552-1554,1563,1575-1578,1582-1583,1585-1589,1662-1664,1710,1727-1732,1740,1794,1975-2169
+method-apps/webapp-js/.gitattributes
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-5
+.github/workflows/starter-js-next-sdk-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,50
+python/tests/unit/test_client_run_trees.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 22,94-97,157-163,194,222,240,250,305,341,404,436
+starter-python/tests/unit/test_outputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15
+method-apps/webapp-js/eslint.config.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 34-48
+method-apps/webapp-js/e2e/resultTile.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 213
+method-apps/webapp-js/src/hooks/useRun.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15,28-29,32,45-46,54,65,67,70,74,91-94,96,111-112,154,158,186,272-273
+python/docs/run-results.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,34,69-91,257,294,296-300,304,308-310,404,406,413-415
+python/tests/unit/test_client_run_files.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,22,51-57,76,86,104,114,128,141,173,186-190
+js/src/method-layouts.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35-38,40,49,98,107-108,183,224,232,239
+js/tests/method-snapshots.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-170
+.github/workflows/starter-python-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35
+python/pipelex_sdk/model_reference_models.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 53-54
+python/tests/unit/test_client_execute_target.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-395
+js/docs/client-identification.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3
+js/src/upload.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-6,10,28-29,52-56,66-72,77,83-86,91,93-96,100,110-115,124,129,173-180,184,188-201,220-239,338-354,363,366,368-377,379-381,383-394,427,429-431,437-440,449-468,483,491-498,516,533-537,539,541-545,548,561-568
+  s_d2d8b113c67fcb::t_7fa5dcd6769cf3 569
+method-apps/webapp-js/src/test/fixtures/refusals.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5
+starter-js/src/lib/wireOutput.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16,18,170-172,174-177,179,183
+js/tests/client.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,5,25-29,82-83,85-86,94-98,178,196,216,231,241,252,265,316,330,337,349,379,396,405,415,424,461,468,477,493,507,521,528,535,544,562,584,597,613,630,659,678,693,708,725,739,762,794,808,833,846,857,871,889,904,1557-1568,1707-1719
+  s_d2d8b113c67fcb::t_ba552d00e2d102 1720
+js/tests/index.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-11,29-62
+  s_d2d8b113c67fcb::t_95468af3815111 63
+starter-js/src/components/CheckClaimsForm.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,84-85
+method-apps/initializers/js/test/verdict.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-65
+method-apps/webapp-js/.claude/skills/bump-sdk/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 57,68
+starter-python/tests/unit/test_bootstrap_script.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,46,86
+scripts/live-create.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23,51-63,71-72,83
+js/src/hooks/format-write.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-242
+.github/workflows/starter-python-next-sdk-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 40,65,69
+python/tests/unit/test_client_unreachable.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 19,33,119
+method-apps/webapp-js/.claude/skills/bump-mthds-form/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 71,73,82
+starter-python/CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 43-47,54,56
+starter-js/src/actions/runCheckClaimsPipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8,11,22,26
+starter-js/src/actions/runTextStatsPipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8,11,22,26
+js/tests/prepare-inputs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,40,48-49,100-109,111,147,187,191-203,345-348,535,685,780-889,1002-1031,1295-1296,1857,1869,1874-1875,1884,1968-1969
+js/src/node-host/node.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,17,33-37,47-49
+python/tests/unit/test_upload.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,3-4,6-8,12,15,30,32,40,43,47,50-51,57,61,68-69,98-129,195-212,214,216-217,219-227,229,245-247,252-254,260,262
+method-apps/webapp-js/scripts/codegen.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 11
+js/tests/sdk-problems.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,32,76,128-129,200-206,208-222
+method-apps/cli-python/src/pipelex_method_cli_python/lib/method_source.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 40,52,64
+js/src/index.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,38-44,52-53,57-62,120,122,124,126-134,248-256,321,340-355,357,393-396,407,422-423,426-427,451-452,517,541-543
+js/docs/architecture.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,7,12,21,47,73,81,85,103,113-119,129,135-136,140,153,156,161,163,168,171-172,177-178,180-182,187-203,207,209
+python/docs/method-copy.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 56,67
+method-apps/webapp-js/.claude/skills/bootstrap/scripts/bootstrap.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35-36,41,118-120,180-185,235-247,265,463-508,515-530
+  s_d2d8b113c67fcb::t_46dc41d9868406 531
+starter-python/widget/attended/cli.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,3-8,10-12,16-17,27,33,44,59,69-74,76,78-85,88,91-99,101-103,151-152,185,188
+starter-js/src/lib/serverEnv.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5-6
+python/pipelex_sdk/_pydantic_utils.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20-22
+js/tests/upload.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-6,8-10,13-14,32,35-37,40,43,45,47,49,55,58,68,82,94-95,112,152-185,220,319-360,362,364-370,374-416,424-465,489-490,509-510,538-542
+python/pipelex_sdk/runs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 638-639,647-648,651,669-684,793-806,813-815,874-877
+  s_d2d8b113c67fcb::t_a2a65874f822ef 878-879
+.github/workflows/ci.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-4,55,63-69,72
+docs/layout.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 43-45,57,72
+js/docs/method-copy.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 54,65
+starter-js/src/components/RunStatus.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 24,26,79
+starter-js/src/actions/runSummarizePdfPipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 75-76,78-79,82,87,90-91,98,101-111,115,120,123,125,131,218
+starter-js/docs/errors.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,56,62-79,83
+starter-python/widget/errors.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,24-29,33,39,45,68-88,98-104,114,119-120,123-126,135,138-139,144-145,150-215,303,322
+js/docs/method-fixed-inputs.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-110
+js/tests/node-host-unresolved.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 37
+starter-js/src/lib/errors.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12,318,323,328,334,340,397-431,433-468
+python/docs/HANDOFF.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 40
+method-apps/initializers/login-key.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-143
+python/pyproject.toml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,21
+python/tests/unit/test_client_method_versions.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 500-512
+starter-js/src/components/TextStatsForm.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,10,75,100-101,104,127-128
+js/tests/method-layouts.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 85,101,125,129,169,207,354-355,433,443,567,883,907
+method-apps/initializers/js/test/support.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-4,6-7,10,43-60,63-71,73-106,109-124,128-130,134-139,166-172,176-184,186-190,198-205,207-213,226-238,240-242,257-260,263
+method-apps/webapp-js/docs/codegen.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23-24,76,82-89,148
+.claude/skills/bump-sdk/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 102,108
+method-apps/webapp-js/src/components/ErrorDisplay.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 88
+starter-python/tests/unit/test_mode_symmetry.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-4,6,25,31-32,66,68,77-79,83
+VERSION
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1
+.github/workflows/starter-python-package-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25
+method-apps/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,52-53,87,90
+python/tests/unit/test_client_method_fixed_inputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-399
+starter-js/playwright.config.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20-21,23-26
+scripts/live-create.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 284-285
+js/tests/helpers/bare-runner.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-12
+js/tests/branding-templates.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-577
+method-apps/webapp-js/package.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,7,9,26-27,31-32
+js/docs/method-trees.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16,47,49,51,61-83,135
+starter-js/docs/run-timeline.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,60,79,96
+method-apps/initializers/js/lib/login.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-146
+js/tests/branding-kits.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-720
+js/tests/upload-grant.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 192-200,207,643-645,1329-1335,1343-1350
+js/src/cli/run.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,132-135,154-157,195-197
+  s_d2d8b113c67fcb::t_2ce846e545edad 198-199
+python/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 90,140-144,149,153-164,175,258,279,370
+starter-js/docs/adopt-in-an-existing-project.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 44,55
+scripts/shared-files.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,74-79
+  s_d2d8b113c67fcb::t_d5fb225b115dea 80
+starter-js/src/components/PdfForm.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 189,192,265-266,270,286,289,293,301-307,335-336
+method-apps/webapp-js/src/lib/assetHeaders.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 52-65,103-105,140
+js/docs/cli.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25,78,82,100
+method-apps/webapp-js/src/hooks/useRun.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 31,47-50,52-54,57,60,63-64,69,87,112,130,158,182,209,226,249,261,271,284,304,331,349
+CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 22-24
+method-apps/webapp-js/src/components/RunStatus.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,24,26,59,79
+method-apps/webapp-js/.dockerignore
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-23
+.github/workflows/method-apps-webapp-js-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25
+js/tests/node-host.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,59
+method-apps/initializers/js/package.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3
+.github/workflows/starter-js-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25
+docs/live-create-proofs.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,22,38
+js/docs/errors.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 56,60,102-107,117,127,134-135,188,195-209,212
+method-apps/webapp-js/src/lib/errors.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14,48-49,52-54,108-109,191-194,465,516,519-520,574,638,662,682-732,797
+js/.claude/skills/bump-mthds/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 49
+method-apps/webapp-js/src/app/page.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,7-9,11
+method-apps/CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7-11
+method-apps/cli-python/tests/test_errors.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4-5,16,26,34,105,136-137,139-142,144,155,158,166,269-270,425-475
+method-apps/cli-python/src/pipelex_method_cli_python/lib/run.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-4,14-18,201-208,235,247,252,261,265,270,292,295-297
+starter-js/scripts/lib/add-method.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 65,414,769,772-778,780-782,809-830,834-844,982-983,1022,1051-1055,1118-1121,1130-1135,1265,1287-1288,1314,1343,1350,1367,1370,1376,1400-1401,1404,1414,1422,1439-1441,1577,1642-1643
+starter-js/src/lib/wireOutput.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 155-157
+python/docs/public-methods.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 58,76
+js/tests/hooks/format-write.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-441
+js/tests/webhook-routes.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,148,207
+python/tests/unit/test_client_files_map.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-267
+python/tests/unit/test_client_webhooks.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21,62
+method-apps/webapp-js/scripts/lib/shared.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 30,32,80-103,791-821,839
+js/tests/files.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 166
+method-apps/webapp-js/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,27-30,42-43,116-118,168-169,193-195,204-206,208-212,243,246-249,251,254-255,259-263,266-293,295-298,300,385,391
+scripts/workflows.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 40-53,71-75,208-210,290-296,319-334,432-433,436-444,451,469-470,475,479,489,493,500,556-563
+method-apps/cli-python/tests/support.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13,17,190,192-193,220-221,272-279,282
+python/docs/architecture.md
+  s_d2d8b113c67fcb::t_1b293160b9e046 296
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15,83,85,87,89,91,105-106,117-121,125,160,162,217,229,267,274,289-290,292-294,299,303-318,320,362,368,376
+starter-js/e2e/error-display.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 10-11
+starter-js/src/lib/runProgress.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 147-149
+.github/workflows/starter-js-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25
+method-apps/webapp-js/docs/add-method.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,3,6-8,13-18,22,34-40,44-54,63,66,69-70,103,136,142,144,152,156,160,169,189,191
+python/docs/artifact-download.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,13,51,53,55,71,74,78,115,139,163
+starter-js/src/lib/fileInputs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 30-41,46-81,194-216
+  s_d2d8b113c67fcb::t_a60ee89bd4a64d 217
+python/docs/cli.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25,78,82
+starter-python/AGENTS.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9,12
+docs/release-model.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13
+starter-js/src/lib/fileInputs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-4,22-27,56-57,75-103,147,185,225,243-249,286
+method-apps/webapp-js/scripts/lib/api.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 61-74,223-236
+starter-js/src/types/extractEntitiesPipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5
+method-apps/cli-python/tests/test_create_tree.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,82,88
+js/tests/fixtures/hook-engine/speak-summary.mthds
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-14
+starter-js/src/actions/runSummarizePdfPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 57,91-93,105,112
+starter-js/src/hooks/useRun.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 31,47-50,52-54,57,60,63-64,69,87,112,130,158,182,209,226,249,261,271,279,285,305,332,350
+js/docs/crate-routes.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35,64
+.claude/skills/bump-tools-wasm/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 76
+python/pipelex_sdk/command/io.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 74-80
+method-apps/webapp-js/scripts/lib/run-next.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-225
+method-apps/initializers/js/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8-9,12,16-23,26-27,34-48,68,74-88
+method-apps/webapp-js/src/components/AppPage.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9
+method-apps/webapp-js/src/components/MethodPage.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 41
+starter-js/src/types/complexFormPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18
+method-apps/webapp-js/src/components/RunStatus.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,10,45-47
+starter-js/e2e/extract.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9
+python/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 100-108,179,195,201,226-237,294,360,456,462
+python/tests/unit/test_client_execute.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-7,18-20,53,55-59,64,66,68-70,72,78,86
+starter-js/src/actions/runTextStatsPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 36,50,57
+js/src/errors.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 375,530-536,539-541,668-669,672-679,681-682,691,698,702,708,720-730,733-736,742-744,751-753,762,770-771,778,784-795,798,803-804,806-811,817-820,978-979,991,1132-1133,1186-1217,1285-1291,1293-1296,1332-1408
+  s_d2d8b113c67fcb::t_ae50ca22ba0b76 1409
+method-apps/initializers/js/lib/git.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 283,291
+method-apps/initializers/js/lib/main.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4-5,10-20,26-27,51-60,63,121,124-126,129,164,252-264,267-373,396-406,408-409,412,415,418-428,447-448,451-455,512,519,522,529,534-536,539,541-543,553,556-561,565,568,570-574,576-588,591,596,599-600
+js/docs/run-usage.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35,39-40
+method-apps/cli-python/tests/fixtures/wire/table.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3
+method-apps/webapp-js/src/lib/workflowRun.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-319
+method-apps/initializers/js/lib/verdict.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9-13,17-19,49-88
+js/tests/execute-target.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-457
+python/docs/run-usage.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 30,34-35
+  s_d2d8b113c67fcb::t_1b293160b9e046 155
+python/tests/fixtures/sdk-problems.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,626-642,837-842
+method-apps/webapp-js/src/lib/wireOutput.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16-18,41-43,45-47,49,53
+method-apps/cli-python/tests/test_create.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 380-381,551-553,555,592-598,601-602,644-650,654-655,790,835,844
+starter-python/tests/unit/test_errors.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,17,22,25,89-104,106-128,130,134,141,161-162,166-168,171,173,184-185,187,193-220,223,239,254,261,272,279,286,299,308,314-315,320,325,332,337,468-525
+method-apps/initializers/js/test/package.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9,13-14,38-43,65-107
+method-apps/webapp-js/scripts/lib/serve.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7-10,15-16,20,31,33,36-41,46-50,52-53,55-56,60,62-65,77,82,85-89,91-93,95,112,119,140-144,146-170,172-180,182-194,196-219,237-241,245,251-341,414,423-427,430-432,459-461,546-569,571,573-581,584-591,594,610-924,939-950,952-965,979-991,1006-1008,1081-1128,1144,1189,1209-1214,1216-1225,1244-1245,1248,1308-1323,1325-1328,1374-1375,1408-1436,1438-1449,1453-1454,1456-1458,1460-1469,1471-1479,1481-1485,1487-1500,1502,1504-1521,1621-1629,1631-1651,1653-1700,1742,1746-1748,1776-1778
+method-apps/webapp-js/.claude/skills/bootstrap/scripts/bootstrap.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 115-117,275-293,343-391,402,407-408,411,413,415,419,421,426,467,469-476,488-491,596,716-719,721,723-724,738,801
+python/tests/unit/test_sdk_problems.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23,36,73,136-140,142-148
+method-apps/webapp-js/src/components/MethodPage.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 32
+method-apps/initializers/js/lib/npm.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-286
+starter-js/e2e/text-stats.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16
+python/CHANGELOG.md
+  s_d2d8b113c67fcb::t_40c5ae12b53ddc 8
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9-214
+  s_d2d8b113c67fcb::t_1b293160b9e046 7
+method-apps/cli-python/src/pipelex_method_cli_python/lib/usage.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12-13
+starter-js/src/types/checkClaimsPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21
+js/tests/run-reads-exact.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12,161
+method-apps/webapp-js/.claude/skills/bootstrap/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8,12,22,83-85,103,107,114,117,123,125,129,132
+starter-js/src/lib/uploadGrant.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 84-97
+python/.claude/skills/bump-mthds/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 338-340,434
+python/tests/unit/test_upload_kind.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-2,13,31,40-41,45,49,51-53,82-83,110,114-122,126,130,167-171,176,302,318-319,342-344
+starter-js/src/hooks/useRunInputs.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23-24,27-33,50
+js/tests/artifacts.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 74-75,98-105,143-144,151,341-352,630-693,710-758,1129,1397-1440
+  s_d2d8b113c67fcb::t_68cccf087ff486 1441
+js/src/prepare-inputs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25,85,125-126,139-140,142-144,147-148,158-160,208,222,242,479,509,526-537,791-793,799-800
+scripts/fixtures/demo-domain/hello.mthds
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-9
+starter-python/widget/inputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4-5
+js/.claude/skills/contract-check/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 39,112
+method-apps/webapp-js/scripts/run-next.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-11
+method-apps/cli-python/.claude/skills/bootstrap/scripts/bootstrap.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 606
+python/docs/method-layouts.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,53,62,65,81,83,97,161,173
+method-apps/webapp-js/src/lib/fileInputs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-4,22-27,56-57,75-103,147,185,225,243-249,286
+starter-python/tests/e2e/test_generate_image.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18
+starter-js/src/types/textStatsPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21
+python/CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23,104,108
+.github/workflows/method-apps-cli-python-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 34
+method-apps/webapp-js/.gitignore
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 51-53
+starter-python/tests/e2e/test_extract_entities.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,17-18,20
+starter-js/src/actions/runGenerateImagePipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 33,40
+python/pipelex_sdk/command/main.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23,31,59-62,70-72
+method-apps/webapp-js/src/test/fixtures/branding.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7-8,37-38,40-41,43-46,48-49,55-58,60
+python/tests/unit/test_client_run_progress.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,543,554
+method-apps/webapp-js/scripts/lib/create.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2-5,9,11,19-20,28,35,37,45,52,56,58,60-76,104,106-108,117-118,132,139,156,160,162,195,200-202,204-209,266-268,281-385,408-414,417-421,426-428,432-448,511,514-516,523,537,552-559,565-570,576-611,616-621,628-629,632-637,640,648-663,670-678,680-681,685-687,690,694-696,699-705,707-710,712-743,760-763,767-768,789,795,835,843-847,866-869,873-884,886-890,892-894,896-900,902-905,908-923,928-993,995,999-1025,1030-1034,1044,1051-1062,1070-1073,1090-1091,1109,1120-1122,1126-1128,1143,1145,1160-1162,1165,1171-1247
+  s_d2d8b113c67fcb::t_1cbd4519747d39 1248
+method-apps/webapp-js/src/lib/durableRun.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5-10,13-14,56-68,74-75,115-117,187
+method-apps/cli-python/CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 31,105-106,113
+.github/workflows/starter-js-next-sdk-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,50
+method-apps/webapp-js/.github/workflows/tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6-12,34-60
+method-apps/cli-python/tests/test_inputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 32,352-359,363-427
+method-apps/webapp-js/src/lib/workflowRun.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-499
+starter-js/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,192,197,204-208,211-238,240-243,245,276,305
+starter-js/src/components/RunProgressPanel.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 11-13
+python/docs/client-identification.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3
+starter-js/src/lib/fetchRunProgress.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 173-177
+method-apps/webapp-js/src/lib/branding.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,9-15,104
+python/tests/unit/test_run_artifact_links.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-408
+starter-js/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 70,76,89,99,103-105,107,111,113,133,193,259-262
+js/tests/client-identification.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12,43
+js/tests/node-host-import-fails.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 40
+.github/workflows/method-apps-webapp-js-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14-20,27,33,58-100
+starter-js/src/types/summarizePipeline.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5
+python/tests/unit/test_client_refused_run.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 21,39
+starter-js/src/lib/runInputs.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 141
+AGENTS.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8-9
+method-apps/webapp-js/scripts/lib/snapshot.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-342
+js/tests/file-previews.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-297
+js/src/runs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 10,69-70,73,76,78-79,82,619-622,630-633,637-638,714-735,766-776,906-916,984-986,989-996,1030-1039,1047-1049,1097-1101,1128-1130,1132-1139,1141-1143,1154,1165-1166,1168,1175,1187-1194,1201-1206,1228-1231
+method-apps/cli-python/docs/run-lifecycle.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,15-16,19,21,31,33,35,50-52,58,64
+python/pipelex_sdk/_url_origin.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-40
+python/tests/unit/test_client_branding.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,64-75,109-113,115,119-123,136,141-142,158-164,174,182-183,187,280-325,336-338,340-341,343-353,355-356,358-369,372-376,378-392,394,420-421,423,466,470,477-485,487,490,492-499,501-503,506,513,515-526,531-534,540,548,580-582,587,589-592
+js/tests/prepare-inputs-no-uploads.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 63,82,86-90
+starter-js/e2e/summarize-pdf.spec.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13
+method-apps/initializers/js/test/run.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-2,10-11,14,17-18,23,36,53,60,62-105,107-109,113,124,137,149,153-164,172,174,184,187,190,199-203,206-207,214,218,224-309,317-318,321-324,334-339,379,382,549,558,650,677,709-810
+  s_d2d8b113c67fcb::t_0f9c8458ed1c54 811
+method-apps/webapp-js/src/app/api/branding/logo/[sha256]/route.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14,20,45,54,79,92,108,122,136,142,147,155,172,188,193,198
+js/tests/files-map-sending.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-507
+.github/workflows/method-apps-cli-python-next-sdk-tests-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 38,59,63
+method-apps/webapp-js/docs/branding.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-9,19,21,25-27,51,65
+method-apps/cli-python/Makefile
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 2,44-49,53,56-68,107,110,140,172,187
+starter-js/src/lib/durableRun.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7-8,289-313
+  s_d2d8b113c67fcb::t_b9903eb0879387 314
+method-apps/webapp-js/scripts/lib/snapshot.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-418
+python/tests/unit/conftest.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15,80-87
+  s_d2d8b113c67fcb::t_db2458e979fc18 88-89
+python/docs/files.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 15,17,250,267,286
+js/src/node-host.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20,99-125
+  s_d2d8b113c67fcb::t_99c1aedbbac0b6 126-127
+method-apps/webapp-js/src/app/api/branding/logo/[sha256]/route.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,70
+python/tests/unit/test_client_method_layouts.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 80,86,222,279,281,569
+js/src/run-artifact-links.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-211
+js/tests/client-lifecycle.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4,259,262-263,1041,1104,1199-1200,1204,1224,1234,1282,1287,1290
+js/tests/client-upload-timeout.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-163
+js/tests/stored-texts.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 18,22,37,101-102,105-106,109-112,115-116,128-131,135,141-143,150,159-160,220-230,372-373,424-478,702-730,772-805,843-844,849-1175
+  s_d2d8b113c67fcb::t_ec29b9f7c9c830 1176
+python/tests/unit/test_client_unreadable_answer.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25-26,43,139,345
+python/tests/unit/test_prepare_inputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,16,35-36,54,101-103,116,127,131-132,535-536,563,644-705,843-845,855
+js/src/hooks/secret-guard.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6
+.github/workflows/method-apps-webapp-js-next-sdk-lint-check.yml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,50
+js/docs/run-results.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7,34,49-78,233,272,274-278,282,286-288,410,417-419
+method-apps/webapp-js/src/lib/brandStyle.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,8
+js/src/artifacts.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 8,19-21,46,48,54-55,62-64,73-74,97-99,140-151,176-181,186-192,205-209,213,245-250,340,388-391,394-399,621,846,866,870,873-875,877-914,922-926,930-934,946-972,984-989,991-996,1002,1007-1011,1013-1015,1022,1030,1041-1042,1050,1318-1325,1329-1334,1337-1340,1342-1347,1350-1354,1379-1387,1389-1391,1397-1407,1411-1412,1415,1419-1438,1441,1444,1446,1450,1502-1562,1575-1580,1583,1598-1601,1607-1630,1632,1634-1637,1639,1642-1664,1667-1668,1670-1678,1683-1687,1697-1750,1801-1805,1810-1811,1818,1822,1827-1830,1835-1840,1843,1845-1866,1868,1875,1882-1930,1932,1935-1946,1948-1949,1951-1956,1958,1960,2111,2120,2144-2145,2150,2180-2183,2220,2231,2234-2242,2257-2266,2283,2343,2349,2375,2570,2578
+scripts/workflows.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 131,380-416,451-470,607,625,629,646-669
+  s_d2d8b113c67fcb::t_b1f9cdf44ec43e 670
+starter-js/src/lib/durableRun.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 7-8,11-12,54-66,72-73,114-116,186
+method-apps/webapp-js/src/methods.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12-17,19-32
+starter-python/docs/cli-architecture.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,17,31,33,39,50,55-57,73,96,111
+js/tests/fixtures/hook-engine/sort-ticket.mthds
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-12
+js/src/method-trees.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 56-57,60-62,71,190-193,197-199,210-220,489-495,513-624,1170-1174
+python/pipelex_sdk/stored_texts.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 97,163-172,180-190,259-264,274
+method-apps/webapp-js/src/hooks/useRunInputs.test.tsx
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 22-23,26-32,49
+method-apps/webapp-js/scripts/lib/add-method.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 13-15,44,425,600-643,646-658,669-681,731,733-738,744-752,755-756,774,783,790-821,825,831-862,959,962-963,1040-1062,1066-1068,1082,1089-1092,1099,1123-1129,1324-1366
+  s_d2d8b113c67fcb::t_13cc94d4d2a5dc 1367
+starter-js/src/lib/errors.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14,49,53-55,190-193,637,661,681-729
+  s_d2d8b113c67fcb::t_2cd3199bc9d649 730
+starter-python/widget/cli.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1,3-6,8-9,20
+method-apps/scripts/create-contract.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 16,67-68,79-80,122,180-189
+  s_d2d8b113c67fcb::t_a7f17a48253d82 190-192
+js/tests/fixtures/hook-engine/docgen-template-role.mthds
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-23
+starter-js/package.json
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,27-29
+method-apps/webapp-js/scripts/lib/run-next.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-243
+python/tests/e2e/test_pipe_io_e2e.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 17
+method-apps/cli-python/pyproject.toml
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,31-32
+starter-js/scripts/lib/add-method.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 597-640,643-655,666-678,729-734,740-749,752-753,771,780,788-790,796-825,924,927-928,1006-1008,1022,1029-1032,1039,1078-1083
+  s_d2d8b113c67fcb::t_635ec7ab37773c 1084
+method-apps/initializers/js/test/login.test.mjs
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-79
+starter-js/CLAUDE.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 50-56,72,86,93,128-132,162,164,173,190,203,214,216,218,221,224,230-232,234,236,239-240,246,248-249,252-253,255,262-263,294-295,300,309-328,349,363,379-380
+python/pipelex_sdk/errors.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 23-25,293,366,368-375,379-380,383-384,437-523,692-694,750-773,943,1007,1085,1353-1354,1356-1366,1372-1382,1386,1397-1401,1403-1405,1408-1412,1427,1431,1436,1440-1445,1452,1456-1457,1459,1463-1464,1469
+  s_d2d8b113c67fcb::t_086fc89abb9885 1470
+starter-js/src/hooks/useFileInputs.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 59,93-98
+method-apps/cli-python/tests/test_cli.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 25,74,95,119,121-122,253-263,445-448,452-456,458,483-486,506,510-525
+method-apps/webapp-js/scripts/lib/login.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-349
+starter-js/src/actions/runComplexFormPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 29,38,45
+method-apps/webapp-js/docs/mistral-workflows.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 1-60
+.claude/skills/bump-mthds-form/SKILL.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 76
+method-apps/webapp-js/scripts/lib/api.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 24-48,66,69,76,93-94,164-166,168-173,175-177,180-181
+  s_d2d8b113c67fcb::t_05d5f914926922 23
+README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 17
+starter-python/docs/add-method.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35,111,117,121,123
+method-apps/cli-python/AGENTS.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 12
+starter-python/tests/unit/test_add_method.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 5,33,37,60,295,303-308,353,358,372,476,498
+method-apps/webapp-js/scripts/lib/generate.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 14-15,31,45,51-52,54-61,73,219-220,225-227,237-238,241,378,405-407,429,445-447,473,475,545,550,622-733,808-811,813,815-818
+starter-js/src/actions/runExtractEntitiesPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 27,36,45
+method-apps/webapp-js/scripts/lib/create.test.mts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3,12-13,15-16,24,29-30,35-36,41,44,49,51-52,55,98-106,252,265,288,306,345,377,424-539,541-608,611-720,833,859,861-862,884,906-908,916-1114,1130-1152,1181,1220-1237,1242-1290
+method-apps/cli-python/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 61,87,90
+method-apps/CHANGELOG.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 3-145
+js/tests/branding.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6,13-17,28-37,40-41,45-47,59-68,70,76-77,81-83,89-92,94,98-101,155-177,225-228,230,252-255,257,272-301,303-318,331-332,334,345-346,353-354,369-377,379-382,384-385,487,492-493,497-503,507,509,513,518-520,524-559,579-582,584-585,589-590,595-596,598-603,631-669,685,687-690,692-701,707,712,715,717-720,723-724,726,729,732-735,737-739,744,746-759,761,763-767,797,816,824,845,847-850,859-860
+method-apps/webapp-js/src/lib/wireOutput.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 53-55
+starter-js/src/types/summarizePdfUploads.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 4-8
+method-apps/webapp-js/docs/input-form.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 101,104,136,158,167,169,249,253,266
+starter-js/src/actions/runCheckClaimsPipeline.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 35,48,55
+python/pipelex_sdk/prepare_inputs.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 11-12,35,70,95,104,116,215,322-329,331-333,409,428,590,592-593,599,601-603,697-698,726-727,730-735,763
+.worktreeinclude
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 9-10
+python/pipelex_sdk/product_models.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 6,47,158,200-204,211-212,349,420-421,452-453,776-777,1093,1095-1103,1138-1141,1151-1164,1168-1176,1185-1190,1199-1211,1216-1218,1221-1373,1377,1382,1392-1393,1396,1401-1413,1416-1420,1429-1432,1434-1659,1892,1906,1915-1918,1924-1926,1928-1935,1939-1941,1947-1963,1965-1980,1983-1985,1988,1990,2012-2015,2072-2075,2709-2775,2777,2780,2783,2794-2796
+  s_d2d8b113c67fcb::t_1b293160b9e046 1709,1722,1730-1734,1747,1760
+  s_d2d8b113c67fcb::t_27b09f947dfeb8 2797
+starter-python/scripts/add_method.py
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 72-74,76,143-147,159,546-547
+js/README.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 11-12,79-88,165-168,200,211,359,361
+method-apps/webapp-js/src/lib/uploadGrant.test.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 84-97
+method-apps/webapp-js/playwright.config.ts
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 20-21,23-26
+python/docs/errors.md
+  s_d2d8b113c67fcb::t_3cd3d3bf4fc8d0 59,63,110-115,125,135,142-143,184,203
+js/package-lock.json
+  s_d2d8b113c67fcb::t_7cb53f44838f2f 3,9,12,21,892-894,3424-3426
+method-apps/cli-python/uv.lock
+  s_d2d8b113c67fcb::t_100fb93d690ff3 132,141,143,166,188-189,207,215,217
+method-apps/webapp-js/package-lock.json
+  s_d2d8b113c67fcb::t_3dc6dee92d80cc 3,9,11-12,357-359,362,364,371-373,376,379,1307-1571,2106-2108,2128,2130,2135,2151-2153,2156,5804-5806,5809,6673-6684,7155,8993-9010,9032-9048,9175-9177,9219-9221,9725-9736,10029-10058,10665-10671,11084-11089,11673-11681
+python/uv.lock
+  s_d2d8b113c67fcb::t_dca191f42e93e1 308,317,319,399,423
+starter-js/package-lock.json
+  s_d2d8b113c67fcb::t_4ccd5011f4abd1 3,9,11-13,358-360,363,365,372-374,377,380,1308-1572,2107-2109,2114-2116,2129,2131,2136,2152-2154,2157,2160,2164,2184-2186,2189,2200-2207,2209-2213,2216-2727,2729-2736,2739-2742,2745,2747-2751,2753-2759,2762-2768,2770-3008,3011-3018,3020-3023,3026-3029,3032-3034,3051-3054,3057-3058,3060-3066,3083-3086,3088-3091,3094-3096,3101-3103,3107-3110,3112-3114,3117-3119,3124-3126,3130-3133,3135-3137,3140-3142,3147-3149,3153-3156,3159-3160,3162-3169,3186-3189,3191-3193,3204-3207,3210,3214,3219-3237,3242-3245,5928-5930,5933,6914-6925,7396,9234-9251,9273-9289,9416-9418,9460-9462,9966-9977,10270-10299,10906-10912,11325-11330,11923-11931
+starter-python/uv.lock
+  s_d2d8b113c67fcb::t_c66853270d2e84 195,204,206,286,294,296,632,658,660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14792a5876d0ef177bdcd3f888d7e056a4f6ebed",
+  "prompts": {},
+  "sessions": {
+    "s_d2d8b113c67fcb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbadcbb7-d81d-4168-aefa-0e1c802ff46c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thomas Hebrard <thomas@pipelex.com>"
+    }
+  }
+}
