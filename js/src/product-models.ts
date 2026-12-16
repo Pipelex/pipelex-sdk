@@ -578,6 +578,26 @@ export interface MethodVersionPage {
   nextCursor: string | null;
 }
 
+/**
+ * Where a prepared method snapshot is read, until when, and which revision of the method it holds
+ * — `createMethodSnapshot`.
+ */
+export interface MethodSnapshotLink {
+  /**
+   * The link, on the API's own address. Any HTTP client reads the snapshot there with no API key, as
+   * often as needed until `expires_at`. It is a bearer credential until then, and the snapshot holds
+   * the method's `.mthds` files: keep it out of logs, messages and stored records.
+   */
+  url: string;
+  /** When the link stops being served, an hour after it was prepared, ISO 8601 in UTC. */
+  expires_at: string;
+  /**
+   * The revision the snapshot holds, `mt_…@<version>` or `mt_…@draft`, never a bare id: a bare id
+   * asked for is pinned to the version it named.
+   */
+  method_id: string;
+}
+
 // ── The template catalog (`/v1/method-templates`, `/v1/method-categories`) ─
 //
 // A template is a public method held by the organization the deployment names as its templates

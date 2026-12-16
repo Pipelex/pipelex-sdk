@@ -147,6 +147,7 @@ import type {
   MethodPublishInput,
   MethodPublishResult,
   MethodRenameInput,
+  MethodSnapshotLink,
   MethodSummary,
   MethodTemplate,
   MethodTemplatePage,
@@ -551,6 +552,15 @@ export interface MethodLayoutListOptions {
   /**
    * Caller-driven cancellation, such as an `AbortSignal.timeout(…)` for a page that can do without
    * the layouts; the abort reason propagates untouched.
+   */
+  signal?: AbortSignal;
+}
+
+/** Options for `createMethodSnapshot`. */
+export interface MethodSnapshotOptions {
+  /**
+   * Caller-driven cancellation; the abort reason propagates untouched. The platform may still
+   * finish the snapshot, whose link nobody then holds.
    */
   signal?: AbortSignal;
 }
@@ -1054,6 +1064,10 @@ const METHOD_ID_ARGUMENT: CallArgument = {
   name: "method_id",
   what: "a method id, the method's non-empty bare catalog id",
 };
+const METHOD_SELECTOR_ARGUMENT: CallArgument = {
+  name: "method_id",
+  what: "a method id, the method's non-empty catalog id, bare or with `@<version>` or `@draft`",
+};
 const EXAMPLE_ID_ARGUMENT: CallArgument = {
   name: "example_id",
   what: "an example id, the example's non-empty `example_id`",
@@ -1350,6 +1364,18 @@ function methodPath(methodId: string, call: string): string {
     );
   }
   return `methods/${segment}`;
+}
+
+/**
+ * The path of the one method route that takes a version selector, the snapshot's, its segment
+ * refused as `idPathSegment` refuses one. The suffix is the platform's to parse, as on the run and
+ * tooling routes, so a malformed one is sent and answered by its `422`. The `@` goes as itself,
+ * which a path segment may hold (RFC 3986, `pchar`), so the selector reads the same to a gateway
+ * that forwards the path as written and to one that decodes it.
+ */
+function methodSelectorPath(selector: string, call: string): string {
+  const segment = idPathSegment(selector, call, METHOD_SELECTOR_ARGUMENT);
+  return `methods/${segment.replaceAll("%40", "@")}`;
 }
 
 /**
@@ -4518,6 +4544,61 @@ export class PipelexApiClient implements HostedProtocolSurface {
       withLinks(res),
       "a published version",
     );
+  }
+
+  /**
+   * Prepare a snapshot of a method and answer the link it is read by —
+   * `POST /v1/methods/{id}/snapshots`.
+   *
+   * A snapshot is what a project's code is generated from, for one revision of the method: its typed
+   * models and its pipes' contracts, the method's `.mthds` files among them, in one JSON document.
+   * Anyone holding the link reads it with no API key, as often as needed until `expires_at`, an hour
+   * ahead, so it serves a code generator running where there is no key. The link is a bearer
+   * credential for that hour. Each call prepares a new snapshot, with a link of its own.
+   *
+   * **Takes a version selector**, where the other method routes take a bare id: `mt_…` for the latest
+   * published version, `mt_…@<n>` for version `n` and `mt_…@draft` for the draft, which is used only
+   * when it is named. The answer's `method_id` names the revision the snapshot holds, so a bare id
+   * comes back pinned, `mt_…@3`.
+   *
+   * The preparation asks the runner for the method's types and contracts, which can take several
+   * seconds. The platform gives up at 27 seconds, within the 30 the client waits.
+   *
+   * Throws `RequestArgumentError` before any request for an id that is empty, `.` or `..`, is not a
+   * string or holds a lone surrogate. Throws `ApiResponseError`: `409`
+   * `pipelex.catalog.not_published` for a bare id of a method never published, whose next step names
+   * the two ways on, publish it or name its draft; `404` `pipelex.catalog.not_found` for an unknown
+   * method, another organization's internal one or the draft of its public one, its
+   * `params.resource` `method`, and for a version never published, its `params.resource` `version`;
+   * `403` `auth.forbidden` for a caller who may run the method and not build it; `409`
+   * `pipelex.catalog.being_deleted` while the method's erasure is pending, under way or stopped;
+   * `422` `pipelex.catalog.selector_invalid` for a malformed id or suffix; `422` `method.invalid`
+   * for a method that does not load, its faults in the problem's `errors`; `422`
+   * `method.package_invalid` for one with no `.mthds` source or whose snapshot is too large for its
+   * link to serve (`params.reason` `snapshot_too_large`); and `503` `runtime.unavailable`, with
+   * `retry` `yes`, past the platform's deadline. An answer missing a member of the link is an answer
+   * the SDK cannot read, thrown as an `ApiResponseError` too, its link redacted.
+   */
+  async createMethodSnapshot(
+    methodId: string,
+    options: MethodSnapshotOptions = {},
+  ): Promise<MethodSnapshotLink> {
+    const endpoint = `${methodSelectorPath(methodId, "createMethodSnapshot")}/snapshots`;
+    const res = withLinks(
+      await this.requestProductAnswer("POST", endpoint, undefined, { signal: options.signal }),
+    );
+    const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+    for (const member of ["url", "expires_at", "method_id"]) {
+      if (typeof answer[member] !== "string") {
+        throw this.unreadableAnswer(
+          "POST",
+          `/${API_PREFIX}/${endpoint}`,
+          res,
+          `a snapshot link whose \`${member}\` is not a string`,
+        );
+      }
+    }
+    return answer as unknown as MethodSnapshotLink;
   }
 
   /**
