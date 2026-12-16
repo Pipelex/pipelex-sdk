@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v0.88.0] - 2026-12-16
 
 ### Added
 
@@ -10,7 +10,7 @@
 
 ### Changed
 
-- **`ListRunsQuery`'s `methodId`, `createdBy` and `status` are wider types (Breaking for code reading them)**: each is one value or a list, where `methodId` was a `string`, `createdBy` the literal `"me"` and `status` a list. A call that passes what it passed before sends the same query.
+- **`ListRunsQuery`'s `methodId`, `createdBy` and `status` are wider types (Breaking)**: code that reads these fields of a query must handle both forms, since each is one value or a list, where `methodId` was a `string`, `createdBy` the literal `"me"` and `status` a list. A call that passes what it passed before sends the same query.
 
 ## [v0.87.0] - 2026-12-16
 
