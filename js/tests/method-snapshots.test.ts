@@ -79,25 +79,34 @@ describe("createMethodSnapshot", () => {
   );
 
   it.each([
-    ["a method never published", 409, "pipelex.catalog.not_published", undefined],
-    ["an unknown method", 404, "pipelex.catalog.not_found", { resource: "method" }],
-    ["a version never published", 404, "pipelex.catalog.not_found", { resource: "version" }],
-    ["a caller who does not build the method", 403, "auth.forbidden", undefined],
-    ["a malformed suffix", 422, "pipelex.catalog.selector_invalid", undefined],
-    ["a method that does not load", 422, "method.invalid", undefined],
+    ["a method never published", METHOD_ID, 409, "pipelex.catalog.not_published", undefined],
+    ["an unknown method", METHOD_ID, 404, "pipelex.catalog.not_found", { resource: "method" }],
+    [
+      "a version never published",
+      `${METHOD_ID}@9`,
+      404,
+      "pipelex.catalog.not_found",
+      { resource: "version" },
+    ],
+    ["a caller who does not build the method", METHOD_ID, 403, "auth.forbidden", undefined],
+    ["a malformed suffix", `${METHOD_ID}@0`, 422, "pipelex.catalog.selector_invalid", undefined],
+    ["a method that does not load", METHOD_ID, 422, "method.invalid", undefined],
     [
       "a snapshot too large for its link",
+      METHOD_ID,
       422,
       "method.package_invalid",
       { reason: "snapshot_too_large", limit: 9830400 },
     ],
-  ])("throws the platform's refusal of %s", async (_name, status, code, params) => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      problemResponse(code, status, params === undefined ? {} : { params }),
-    );
+  ])("throws the platform's refusal of %s", async (_name, selector, status, code, params) => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(problemResponse(code, status, params === undefined ? {} : { params }));
 
-    const err = await failureOf(() => makeClient().createMethodSnapshot(METHOD_ID));
+    const err = await failureOf(() => makeClient().createMethodSnapshot(selector));
 
+    // The platform judges the selector: the client sends even a malformed suffix.
+    expect(spy.mock.calls[0]?.[0]).toBe(`${BASE_URL}/v1/methods/${selector}/snapshots`);
     expect(err).toBeInstanceOf(ApiResponseError);
     expect((err as ApiResponseError).status).toBe(status);
     expect((err as ApiResponseError).code).toBe(code);
