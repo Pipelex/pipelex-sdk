@@ -52,6 +52,12 @@ const Execution = z.object({
 });
 type Execution = z.infer<typeof Execution>;
 
+/**
+ * What a start must answer: the id to poll, and nothing more. The workflow is
+ * running by then, so an answer is never refused for a field only a read needs.
+ */
+const Started = z.object({ execution_id: z.string().regex(EXECUTION_ID) });
+
 /** A completed execution's result: the method's output, under `output`. */
 const MethodResult = z.object({ output: z.unknown() });
 
@@ -80,12 +86,22 @@ export async function startWorkflowRun(
       input: workflowInputs(fieldsForContract(contract, descriptor), inputs),
       ...(deployment ? { deployment_name: deployment } : {}),
     };
-    const execution = await request(`/v1/workflows/${encodeURIComponent(workflow)}/execute`, body);
+    const answer = await send(`/v1/workflows/${encodeURIComponent(workflow)}/execute`, body);
+    const started = Started.safeParse(parseJson(answer.text));
+    if (!started.success) {
+      throw new WorkflowError(
+        mayHaveStarted(
+          "Mistral accepted the request that starts the workflow, but did not answer with the run's id, so it may be running.",
+          `HTTP ${answer.status}\n${z.prettifyError(started.error)}`,
+        ),
+      );
+    }
+    const runId = started.data.execution_id;
     // The one line this module writes, for the reason `durableRun.ts` gives: the
     // id is the only way back to a run once the page is closed.
     // eslint-disable-next-line no-console
-    console.info(`[workflow] ${workflow} started: ${execution.execution_id}`);
-    return { ok: true, runId: execution.execution_id };
+    console.info(`[workflow] ${workflow} started: ${runId}`);
+    return { ok: true, runId };
   } catch (err) {
     return { ok: false, error: errorOf(err) };
   }
@@ -102,7 +118,7 @@ export async function pollWorkflowRun<T>(
 ): Promise<PollOutcome<T>> {
   try {
     if (!EXECUTION_ID.test(runId)) throw notThisWorkflow(workflow);
-    const execution = await request(`/v1/workflows/executions/${runId}`);
+    const execution = await readExecution(runId);
     // The key reads every execution of its workspace, and a Server Action is a
     // public endpoint: only this workflow's executions are this app's to show.
     if (execution.workflow_name !== workflow) throw notThisWorkflow(workflow);
@@ -190,9 +206,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // ── The requests ────────────────────────────────────────────────────────────
 
-/** One request, a `POST` when it has a body, answered as the execution it names. */
-async function request(path: string, body?: unknown): Promise<Execution> {
-  const answer = await send(path, body);
+/** One execution, as Mistral has it now. */
+async function readExecution(runId: string): Promise<Execution> {
+  const answer = await send(`/v1/workflows/executions/${runId}`);
   const execution = Execution.safeParse(parseJson(answer.text));
   if (!execution.success) {
     throw new WorkflowError({
@@ -205,6 +221,7 @@ async function request(path: string, body?: unknown): Promise<Execution> {
   return execution.data;
 }
 
+/** One request to Mistral, a `POST` when it has a body, and its answer's text. */
 async function send(path: string, body?: unknown): Promise<{ status: number; text: string }> {
   const key = process.env[KEY_VAR]?.trim();
   if (!key) throw new WorkflowError(keyMissing());
@@ -284,19 +301,10 @@ function noAnswer(err: unknown, starts: boolean): PipelineError {
   ].join("\n");
   const neverConnected = code !== undefined && NEVER_CONNECTED.has(code);
   if (starts && !neverConnected) {
-    return {
-      kind: "outcome_unknown",
-      title: "The run may have started",
-      message: "Mistral did not answer the request that starts the workflow, so it may be running.",
-      hint: {
-        summary: "Look for the execution in Mistral Studio before running it again.",
-      },
-      retry: {
-        verdict: "outcome_unknown",
-        summary: "The run may already have started: look it up before running it again.",
-      },
+    return mayHaveStarted(
+      "Mistral did not answer the request that starts the workflow, so it may be running.",
       details,
-    };
+    );
   }
   return {
     kind: "api_unreachable",
@@ -304,6 +312,23 @@ function noAnswer(err: unknown, starts: boolean): PipelineError {
     message: `Tried to reach ${MISTRAL_API_URL}, but the request did not get a response.`,
     hint: { summary: "Check the server's network connection, then try again." },
     retry: CAN_PASS,
+    details,
+  };
+}
+
+/** A start that may have happened, whose id this app does not have. */
+function mayHaveStarted(message: string, details: string): PipelineError {
+  return {
+    kind: "outcome_unknown",
+    title: "The run may have started",
+    message,
+    hint: {
+      summary: "Look for the execution in Mistral Studio before running it again.",
+    },
+    retry: {
+      verdict: "outcome_unknown",
+      summary: "The run may already have started: look it up before running it again.",
+    },
     details,
   };
 }
@@ -320,7 +345,7 @@ const NEVER_CONNECTED: ReadonlySet<string> = new Set([
 function refusal(status: number, body: string, starts: boolean): PipelineError {
   const said = saidBy(parseJson(body));
   const common = {
-    ...(said.detail === undefined ? {} : { apiMessage: said.detail }),
+    ...(said.detail === undefined ? {} : { apiMessage: said.detail, apiName: "Mistral" }),
     ...(said.code === undefined ? {} : { code: said.code }),
     details: `HTTP ${status}\nbody: ${body.slice(0, 2000)}`,
   };

@@ -374,7 +374,7 @@ The app takes two variables from its server's environment, or from the env files
 - \`WORKFLOWS_API_KEY\`, a Mistral API key of the workspace that holds the workflow. It is not named \`MISTRAL_API_KEY\`, which Mistral's app hosting reserves.
 - \`WORKFLOWS_DEPLOYMENT\`, the deployment whose worker runs the workflow. It can stay empty.
 
-No Pipelex key is read while the app serves. \`npm run codegen\`, after an edit to the method, does call the Pipelex API, with a \`PIPELEX_API_KEY\` from your shell or the one the Pipelex login saved, \`npx -y @pipelex/code-mcp@latest login\`.
+No Pipelex key is used while the app serves. \`npm run codegen\`, after an edit to the method, does call the Pipelex API, with a \`PIPELEX_API_KEY\` from your shell or from \`.env.local\`.
 
 ## Deploy it
 

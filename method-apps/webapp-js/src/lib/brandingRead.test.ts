@@ -68,6 +68,21 @@ describe("readAppBranding", () => {
     expect(getBranding).not.toHaveBeenCalled();
   });
 
+  it("reads nothing, key or not, when every method runs on Mistral, and reads when one does not", async () => {
+    methods.push({ ...registered(CATALOG_ID), runsOn: "mistral-workflows" });
+    const { readAppBranding } = await load();
+    await expect(readAppBranding()).resolves.toBeNull();
+    expect(getPipelexClient).not.toHaveBeenCalled();
+
+    methods.push(registered());
+    getMethodBrandingKit.mockResolvedValueOnce({
+      method_id: CATALOG_ID,
+      kit_id: null,
+      kit: BRANDED,
+    });
+    await expect(readAppBranding()).resolves.toBe(BRANDED);
+  });
+
   it("reads the method's kit by its bare id when its method.json pins a version", async () => {
     methods.push(registered(`${CATALOG_ID}@3`));
     const { readAppBranding } = await load();

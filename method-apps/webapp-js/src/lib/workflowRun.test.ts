@@ -124,7 +124,10 @@ describe("startWorkflowRun", () => {
   ])("reads a %i in Mistral's own words", async (status, body, kind, said) => {
     fetchMock.mockResolvedValueOnce(answer(body, status));
     const result = await start();
-    expect(result).toMatchObject({ ok: false, error: { kind, apiMessage: said } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind, apiMessage: said, apiName: "Mistral" },
+    });
     expect(JSON.stringify(result)).not.toContain("mistral-key");
   });
 
@@ -139,6 +142,24 @@ describe("startWorkflowRun", () => {
       error: { kind: "server_error", retry: { verdict: "outcome_unknown" } },
     });
   });
+});
+
+describe("a start Mistral accepted", () => {
+  it("needs the run's id alone, whatever else the answer lacks", async () => {
+    fetchMock.mockResolvedValueOnce(answer({ execution_id: "abc123" }));
+    expect(await start()).toEqual({ ok: true, runId: "abc123" });
+  });
+
+  it.each([["<html>"], [{ workflow_name: "returns-decision" }], [{ execution_id: "" }]])(
+    "says the run may have started when the answer %j holds no id",
+    async (body) => {
+      fetchMock.mockResolvedValueOnce(answer(body));
+      expect(await start()).toMatchObject({
+        ok: false,
+        error: { kind: "outcome_unknown", retry: { verdict: "outcome_unknown" } },
+      });
+    },
+  );
 });
 
 describe("pollWorkflowRun", () => {
@@ -271,6 +292,15 @@ describe("workflowInputs", () => {
         },
       ),
     ).toEqual({ days: 0, order });
+  });
+
+  it("sends a date as its object, as the contract declares it", () => {
+    const due = { date: "2026-01-02" };
+    expect(
+      workflowInputs([field({ name: "due", kind: "object", fields: [] })], {
+        due: { concept: "native.Date", content: due },
+      }),
+    ).toEqual({ due });
   });
 
   it("unwraps each item of a list, and passes an empty one, which comes bare", () => {

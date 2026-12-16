@@ -1003,6 +1003,17 @@ describe("runCreate", () => {
       }
     });
 
+    it("asks for no Pipelex key to run a method that runs as a Mistral workflow", async () => {
+      // The recorded snapshot's method takes files, which a workflow app refuses.
+      const d = await snapshotRun(LINK);
+      d.addMethod.client = deps().addMethod.client;
+      const argv = ["--snapshot", LINK, "--mistral-workflow", "text-stats", "--dry-run"];
+      expect(await runCreate(argv, d), output.join("\n")).toBe(0);
+      const said = output.join("\n");
+      expect(said).toContain("To regenerate this slice without one");
+      expect(said).not.toContain("needs a PIPELEX_API_KEY");
+    });
+
     it("says so when the shell or an existing env file would run the app on another API", async () => {
       vi.stubEnv("PIPELEX_BASE_URL", "https://api.pipelex.com");
       const shell = await snapshotRun(LINK);

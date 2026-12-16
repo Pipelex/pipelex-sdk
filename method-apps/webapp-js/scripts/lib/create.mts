@@ -576,7 +576,7 @@ export function renderEnvFile(example: string | null, values: EnvValues): string
 /**
  * `.env.local` and `.env.example` of a project whose method runs as a Mistral
  * workflow. Neither names a Pipelex variable: the app has no use for one, and
- * `npm run codegen` still finds the login's key, or the shell's.
+ * `npm run codegen` takes a key from the shell, or from a line added here.
  */
 export const WORKFLOW_ENV = `# A Mistral API key of the workspace that holds the workflow this app starts.
 # Create one in Mistral Studio. It is not named MISTRAL_API_KEY, which Mistral's

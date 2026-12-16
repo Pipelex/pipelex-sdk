@@ -1329,6 +1329,11 @@ describe("runAddMethod", () => {
     );
     const action = await readFile(path.join(root, "src/actions/runTextStatsPipeline.ts"), "utf-8");
     expect(action).toContain("startWorkflowRun");
+    expect(await readFile(path.join(root, "src/methods.ts"), "utf-8")).toContain(
+      'runsOn: "mistral-workflows"',
+    );
+    const said = (console.log as unknown as Mock).mock.calls.flat().join("\n");
+    expect(said).toContain("put WORKFLOWS_API_KEY");
   });
 
   it("refuses to run a method that takes files as a Mistral workflow, and writes nothing", async () => {

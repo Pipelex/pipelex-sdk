@@ -105,6 +105,8 @@ export interface PipelineError {
    * API's text (no value in showing it twice).
    */
   apiMessage?: string;
+  /** Whose words `apiMessage` holds, when they are not the Pipelex API's. */
+  apiName?: string;
   /** The next step, chosen from the problem's `next_step.kind`. */
   hint?: ErrorHint;
   /**

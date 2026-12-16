@@ -908,6 +908,8 @@ export interface RegistryEntry {
    * bundle or a published address, which has no catalog id.
    */
   catalogManifest?: string;
+  /** Whether the method runs as a Mistral workflow, which its entry's `runsOn` says. */
+  onWorkflows?: boolean;
 }
 
 /**
@@ -963,10 +965,11 @@ export function registerMethod(source: string, entry: RegistryEntry, nameFlag = 
   const entryAt = tabsAt + imports.length; // the imports above pushed everything down
   const catalogId =
     entry.catalogManifest === undefined ? "" : `, catalogId: ${entry.catalogManifest}.method_id`;
+  const runsOn = entry.onWorkflows === true ? ', runsOn: "mistral-workflows"' : "";
   return [
     ...withImport.slice(0, entryAt),
     `${indent}{ id: ${JSON.stringify(entry.id)}, label: ${JSON.stringify(entry.label)}, ` +
-      `Component: ${entry.componentName}${catalogId} },`,
+      `Component: ${entry.componentName}${catalogId}${runsOn} },`,
     ...withImport.slice(entryAt),
   ].join("\n");
 }
@@ -2131,8 +2134,11 @@ export async function planAddMethod(
           ? "a method_id is scoped to your key's organization, so `npm run codegen` on this " +
               "slice needs a key of that same org. A published address (method_ref) is the " +
               "portable form."
-          : `the snapshot replaces the key here, not when the method runs: running ${methodId} ` +
-              "needs a PIPELEX_API_KEY of the organization that holds it. To regenerate this " +
+          : (workflow === undefined
+              ? `the snapshot replaces the key here, not when the method runs: running ${methodId} ` +
+                "needs a PIPELEX_API_KEY of the organization that holds it. "
+              : "") +
+              "To regenerate this " +
               "slice without one, ask for a new snapshot and run `npm run codegen -- --snapshot " +
               "<link or file>`.",
       );
@@ -2280,6 +2286,7 @@ export async function planAddMethod(
       label: names.label,
       componentName: `${names.pascal}Form`,
       ...(inCatalog ? { catalogManifest: `${names.camel}Manifest` } : {}),
+      onWorkflows: workflow !== undefined,
     },
     nameFlag,
   );
@@ -2690,7 +2697,9 @@ async function runAddMethodInner(
     resolved = snapshotDeps(loaded, { repoRoot, baseUrl: loaded.linkBaseUrl ?? projectBaseUrl });
   }
   const plan = await planAddMethod(args, resolved);
-  if (otherApi !== null) plan.warnings.push(otherApi);
+  const workflow = plan.scaffold.workflow;
+  // A method that runs on Mistral is looked for on no Pipelex API.
+  if (otherApi !== null && workflow === undefined) plan.warnings.push(otherApi);
   printPlan(plan);
 
   if (args.dryRun) {
@@ -2711,6 +2720,12 @@ async function runAddMethodInner(
       "",
       "Next:",
       "  1. `npm run all` — the slice compiles, lints and tests with the rest of the app.",
+      ...(workflow === undefined
+        ? []
+        : [
+            `     The method runs as the workflow ${workflow} on Mistral: put WORKFLOWS_API_KEY, a`,
+            "     Mistral API key of the workspace that holds it, in .env.local.",
+          ]),
       `  2. \`npm run dev\` and run it. The form and the result view both come from the`,
       `     method's contract; ${plan.paths.form} is where you replace either with your own.`,
     ].join("\n"),
