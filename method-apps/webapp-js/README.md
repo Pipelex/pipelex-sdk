@@ -66,6 +66,8 @@ The page wears the branding kit of its first method, the one the app was made fo
 
 A variable already exported in your shell wins over `.env.local`.
 
+An app whose method runs as a workflow on Mistral, made with `--mistral-workflow <name>`, reads `WORKFLOWS_API_KEY` and `WORKFLOWS_DEPLOYMENT` instead, and calls the Pipelex API for nothing while it serves: [`docs/mistral-workflows.md`](docs/mistral-workflows.md).
+
 ### Where the running app finds its key
 
 **In local development**, `npm run dev` and `npm run serve` (`make dev`, `make serve`) take `PIPELEX_API_KEY` from your shell first, then from the env files `next dev` loads (`.env.development.local`, `.env.local`, `.env.development`, `.env`), and last from the key the Pipelex login saved, `npx -y @pipelex/code-mcp@latest login` (`npx.cmd` on Windows), in `~/.pipelex/.env` or in the `.env` of the directory your shell's `PIPELEX_HOME` names. An empty `PIPELEX_API_KEY=` line counts as no key, and so does a blank value in your shell, which the dev server is started without. The login's key is handed to the dev server in its own environment when it starts and is never written into the project, so restart the dev server after putting a key of your own in `.env.local`; the `PIPELEX_BASE_URL` saved beside it comes with it only when neither your shell nor an env file sets a base URL. The login's key is for the API it was saved for, that base URL or else the default: when an env file names another API, the dev server starts without the key, says so, and needs a key of that API in `.env.local`. The dev server prints a line saying when it runs on the login's key. So one login serves the Pipelex plugin and this app on your machine, including in an app such as Claude's desktop app, where a variable set in a terminal window never reaches the agent.
@@ -132,6 +134,7 @@ Next.js 16 (App Router), React 19, TypeScript 5 (strict), Tailwind CSS 4 (config
 
 - [`docs/create.md`](docs/create.md) — turning the template into the app for one method.
 - [`docs/add-method.md`](docs/add-method.md) — adding a method, and removing one.
+- [`docs/mistral-workflows.md`](docs/mistral-workflows.md) — a method that runs as a workflow on Mistral.
 - [`docs/codegen.md`](docs/codegen.md) — the generated types and the checks that keep them current.
 - [`docs/input-form.md`](docs/input-form.md) — how the input form and the result view are rendered from a method's contract.
 - [`docs/errors.md`](docs/errors.md) — what a person reads when something fails, and where a failed run's reason comes from.

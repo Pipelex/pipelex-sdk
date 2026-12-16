@@ -129,6 +129,7 @@ describe("createWords", () => {
         DRY_RUN: "1",
         METHOD_NAME: "receipts",
         LABEL: "Receipts",
+        MISTRAL_WORKFLOW: "receipts-workflow",
       };
       const env = { ...process.env };
       for (const name of ["MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"]) delete env[name];

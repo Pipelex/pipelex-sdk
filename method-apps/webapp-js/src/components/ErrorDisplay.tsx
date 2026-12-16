@@ -85,7 +85,7 @@ export function ErrorDisplay({ error, runId }: ErrorDisplayProps) {
       {error.apiMessage && (
         <figure className={`rounded-md border bg-white/70 p-3 ${tone.rule}`}>
           <figcaption className={`text-xs font-medium uppercase tracking-wide ${tone.faint}`}>
-            What the Pipelex API returned
+            What {error.apiName ?? "the Pipelex API"} returned
           </figcaption>
           <blockquote className={`mt-1 border-l-2 pl-3 italic ${tone.quote} ${tone.muted}`}>
             {error.apiMessage}

@@ -28,7 +28,9 @@ import { METHODS, type RegisteredMethod } from "@/methods";
  * renders the app unbranded. The failure is logged once: a deployment whose
  * API serves no branding (a self-hosted runner) would otherwise log the same
  * line on every page view. With no API key configured nothing is read, since
- * the app cannot run a method either and says so where it matters.
+ * the app cannot run a method either and says so where it matters. Nor is
+ * anything read, key or not, for an app whose methods all run as workflows on
+ * Mistral: it calls the Pipelex API for nothing.
  *
  * **One read serves many page views.** The page renders per request, and a
  * branding changes rarely, so an answer is kept `BRANDING_FRESH_MS` and a
@@ -75,12 +77,17 @@ export function brandingMethodId(methods: readonly RegisteredMethod[] = METHODS)
   return catalogId === undefined ? null : parseMethodSelector(catalogId).method_id;
 }
 
+/** Whether every method of the app runs on Mistral, and none on the Pipelex API. */
+function runsOnMistralAlone(): boolean {
+  return METHODS.length > 0 && METHODS.every((method) => method.runsOn === "mistral-workflows");
+}
+
 /**
  * The branding the app wears as its read last answered it, or `null` when no
  * read has succeeded or the organization has no kit. Never rejects.
  */
 export function readAppBranding(): Promise<AppBrandingRead | null> {
-  if (!readClassifyEnv().hasApiKey) return Promise.resolve(null);
+  if (!readClassifyEnv().hasApiKey || runsOnMistralAlone()) return Promise.resolve(null);
   if (remembered !== null && Date.now() < remembered.until) {
     return Promise.resolve(remembered.value);
   }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.89.0] - 2026-12-16
+
+### Added
+
+- **An app whose method runs on Mistral Workflows**: `--mistral-workflow <name>` in `npm create @pipelex/method-app` and in the web app template's `npm run create` and `npm run add-method` (`MISTRAL_WORKFLOW=` to make) writes an app that starts the workflow `<name>` in a Mistral workspace, where a worker holds the method, and shows its result. The form, the input checks, the generated types and the result view are the ones every method has. The server needs a Mistral API key as `WORKFLOWS_API_KEY`, and no Pipelex key: the app calls the Pipelex API for nothing while it serves. Writing the app still reads the method through the Pipelex API, or from a method snapshot. A method that takes or produces a file is refused. The template's `docs/mistral-workflows.md` says what the workflow must accept and return.
+
 ## [v0.87.0] - 2026-12-16
 
 ### Added

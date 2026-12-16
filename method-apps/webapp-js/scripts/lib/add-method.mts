@@ -60,6 +60,7 @@ import {
   type GeneratedArtifact,
   type InputForm,
   type InputFormItem,
+  type OutputForm,
   type PipeInputFormDescriptor,
   type PipeIOContract,
   type PipeIOContracts,
@@ -102,6 +103,7 @@ import {
   describeSelector,
   SymlinkRefusedError,
   walk,
+  WORKFLOW_FILENAME,
   type MethodSource,
 } from "./shared.mts";
 
@@ -594,6 +596,8 @@ export interface ScaffoldPaths {
   action: string;
   actionTest: string;
   form: string;
+  /** The Mistral workflow's name — written only for a method that runs as one. */
+  workflow: string;
   registry: string;
 }
 
@@ -607,6 +611,7 @@ export function scaffoldPaths(names: ScaffoldNames): ScaffoldPaths {
     action: `src/actions/run${names.pascal}Pipeline.ts`,
     actionTest: `src/actions/run${names.pascal}Pipeline.test.ts`,
     form: `src/components/${names.pascal}Form.tsx`,
+    workflow: `methods/${names.slug}/${WORKFLOW_FILENAME}`,
     registry: "src/methods.ts",
   };
 }
@@ -860,6 +865,14 @@ export function allowedMimesFor(files: FileInput[]): string[] {
   return [...mimes];
 }
 
+/** Every file position a pipe's output declares: none when its form says nothing of it. */
+function outputFilesOf(outputForm: OutputForm, pipe: ChosenPipe): FileInput[] {
+  const files: FileInput[] = [];
+  const field = (outputForm[pipe.ref] ?? outputForm[pipe.code])?.field;
+  if (field) collectFiles(field, "output", files);
+  return files;
+}
+
 /** Does the pipe have an input the run gate will refuse an empty submission for? */
 export function hasGatingInput(descriptor: PipeInputFormDescriptor): boolean {
   return descriptor.fields.some((field) => field.gating);
@@ -895,6 +908,8 @@ export interface RegistryEntry {
    * bundle or a published address, which has no catalog id.
    */
   catalogManifest?: string;
+  /** Whether the method runs as a Mistral workflow, which its entry's `runsOn` says. */
+  onWorkflows?: boolean;
 }
 
 /**
@@ -950,10 +965,11 @@ export function registerMethod(source: string, entry: RegistryEntry, nameFlag = 
   const entryAt = tabsAt + imports.length; // the imports above pushed everything down
   const catalogId =
     entry.catalogManifest === undefined ? "" : `, catalogId: ${entry.catalogManifest}.method_id`;
+  const runsOn = entry.onWorkflows === true ? ', runsOn: "mistral-workflows"' : "";
   return [
     ...withImport.slice(0, entryAt),
     `${indent}{ id: ${JSON.stringify(entry.id)}, label: ${JSON.stringify(entry.label)}, ` +
-      `Component: ${entry.componentName}${catalogId} },`,
+      `Component: ${entry.componentName}${catalogId}${runsOn} },`,
     ...withImport.slice(entryAt),
   ].join("\n");
 }
@@ -977,6 +993,46 @@ export interface ScaffoldPlan {
   files: FileInput[];
   /** Does the run gate refuse an empty submission? Decides the emitted test. */
   gating: boolean;
+  /** The Mistral workflow that runs the method, when the Pipelex API does not. */
+  workflow?: string;
+}
+
+/**
+ * `methods/<slug>/workflow.json` — the Mistral workflow that runs the method.
+ * The action imports it, so it is the one copy of the name, and the dev server
+ * reads it to know that the app needs no Pipelex key to run.
+ */
+export function renderWorkflowFile(workflow: string): string {
+  return `${JSON.stringify({ workflow }, null, 2)}\n`;
+}
+
+/** A workflow's registered name, which is also a segment of the URL that starts it. */
+const WORKFLOW_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** The workflow's name as given, or a refusal of one no workflow is registered under. */
+export function checkWorkflowName(given: string | undefined): string | undefined {
+  const name = given?.trim();
+  if (!name) return undefined;
+  if (WORKFLOW_NAME.test(name)) return name;
+  throw new AddMethodError(
+    `--mistral-workflow ${JSON.stringify(given)} is not a workflow's name: pass the name its worker ` +
+      "registers it under, letters, digits, dashes, dots and underscores.",
+  );
+}
+
+/**
+ * Refuse a method whose files a workflow app could not carry: a dropped file is
+ * stored in Pipelex storage, and so is a file a run produces, and neither the
+ * workflow nor an app without a Pipelex key reads from there.
+ */
+function refuseWorkflowFiles(files: FileInput[], outputFiles: FileInput[]): void {
+  const held = files.length > 0 ? files : outputFiles;
+  if (held.length === 0) return;
+  throw new AddMethodError(
+    `this method ${files.length > 0 ? "takes" : "produces"} a file (${held.map((file) => file.path).join(", ")}), ` +
+      "and an app that runs its method on Mistral Workflows carries no files yet: they travel " +
+      "through Pipelex storage. Run the method on the Pipelex API instead, without --mistral-workflow.",
+  );
 }
 
 /** The manifest — the whole of the selector story on the codegen side. */
@@ -1177,6 +1233,7 @@ export function renderUploads(plan: ScaffoldPlan): string {
  * is the same for both.
  */
 export function renderAction(plan: ScaffoldPlan): string {
+  if (plan.workflow !== undefined) return renderWorkflowAction(plan);
   const { names, source, pipe, files } = plan;
   const outputType = `${names.pascal}Output`;
   const parseName = `parse${names.pascal}Output`;
@@ -1387,6 +1444,54 @@ export function renderAction(plan: ScaffoldPlan): string {
 }
 
 /**
+ * The same pair of Server Actions for a method that runs as a Mistral workflow:
+ * the same gate, then `workflowRun.ts` in `durableRun.ts`'s place. The method
+ * itself is never sent, since the workflow's worker holds it.
+ */
+function renderWorkflowAction(plan: ScaffoldPlan): string {
+  const { names, pipe } = plan;
+  const outputType = `${names.pascal}Output`;
+  const parseName = `parse${names.pascal}Output`;
+  return [
+    '"use server";',
+    "",
+    `import WORKFLOW_FILE from "@methods/${names.slug}/workflow.json";`,
+    `import { INPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
+    `import { ${parseName}, type ${outputType} } from "@/types/${names.camel}Pipeline";`,
+    'import type { PollOutcome, StartOutcome } from "@/lib/durableRun";',
+    'import { gateRunInputs, requireContract, requireInputForm } from "@/lib/runInputs";',
+    'import { pollWorkflowRun, startWorkflowRun } from "@/lib/workflowRun";',
+    "",
+    "// Scaffolded by `make add-method` — yours to edit from here on.",
+    "//",
+    "// The method runs as a workflow on Mistral, whose worker holds its own copy of",
+    `// the method: \`${scaffoldPaths(names).workflow}\` names the workflow. After a`,
+    "// change to the method, run `npm run codegen` here and update the worker, so",
+    "// both keep the same inputs and output.",
+    "const WORKFLOW = WORKFLOW_FILE.workflow;",
+    `const PIPE_CODE = ${JSON.stringify(pipe.code)};`,
+    "",
+    "// The same generated contract the browser rendered the form from. One gate, two",
+    "// call sites, zero drift — and the server's copy is the one that's trusted.",
+    `const CONTRACT = requireContract(PIPE_IO_CONTRACTS, ${JSON.stringify(pipe.domain)}, PIPE_CODE);`,
+    `const DESCRIPTOR = requireInputForm(INPUT_FORM, ${JSON.stringify(pipe.domain)}, PIPE_CODE);`,
+    "",
+    "/** Start the workflow and return its execution's id to poll. */",
+    `export async function start${names.pascal}Run(data: Record<string, unknown>): Promise<StartOutcome> {`,
+    "  const gated = gateRunInputs(CONTRACT, data);",
+    "  if (!gated.ok) return gated;",
+    "  return startWorkflowRun(WORKFLOW, CONTRACT, DESCRIPTOR, gated.inputs);",
+    "}",
+    "",
+    "/** Read a started execution once, by its id. */",
+    `export async function poll${names.pascal}Run(runId: string): Promise<PollOutcome<${outputType}>> {`,
+    `  return pollWorkflowRun(WORKFLOW, runId, ${parseName});`,
+    "}",
+    "",
+  ].join("\n");
+}
+
+/**
  * `src/actions/run<Pascal>Pipeline.test.ts` — one fixture-free test, and no more.
  *
  * A test that guessed input values from the descriptor would be a liability the
@@ -1399,6 +1504,7 @@ export function renderAction(plan: ScaffoldPlan): string {
  * `runInputs`, `durableRun`.
  */
 export function renderActionTest(plan: ScaffoldPlan): string {
+  if (plan.workflow !== undefined) return renderWorkflowActionTest(plan);
   const { names, source, pipe, files, gating } = plan;
   const hasFiles = files.length > 0;
 
@@ -1494,6 +1600,54 @@ export function renderActionTest(plan: ScaffoldPlan): string {
     : [];
 
   return [...head, ...body, ...upload, "});", ""].join("\n");
+}
+
+/** The same one test for a method that runs as a Mistral workflow. */
+function renderWorkflowActionTest({ names, gating }: ScaffoldPlan): string {
+  return [
+    'import { describe, it, expect, vi, beforeEach } from "vitest";',
+    "",
+    "const startWorkflowRun = vi.fn();",
+    "",
+    'vi.mock("@/lib/workflowRun", () => ({',
+    "  startWorkflowRun: (...args: unknown[]) => startWorkflowRun(...args),",
+    "  pollWorkflowRun: vi.fn(),",
+    "}));",
+    "",
+    ...(gating ? [] : [`import WORKFLOW_FILE from "@methods/${names.slug}/workflow.json";`]),
+    `import { start${names.pascal}Run } from "./run${names.pascal}Pipeline";`,
+    "",
+    "beforeEach(() => {",
+    "  startWorkflowRun.mockReset();",
+    "});",
+    "",
+    "// Scaffolded by `make add-method`, and deliberately fixture-free: a test that",
+    "// guessed input values from the method's declaration would break the day the",
+    "// method changes. Add your own cases with real inputs once you know what this",
+    "// method takes: mock `startWorkflowRun`, call the action, assert the outcome.",
+    `describe("run${names.pascal}Pipeline", () => {`,
+    ...(gating
+      ? [
+          "  // The browser's readiness check is the Run button's UX; this is the trust",
+          "  // boundary. The gate runs the kernel's rules over the method's own contract.",
+          '  it("refuses an empty submission before starting the workflow", async () => {',
+          `    const result = await start${names.pascal}Run({});`,
+          '    expect(result).toMatchObject({ ok: false, error: { kind: "bad_request" } });',
+          "    expect(startWorkflowRun).not.toHaveBeenCalled();",
+          "  });",
+        ]
+      : [
+          "  // This pipe gates on nothing, so an empty submission is a legitimate run and",
+          "  // what is worth pinning is the wiring: the workflow the method's file names.",
+          '  it("starts the workflow the method names", async () => {',
+          '    startWorkflowRun.mockResolvedValueOnce({ ok: true, runId: "run-1" });',
+          `    await start${names.pascal}Run({});`,
+          "    expect(startWorkflowRun.mock.calls[0]?.[0]).toBe(WORKFLOW_FILE.workflow);",
+          "  });",
+        ]),
+    "});",
+    "",
+  ].join("\n");
 }
 
 /**
@@ -1723,6 +1877,8 @@ export interface AddMethodArgs {
   pipe?: string;
   name?: string;
   label?: string;
+  /** The Mistral workflow that runs the method, in the Pipelex API's place. */
+  mistralWorkflow?: string;
   dryRun: boolean;
 }
 
@@ -1732,7 +1888,7 @@ export const BOTH_METHOD_AND_SNAPSHOT =
 
 const USAGE =
   "usage: npm run add-method -- <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag] | --snapshot <link or file>> " +
-  "[--pipe <pipe_code>] [--name <dir-name>] [--label <label>] [--dry-run]";
+  "[--pipe <pipe_code>] [--name <dir-name>] [--label <label>] [--mistral-workflow <name>] [--dry-run]";
 
 /**
  * Parse the command line, refusing an unknown flag and a swallowed value.
@@ -1742,11 +1898,12 @@ const USAGE =
  * rehearsal into a real run is exactly the accident worth failing loudly on.
  */
 export function parseArgs(argv: readonly string[]): AddMethodArgs {
-  const FLAGS: Record<string, "pipe" | "name" | "label" | "snapshot"> = {
+  const FLAGS: Record<string, "pipe" | "name" | "label" | "snapshot" | "mistralWorkflow"> = {
     "--pipe": "pipe",
     "--name": "name",
     "--label": "label",
     "--snapshot": "snapshot",
+    "--mistral-workflow": "mistralWorkflow",
   };
   const parsed: Partial<AddMethodArgs> = {};
   let dryRun = false;
@@ -1786,6 +1943,7 @@ export function parseArgs(argv: readonly string[]): AddMethodArgs {
     pipe: parsed.pipe,
     name: parsed.name,
     label: parsed.label,
+    ...(parsed.mistralWorkflow === undefined ? {} : { mistralWorkflow: parsed.mistralWorkflow }),
     dryRun,
   };
 }
@@ -1895,6 +2053,7 @@ export async function planAddMethod(
   const { repoRoot, client, baseUrl } = deps;
   const sources = deps.sources ?? ENV_FILE_SOURCES;
   const inRepo = (relative: string): string => path.join(repoRoot, relative);
+  const workflow = checkWorkflowName(args.mistralWorkflow);
 
   // Refused before anything is fetched: a name that cannot be a directory and
   // a TypeScript identifier is wrong whatever the method turns out to be.
@@ -1975,8 +2134,11 @@ export async function planAddMethod(
           ? "a method_id is scoped to your key's organization, so `npm run codegen` on this " +
               "slice needs a key of that same org. A published address (method_ref) is the " +
               "portable form."
-          : `the snapshot replaces the key here, not when the method runs: running ${methodId} ` +
-              "needs a PIPELEX_API_KEY of the organization that holds it. To regenerate this " +
+          : (workflow === undefined
+              ? `the snapshot replaces the key here, not when the method runs: running ${methodId} ` +
+                "needs a PIPELEX_API_KEY of the organization that holds it. "
+              : "") +
+              "To regenerate this " +
               "slice without one, ask for a new snapshot and run `npm run codegen -- --snapshot " +
               "<link or file>`.",
       );
@@ -2108,7 +2270,11 @@ export async function planAddMethod(
     binding: bindOutput(contract, fetched.report.artifacts),
     files: fileInputsOf(descriptor),
     gating: hasGatingInput(descriptor),
+    ...(workflow === undefined ? {} : { workflow }),
   };
+  if (workflow !== undefined) {
+    refuseWorkflowFiles(scaffold.files, outputFilesOf(fetched.contracts.outputForm, pipe));
+  }
 
   const registryBefore = await readFile(inRepo(paths.registry), "utf-8");
   const inCatalog =
@@ -2120,6 +2286,7 @@ export async function planAddMethod(
       label: names.label,
       componentName: `${names.pascal}Form`,
       ...(inCatalog ? { catalogManifest: `${names.camel}Manifest` } : {}),
+      onWorkflows: workflow !== undefined,
     },
     nameFlag,
   );
@@ -2132,6 +2299,7 @@ export async function planAddMethod(
     ...(scaffold.files.length > 0 ? ([[paths.uploads, renderUploads(scaffold)]] as const) : []),
     [paths.action, renderAction(scaffold)],
     [paths.actionTest, renderActionTest(scaffold)],
+    ...(workflow === undefined ? [] : ([[paths.workflow, renderWorkflowFile(workflow)]] as const)),
     [paths.form, renderForm(scaffold)],
     [paths.registry, registryAfter],
   ] as const) {
@@ -2176,6 +2344,7 @@ async function refuseCollisions(
     paths.action,
     paths.actionTest,
     paths.form,
+    paths.workflow,
   ];
   for (const relative of guarded) {
     if (await exists(inRepo(relative))) {
@@ -2200,6 +2369,11 @@ export function printPlan(plan: AddMethodPlan): void {
   );
   if (scaffold.files.length > 0) {
     console.log(`  files:  ${scaffold.files.map((file) => file.path).join(", ")}`);
+  }
+  if (scaffold.workflow !== undefined) {
+    console.log(
+      `  runs:   as the workflow ${scaffold.workflow} on Mistral, not on the Pipelex API`,
+    );
   }
   console.log(`  entry:  ${JSON.stringify(names.label)} (id ${names.slug})`);
 }
@@ -2523,7 +2697,9 @@ async function runAddMethodInner(
     resolved = snapshotDeps(loaded, { repoRoot, baseUrl: loaded.linkBaseUrl ?? projectBaseUrl });
   }
   const plan = await planAddMethod(args, resolved);
-  if (otherApi !== null) plan.warnings.push(otherApi);
+  const workflow = plan.scaffold.workflow;
+  // A method that runs on Mistral is looked for on no Pipelex API.
+  if (otherApi !== null && workflow === undefined) plan.warnings.push(otherApi);
   printPlan(plan);
 
   if (args.dryRun) {
@@ -2544,6 +2720,12 @@ async function runAddMethodInner(
       "",
       "Next:",
       "  1. `npm run all` — the slice compiles, lints and tests with the rest of the app.",
+      ...(workflow === undefined
+        ? []
+        : [
+            `     The method runs as the workflow ${workflow} on Mistral: put WORKFLOWS_API_KEY, a`,
+            "     Mistral API key of the workspace that holds it, in .env.local.",
+          ]),
       `  2. \`npm run dev\` and run it. The form and the result view both come from the`,
       `     method's contract; ${plan.paths.form} is where you replace either with your own.`,
     ].join("\n"),
