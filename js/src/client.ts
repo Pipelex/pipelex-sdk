@@ -107,7 +107,6 @@ import type {
   GetFilesByUriOptions,
   InvoiceView,
   RunCharges,
-  RunChargesResponse,
   Membership,
   MembershipsResponse,
   OrganizationBranding,
@@ -6226,9 +6225,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * empty list sends nothing. A run that is unknown, erased, another organization's or made in a
    * workspace the caller does not build in has no item, and never fails the call.
    *
-   * Throws `RequestArgumentError` when `runIds` is not an array, before any request, so a lone id is
-   * never read as its characters. Throws `ApiResponseError`: `403` `auth.forbidden` for a caller
-   * who builds in no workspace of the organization, a Runner everywhere.
+   * Throws `RequestArgumentError` when `runIds` is not an array of strings, before any request, so
+   * a lone id is never read as its characters. Throws `ApiResponseError`: `403` `auth.forbidden` for
+   * a caller who builds in no workspace of the organization, a Runner everywhere, and an answer whose
+   * `items` is not an array.
    */
   async readRunCharges(runIds: readonly string[]): Promise<RunCharges[]> {
     if (!Array.isArray(runIds)) {
@@ -6237,16 +6237,30 @@ export class PipelexApiClient implements HostedProtocolSurface {
         { problem: argumentInvalidProblem("runIds", "not_a_list") },
       );
     }
+    if (runIds.some((runId) => typeof runId !== "string")) {
+      throw new RequestArgumentError(
+        "readRunCharges takes each run id as a string, so nothing was sent.",
+        {
+          problem: argumentInvalidProblem("runIds", "not_a_string"),
+        },
+      );
+    }
+    const endpoint = "billing/run-charges";
     const uniqueIds = [...new Set(runIds)];
     const charges: RunCharges[] = [];
     for (let start = 0; start < uniqueIds.length; start += RUN_CHARGES_BATCH_SIZE) {
       const batch = uniqueIds.slice(start, start + RUN_CHARGES_BATCH_SIZE);
-      const response = await this.requestProductObject<RunChargesResponse>(
-        "POST",
-        "billing/run-charges",
-        { pipeline_run_ids: batch },
-      );
-      charges.push(...response.items);
+      const res = await this.requestProductAnswer("POST", endpoint, { pipeline_run_ids: batch });
+      const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+      if (!Array.isArray(answer.items)) {
+        throw this.unreadableAnswer(
+          "POST",
+          `/${API_PREFIX}/${endpoint}`,
+          res,
+          "run charges whose `items` is not an array",
+        );
+      }
+      charges.push(...(answer.items as RunCharges[]));
     }
     return charges;
   }

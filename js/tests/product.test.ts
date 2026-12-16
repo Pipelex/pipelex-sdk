@@ -755,6 +755,33 @@ describe("billing", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["no items", {}],
+    ["null items", { items: null }],
+    ["a string as items", { items: "abc" }],
+  ])("throws ApiResponseError for run charges with %s", async (_label, body) => {
+    const client = makeClient();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
+
+    await expect(client.readRunCharges(["run_a"])).rejects.toBeInstanceOf(ApiResponseError);
+  });
+
+  it("refuses run charges for an id that is not a string before any request", async () => {
+    const client = makeClient();
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const error: unknown = await client
+      .readRunCharges(["run_a", 7] as unknown as string[])
+      .catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(RequestArgumentError);
+    expect((error as RequestArgumentError).problem.params).toEqual({
+      argument: "runIds",
+      reason: "not_a_string",
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("refuses run charges for a lone run id before any request", async () => {
     const client = makeClient();
     const spy = vi.spyOn(globalThis, "fetch");

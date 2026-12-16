@@ -1630,7 +1630,7 @@ export interface UsageCharges {
 }
 
 /**
- * What one run was charged on both credit ledgers, and whether those figures are final — an item
+ * What one run was charged on both credit ledgers, and whether its grace has passed — an item
  * of `POST /v1/billing/run-charges`.
  */
 export interface RunCharges {
@@ -1642,11 +1642,13 @@ export interface RunCharges {
   /** `inference.amount` plus `usage.amount_usd`, in US dollars, unrounded. */
   total_usd: number;
   /**
-   * Whether the run has ended and the platform's grace for late inference charges has passed: the
-   * figures are final.
+   * Whether the run has ended and the platform's grace for late inference charges has passed. The
+   * figures are then expected to be complete, but a charge written later, such as a gateway write
+   * retried after a failure, still raises them, so a settled figure is a lower bound that can only
+   * grow.
    */
   settled: boolean;
-  /** When the figures become final; `null` exactly when `ended_at` is. */
+  /** When the grace ends and the figures read as settled; `null` exactly when `ended_at` is. */
   settles_at: string | null;
   /** When the run ended; `null` while it has not. */
   ended_at: string | null;

@@ -1737,7 +1737,7 @@ class UsageCharges(BaseModel):
 
 
 class RunCharges(BaseModel):
-    """What one run was charged on both credit ledgers, and whether those figures are final — `POST /v1/billing/run-charges`."""
+    """What one run was charged on both credit ledgers, and whether its grace has passed — `POST /v1/billing/run-charges`."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1748,9 +1748,11 @@ class RunCharges(BaseModel):
     usage: UsageCharges
     #: `inference.amount` plus `usage.amount_usd`, in US dollars, unrounded.
     total_usd: float
-    #: Whether the run has ended and the platform's grace for late inference charges has passed: the figures are final.
+    #: Whether the run has ended and the platform's grace for late inference charges has passed. The figures are then
+    #: expected to be complete, but a charge written later, such as a gateway write retried after a failure, still
+    #: raises them, so a settled figure is a lower bound that can only grow.
     settled: bool
-    #: When the figures become final; `None` exactly when `ended_at` is.
+    #: When the grace ends and the figures read as settled; `None` exactly when `ended_at` is.
     settles_at: str | None
     #: When the run ended; `None` while it has not.
     ended_at: str | None

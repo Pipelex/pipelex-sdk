@@ -543,6 +543,26 @@ class TestClientProduct:
         assert asyncio.run(client.read_run_charges([])) == []
         send.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("run_ids", "reason"),
+        [
+            pytest.param("run_a", "not_a_list", id="lone-id"),
+            pytest.param(b"run_a", "not_a_list", id="bytes"),
+            pytest.param(None, "not_a_list", id="none"),
+            pytest.param(["run_a", 7], "not_a_string", id="non-string-id"),
+        ],
+    )
+    def test_read_run_charges_refuses_what_is_not_a_list_of_ids(self, mocker: MockerFixture, run_ids: object, reason: str) -> None:
+        """A lone id, or anything but a list of strings, is refused before any request rather than read as characters."""
+        client = self._client()
+        send = self._mock_send(mocker, client, _response(200, json_body={"items": []}))
+
+        with pytest.raises(RequestArgumentError) as exc_info:
+            asyncio.run(client.read_run_charges(cast("list[str]", run_ids)))
+
+        assert exc_info.value.problem.params == {"argument": "run_ids", "reason": reason}
+        send.assert_not_called()
+
     def test_create_checkout(self, mocker: MockerFixture) -> None:
         client = self._client()
         send = self._mock_send(mocker, client, _response(200, json_body={"checkout_url": "https://stripe"}))
