@@ -67,6 +67,11 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/versions/2`,
   ],
   [
+    "createMethodSnapshot",
+    (client, id) => client.createMethodSnapshot(id),
+    (segment) => `${METHOD_URL(segment)}/snapshots`,
+  ],
+  [
     "storeMethodLayout",
     (client, id) =>
       client.storeMethodLayout(id, 2, {
