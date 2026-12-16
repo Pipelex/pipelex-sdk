@@ -13,10 +13,9 @@ import type { RunResults } from "@pipelex/sdk";
  * purpose: the generated `Schema.parse` does all of it, rejecting arrays,
  * primitives and `null` with far better messages than a hand-rolled predicate.
  *
- * Both paths deliver the main output the same way — `RunResults.main_stuff` is
+ * A run's result delivers the main output one way — `RunResults.main_stuff` is
  * the single main output's *content* directly (not a `{ concept, content }`
- * wrapper, not a working-memory map). The SDK resolves it out of the working
- * memory on the blocking `execute` path too, so there is one shape to read.
+ * wrapper, not a working-memory map), so there is one shape to read.
  */
 
 /**
@@ -168,21 +167,20 @@ export function wireOutput(results: RunResults, schema: z.ZodType): unknown {
  * wire's `null`s normalized away per `elementSchema` for every item.
  *
  * A plural output is one `ListContent` in the runtime, and the runtime renders
- * it two ways — **which one depends on the execution path and on whether the
- * deliverer could hydrate the concept's class, not on the method** (measured
- * live against api-dev, engine 0.56.0, on 2026-09-05):
+ * it two ways — **which one depends on whether the deliverer could hydrate the
+ * concept's class, not on the method** (measured live against api-dev, engine
+ * 0.56.0, on 2026-09-05):
  *
- * - `{ "items": [ … ] }` — the pydantic dump of `ListContent`. The blocking
- *   `execute` response carries it (its working memory is hydrated before it
- *   is serialized), and so does the durable `main_stuff.json` when the worker
- *   knows the concept's class — a native concept such as `native.Page`.
+ * - `{ "items": [ … ] }` — the pydantic dump of `ListContent`. The run's
+ *   `main_stuff.json` carries it when the worker knows the concept's class — a
+ *   native concept such as `native.Page`. (The blocking `execute` response,
+ *   which this app no longer calls, carried it for every concept.)
  * - `[ … ]` — the transport dump, which serializes a `ListContent` as a plain
- *   list. The durable `main_stuff.json` carries it when the worker could NOT
+ *   list. The run's `main_stuff.json` carries it when the worker could NOT
  *   hydrate the concept's class and fell back to the raw working memory —
  *   which is every concept a method declares itself (`CandidateMatch`, …).
  *
- * So one method answers `{ items }` in Blocking mode and a bare array in
- * Durable mode. Reported upstream to pipelex as L-260905-403fb6 (the fork is
+ * Reported upstream to pipelex as L-260905-403fb6 (the fork is
  * the delivery executor's hydrated-vs-raw render); this accepts both until the
  * runtime settles on one. The unwrap is confined to the top level and to this
  * function, which only a plural output's narrower calls: at that position the

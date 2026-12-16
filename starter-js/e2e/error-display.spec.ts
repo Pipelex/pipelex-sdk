@@ -7,9 +7,8 @@ import { DEFAULT_API_BASE_URL } from "@pipelex/sdk";
 // network is down", and the rendered alert steers the developer to verify the
 // URL (or, when no override is set, their connection).
 //
-// In the default durable mode this exercises the `start` call failing with an
-// unreachable API — the classification (api_unreachable) is identical to the
-// blocking path, so the error UX is the same.
+// This exercises the `start` call failing with an unreachable API, classified
+// as api_unreachable.
 //
 // Skip the whole suite if the API responds — we'd hit the live happy path
 // instead, which is already covered by extract.spec.ts.

@@ -8,13 +8,11 @@ import {
   type PipelineError,
 } from "@/lib/errors";
 import { MAX_RUN_INPUT_BYTES, runInputBytes } from "@/lib/runRequest";
-import type { ExecutionMode } from "@/config";
 import type { UsageReport } from "@/lib/usageReport";
-import type { BlockingOutcome } from "@/lib/blockingRun";
 import type { PollOutcome, StartOutcome } from "@/lib/durableRun";
 
 /**
- * Why the durable poll loop is in a resilient (still-polling, non-fatal) state,
+ * Why the poll loop is in a resilient (still-polling, non-fatal) state,
  * or `null` when it's polling cleanly. The two causes are distinct and get
  * distinct copy — neither means the run is in trouble:
  * - `"reconnecting"`: the *server* reported `degraded` — its status endpoint
@@ -27,12 +25,11 @@ import type { PollOutcome, StartOutcome } from "@/lib/durableRun";
 export type RunHealth = "reconnecting" | "retrying";
 
 /**
- * The unified run state machine, identical for both execution modes:
- * `idle → running → (done | error)`. In `running`, `status` is the durable
- * coarse run status (null in blocking — there is no per-tick status),
+ * The run state machine: `idle → running → (done | error)`. In `running`,
+ * `status` is the coarse run status (null until the first poll answers),
  * `elapsedMs` is a smooth wall-clock counter, `health` is null while polling
  * cleanly or names why we're in a resilient/retrying state, and `runId` is the
- * durable run's id once it has one. The id rides both terminal states too: the
+ * run's id once `start` has returned one. The id rides both terminal states too: the
  * run a user saw finish is the run they quote, and the run they saw fail is the
  * run they need to look up — and once the page is closed, a run started from an
  * inline bundle has no other handle.
@@ -41,14 +38,12 @@ export type RunState<T> =
   | { phase: "idle" }
   | {
       phase: "running";
-      mode: ExecutionMode;
       status: string | null;
       elapsedMs: number;
       health: RunHealth | null;
       /**
-       * The durable run's id, once `start` has returned one — `null` in
-       * blocking mode, which has no run to poll, and for the moment between
-       * the submit and that answer.
+       * The run's id, once `start` has returned one — `null` for the moment
+       * between the submit and that answer.
        */
       runId: string | null;
     }
@@ -56,7 +51,7 @@ export type RunState<T> =
       phase: "done";
       output: T;
       usage: UsageReport;
-      /** The finished run's id — in blocking mode too, where it arrives with the result. */
+      /** The finished run's id. */
       runId: string;
     }
   | {
@@ -67,20 +62,16 @@ export type RunState<T> =
     };
 
 export interface UseRunConfig<TInput, TOutput> {
-  /** Which path to drive. Forms own this as state and pass it in. */
-  mode: ExecutionMode;
-  /** Blocking Server Action — one synchronous `execute`. */
-  blocking: (input: TInput) => Promise<BlockingOutcome<TOutput>>;
-  /** Durable Server Action — `start`, returns a run id. */
+  /** Server Action — `start`, returns a run id. */
   start: (input: TInput) => Promise<StartOutcome>;
-  /** Durable Server Action — poll one tick of a run by id. */
+  /** Server Action — poll one tick of a run by id. */
   poll: (runId: string) => Promise<PollOutcome<TOutput>>;
   /**
-   * Base durable poll interval (ms). Honors a larger `Retry-After` on a running
+   * Base poll interval (ms). Honors a larger `Retry-After` on a running
    * read, and a larger `retry_after` on a failed read's problem. Default 2000.
    */
   intervalMs?: number;
-  /** Durable poll ceiling (ms): stop waiting after this. Default 300_000 (5 min). */
+  /** Poll ceiling (ms): stop waiting after this. Default 300_000 (5 min). */
   maxDurationMs?: number;
 }
 
@@ -97,16 +88,12 @@ const TICK_MS = 250;
 const MAX_TRANSIENT_POLL_FAILURES = 5;
 
 /**
- * Drive a pipeline run in either execution mode behind one state machine, so
- * the forms never branch on `mode`.
+ * Drive a pipeline run behind one state machine: `start`, then a
+ * self-rescheduling `setTimeout` poll loop (no overlap) that honors
+ * `Retry-After` and a failed read's `retry_after`, enforces a wall-clock
+ * ceiling, and reports live status each tick.
  *
- * - **blocking**: a single awaited Server Action; resolve → done, reject →
- *   transport error.
- * - **durable**: `start`, then a self-rescheduling `setTimeout` poll loop (no
- *   overlap) that honors `Retry-After` and a failed read's `retry_after`,
- *   enforces a wall-clock ceiling, and reports live status each tick.
- *
- * Shared concerns: a staleness token invalidates a superseded or unmounted
+ * Around it: a staleness token invalidates a superseded or unmounted
  * run's late results; an elapsed ticker drives a smooth counter; every awaited
  * boundary is wrapped so a rejected promise becomes a classified transport
  * error rather than escaping to React's error boundary.
@@ -121,8 +108,8 @@ export function useRun<TInput, TOutput>(
   const tickerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Latest-config ref: forms build the cfg object fresh each render (mode is
-  // their state), so read the live callbacks/mode at submit time while keeping
+  // Latest-config ref: forms build the cfg object fresh each render, so read
+  // the live callbacks at submit time while keeping
   // `run` a stable identity. Updated in an effect (not during render) so the
   // ref rule stays satisfied — `run` only reads it from event handlers/timers,
   // which fire after commit.
@@ -164,11 +151,11 @@ export function useRun<TInput, TOutput>(
       clearTimers();
       startedAtRef.current = Date.now();
 
-      const { mode, blocking, start, poll } = cfgRef.current;
+      const { start, poll } = cfgRef.current;
       const intervalMs = cfgRef.current.intervalMs ?? DEFAULT_INTERVAL_MS;
       const maxDurationMs = cfgRef.current.maxDurationMs ?? DEFAULT_MAX_DURATION_MS;
 
-      setState({ phase: "running", mode, status: null, elapsedMs: 0, health: null, runId: null });
+      setState({ phase: "running", status: null, elapsedMs: 0, health: null, runId: null });
       startTicker();
 
       // Held outside the state so a failure carries it however the run ended:
@@ -196,23 +183,7 @@ export function useRun<TInput, TOutput>(
         return;
       }
 
-      if (mode === "blocking") {
-        blocking(input)
-          .then((outcome) => {
-            if (outcome.ok) {
-              succeed(outcome.output, outcome.usage, outcome.runId);
-              return;
-            }
-            // A run that finished but could not be read still has an id, and
-            // it is the one a user needs to quote.
-            runId = outcome.runId ?? null;
-            fail(outcome.error);
-          })
-          .catch((err) => fail(classifyTransportError(err)));
-        return;
-      }
-
-      // Durable: start, then poll until terminal. A momentary 5xx/network blip
+      // Start, then poll until terminal. A momentary 5xx/network blip
       // on one tick must not abandon a run that is still completing
       // server-side, so transient poll failures are retried within a bounded
       // budget; only a terminal failure (or a sustained outage) ends the run.
@@ -298,10 +269,8 @@ export function useRun<TInput, TOutput>(
           if (!isCurrent()) return;
           if (!outcome.ok) {
             // Includes `lifecycle_unavailable` (the configured URL doesn't
-            // serve the durable run lifecycle): surface it as an explicit
-            // error — never silently downgrade durable to blocking. The
-            // classified error names the endpoint URL and steers the user to
-            // check PIPELEX_BASE_URL.
+            // serve the run lifecycle): the classified error names the
+            // endpoint URL and steers the user to check PIPELEX_BASE_URL.
             fail(outcome.error);
             return;
           }

@@ -4,7 +4,8 @@ import type { LogoDescriptor, OrganizationBranding } from "@pipelex/sdk";
 /**
  * Organization branding as `GET /v1/branding` answers it, in the shape the
  * SDK's `OrganizationBranding` types, for the tests of the branding read, the
- * logo route and the page. Test data only, never imported by app code.
+ * logo route and the page; a method's kit (`GET /v1/methods/{id}/branding/kit`)
+ * carries the same branding fields. Test data only, never imported by app code.
  */
 
 /** A tiny PNG's bytes: what the logo route serves, and what its digest hashes. */
@@ -33,27 +34,32 @@ export const SQUARE_LOGO: LogoDescriptor = {
   height: 256,
 };
 
+const KIT_REVISION = { revision: "rev_1" };
+
 /**
- * The answer of a team that set nothing, every key the platform sends
- * included: its app style, typeface and white-label entitlement are typed
- * from the SDK release that reads them, and an earlier release's type
- * leaves them out. Held apart from `UNBRANDED` so the annotation below
- * checks it against either without refusing the keys an earlier type lacks.
+ * A team that set nothing: every colour and logo `null`, no preset, shell,
+ * design system or typeface, and no white-label entitlement.
  */
-const UNBRANDED_ANSWER = {
+export const UNBRANDED: OrganizationBranding = {
+  // The kit's revision, which the SDK's next release requires and the one this template pins
+  // does not declare: spread in, so the fixture compiles against both until the pin moves.
+  ...KIT_REVISION,
   org_id: "org_acme",
+  kit_id: "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+  kit_name: "Acme Corporation",
   org_name: "Acme Corporation",
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },
   square_logo: null,
   wide_logo: null,
-  style: null,
+  dark_square_logo: null,
+  dark_wide_logo: null,
+  preset: null,
+  shell: null,
   typeface: null,
+  design_system: null,
   white_label: false,
 };
-
-/** A team that set nothing: every colour and logo `null`. */
-export const UNBRANDED: OrganizationBranding = UNBRANDED_ANSWER;
 
 /** A team that set both logos and a full light set (navy button and band, amber accent). */
 export const BRANDED: OrganizationBranding = {

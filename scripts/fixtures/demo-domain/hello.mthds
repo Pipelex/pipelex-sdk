@@ -1,0 +1,9 @@
+domain = "demo"
+description = "Demo"
+main_pipe = "say_hello"
+
+[pipe.say_hello]
+type = "PipeLLM"
+description = "Say hello"
+output = "Text"
+prompt = "Say hello."

@@ -2,15 +2,14 @@ import { describe, it, expect } from "vitest";
 import {
   ApiResponseError,
   ApiUnreachableError,
-  PipelineExecuteTimeoutError,
   RejectedAssetError,
   RequestArgumentError,
   RunFailedError,
   RunLifecycleUnavailableError,
-  RunStillRunningError,
   RunTimeoutError,
   UnsupportedUploadCapabilityError,
   UploadAuthenticationError,
+  StoredTextLoadError,
   UploadTransportError,
   buildProblem,
   type Problem,
@@ -148,6 +147,9 @@ describe("classifyPipelineError — a credential the API refused", () => {
     expect(result.kind).toBe("auth_invalid");
     expect(result.message).toContain(API_URL);
     expect(result.code).toBe("auth.invalid_credential");
+    // The key may be the shell's or the login's, so no one file is blamed for it.
+    expect(result.message).toContain("the PIPELEX_API_KEY this server runs with");
+    expect(result.hint?.summary).toContain("the key the Pipelex login saved");
   });
 
   it("reads an expired key as a refused one, keeping the API's words", () => {
@@ -316,29 +318,29 @@ describe("classifyPipelineError — a refusal the SDK made itself", () => {
   });
 
   it("reports an argument the SDK refused as this app's fault, claiming no domain for the person", () => {
-    const err = new RequestArgumentError("execute() needs a run source");
+    const err = new RequestArgumentError("start() needs a run source");
     const result = classifyPipelineError(err, OVERRIDE_ENV);
     expect(result.kind).toBe("unknown");
     expect(result.domain).toBeUndefined();
     expect(result.code).toBe("client.argument_invalid");
-    expect(result.details).toContain("RequestArgumentError: execute() needs a run source");
+    expect(result.details).toContain("RequestArgumentError: start() needs a run source");
   });
 
   it("returns bad_response for a 2xx the SDK could not read, never a refusal", () => {
     const err = new ApiResponseError(
-      "API POST /v1/execute answered 200 with a body that is not JSON",
+      "API GET /v1/runs/run-1/result answered 200 with a body that is not JSON",
       API_URL,
       200,
       "OK",
       "<html>gateway page</html>",
     );
-    const result = classifyPipelineError(err, OVERRIDE_ENV, { blocking: true });
+    const result = classifyPipelineError(err, OVERRIDE_ENV);
     expect(result.kind).toBe("bad_response");
     expect(result.title).not.toMatch(/rejected/i);
     expect(result.message).toContain("HTTP 200");
     expect(result.retry?.verdict).toBe("no");
     expect(result.details).toContain(
-      "ApiResponseError: API POST /v1/execute answered 200 with a body that is not JSON",
+      "ApiResponseError: API GET /v1/runs/run-1/result answered 200 with a body that is not JSON",
     );
     expect(result.details).toContain("body: <html>gateway page</html>");
   });
@@ -371,40 +373,82 @@ describe("classifyPipelineError — failures that carry no problem", () => {
   });
 });
 
-describe("classifyPipelineError — the blocking path", () => {
-  it("reads the SDK's own execute timeout as the ~30s cap, pointing the deployment at durable runs", () => {
-    const result = classifyPipelineError(new PipelineExecuteTimeoutError(31_000), DEFAULT_ENV, {
-      blocking: true,
-    });
-    expect(result.kind).toBe("execute_timeout");
-    expect(result.message).toContain("~31s");
-    expect(result.hint?.code).toBe("NEXT_PUBLIC_EXECUTION_MODE=durable");
-    expect(result.retry?.verdict).toBe("outcome_unknown");
+describe("classifyPipelineError — a stored text that failed to load", () => {
+  const URI = "pipelex-storage://org/runs/run-9/generated/ab/value.txt";
+
+  function loadFailure(problem: Problem, reason = "store_error"): StoredTextLoadError {
+    return new StoredTextLoadError(
+      "The stored text at $ could not be loaded: the store did not answer.",
+      { uri: URI, path: "$", reason },
+      { problem },
+    );
+  }
+
+  it("is a finished run's unloadable result, whatever code the read's problem carries", () => {
+    // A problem that would otherwise read as a start whose outcome is unknown.
+    const result = classifyPipelineError(
+      loadFailure(buildProblem("client.outcome_unknown", {})),
+      DEFAULT_ENV,
+    );
+    expect(result.kind).toBe("result_not_loaded");
+    expect(result.title).toBe("The run finished, but its result could not be loaded");
+    expect(result.message).toContain("the text at $ could not be loaded (store_error)");
+    expect(result.details).toContain("The stored text at $ could not be loaded");
+    expect(result.code).toBe("client.outcome_unknown");
+    expect(result.details).toContain("path: $");
+    expect(result.details).toContain(`uri: ${URI}`);
   });
 
-  it.each([502, 504])(
-    "reads a gateway %s with no problem document on execute as the cap",
-    (status) => {
-      const err = refusal(status, "<html>Gateway Timeout</html>", {
-        route: "/v1/execute",
-        mayStartRun: true,
-      });
-      const result = classifyPipelineError(err, DEFAULT_ENV, { blocking: true });
-      expect(result.kind).toBe("execute_timeout");
-      expect(result.code).toBe("client.outcome_unknown");
-    },
-  );
+  it("is never the API out of reach, whatever the read's problem says", () => {
+    const result = classifyPipelineError(
+      loadFailure(buildProblem("client.timeout", { seconds: 120 }), "timeout"),
+      OVERRIDE_ENV,
+    );
+    expect(result.kind).toBe("result_not_loaded");
+    expect(result.retry?.verdict).toBe("yes");
+  });
 
-  it("reads a run the API answered with its id instead of its result as still running", () => {
-    const err = new RunStillRunningError("still running", "run-42", 5);
-    const result = classifyPipelineError(err, DEFAULT_ENV, { blocking: true });
-    expect(result.kind).toBe("run_still_running");
-    expect(result.message).toContain("run-42");
-    expect(result.hint?.code).toBe("NEXT_PUBLIC_EXECUTION_MODE=durable");
+  it("keeps the verdict of a failure a second try meets again", () => {
+    const result = classifyPipelineError(
+      loadFailure(buildProblem("client.download_limit_exceeded", { limit: 1 }), "too_large"),
+      DEFAULT_ENV,
+    );
+    expect(result.retry?.verdict).toBe("no");
+    expect(result.hint).toBeUndefined();
+  });
+
+  it("shows a method's own URL by its scheme and host alone, and a data: URL by its length", () => {
+    const signed = new StoredTextLoadError(
+      "The stored text at $ could not be loaded: its url is neither a reference nor a data: URL.",
+      {
+        uri: "https://user:secret@files.example.com/a.txt?sig=token",
+        path: "$",
+        reason: "unsupported_url",
+      },
+    );
+    const signedDetails = classifyPipelineError(signed, DEFAULT_ENV).details;
+    expect(signedDetails).toContain("uri: https://files.example.com (the rest is not shown)");
+    expect(signedDetails).not.toMatch(/secret|token|a\.txt/);
+
+    const inline = new StoredTextLoadError(
+      "The stored text at $ could not be loaded: it is not UTF-8 text.",
+      { uri: `data:text/plain;base64,${"A".repeat(400)}`, path: "$", reason: "not_utf8" },
+    );
+    const inlineDetails = classifyPipelineError(inline, DEFAULT_ENV).details;
+    expect(inlineDetails).toContain("uri: a data: URL of 423 characters (not shown)");
+    expect(inlineDetails).not.toContain("AAAA");
+  });
+
+  it("offers no re-run hint, since the run's result stays readable by its id", () => {
+    const result = classifyPipelineError(
+      loadFailure(buildProblem("client.timeout", { seconds: 120 }), "timeout"),
+      DEFAULT_ENV,
+    );
+    expect(result.hint).toBeUndefined();
   });
 });
 
-describe("classifyPipelineError — the durable path", () => {
+describe("classifyPipelineError — the run lifecycle", () => {
   it("leaves a 502 on a status read as a server error a second read can pass", () => {
     const err = refusal(502, "<html>Bad Gateway</html>", { route: "/v1/runs/run-1/status" });
     const result = classifyPipelineError(err, DEFAULT_ENV);
@@ -422,6 +466,19 @@ describe("classifyPipelineError — the durable path", () => {
     expect(result.retry?.verdict).toBe("outcome_unknown");
     expect(result.retry?.summary).toMatch(/look it up by its id before running it again/);
     expect(result.hint?.summary).toMatch(/run history/);
+  });
+
+  it("shows the platform's run.outcome_unknown from its own problem, naming the run", () => {
+    const problem = buildProblem(
+      "run.outcome_unknown",
+      { pipeline_run_id: "run-9" },
+      { pipeline_run_id: "run-9" },
+    );
+    const result = classifyPipelineError(refusal(502, problem), DEFAULT_ENV);
+    expect(result.code).toBe("run.outcome_unknown");
+    expect(result.support).toContain("run run-9");
+    expect(result.retry?.verdict).toBe("outcome_unknown");
+    expect(`${result.title} ${result.message}`).not.toMatch(/30s|blocking/i);
   });
 
   it("reads a run the SDK stopped following as a timeout, naming the run", () => {

@@ -111,9 +111,12 @@ _DECIMAL = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 #: The spellings `float()` reads as a number that is not finite, refused as such rather than as no number.
 _NON_FINITE = frozenset({"inf", "infinity", "nan"})
 
+#: The field kinds whose value is a file: a local path or a URL, which `prepare_inputs` uploads or passes on.
+_FILE_KINDS: frozenset[str] = frozenset({FieldKind.DOCUMENT, FieldKind.IMAGE, FieldKind.AUDIO})
+
 #: The field kinds a single value on the command line can carry, each in its own style.
-_SCALAR_KINDS = frozenset(
-    {FieldKind.TEXT, FieldKind.PROSE, FieldKind.DATE, FieldKind.NUMBER, FieldKind.BOOLEAN, FieldKind.ENUM, FieldKind.DOCUMENT, FieldKind.IMAGE}
+_SCALAR_KINDS: frozenset[str] = frozenset(
+    {FieldKind.TEXT, FieldKind.PROSE, FieldKind.DATE, FieldKind.NUMBER, FieldKind.BOOLEAN, FieldKind.ENUM, *_FILE_KINDS}
 )
 
 #: The field kinds whose value the form kernel wraps in its content model's one property.
@@ -157,7 +160,7 @@ class OptionStyle(StrEnum):
 
 
 #: The style of a single value of each scalar kind.
-_STYLE_BY_KIND: dict[FieldKind, OptionStyle] = {
+_STYLE_BY_KIND: dict[str, OptionStyle] = {
     FieldKind.TEXT: OptionStyle.TEXT,
     FieldKind.PROSE: OptionStyle.TEXT,
     FieldKind.DATE: OptionStyle.DATE,
@@ -166,6 +169,7 @@ _STYLE_BY_KIND: dict[FieldKind, OptionStyle] = {
     FieldKind.ENUM: OptionStyle.CHOICE,
     FieldKind.DOCUMENT: OptionStyle.FILE,
     FieldKind.IMAGE: OptionStyle.FILE,
+    FieldKind.AUDIO: OptionStyle.FILE,
 }
 
 #: What `--help` shows for the value of an option of each style; Click names a choice's values itself.
@@ -727,8 +731,18 @@ def _wire_filled(wire: object) -> bool:
 
 
 def inputs_template(contracts: PipeContracts) -> str:
-    """The bound pipe's inputs template, the JSON object `--inputs` takes, with a placeholder for every input."""
-    return render_inputs_template(descriptor=contracts.input_form, explicit=False, output_format=InputsTemplateFormat.JSON)
+    """The bound pipe's inputs template, the JSON object `--inputs` takes, with a placeholder for every input.
+
+    Raises:
+        InputOptionsError: The committed input form describes an input in a shape `mthds` cannot render, such as
+            a `JSON` input described as anything but an object carrying `json_obj`, which an engine older than the
+            tree's regeneration wrote.
+    """
+    try:
+        return render_inputs_template(descriptor=contracts.input_form, explicit=False, output_format=InputsTemplateFormat.JSON)
+    except ValueError as exc:
+        msg = f"The committed input form of {contracts.pipe_ref} cannot be rendered as an inputs template: {exc}."
+        raise InputOptionsError(msg, hint=REGENERATE_HINT) from exc
 
 
 def declares_files(descriptor: PipeInputFormDescriptor) -> bool:
@@ -737,7 +751,7 @@ def declares_files(descriptor: PipeInputFormDescriptor) -> bool:
 
 
 def _holds_file(node: InputFormItem) -> bool:
-    if node.kind in (FieldKind.DOCUMENT, FieldKind.IMAGE):
+    if node.kind in _FILE_KINDS:
         return True
     if isinstance(node, ObjectItem):
         return any(_holds_file(child) for child in node.fields)

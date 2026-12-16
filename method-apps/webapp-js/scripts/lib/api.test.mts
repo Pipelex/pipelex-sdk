@@ -58,7 +58,20 @@ describe("assertSelectorSupport", () => {
     expect(message).toContain("method_ref");
     expect(message).toContain("https://api.example");
     expect(message).toContain("It advertises: runs, method_id");
-    expect(message).toContain("PIPELEX_BASE_URL");
+    expect(message).toContain("check PIPELEX_BASE_URL in .env.local, or drop it");
+  });
+
+  it("names where the base URL came from when the caller knows it", async () => {
+    const message = await assertSelectorSupport(
+      versionClient(PROD),
+      "https://api.example",
+      new Set(["method_ref"] as const),
+      { key: "your shell", baseUrl: "~/.pipelex/.env, beside the login's key" },
+    );
+    expect(message).toContain(
+      "check PIPELEX_BASE_URL in ~/.pipelex/.env, beside the login's key, or drop it",
+    );
+    expect(message).not.toContain(".env.local");
   });
 
   it("names every missing kind, not just the first", async () => {
@@ -207,6 +220,20 @@ describe("describeRequestFailure", () => {
     expect(text).toContain("PIPELEX_BASE_URL (https://proxy.example)");
     expect(text).not.toContain("auth.invalid_credential");
     expect(text).toContain("  Request id: req_gw_1");
+    expect(text).toContain("Check PIPELEX_API_KEY in .env.local");
+  });
+
+  it("names where the key and the base URL came from on a bare 403, the login's file included", () => {
+    const err = new ApiResponseError("API POST /v1/codegen failed (403)", "x", 403, "", "");
+    const text = describeRequestFailure(err, "POST /v1/codegen", "https://api-dev.example.com", {
+      key: "~/.pipelex/.env, where the login saved it",
+      baseUrl: "~/.pipelex/.env, beside the login's key",
+    });
+    expect(text).toContain(
+      "Check PIPELEX_API_KEY in ~/.pipelex/.env, where the login saved it, and that " +
+        "PIPELEX_BASE_URL (https://api-dev.example.com, from ~/.pipelex/.env, beside the login's key)",
+    );
+    expect(text).not.toContain(".env.local");
   });
 
   it("reads a 403 that carried a problem document from that problem", () => {

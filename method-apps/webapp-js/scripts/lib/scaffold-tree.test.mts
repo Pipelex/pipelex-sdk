@@ -20,7 +20,7 @@
 // rest.
 
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -64,11 +64,35 @@ const SLICES = [
     pascal: "FixtureStored",
   },
   {
+    kind: "a method snapshot, read from its file",
+    argv: [
+      "--snapshot",
+      path.join(REPO_ROOT, "scripts/lib/fixtures/recorded/receipt-review.snapshot.json"),
+      "--name",
+      "fixture-snapshot",
+    ],
+    slug: "fixture-snapshot",
+    pascal: "FixtureSnapshot",
+    uploads: true,
+  },
+  {
     kind: "a bundle, copied in — a list of documents in, a list of records out",
     argv: ["scripts/lib/fixtures/bundles/receipt-review", "--name", "fixture-receipt-review"],
     slug: "fixture-receipt-review",
     pascal: "FixtureReceiptReview",
     uploads: true,
+  },
+  {
+    kind: "a method that runs as a Mistral workflow",
+    argv: [
+      "github.com/Pipelex/methods/text_stats@v0.2.0",
+      "--name",
+      "fixture-workflow",
+      "--mistral-workflow",
+      "text-stats",
+    ],
+    slug: "fixture-workflow",
+    pascal: "FixtureWorkflow",
   },
 ];
 
@@ -122,7 +146,10 @@ describe("a scaffolded slice, in a copy of this tree", () => {
       baseUrl: "https://api.example",
     };
     for (const slice of SLICES) {
-      const code = await runAddMethod(slice.argv, deps);
+      const code = await runAddMethod(slice.argv, deps, {
+        repoRoot: tree,
+        homedir: () => tree,
+      });
       if (code !== 0) throw new Error(`add-method failed for ${slice.kind}`);
     }
     vi.restoreAllMocks();
@@ -130,6 +157,24 @@ describe("a scaffolded slice, in a copy of this tree", () => {
 
   afterAll(async () => {
     if (tree !== undefined) await rm(tree, { recursive: true, force: true });
+  });
+
+  it("registers the catalog method with its catalog id, read from its manifest", async () => {
+    const registry = await readFile(path.join(tree, "src", "methods.ts"), "utf-8");
+    expect(registry).toContain(
+      'import fixtureStoredManifest from "@methods/fixture-stored/method.json";',
+    );
+    expect(registry).toMatch(
+      /id: "fixture-stored",[^}]*catalogId: fixtureStoredManifest\.method_id/,
+    );
+    // A published address and a bundle have no catalog id: the app reads its default kit for
+    // them. Read off their own entries, since a project created from a catalog method has a
+    // catalog id of its own in the copied registry.
+    for (const slug of ["fixture-text-stats", "fixture-receipt-review"]) {
+      const entry = new RegExp(`\\{\\s*id: "${slug}",[^}]*\\}`).exec(registry)?.[0];
+      expect(entry, slug).toBeDefined();
+      expect(entry, slug).not.toContain("catalogId");
+    }
   });
 
   it("type-checks with the rest of the app", () => {

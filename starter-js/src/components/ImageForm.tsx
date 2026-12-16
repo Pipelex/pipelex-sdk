@@ -1,19 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import {
-  pollGenerateImageRun,
-  runGenerateImageBlocking,
-  startGenerateImageRun,
-} from "@/actions/runGenerateImagePipeline";
-import { DEFAULT_EXECUTION_MODE, type ExecutionMode } from "@/config";
+import { pollGenerateImageRun, startGenerateImageRun } from "@/actions/runGenerateImagePipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/generate-image/contracts";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
 import { requireContract, requireInputForm } from "@/lib/runInputs";
 import { ErrorDisplay } from "./ErrorDisplay";
-import { ModeToggle } from "./ModeToggle";
 import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
@@ -31,13 +24,9 @@ export function ImageForm() {
   const { fields, values, setValues, ready, toData } = useRunInputs(CONTRACT, DESCRIPTOR, {
     initialValues: { image_prompt: SAMPLE_PROMPT },
   });
-  const [mode, setMode] = useState<ExecutionMode>(DEFAULT_EXECUTION_MODE);
-  // Headline demo: in durable mode this streams status then returns the image;
-  // in blocking mode image generation overruns the ~30s cap and surfaces the
-  // classified `execute_timeout` error.
+  // Headline demo: image generation outlasts the hosted ~30s synchronous
+  // limit, and the run streams its status, then returns the image.
   const { state, run } = useRun({
-    mode,
-    blocking: runGenerateImageBlocking,
     start: startGenerateImageRun,
     poll: pollGenerateImageRun,
   });
@@ -58,7 +47,6 @@ export function ImageForm() {
           onValuesChange={setValues}
           disabled={running}
         />
-        <ModeToggle value={mode} onChange={setMode} disabled={running} />
         <button
           type="submit"
           disabled={running || !ready}

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PipelexApiClient } from "../src/client.js";
 import { HOOK_APP_INFO, createHookClient } from "../src/hooks/validate-client.js";
 import { SDK_VERSION } from "../src/version.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 
 const BASE_URL = "http://localhost:8081";
 const RUNTIME = `node/${process.versions.node} (${process.platform}; ${process.arch})`;
@@ -39,7 +40,7 @@ afterEach(() => {
 
 describe("PipelexApiClient User-Agent", () => {
   it("sends the library's header on a protocol route (requestRaw)", async () => {
-    const client = new PipelexApiClient({ baseUrl: BASE_URL, apiKey: "t" });
+    const client = asBareRunner(new PipelexApiClient({ baseUrl: BASE_URL, apiKey: "t" }));
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(200, {
         pipeline_run_id: "x",

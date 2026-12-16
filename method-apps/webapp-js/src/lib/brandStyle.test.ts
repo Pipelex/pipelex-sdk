@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { contrastRatio, deriveBrandRoles } from "@pipelex/mthds-form/brand";
+import { contrastRatio, deriveBrandRoles } from "@/lib/brandRoles";
 import {
   brandStyleSheet,
   brandTokens,

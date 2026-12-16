@@ -5,7 +5,7 @@
  * - {@link locateArtifacts} — a pure walk of any JSON value for the strings that
  *   ARE `pipelex-storage://` references, each with every path it sits at.
  *   {@link collectArtifacts} is the same walk's bare references. No network, no key.
- * - {@link resolveArtifacts} — the platform's bulk resolve route over a whole
+ * - {@link resolveArtifacts} — the server's bulk resolve route over a whole
  *   list, chunked at the route's bound, one verdict per reference.
  * - {@link fetchArtifact} — a bounded `Response` for one reference: resolved
  *   fresh, timed out, redirects refused, the byte cap enforced mid-stream, no
@@ -16,8 +16,9 @@
  * A produced file is never embedded in a run's results: the content carries its
  * durable `pipelex-storage://` reference beside a signed `public_url` that expires
  * on the provider's schedule. Nothing here reads that embedded link — every link
- * is minted fresh by the platform, and re-minted when it has expired by the time a
- * worker reaches it. See `docs/artifact-download.md`.
+ * is minted fresh by the server's bulk resolve route (the hosted platform's presigned
+ * link, or a self-hosted runner's own signed link), and re-minted when it has expired
+ * by the time a worker reaches it. See `docs/artifact-download.md`.
  *
  * `node:fs/promises`, `node:path` and `undici` come from the Node host
  * (`node-host.ts`), which a bundler building for the browser resolves to a module
@@ -42,19 +43,25 @@ import { argumentInvalidProblem, responseUnreadableProblem } from "./errors.js";
 import { ProblemError, buildProblem } from "mthds/protocol";
 import type { Problem } from "mthds/protocol";
 import type { GetRunResultOptions, RunResultArtifact, RunResults, RunResultState } from "./runs.js";
-import { absenceCause, loadNodeHost } from "./node-host.js";
+import { absenceCause, boundedDispatcher, loadNodeHost } from "./node-host.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
+import { eitherSignal } from "./signals.js";
 import type { InputFormItem } from "mthds/protocol";
 import {
   STORED_TEXT_REFERENCE_FIELDS,
   STORED_TEXT_VALUE_FIELD,
   childNode,
+  describesConcept,
+  mainStuffConceptRef,
   mainStuffNode,
   storedTextKindOfNode,
   workingMemoryNode,
 } from "./stored-texts.js";
 import type { ConceptSource, StoredTextKind } from "./stored-texts.js";
 import { parseExactJson } from "./exact-json.js";
+// A cycle by design: following a link reads it through `readSignedUrl`, here, and the loader and the
+// download below follow a link they are handed. Neither module touches the other at load time.
+import { followArtifactLinks } from "./run-artifact-links.js";
 
 // ── Constants ────────────────────────────────────────────────────────
 
@@ -63,7 +70,8 @@ export const PIPELEX_STORAGE_SCHEME = "pipelex-storage://";
 
 /**
  * How many references one bulk resolve request takes — the route's bound, fixed
- * by the platform contract rather than configured per deployment. A longer list
+ * by the route's contract, the same on the platform and a self-hosted runner,
+ * rather than configured per deployment. A longer list
  * is a `422`, so {@link resolveArtifacts} chunks at this size.
  */
 export const BULK_RESOLVE_MAX_URIS = 100;
@@ -86,9 +94,9 @@ export const DEFAULT_DOWNLOAD_CONCURRENCY = 4;
 
 /**
  * A link this close to its `expires_at` is re-resolved rather than fetched: the
- * object store checks the signature when the request arrives, and a few seconds
- * of clock skew between the platform and this process must not turn a link the
- * platform still considers live into a `403`.
+ * store checks the signature when the request arrives, and a few seconds of
+ * clock skew between the server that signed it and this process must not turn a
+ * link the server still considers live into a `403`.
  */
 const EXPIRY_MARGIN_MS = 10_000;
 
@@ -129,6 +137,18 @@ const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
   "text/html": ".html",
   "text/csv": ".csv",
   "application/json": ".json",
+  "audio/mpeg": ".mp3",
+  "audio/wav": ".wav",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/flac": ".flac",
+  "audio/aac": ".aac",
+  "audio/aiff": ".aiff",
+  "audio/x-caf": ".caf",
+  "audio/webm": ".webm",
+  "audio/x-matroska": ".mka",
+  "audio/x-ms-wma": ".wma",
+  "audio/amr": ".amr",
 };
 
 /**
@@ -153,14 +173,23 @@ const TEXT_EXTENSION_BY_KIND: Record<StoredTextKind, string> = {
 
 /**
  * Why one reference failed — a value, never a thrown error. `code` is the
- * resolve route's own per-reference code (`pipelex.storage.uri_invalid`, `pipelex.org.mismatch`)
- * or one of the fetch boundary's (see `ArtifactFetchError`), plus the download's
- * own `resolve_failed`, `total_limit_exceeded`, `write_failed` and `aborted`.
- * `detail` is the sentence a person reads.
+ * resolve route's own per-reference code (`pipelex.storage.uri_invalid`, `pipelex.org.mismatch`,
+ * and a self-hosted runner's `auth.forbidden` whose `requirement` is `read_scope_under_caller` for
+ * a reference outside the caller's scope) or one of the fetch boundary's (see `ArtifactFetchError`),
+ * plus the download's own `resolve_failed`, `total_limit_exceeded`, `write_failed` and `aborted`.
+ * `detail` is the sentence a person reads, and `params` the parameters the route's code declares,
+ * when the route sent them.
  */
 export interface ArtifactItemError {
   code: string;
   detail: string;
+  params?: Record<string, unknown> | null;
+}
+
+/** The `requirement` a resolve route's refusal names in its `params`, when it names one. */
+function refusalRequirement(error: ArtifactItemError): string | undefined {
+  const requirement = error.params?.requirement;
+  return typeof requirement === "string" ? requirement : undefined;
 }
 
 /**
@@ -173,11 +202,15 @@ export type ResolvedArtifact =
   | {
       /** The reference exactly as sent. */
       uri: string;
-      /** A presigned link, fetchable now and for about fifteen minutes. */
+      /**
+       * A short-lived signed link, fetchable now and until `expires_at`, whose lifetime the server
+       * sets: the hosted platform's presigned link lasts about fifteen minutes, and a self-hosted
+       * runner's link to its own download route lasts its `STORAGE_LINK_TTL_SECONDS`.
+       */
       url: string;
       /** UTC expiry of the link, ISO 8601. */
       expires_at: string;
-      /** The platform's content-type guess from the reference's extension; null when it has none. */
+      /** The server's content-type guess from the reference's extension; null when it has none. */
       content_type: string | null;
       error: null;
     }
@@ -209,9 +242,12 @@ export interface FetchArtifactOptions {
    */
   timeoutMs?: number;
   /**
-   * Accept a plain `http:` link. Off by default: a general-purpose library does
-   * not fetch over plain http silently. The local compose stack's object store
-   * hands out such links, which is the case this opts into.
+   * Accept a plain `http:` link on any origin. Off by default: a general-purpose
+   * library does not fetch over plain http silently. A plain `http:` link on the
+   * origin of the client's configured base URL, which a self-hosted runner hands
+   * out, is accepted without it, since the client already sends its API key
+   * there. The local compose stack's object store hands out plain `http:` links
+   * on another origin, which is the case this opts into.
    */
   allowHttp?: boolean;
   /** Cancels the fetch; a body being read is cancelled too. */
@@ -301,7 +337,7 @@ export type DownloadedKind = "file" | "text";
  * One reference's outcome in a download verdict — one shape with nullable fields,
  * like {@link ResolvedArtifact}: either `path` and `size` are set and `error` is
  * null, or `error` is set and both are null. `found_at` says where the reference
- * sits in the walked scope, and `content_type` is the platform's guess from the
+ * sits in the walked scope, and `content_type` is the server's guess from the
  * reference's extension, known before the fetch; both are on both arms, so an
  * item that was not saved still says which field it would have filled.
  */
@@ -349,11 +385,18 @@ export interface DownloadArtifactsResult {
 }
 
 /**
- * The client surface the artifact operations need: the raw bulk resolve call and
- * the single-shot result lookup. Typed as the client's own signatures so
- * `PipelexApiClient` satisfies it structurally, and so tests inject a fake.
+ * The client surface the artifact operations need: the raw bulk resolve call, the
+ * single-shot result lookup and the origin the client is configured with. Typed as
+ * the client's own members so `PipelexApiClient` satisfies it structurally, and so
+ * tests inject a fake.
  */
 export interface ArtifactCapableClient {
+  /**
+   * The origin (`scheme://host[:port]`) of the client's configured base URL. A
+   * resolved link on it is fetched over plain http without `allowHttp`, since the
+   * client already sends its API key there.
+   */
+  readonly originUrl: string;
   resolveStorageUrls(
     input: BulkResolveStorageUrlsInput,
     options?: { signal?: AbortSignal },
@@ -575,7 +618,7 @@ export function isStorageReference(value: string): boolean {
 
 /**
  * A `url` a stored text may be loaded from: a `pipelex-storage://` reference, resolved through the
- * platform's bulk route to a link it signs, or a `data:` URL, decoded where it is. A stored text at
+ * server's bulk route to a link it signs, or a `data:` URL, decoded where it is. A stored text at
  * any other URL is never fetched, so a method cannot have the SDK read a host the caller did not
  * choose: the loader refuses it as `unsupported_url`.
  *
@@ -800,7 +843,7 @@ export async function resolveArtifacts(
 
 /**
  * A bounded `Response` for one reference: the link is minted fresh through the
- * bulk route, then fetched with `redirect: "manual"` (a presigned link has no
+ * bulk route, then fetched with `redirect: "manual"` (a signed link has no
  * reason to redirect, and one that does is refused rather than followed), no
  * headers of ours (the link carries its own authorization in the query string,
  * and nothing must ride along to the object store), a budget covering the
@@ -820,19 +863,55 @@ export async function resolveArtifacts(
  * propagate unchanged (`ApiResponseError`, `ApiUnreachableError`).
  */
 export async function fetchArtifact(
-  client: Pick<ArtifactCapableClient, "resolveStorageUrls">,
+  client: Pick<ArtifactCapableClient, "resolveStorageUrls" | "originUrl">,
   uri: string,
   options: FetchArtifactOptions = {},
 ): Promise<Response> {
-  const bounds = fetchBounds(options);
+  const bounds = fetchBounds(options, client.originUrl);
   const [resolved] = await resolveArtifacts(client, [uri], { signal: options.signal });
   if (resolved!.error !== null) {
-    throw new ArtifactFetchError(resolved!.error.detail, uri, resolved!.error.code);
+    throw new ArtifactFetchError(resolved!.error.detail, uri, resolved!.error.code, undefined, {
+      requirement: refusalRequirement(resolved!.error),
+    });
   }
-  const dispatcher = await dispatcherFor(bounds.timeoutMs);
-  return fetchResolvedUrl(uri, resolved!.url, bounds, dispatcher, () => {
-    void dispatcher?.close().catch(() => undefined);
-  });
+  const dispatcher = await boundedDispatcher(bounds.timeoutMs);
+  return fetchResolvedUrl(uri, resolved!.url, bounds, dispatcher);
+}
+
+/**
+ * The whole body of a link the server has already signed, read under `fetchArtifact`'s bounds:
+ * the link checked as a resolved one is, redirects refused, the byte cap enforced against the
+ * declared length and mid-stream, the budget covering the whole exchange. `label` stands for the
+ * link in every error, since a signed link carries its authorization in its query string and is
+ * never written into an error. What `followArtifactLinks` reads a result artifact handed back by
+ * reference with.
+ */
+export async function readSignedUrl(
+  client: Pick<ArtifactCapableClient, "originUrl">,
+  label: string,
+  url: string,
+  options: FetchArtifactOptions = {},
+): Promise<{ bytes: Uint8Array; status: number }> {
+  const bounds = fetchBounds(options, client.originUrl);
+  const dispatcher = await boundedDispatcher(bounds.timeoutMs);
+  const response = await fetchResolvedUrl(label, url, bounds, dispatcher);
+  if (response.body === null) return { bytes: new Uint8Array(0), status: response.status };
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    chunks.push(chunk.value);
+    total += chunk.value.byteLength;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes, status: response.status };
 }
 
 /** The bounds every fetch runs under, defaults filled in and validated. */
@@ -840,10 +919,19 @@ interface FetchBounds {
   maxBytes: number;
   timeoutMs: number;
   allowHttp: boolean;
+  /**
+   * The origin of the client's configured base URL, on which a plain-http link is
+   * fetched without `allowHttp`; null when that base URL has no comparable origin.
+   */
+  clientOrigin: string | null;
   signal: AbortSignal | undefined;
 }
 
-function fetchBounds(options: FetchArtifactOptions): FetchBounds {
+/**
+ * The bounds, defaults filled in and validated. `originUrl` is the client's own
+ * origin, the one on which a plain-http link is fetched without `allowHttp`.
+ */
+function fetchBounds(options: FetchArtifactOptions, originUrl: string): FetchBounds {
   const maxBytes = options.maxBytes ?? DEFAULT_ARTIFACT_MAX_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_ARTIFACT_TIMEOUT_MS;
   requirePositive("maxBytes", maxBytes);
@@ -855,7 +943,33 @@ function fetchBounds(options: FetchArtifactOptions): FetchBounds {
       { problem: argumentInvalidProblem("timeoutMs", "not_positive") },
     );
   }
-  return { maxBytes, timeoutMs, allowHttp: options.allowHttp ?? false, signal: options.signal };
+  return {
+    maxBytes,
+    timeoutMs,
+    allowHttp: options.allowHttp ?? false,
+    clientOrigin: originOf(originUrl),
+    signal: options.signal,
+  };
+}
+
+/**
+ * The origin of an http(s) URL as compared: the WHATWG serialization, which
+ * lowercases the scheme and the host, encodes an internationalized name as IDNA,
+ * rewrites an IPv4 or IPv6 address in its canonical form (`127.1` is
+ * `127.0.0.1`) and drops a default port, so `http://localhost` and
+ * `http://LOCALHOST:80/` are one origin. Null for anything else, which then
+ * matches nothing. A name is never resolved: `127.0.0.1` and `localhost` are two
+ * origins.
+ */
+function originOf(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return url.origin;
 }
 
 function requirePositive(name: string, value: number): void {
@@ -867,47 +981,45 @@ function requirePositive(name: string, value: number): void {
 }
 
 /**
- * The undici dispatcher a fetch runs on, carrying `headersTimeout` and
- * `bodyTimeout` — the per-stall bounds that the overall `AbortSignal` budget
- * does not give: an abort cancels the request, but a socket stalled mid-body
- * is only reclaimed by the dispatcher's own timers. Null outside Node, or when
- * the Node host or `undici` cannot be loaded, in which case the fetch runs on
- * the platform's default dispatcher with only the budget applied.
+ * The parsed, boundary-approved URL — the object the fetch then uses verbatim. A
+ * plain-http link is fetched when the caller opted in with `allowHttp`, or when its
+ * origin is `clientOrigin`, the origin of the client's configured base URL: the
+ * client already sends its API key there, so a link to it reveals nothing the
+ * client does not already trust that server with. That is how a self-hosted runner
+ * listening on plain http hands back what it stores.
  */
-async function dispatcherFor(timeoutMs: number): Promise<Dispatcher | null> {
-  try {
-    const { host } = await loadNodeHost();
-    if (host === null) return null;
-    const Agent = await host.loadAgent();
-    return new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
-  } catch {
-    return null;
-  }
-}
-
-/** The parsed, boundary-approved URL — the object the fetch then uses verbatim. */
-function checkUrl(uri: string, downloadUrl: string, allowHttp: boolean): URL {
+function checkUrl(
+  uri: string,
+  downloadUrl: string,
+  allowHttp: boolean,
+  clientOrigin: string | null,
+): URL {
   let url: URL;
   try {
     url = new URL(downloadUrl);
   } catch {
     throw new ArtifactFetchError(
-      "The platform resolved the reference to a link that is not a valid absolute URL.",
+      "The server resolved the reference to a link that is not a valid absolute URL.",
       uri,
       "unsupported_url",
     );
   }
-  if (url.protocol === "http:" && !allowHttp) {
+  if (
+    url.protocol === "http:" &&
+    !allowHttp &&
+    (clientOrigin === null || url.origin !== clientOrigin)
+  ) {
     throw new ArtifactFetchError(
-      "The platform resolved the reference to a plain http link, which is refused by default; " +
-        "pass allowHttp: true to accept it (the local stack's object store hands out such links).",
+      "The server resolved the reference to a plain http link on an origin other than the " +
+        "client's own, which is refused by default; pass allowHttp: true to accept it (the local " +
+        "stack's object store hands out such links).",
       uri,
       "plain_http_refused",
     );
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new ArtifactFetchError(
-      `The platform resolved the reference to a "${url.protocol.replace(":", "")}" link, which is not fetched; ` +
+      `The server resolved the reference to a "${url.protocol.replace(":", "")}" link, which is not fetched; ` +
         "only http(s) links are.",
       uri,
       "unsupported_url",
@@ -915,7 +1027,7 @@ function checkUrl(uri: string, downloadUrl: string, allowHttp: boolean): URL {
   }
   if (url.username !== "" || url.password !== "") {
     throw new ArtifactFetchError(
-      "The platform resolved the reference to a link carrying credentials, which is not fetched.",
+      "The server resolved the reference to a link carrying credentials, which is not fetched.",
       uri,
       "unsupported_url",
     );
@@ -926,23 +1038,16 @@ function checkUrl(uri: string, downloadUrl: string, allowHttp: boolean): URL {
 /**
  * The bounded fetch of an already-resolved link — the half of `fetchArtifact`
  * that `downloadArtifacts` shares, its links coming from one bulk resolve ahead
- * of the workers. `release` runs exactly once, when the exchange is over: the
- * response refused, the body fully read, errored or cancelled.
+ * of the workers. Its timer and listener are released exactly once, when the
+ * exchange is over: the response refused, the body fully read, errored or cancelled.
  */
 async function fetchResolvedUrl(
   uri: string,
   downloadUrl: string,
   bounds: FetchBounds,
   dispatcher: Dispatcher | null,
-  release: () => void,
 ): Promise<Response> {
-  let url: URL;
-  try {
-    url = checkUrl(uri, downloadUrl, bounds.allowHttp);
-  } catch (err) {
-    release();
-    throw err;
-  }
+  const url = checkUrl(uri, downloadUrl, bounds.allowHttp, bounds.clientOrigin);
 
   const controller = new AbortController();
   const userSignal = bounds.signal;
@@ -957,7 +1062,6 @@ async function fetchResolvedUrl(
     released = true;
     clearTimeout(timer);
     userSignal?.removeEventListener("abort", onUserAbort);
-    release();
   };
   const onUserAbort = (): void => {
     controller.abort(userSignal?.reason);
@@ -1211,16 +1315,43 @@ function formatMiB(bytes: number): string {
  */
 export const DEFAULT_STORED_TEXT_MAX_BYTES = 100 * 1024 * 1024;
 
+/**
+ * The cap on the bytes of all the stored texts of one load together. Every loaded value is held
+ * until the load ends, as bytes and then as a string that can take twice as many, so the load
+ * itself must be bounded, not only each text: 256 MiB leaves room for two texts at the per-text
+ * cap while keeping what one load holds to a few hundred MiB of the process's memory.
+ */
+export const DEFAULT_STORED_TEXT_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+
 /** How many stored texts one load reads at once. */
 export const DEFAULT_STORED_TEXT_CONCURRENCY = 8;
 
+/**
+ * The `StoredTextLoadError` reason of a result that cannot say which of its values are stored
+ * texts ({@link lacksStoredTextConcepts}); `waitForResult` keeps polling through it for a while.
+ */
+export const STORED_TEXT_CONCEPTS_MISSING = "concepts_missing";
+
 /** The bounds `loadStoredTexts` applies. Every one has a safe default. */
 export interface LoadStoredTextsOptions {
-  /** Refuse a stored text over this many bytes, before and while reading it. Default 100 MiB. */
+  /**
+   * Refuse a stored text over this many bytes: against the size its reference states before
+   * anything is sent, then while reading it. Default 100 MiB.
+   */
   maxBytes?: number;
+  /**
+   * Refuse the load once its stored texts together cross this many bytes: against the sizes their
+   * references state before anything is sent, then counted as the bytes arrive, every read in
+   * flight then stopped. Default 256 MiB ({@link DEFAULT_STORED_TEXT_MAX_TOTAL_BYTES}).
+   */
+  maxTotalBytes?: number;
   /** Budget for each text's exchange — connect, headers and body. Default 120 s. */
   timeoutMs?: number;
-  /** Accept a plain `http:` link, as the local stack's object store hands out. Off by default. */
+  /**
+   * Accept a plain `http:` link on any origin, as the local stack's object store hands out. Off
+   * by default; a plain `http:` link on the origin of the client's configured base URL is
+   * accepted without it.
+   */
   allowHttp?: boolean;
   /** How many texts are read at once. Default 8. */
   concurrency?: number;
@@ -1245,40 +1376,78 @@ interface StoredTextSite {
  *
  * Which values are stored texts is decided by concept, never by URL or MIME type: the concept at
  * each path comes from the run's working memory and output form ({@link mainStuffNode}), so the
- * results must carry them; a result that carries neither is returned as it is. A
- * `pipelex-storage://` reference is resolved through the platform's bulk route, at most
+ * results must carry them. A result that cannot say (no working memory naming the main stuff, or
+ * a concept of the method's own that no form describes) is returned as it is when nothing in
+ * `main_stuff` is shaped like a stored text's reference; when something is, it throws
+ * `StoredTextLoadError` with the reason `concepts_missing` rather than hand a reference on where a
+ * text is promised ({@link lacksStoredTextConcepts}). The runtime writes `output_form` after
+ * `main_stuff`, so a read can land in between: `waitForResult` keeps polling through that window
+ * for a few polls before it throws.
+ *
+ * A `pipelex-storage://` reference is resolved through the server's bulk route, at most
  * {@link BULK_RESOLVE_MAX_URIS} per request, and its signed link fetched under the same bounds as
- * `fetchArtifact`, and a `data:` URL is decoded. A stored text under any other URL
+ * `fetchArtifact`; a link within ten seconds of its `expires_at` when its read is about to start,
+ * having waited behind the other reads, is resolved again first. A `data:` URL is decoded, its
+ * size bounded from its length before it is. A stored text under any other URL
  * ({@link isLoadableStoredTextUrl}) is refused before anything is sent, since fetching it would
  * read a host the method chose rather than the caller; a result read with
  * `loadStoredTexts: false` keeps it as written. The bytes are UTF-8 by the standard's rule, and a
  * JSON value is the object they serialize.
  *
+ * Each text is bounded by `maxBytes` (100 MiB by default) and the load as a whole by
+ * `maxTotalBytes` (256 MiB by default), both checked first against the sizes the references state,
+ * before anything is sent, then as the bytes arrive; the first text that fails stops every other
+ * read in flight.
+ *
+ * A result read with `followArtifactLinks: false` is loaded too: a `main_stuff` it handed back by
+ * reference is followed into the result first, its link dropped, and a working memory or a form
+ * it handed back by reference is fetched for the load alone, its link kept (`followArtifactLinks`,
+ * under this load's `timeoutMs` and `allowHttp`); such a fetch that fails throws its
+ * `ArtifactFetchError`.
+ *
  * The result passed in is never changed: a new one is returned, or the same one when there is
  * nothing to load. Throws `StoredTextLoadError` naming the text that could not be loaded, where it
  * sits and why, a whole-request failure of the resolve route included (`resolve_failed`, the
- * route's error as its `cause`), and lets the caller's abort through.
+ * route's error as its `cause`), the load's total over `maxTotalBytes` as
+ * `total_limit_exceeded`, and lets the caller's abort through.
  */
 export async function loadStoredTexts(
-  client: Pick<ArtifactCapableClient, "resolveStorageUrls">,
+  client: Pick<ArtifactCapableClient, "resolveStorageUrls" | "originUrl">,
   results: RunResults,
   options: LoadStoredTextsOptions = {},
 ): Promise<RunResults> {
-  if (results.main_stuff == null) return results;
-  const node = mainStuffNode(results);
-  if (node === null) return results;
+  // A result read with `followArtifactLinks: false` may hold its main stuff or its concepts by
+  // reference: the main stuff is followed into the result, the concepts are fetched for the load
+  // alone, each under the load's own `timeoutMs` and `allowHttp`.
+  const bounds = {
+    timeoutMs: options.timeoutMs,
+    allowHttp: options.allowHttp,
+    signal: options.signal,
+  };
+  const target = await followArtifactLinks(client, results, {
+    ...bounds,
+    artifacts: ["main_stuff"],
+  });
+  if (target.main_stuff == null) return target;
+  // A linked concept is fetched only when something is shaped like a stored text's reference.
+  const source = mayHoldStoredTexts(target.main_stuff)
+    ? await followArtifactLinks(client, target, { ...bounds, artifacts: CONCEPT_ARTIFACTS })
+    : target;
+  if (lacksStoredTextConcepts(source)) throw conceptsMissingError(source);
+  const node = mainStuffNode(source);
+  if (node === null) return target;
   const loaded = await loadStoredTextValues(
     client,
-    results.main_stuff,
+    target.main_stuff,
     node,
     options,
-    results.pipeline_run_id,
+    target.pipeline_run_id,
   );
-  return loaded === results.main_stuff ? results : { ...results, main_stuff: loaded };
+  return loaded === target.main_stuff ? target : { ...target, main_stuff: loaded };
 }
 
 /** The result artifacts the concept at each path is read from. */
-const CONCEPT_ARTIFACTS = ["working_memory", "output_form", "input_form"] as const;
+export const CONCEPT_ARTIFACTS = ["working_memory", "output_form", "input_form"] as const;
 
 /**
  * The concept facts of a run's results: the results themselves when their read carried the
@@ -1331,6 +1500,67 @@ export function mayHoldStoredTexts(value: unknown): boolean {
 }
 
 /**
+ * Whether a completed result cannot say which values of its `main_stuff` are stored texts while
+ * something there is shaped like one's reference ({@link mayHoldStoredTexts}): the working memory
+ * names no main stuff, or its concept is the method's own and no `output_form` / `input_form` node
+ * describes it, so a text in one of its fields could not be told from any other value. A native
+ * concept needs no form: the walk knows its shape. The runtime writes `output_form` after
+ * `main_stuff`, so a read can land in between; {@link loadStoredTexts} then throws
+ * `StoredTextLoadError` (`concepts_missing`) rather than hand a reference on.
+ */
+export function lacksStoredTextConcepts(
+  results: ConceptSource & { main_stuff?: unknown },
+): boolean {
+  if (results.main_stuff == null || !mayHoldStoredTexts(results.main_stuff)) return false;
+  const conceptRef = mainStuffConceptRef(results);
+  if (conceptRef === null) return true;
+  return !describesConcept(conceptRef, results);
+}
+
+/** The `concepts_missing` failure, naming the first value shaped like a stored text's reference. */
+function conceptsMissingError(results: RunResults): StoredTextLoadError {
+  const shaped = firstReferenceShape(results.main_stuff);
+  const path = renderPath(shaped?.segments ?? []);
+  return new StoredTextLoadError(
+    `The stored text at ${path} could not be loaded: the result does not say which of its values ` +
+      "are stored texts (its working_memory or its output_form is missing), so none is handed on " +
+      "as its reference; read the result again in a moment, or with loadStoredTexts: false to see " +
+      "it as written.",
+    { uri: shaped?.url ?? "", path, reason: STORED_TEXT_CONCEPTS_MISSING },
+    { problem: responseUnreadableProblem(200, results.pipeline_run_id) },
+  );
+}
+
+/** The first value {@link mayHoldStoredTexts} answers for, depth first, with where it sits. */
+function firstReferenceShape(
+  value: unknown,
+  segments: PathSegment[] = [],
+): { segments: PathSegment[]; url: string } | null {
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      const found = firstReferenceShape(entry, [...segments, index]);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const fields = value as Record<string, unknown>;
+  const url = fields["url"];
+  if (
+    typeof url === "string" &&
+    Object.values(STORED_TEXT_VALUE_FIELD).every((field) => fields[field] == null) &&
+    ("size" in fields || "preview" in fields)
+  ) {
+    return { segments, url };
+  }
+  for (const [key, entry] of Object.entries(fields)) {
+    const found = firstReferenceShape(entry, [...segments, key]);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
  * Whether a results read narrowed to `selection` carried every artifact the concept at each path
  * is read from: the working memory and both forms. `undefined`, a read of every artifact, does.
  */
@@ -1342,9 +1572,15 @@ export function carriesConceptArtifacts(
   );
 }
 
+/**
+ * Takes `bytes` from the load's budget of `maxTotalBytes`, answering whether the load's texts
+ * together are still within it.
+ */
+type TakeBytes = (bytes: number) => boolean;
+
 /** `value` with its stored texts loaded, walked with `node`; `value` itself when it holds none. */
 async function loadStoredTextValues(
-  client: Pick<ArtifactCapableClient, "resolveStorageUrls">,
+  client: Pick<ArtifactCapableClient, "resolveStorageUrls" | "originUrl">,
   value: unknown,
   node: InputFormItem,
   options: LoadStoredTextsOptions,
@@ -1359,30 +1595,125 @@ async function loadStoredTextValues(
       { problem: argumentInvalidProblem("concurrency", "not_positive") },
     );
   }
-  const bounds = fetchBounds({
-    maxBytes: options.maxBytes ?? DEFAULT_STORED_TEXT_MAX_BYTES,
-    timeoutMs: options.timeoutMs,
-    allowHttp: options.allowHttp,
-    signal: options.signal,
-  });
+  const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_STORED_TEXT_MAX_TOTAL_BYTES;
+  requirePositive("maxTotalBytes", maxTotalBytes);
+  const maxBytes = options.maxBytes ?? DEFAULT_STORED_TEXT_MAX_BYTES;
+  requirePositive("maxBytes", maxBytes);
 
   // One read per distinct URL, named by the first place it was found.
   const firstSite = new Map<string, StoredTextSite>();
   for (const site of sites) if (!firstSite.has(site.url)) firstSite.set(site.url, site);
   const urls = [...firstSite.keys()];
-  const references = urls.filter(isStorageReference);
-  const resolved = new Map<string, ResolvedArtifact>();
-  let items: ResolvedArtifact[];
+
+  // Refused before anything is sent: a text whose reference states a size over the cap on one
+  // text, and texts whose stated sizes together are over the load's cap.
+  let declaredTotal = 0;
+  for (const url of urls) {
+    const site = firstSite.get(url)!;
+    const size = site.reference["size"];
+    if (typeof size !== "number" || !(size > 0)) continue;
+    if (size > maxBytes) throw overTextCap(site, maxBytes, size);
+    declaredTotal += size;
+    if (declaredTotal > maxTotalBytes) throw overLoadCap(site, maxTotalBytes);
+  }
+
+  // The first failure stops new reads from starting and stops the reads in flight, through one
+  // signal linked with the caller's; the load then throws that first failure once every read has
+  // settled, or the caller's abort as it is.
+  const stop = new AbortController();
+  const stopping = eitherSignal(stop.signal, options.signal);
+  // Everything after the link is in its disposal scope: a setup that fails, the bulk resolve
+  // above all, must not leave a listener on a caller's long-lived signal.
+  let dispatcher: Dispatcher | null = null;
+  const texts = new Map<string, unknown>();
+  let failed = false;
+  let firstFailure: unknown;
   try {
-    items = await resolveArtifacts(client, references, { signal: options.signal });
-  } catch (err) {
+    const bounds = fetchBounds(
+      {
+        maxBytes,
+        timeoutMs: options.timeoutMs,
+        allowHttp: options.allowHttp,
+        signal: stopping.signal,
+      },
+      client.originUrl,
+    );
+
+    const references = urls.filter(isStorageReference);
+    const resolved = new Map<string, ResolvedArtifact>();
+    const items = await resolveForTexts(client, references, firstSite, options.signal);
+    references.forEach((uri, index) => resolved.set(uri, items[index]!));
+
+    // Every byte read counts against the load's budget, whatever the references state.
+    let held = 0;
+    const take: TakeBytes = (bytes) => {
+      held += bytes;
+      return held <= maxTotalBytes;
+    };
+
+    dispatcher = await boundedDispatcher(bounds.timeoutMs);
+    const readOne = async (url: string): Promise<void> => {
+      const site = firstSite.get(url)!;
+      let entry = resolved.get(url);
+      // A link resolved before the reads ahead of it is resolved again just before its own read.
+      if (entry !== undefined && entry.error === null && isExpired(entry.expires_at)) {
+        [entry] = await resolveForTexts(client, [url], firstSite, stopping.signal);
+      }
+      const bytes = await readStoredBytes(site, entry, bounds, maxTotalBytes, take, dispatcher);
+      texts.set(url, decodeStoredValue(site, bytes, runId));
+    };
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (!failed && next < urls.length) {
+        const url = urls[next]!;
+        next += 1;
+        try {
+          await readOne(url);
+        } catch (err) {
+          if (!failed) {
+            failed = true;
+            firstFailure = err;
+            stop.abort(err);
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, worker));
+  } finally {
+    stopping.dispose();
+  }
+  if (failed) {
     if (options.signal?.aborted === true) throw options.signal.reason;
+    throw firstFailure;
+  }
+
+  let loaded: unknown = structuredClone(value);
+  for (const site of sites) {
+    loaded = replaceAt(loaded, site.segments, loadedForm(site, texts.get(site.url)));
+  }
+  return loaded;
+}
+
+/**
+ * The bulk resolve of stored texts' references, a whole-request failure being the first text's
+ * `StoredTextLoadError` (`resolve_failed`); the caller's abort goes through as it is.
+ */
+async function resolveForTexts(
+  client: Pick<ArtifactCapableClient, "resolveStorageUrls">,
+  references: string[],
+  firstSite: ReadonlyMap<string, StoredTextSite>,
+  signal: AbortSignal | undefined,
+): Promise<ResolvedArtifact[]> {
+  try {
+    return await resolveArtifacts(client, references, { signal });
+  } catch (err) {
+    if (signal?.aborted === true) throw signal.reason;
     // A whole-request failure of the route, a bare runner's 404 among them, is the first text's.
     const site = firstSite.get(references[0]!)!;
     const path = renderPath(site.segments);
     const detail = err instanceof Error ? err.message : String(err);
     throw new StoredTextLoadError(
-      `The stored text at ${path} could not be loaded: the platform's bulk resolve route failed: ${detail}`,
+      `The stored text at ${path} could not be loaded: the bulk resolve route failed: ${detail}`,
       {
         uri: site.url,
         path,
@@ -1392,33 +1723,29 @@ async function loadStoredTextValues(
       { cause: err, problem: err instanceof ProblemError ? err.problem : undefined },
     );
   }
-  references.forEach((uri, index) => resolved.set(uri, items[index]!));
+}
 
-  const texts = new Map<string, unknown>();
-  const dispatcher = await dispatcherFor(bounds.timeoutMs);
-  try {
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      for (;;) {
-        const index = next;
-        next += 1;
-        if (index >= urls.length) return;
-        const url = urls[index]!;
-        const site = firstSite.get(url)!;
-        const bytes = await readStoredBytes(site, resolved.get(url), bounds, dispatcher);
-        texts.set(url, decodeStoredValue(site, bytes, runId));
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, worker));
-  } finally {
-    void dispatcher?.close().catch(() => undefined);
-  }
+/** A stored text over the cap on one text; `size` when its reference or its length states it. */
+function overTextCap(site: StoredTextSite, maxBytes: number, size?: number): StoredTextLoadError {
+  const path = renderPath(site.segments);
+  const over = `over the ${formatMiB(maxBytes)} cap.`;
+  return new StoredTextLoadError(
+    `The stored text at ${path} could not be loaded: it is ` +
+      (size === undefined ? over : `${formatMiB(size)}, ${over}`),
+    { uri: site.url, path, reason: "too_large" },
+    { problem: downloadLimitProblem(maxBytes) },
+  );
+}
 
-  let loaded: unknown = structuredClone(value);
-  for (const site of sites) {
-    loaded = replaceAt(loaded, site.segments, loadedForm(site, texts.get(site.url)));
-  }
-  return loaded;
+/** A stored text that takes the load's texts together over `maxTotalBytes`. */
+function overLoadCap(site: StoredTextSite, maxTotalBytes: number): StoredTextLoadError {
+  const path = renderPath(site.segments);
+  return new StoredTextLoadError(
+    `The stored text at ${path} could not be loaded: with the texts loaded before it, the load ` +
+      `is over its ${formatMiB(maxTotalBytes)} total limit (maxTotalBytes).`,
+    { uri: site.url, path, reason: "total_limit_exceeded" },
+    { problem: downloadLimitProblem(maxTotalBytes) },
+  );
 }
 
 /**
@@ -1471,76 +1798,166 @@ function findStoredTexts(value: unknown, node: InputFormItem): StoredTextSite[] 
   return sites;
 }
 
-/** The bytes of one stored text: a reference's signed link fetched, or a `data:` URL decoded. Nothing else is read. */
+/**
+ * The bytes of one stored text: a reference's signed link fetched, or a `data:` URL decoded.
+ * Nothing else is read. Every chunk is taken from the load's budget as it arrives, and the read
+ * is cut once the budget is crossed.
+ */
 async function readStoredBytes(
   site: StoredTextSite,
   resolved: ResolvedArtifact | undefined,
   bounds: FetchBounds,
+  maxTotalBytes: number,
+  take: TakeBytes,
   dispatcher: Dispatcher | null,
 ): Promise<Uint8Array> {
   const path = renderPath(site.segments);
   const fail = (
     reason: string,
     detail: string,
-    extra?: { cause?: unknown; problem?: Problem; status?: number },
+    extra?: { cause?: unknown; problem?: Problem; status?: number; requirement?: string },
   ): never => {
     throw new StoredTextLoadError(
       `The stored text at ${path} could not be loaded: ${detail}`,
-      { uri: site.url, path, reason, status: extra?.status },
+      { uri: site.url, path, reason, status: extra?.status, requirement: extra?.requirement },
       { cause: extra?.cause, problem: extra?.problem },
     );
   };
   if (site.url.startsWith("data:")) {
-    const bytes = decodeDataUrl(site.url);
-    if (bytes === null) return fail("unsupported_url", "its data URL does not decode.");
-    if (bytes.byteLength > bounds.maxBytes) {
-      return fail(
-        "too_large",
-        `it is ${formatMiB(bytes.byteLength)}, over the ${formatMiB(bounds.maxBytes)} cap.`,
-        {
-          problem: downloadLimitProblem(bounds.maxBytes),
-        },
-      );
-    }
+    const bytes = decodeDataUrl(site.url, bounds.maxBytes);
+    if (bytes === "malformed") return fail("unsupported_url", "its data URL does not decode.");
+    if (bytes === "too_large") throw overTextCap(site, bounds.maxBytes);
+    if (!take(bytes.byteLength)) throw overLoadCap(site, maxTotalBytes);
     return bytes;
   }
   // Unreachable: the walk admits only a reference or a data: URL, and every reference is resolved first.
   if (resolved === undefined) {
-    return fail("unsupported_url", "its url was not resolved by the platform.");
+    return fail("unsupported_url", "its url was not resolved by the bulk resolve route.");
   }
-  if (resolved.error !== null) return fail(resolved.error.code, resolved.error.detail);
+  if (resolved.error !== null) {
+    return fail(resolved.error.code, resolved.error.detail, {
+      requirement: refusalRequirement(resolved.error),
+    });
+  }
   const link = resolved.url;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const response = await fetchResolvedUrl(site.url, link, bounds, dispatcher, () => undefined);
-    return new Uint8Array(await response.arrayBuffer());
+    const response = await fetchResolvedUrl(site.url, link, bounds, dispatcher);
+    if (response.body === null) return new Uint8Array(0);
+    reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (!take(chunk.value.byteLength)) {
+        await reader.cancel().catch(() => undefined);
+        throw overLoadCap(site, maxTotalBytes);
+      }
+      chunks.push(chunk.value);
+      total += chunk.value.byteLength;
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
   } catch (err) {
+    if (err instanceof StoredTextLoadError) throw err;
     if (bounds.signal?.aborted === true) throw bounds.signal.reason;
     if (err instanceof ArtifactFetchError) {
       return fail(err.reason, err.message, {
         cause: err,
         problem: err.problem,
         status: err.status,
+        requirement: err.requirement,
       });
     }
     return fail("unknown", err instanceof Error ? err.message : String(err), { cause: err });
   }
 }
 
-/** A `data:` URL's bytes, base64 or percent-encoded, or `null` when it is no data URL. */
-function decodeDataUrl(url: string): Uint8Array | null {
+/**
+ * The bytes a percent-encoded payload decodes to, counted in one pass that copies nothing: an
+ * escape `%XX` is one byte and any other character its UTF-8 length, a surrogate pair four. A `%`
+ * not followed by two hex digits makes `decodeURIComponent` refuse the payload anyway. The count
+ * stops once it passes `limit`.
+ */
+function percentDecodedLength(payload: string, limit: number): number {
+  let count = 0;
+  for (let index = 0; index < payload.length && count <= limit; index += 1) {
+    const code = payload.charCodeAt(index);
+    if (code === 37) {
+      count += 1;
+      index += 2;
+    } else if (code < 0x80) {
+      count += 1;
+    } else if (code < 0x800) {
+      count += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < payload.length) {
+      count += 4;
+      index += 1;
+    } else {
+      count += 3;
+    }
+  }
+  return count;
+}
+
+/** The characters of a base64 payload that are not ASCII whitespace, counted in one pass. */
+function base64Significant(payload: string): number {
+  let count = 0;
+  for (let index = 0; index < payload.length; index += 1) {
+    const code = payload.charCodeAt(index);
+    // Tab, line feed, form feed, carriage return and space: what forgiving-base64 drops.
+    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) count += 1;
+  }
+  return count;
+}
+
+/**
+ * A `data:` URL's bytes, base64 or percent-encoded; `"malformed"` when it does not decode, and
+ * `"too_large"` when its bytes would be over `maxBytes`, told from the payload's length before
+ * anything is decoded.
+ *
+ * Base64 is read as `atob` reads it (the WHATWG forgiving-base64 decode): ASCII whitespace
+ * dropped, at most two `=` of padding when the length is a multiple of four, then a length that is
+ * not one past a multiple of four and nothing outside the alphabet. Every test is one linear pass,
+ * never a pattern a method's payload could drive into backtracking.
+ */
+function decodeDataUrl(url: string, maxBytes: number): Uint8Array | "malformed" | "too_large" {
   const comma = url.indexOf(",");
-  if (comma < 0) return null;
+  if (comma < 0) return "malformed";
   const header = url.slice("data:".length, comma);
   const payload = url.slice(comma + 1);
-  try {
-    if (/;base64$/i.test(header)) {
-      const binary = atob(payload);
-      return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  if (/;base64$/i.test(header)) {
+    // Refused from a count that copies nothing before the whitespace is stripped, so a payload
+    // over the cap is never copied: at most two of the characters counted are padding.
+    if (Math.floor(((base64Significant(payload) - 2) * 3) / 4) > maxBytes) return "too_large";
+    let data = payload.replace(/[\t\n\f\r ]+/g, "");
+    if (data.length % 4 === 0 && data.endsWith("=")) {
+      data = data.slice(0, data.endsWith("==") ? -2 : -1);
     }
-    return new TextEncoder().encode(decodeURIComponent(payload));
-  } catch {
-    return null;
+    if (data.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(data)) return "malformed";
+    if (Math.floor((data.length * 3) / 4) > maxBytes) return "too_large";
+    try {
+      const binary = atob(data);
+      return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    } catch {
+      return "malformed";
+    }
   }
+  // Counted exactly before anything is decoded, so a payload over the cap is never copied.
+  if (percentDecodedLength(payload, maxBytes) > maxBytes) return "too_large";
+  let bytes: Uint8Array;
+  try {
+    bytes = new TextEncoder().encode(decodeURIComponent(payload));
+  } catch {
+    return "malformed";
+  }
+  return bytes.byteLength > maxBytes ? "too_large" : bytes;
 }
 
 /** The value one stored text holds: its UTF-8 text, or for a JSON value the object that text serializes. */
@@ -1691,6 +2108,7 @@ function itemError(
   contentType: string | null,
   code: string,
   detail: string,
+  params?: Record<string, unknown> | null,
 ): DownloadedArtifact {
   return {
     uri: location.uri,
@@ -1699,7 +2117,7 @@ function itemError(
     path: null,
     content_type: contentType,
     size: null,
-    error: { code, detail },
+    error: params === undefined || params === null ? { code, detail } : { code, detail, params },
   };
 }
 
@@ -1723,11 +2141,13 @@ async function readCompletedResults(
   scope: ArtifactScope,
   signal: AbortSignal | undefined,
 ): Promise<RunResults> {
-  // Files only: the stored texts are values, which the walk skips by concept rather than loads.
+  // Files only: the stored texts are values, which the walk skips by concept rather than loads. A
+  // scope handed back by reference is followed by the download itself, under its own bounds.
   const state = await client.getRunResult(runId, {
     signal,
     artifacts: [scope],
     loadStoredTexts: false,
+    followArtifactLinks: false,
   });
   if (state.state === "running") {
     throw new RunStillRunningError(
@@ -1757,7 +2177,10 @@ async function readCompletedResults(
  * Returns a produced verdict: one entry per reference, errors as values. It
  * throws only when no verdict can be produced — `RunStillRunningError` or
  * `RunFailedError` for a run that has not completed, `ScopeUnavailableError`
- * when the scope's artifact is null or missing, `ArtifactAuthenticationError`
+ * when the scope's artifact is null or missing, `ArtifactFetchError` when the
+ * scope's artifact, or a concept artifact the walk needs, was handed back by
+ * reference and could not be fetched under the download's bounds,
+ * `ArtifactAuthenticationError`
  * (carrying the verdict so far) when the resolve route refuses the credential,
  * `ArtifactOperationError` outside Node, for an unusable `dir` or for an
  * unknown `scope`, and the
@@ -1794,7 +2217,7 @@ export async function downloadArtifacts(
     );
   }
   requirePositive("maxTotalBytes", maxTotalBytes);
-  const bounds = fetchBounds(request);
+  const bounds = fetchBounds(request, client.originUrl);
 
   const hasRunId = typeof request.run_id === "string" && request.run_id !== "";
   const hasResults = request.results != null;
@@ -1805,9 +2228,18 @@ export async function downloadArtifacts(
       { problem: argumentInvalidProblem("run_id", "not_exactly_one_selector") },
     );
   }
-  const results = hasResults
+  const read = hasResults
     ? request.results!
     : await readCompletedResults(client, request.run_id!, scope, request.signal);
+  // The walked artifact, handed back by reference by a large run or in a result read with
+  // `followArtifactLinks: false`, is fetched under the download's own bounds.
+  const linkBounds: FetchArtifactOptions = {
+    maxBytes: request.maxBytes,
+    timeoutMs: request.timeoutMs,
+    allowHttp: request.allowHttp,
+    signal: request.signal,
+  };
+  const results = await followArtifactLinks(client, read, { ...linkBounds, artifacts: [scope] });
   const runId = results.pipeline_run_id;
 
   // `working_memory` is read off the parsed body: the platform relays it whether
@@ -1822,10 +2254,16 @@ export async function downloadArtifacts(
 
   // The concept at each path tells a stored text, a value of the run, from a file. A run read by
   // id asked for its scope alone, so its concepts are read beside it when the walk may need them.
-  const source: ConceptSource & { main_stuff?: unknown } =
-    !hasResults && mayHoldStoredTexts(walked)
-      ? await withConceptArtifacts(client, results, [scope], request.signal)
-      : results;
+  // A result in hand that holds them by reference has them fetched for the walk alone.
+  let source: ConceptSource & { main_stuff?: unknown } = results;
+  if (mayHoldStoredTexts(walked)) {
+    source = hasResults
+      ? await followArtifactLinks(client, results, {
+          ...linkBounds,
+          artifacts: CONCEPT_ARTIFACTS,
+        })
+      : await withConceptArtifacts(client, results, [scope], request.signal);
+  }
   const node =
     scope === "main_stuff"
       ? mainStuffNode({ ...source, main_stuff: walked })
@@ -1842,7 +2280,7 @@ export async function downloadArtifacts(
     kind: reference.text === undefined ? "file" : "text",
   }));
   const uris = located.map((reference) => reference.uri);
-  // A stored text's MIME type is its reference's, the platform's guess from the key otherwise.
+  // A stored text's MIME type is its reference's, the server's guess from the key otherwise.
   const contentTypeOf = (index: number, resolvedType: string | null): string | null => {
     const stated = located[index]!.text?.reference["mime_type"];
     return typeof stated === "string" ? stated : resolvedType;
@@ -1902,13 +2340,13 @@ export async function downloadArtifacts(
 
   // One dispatcher for the whole batch, so the workers share connections to the
   // store; closed once every worker has settled.
-  const dispatcher = await dispatcherFor(bounds.timeoutMs);
+  const dispatcher = await boundedDispatcher(bounds.timeoutMs);
   const signal = request.signal;
   // A call, not a property read: the flag flips across an await, so it must not be narrowed.
   const aborted = (): boolean => signal?.aborted === true;
   const workerBounds: FetchBounds = { ...bounds, signal };
   // A credential refusal on a re-resolve stops the workers taking new items, and
-  // nothing else: a fetch already running is on a presigned link that does not
+  // nothing else: a fetch already running is on a signed link that does not
   // carry the credential, so it is left to finish and its file is kept.
   let credentialFailure: ApiResponseError | undefined;
   // What the total cap is held against: the bytes of every file saved or being
@@ -1934,7 +2372,7 @@ export async function downloadArtifacts(
     const uri = location.uri;
     let response: Response;
     try {
-      response = await fetchResolvedUrl(uri, url, workerBounds, dispatcher, () => undefined);
+      response = await fetchResolvedUrl(uri, url, workerBounds, dispatcher);
     } catch (err) {
       return itemError(location, contentType, ...classifyFailure(err, signal));
     }
@@ -2129,6 +2567,7 @@ export async function downloadArtifacts(
           contentTypeOf(index, null),
           entry.error.code,
           entry.error.detail,
+          entry.error.params,
         );
         continue;
       }
@@ -2136,11 +2575,7 @@ export async function downloadArtifacts(
     }
   };
 
-  try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, uris.length) }, worker));
-  } finally {
-    void dispatcher?.close().catch(() => undefined);
-  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, uris.length) }, worker));
 
   if (credentialFailure) {
     throw new ArtifactAuthenticationError(

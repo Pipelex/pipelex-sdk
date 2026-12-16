@@ -1092,7 +1092,7 @@
     },
     {
       "name": "inputs/upload",
-      "summary": "A local path at a file input is uploaded before the run, reported on stderr, and sent as its storage reference.",
+      "summary": "A local path at a file input is uploaded before the run, described by its size and hash to the upload grant, which here finds it already stored, reported on stderr, and sent as its storage reference.",
       "argv": [
         "run",
         "--method",
@@ -1119,15 +1119,24 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 200,
-            "body": { "uri": "pipelex-storage://uploads/u1/receipt.pdf", "filename": "receipt.pdf" }
+            "body": {
+              "uri": "pipelex-storage://uploads/u1/receipt.pdf",
+              "file_id": "fl_1",
+              "stored": true,
+              "url": null,
+              "headers": null,
+              "expires_at": null,
+              "max_bytes": 52428800
+            }
           }
         ],
         "GET /v1/version": [{ "answer": "version/hosted" }],
@@ -1171,7 +1180,7 @@
     },
     {
       "name": "inputs/upload-too-large",
-      "summary": "A file the upload route refuses as too large is named, with the status, the SDK's sentence and the request id, and no run starts.",
+      "summary": "A file the upload grant refuses as too large is named, with the status, the SDK's sentence and the request id, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1198,11 +1207,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 413,
@@ -1236,7 +1246,7 @@
     },
     {
       "name": "inputs/upload-unsupported",
-      "summary": "A deployment with no upload route is said so, in the SDK's words, for the file named, with the status, and no run starts.",
+      "summary": "A deployment with no upload grant route is said so, in the SDK's words, for the file named, with the status, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1263,11 +1273,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 404,
@@ -1287,7 +1298,7 @@
     },
     {
       "name": "inputs/upload-server-error",
-      "summary": "A server fault on the upload names the file and the status, and no run starts.",
+      "summary": "A server fault on the upload grant names the file and the status, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1314,11 +1325,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "status": 500,
@@ -1348,7 +1360,7 @@
     },
     {
       "name": "inputs/upload-unreachable",
-      "summary": "An upload that gets no answer names the file without a status, and no run starts.",
+      "summary": "An upload grant request that gets no answer names the file without a status, and no run starts.",
       "argv": [
         "run",
         "--method",
@@ -1375,11 +1387,12 @@
             "answer": "pipe-io/receipt-review"
           }
         ],
-        "POST /v1/upload": [
+        "POST /v1/upload/grant": [
           {
             "request_body": {
               "filename": "receipt.pdf",
-              "data": "JVBERi0xLjQgYSByZWNlaXB0Cg==",
+              "size": 19,
+              "sha256": "03a77e538fb4ee27c3a441be983e19fe677294ab6124de3ff330ef69136c7c5d",
               "content_type": "application/pdf"
             },
             "unreachable": "refused"
@@ -3158,6 +3171,68 @@
       }
     },
     {
+      "name": "template/json-slot-bare-object",
+      "summary": "--inputs-template writes a JSON input as the bare object it carries, never its concept-and-content envelope.",
+      "argv": ["run", "--method", "receipt-review.mthds", "--inputs-template"],
+      "files": [
+        {
+          "path": "receipt-review.mthds",
+          "text": "domain = \"receipts\"\nmain_pipe = \"review_receipt\"\n"
+        }
+      ],
+      "routes": {
+        "POST /v1/pipe-io": [
+          {
+            "status": 200,
+            "body": {
+              "is_valid": true,
+              "pipe_ref": "receipts.review_receipt",
+              "pipe_io_contracts": {},
+              "input_form": {
+                "receipts.review_receipt": {
+                  "fields": [
+                    {
+                      "name": "payload",
+                      "kind": "object",
+                      "concept_ref": "native.JSON",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true,
+                      "fields": [
+                        {
+                          "name": "json_obj",
+                          "kind": "object",
+                          "required": true,
+                          "fields": []
+                        }
+                      ]
+                    },
+                    {
+                      "name": "note",
+                      "kind": "text",
+                      "concept_ref": "native.Text",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true
+                    }
+                  ]
+                }
+              },
+              "output_form": {},
+              "default_pipe_ref": "receipts.review_receipt",
+              "pending_signatures": [],
+              "is_runnable": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "{\n  \"payload\": {},\n  \"note\": \"text_value\"\n}\n",
+        "stderr_excludes": ["Run started", "Error"]
+      }
+    },
+    {
       "name": "template/catalog-id-and-pipe",
       "summary": "A catalog id and a pipe reach the pipe I/O route as method_id and pipe_ref.",
       "argv": [
@@ -3250,7 +3325,7 @@
                     },
                     {
                       "name": "note",
-                      "kind": "audio",
+                      "kind": "video",
                       "concept_ref": "native.Text",
                       "required": true,
                       "presence": "plain",
@@ -3366,6 +3441,190 @@
                       "required": true,
                       "presence": "plain",
                       "gating": true
+                    }
+                  ]
+                }
+              },
+              "output_form": {},
+              "default_pipe_ref": "receipts.review_receipt",
+              "pending_signatures": [],
+              "is_runnable": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": [
+          "Error: the API's pipe I/O answer describes the pipe it selected with a malformed input form.\n"
+        ]
+      }
+    },
+    {
+      "name": "template/input-form-enum-choices-not-strings",
+      "summary": "An input form whose enum field lists a choice that is not a string is refused, since the standard's choices are strings, and exits 1.",
+      "argv": ["run", "--method", "receipt-review.mthds", "--inputs-template"],
+      "files": [
+        {
+          "path": "receipt-review.mthds",
+          "text": "domain = \"receipts\"\nmain_pipe = \"review_receipt\"\n"
+        }
+      ],
+      "routes": {
+        "POST /v1/pipe-io": [
+          {
+            "status": 200,
+            "body": {
+              "is_valid": true,
+              "pipe_ref": "receipts.review_receipt",
+              "pipe_io_contracts": {},
+              "input_form": {
+                "receipts.review_receipt": {
+                  "fields": [
+                    {
+                      "name": "receipt",
+                      "kind": "document",
+                      "concept_ref": "native.Document",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true
+                    },
+                    {
+                      "name": "tone",
+                      "kind": "enum",
+                      "concept_ref": "native.Text",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true,
+                      "choices": [1, 2]
+                    }
+                  ]
+                }
+              },
+              "output_form": {},
+              "default_pipe_ref": "receipts.review_receipt",
+              "pending_signatures": [],
+              "is_runnable": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": [
+          "Error: the API's pipe I/O answer describes the pipe it selected with a malformed input form.\n"
+        ]
+      }
+    },
+    {
+      "name": "template/input-form-json-slot-not-an-object",
+      "summary": "An input form describing a JSON input as anything but an object carrying json_obj is refused as malformed rather than failing to render, and exits 1.",
+      "argv": ["run", "--method", "receipt-review.mthds", "--inputs-template"],
+      "files": [
+        {
+          "path": "receipt-review.mthds",
+          "text": "domain = \"receipts\"\nmain_pipe = \"review_receipt\"\n"
+        }
+      ],
+      "routes": {
+        "POST /v1/pipe-io": [
+          {
+            "status": 200,
+            "body": {
+              "is_valid": true,
+              "pipe_ref": "receipts.review_receipt",
+              "pipe_io_contracts": {},
+              "input_form": {
+                "receipts.review_receipt": {
+                  "fields": [
+                    {
+                      "name": "receipt",
+                      "kind": "document",
+                      "concept_ref": "native.Document",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true
+                    },
+                    {
+                      "name": "payload",
+                      "kind": "unknown",
+                      "concept_ref": "native.JSON",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true
+                    }
+                  ]
+                }
+              },
+              "output_form": {},
+              "default_pipe_ref": "receipts.review_receipt",
+              "pending_signatures": [],
+              "is_runnable": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": [
+          "Error: the API's pipe I/O answer describes the pipe it selected with a malformed input form.\n"
+        ]
+      }
+    },
+    {
+      "name": "template/input-form-json-element-without-json-obj",
+      "summary": "An input form whose list of a concept refining JSON describes its element as an object without json_obj is refused as malformed, and exits 1.",
+      "argv": ["run", "--method", "receipt-review.mthds", "--inputs-template"],
+      "files": [
+        {
+          "path": "receipt-review.mthds",
+          "text": "domain = \"receipts\"\nmain_pipe = \"review_receipt\"\n"
+        }
+      ],
+      "routes": {
+        "POST /v1/pipe-io": [
+          {
+            "status": 200,
+            "body": {
+              "is_valid": true,
+              "pipe_ref": "receipts.review_receipt",
+              "pipe_io_contracts": {},
+              "input_form": {
+                "receipts.review_receipt": {
+                  "fields": [
+                    {
+                      "name": "receipt",
+                      "kind": "document",
+                      "concept_ref": "native.Document",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true
+                    },
+                    {
+                      "name": "payloads",
+                      "kind": "list",
+                      "concept_ref": "receipts.Payload",
+                      "refines": ["native.JSON"],
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true,
+                      "item": {
+                        "kind": "object",
+                        "concept_ref": "receipts.Payload",
+                        "refines": ["native.JSON"],
+                        "required": true,
+                        "fields": [
+                          {
+                            "name": "total",
+                            "kind": "number",
+                            "integer": false,
+                            "required": true
+                          }
+                        ]
+                      }
                     }
                   ]
                 }
@@ -3716,6 +3975,61 @@
                       "required": true,
                       "presence": "plain",
                       "gating": true
+                    }
+                  ]
+                }
+              },
+              "output_form": {},
+              "default_pipe_ref": "receipts.review_receipt",
+              "pending_signatures": [],
+              "is_runnable": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": [
+          "Error: the API's pipe I/O answer describes the pipe it selected with a malformed input form.\n"
+        ],
+        "absent_files": ["receipt-review"]
+      }
+    },
+    {
+      "name": "script/input-form-json-slot-without-json-obj",
+      "summary": "script refuses a method whose input form describes a JSON input as an object without json_obj, and writes nothing.",
+      "argv": ["script", "--method", "github.com/acme/methods/receipt-review@v1.0.0"],
+      "routes": {
+        "POST /v1/pipe-io": [
+          {
+            "request_body": {
+              "method_ref": "github.com/acme/methods/receipt-review@v1.0.0"
+            },
+            "status": 200,
+            "body": {
+              "is_valid": true,
+              "pipe_ref": "receipts.review_receipt",
+              "pipe_io_contracts": {},
+              "input_form": {
+                "receipts.review_receipt": {
+                  "fields": [
+                    {
+                      "name": "receipt",
+                      "kind": "document",
+                      "concept_ref": "native.Document",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true
+                    },
+                    {
+                      "name": "payload",
+                      "kind": "object",
+                      "concept_ref": "native.JSON",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true,
+                      "fields": []
                     }
                   ]
                 }

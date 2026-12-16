@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ApiUnreachableError } from "@pipelex/sdk";
 
-const execute = vi.fn();
 const start = vi.fn();
 const getRunStatus = vi.fn();
 const getRunResult = vi.fn();
@@ -11,18 +10,13 @@ vi.mock("@/lib/loadBundle", () => ({
 }));
 
 vi.mock("@/lib/pipelexClient", () => ({
-  getPipelexClient: () => ({ execute, start, getRunStatus, getRunResult }),
+  getPipelexClient: () => ({ start, getRunStatus, getRunResult }),
 }));
 
 import { loadMethodBundles } from "@/lib/loadBundle";
-import {
-  pollExtractEntitiesRun,
-  runExtractEntitiesBlocking,
-  startExtractEntitiesRun,
-} from "./runExtractEntitiesPipeline";
+import { pollExtractEntitiesRun, startExtractEntitiesRun } from "./runExtractEntitiesPipeline";
 
 beforeEach(() => {
-  execute.mockReset();
   start.mockReset();
   getRunStatus.mockReset();
   getRunResult.mockReset();
@@ -37,62 +31,14 @@ const DATA = { text: { text: "entity text" } };
 // `{ concept, content }` envelope, built from the method's own contract.
 const WIRE_INPUTS = { text: { concept: "native.Text", content: { text: "entity text" } } };
 
-// Blocking execute returns a PipelexExecuteResult with the resolved `main_stuff`.
-const BLOCKING_RESPONSE = {
-  pipeline_run_id: "run-1",
-  main_stuff: ENTITIES,
-  // The runner always sends `pipe_output`; the SDK's `resultsFromExecute` lifts
-  // the extension fields off it, so a double stands in with an empty one.
-  pipe_output: {},
-};
-// Durable completed result returns the same bare `main_stuff` content.
+// A completed result carries the bare `main_stuff` content.
 const COMPLETED_RESULT = { pipeline_run_id: "run-1", main_stuff: ENTITIES };
-
-describe("runExtractEntitiesBlocking", () => {
-  it("calls execute with the bundle, pipe code, and gated inputs; returns narrowed output", async () => {
-    execute.mockResolvedValueOnce(BLOCKING_RESPONSE);
-    const result = await runExtractEntitiesBlocking(DATA);
-    expect(loadMethodBundles).toHaveBeenCalledWith("extract-entities");
-    expect(execute).toHaveBeenCalledWith({
-      pipe_code: "extract_entities.extract_entities",
-      contents: { "main.mthds": "DUMMY_BUNDLE_TOML" },
-      inputs: WIRE_INPUTS,
-    });
-    // `toMatchObject`: these tests assert delegation + narrowed output; the `usage`
-    // sibling now on the outcome is covered in the helper/model tests.
-    expect(result).toMatchObject({ ok: true, output: ENTITIES });
-  });
-
-  it("returns a bad_request error on missing input without calling the SDK", async () => {
-    // The kernel gate runs server-side too: the browser's readiness check is the
-    // Run button's UX, this is the trust boundary.
-    const result = await runExtractEntitiesBlocking({});
-    expect(result).toEqual({
-      ok: false,
-      error: expect.objectContaining({
-        kind: "bad_request",
-        title: "Input required",
-        details: expect.stringContaining("text"),
-      }),
-    });
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("classifies SDK errors into a structured PipelineError", async () => {
-    execute.mockRejectedValueOnce(
-      new ApiUnreachableError("unreachable", "https://api.unreachable.example", "ECONNREFUSED"),
-    );
-    const result = await runExtractEntitiesBlocking(DATA);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("api_unreachable");
-  });
-});
 
 describe("startExtractEntitiesRun", () => {
   it("calls start with the bundle, pipe code, and gated inputs; returns the run id", async () => {
     start.mockResolvedValueOnce({ pipeline_run_id: "run-1" });
     const result = await startExtractEntitiesRun(DATA);
+    expect(loadMethodBundles).toHaveBeenCalledWith("extract-entities");
     expect(start).toHaveBeenCalledWith({
       pipe_code: "extract_entities.extract_entities",
       contents: { "main.mthds": "DUMMY_BUNDLE_TOML" },
@@ -102,9 +48,28 @@ describe("startExtractEntitiesRun", () => {
   });
 
   it("returns a bad_request error on missing input without calling start", async () => {
+    // The kernel gate runs server-side too: the browser's readiness check is the
+    // Run button's UX, this is the trust boundary.
     const result = await startExtractEntitiesRun({});
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({
+      ok: false,
+      error: expect.objectContaining({
+        kind: "bad_request",
+        title: "Input required",
+        details: expect.stringContaining("text"),
+      }),
+    });
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("classifies SDK errors into a structured PipelineError", async () => {
+    start.mockRejectedValueOnce(
+      new ApiUnreachableError("unreachable", "https://api.unreachable.example", "ECONNREFUSED"),
+    );
+    const result = await startExtractEntitiesRun(DATA);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.kind).toBe("api_unreachable");
   });
 });
 

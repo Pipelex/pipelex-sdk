@@ -27,8 +27,9 @@
  *    `current`.
  */
 import { createHash } from "node:crypto";
-import type { Dirent } from "node:fs";
+import { existsSync, readdirSync, type Dirent } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import {
@@ -75,6 +76,30 @@ export const SOURCES_SIDECAR = "sources.json";
  * regenerate" the same `stale-source` verdict with the same remedy.
  */
 export const MANIFEST_FILENAME = "method.json";
+
+/**
+ * The file naming the Mistral workflow that runs a method, at the root of its
+ * directory, for a method the Pipelex API does not run. It says where the
+ * method runs and nothing about what it is, so no generated tree is stamped
+ * with it and changing it needs no codegen.
+ */
+export const WORKFLOW_FILENAME = "workflow.json";
+
+/**
+ * Whether every method of the project runs as a Mistral workflow, and there is
+ * at least one: such an app never calls the Pipelex API while it serves.
+ */
+export function runsOnWorkflowsAlone(repoRoot: string): boolean {
+  const methods = path.join(repoRoot, "methods");
+  if (!existsSync(methods)) return false;
+  const directories = readdirSync(methods, { withFileTypes: true }).filter((entry) =>
+    entry.isDirectory(),
+  );
+  return (
+    directories.length > 0 &&
+    directories.every((entry) => existsSync(path.join(methods, entry.name, WORKFLOW_FILENAME)))
+  );
+}
 
 /**
  * The method's three I/O artifacts — the pipe IO contracts and both wire form
@@ -763,6 +788,37 @@ export async function findOrphanTrees(
   return { orphans, caseMismatches };
 }
 
+/** `~` and `~/…` the way a shell would have expanded them, had it been asked to. */
+export function expandHome(given: string): string {
+  return given === "~" || given.startsWith("~/") ? path.join(os.homedir(), given.slice(1)) : given;
+}
+
+/** A base URL as two of them are compared: no trailing slash, the host in lower case. */
+export function normalizedBaseUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two base URLs name one API. One that is no URL is the same as itself alone. */
+export function isSameApi(one: string, other: string): boolean {
+  const normalized = normalizedBaseUrl(one);
+  return one === other || (normalized !== null && normalized === normalizedBaseUrl(other));
+}
+
+/** Whether a URL's `hostname` is this machine: `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`. */
+export function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]"
+  );
+}
+
 /**
  * Refuse a plaintext-`http:` base URL anywhere but loopback.
  *
@@ -780,15 +836,7 @@ export function assertSecureBaseUrl(url: string): void {
   }
   if (parsed.protocol === "https:") return;
   if (parsed.protocol === "http:") {
-    const host = parsed.hostname;
-    if (
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "127.0.0.1" ||
-      host === "[::1]"
-    ) {
-      return;
-    }
+    if (isLoopbackHost(parsed.hostname)) return;
     throw new Error(
       `PIPELEX_BASE_URL uses plaintext http: for a non-local host (${url}). The codegen scripts ` +
         `send the API key as a bearer token and write server-supplied TypeScript into the repo, ` +

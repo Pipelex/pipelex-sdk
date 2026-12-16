@@ -1,29 +1,57 @@
-# `make create`: from the template to the app for your method
+# `npm run create`: from the template to the app for your method
 
-A fresh copy of this template is an app with no method, under the template's own name. `make create` turns it into the app for the method you have, in one command:
+A fresh copy of this template is an app with no method, under the template's own name. `npm run create` turns it into the app for the method you have, in one command, on every system, Windows included; `make create` runs the same gesture with make's variables:
 
 ```bash
-PIPELEX_API_KEY=… make create METHOD=path/to/my_method.mthds
-make dev   # http://127.0.0.1:4300
+PIPELEX_API_KEY=… npm run create -- path/to/my_method.mthds
+npm run dev   # http://127.0.0.1:4300
 ```
 
-When it finishes, the page is your method's input form and result view, the project is named after the method, `.env.local` points at the API the gesture ran against and waits for your own key, and `make all` is green. Nothing is committed: the whole result is a working-tree change for you to review.
+The key may also come from an env file, or from the Pipelex login, `npx -y @pipelex/code-mcp@latest login` (`npx.cmd` on Windows), as [the login's key](#the-logins-key) says.
+
+When it finishes, the page is your method's input form and result view, the project is named after the method, `.env.local` points at the API the gesture ran against and waits for your own key (or the dev server runs on the login's), and `npm run all` is green. Nothing is committed: the whole result is a working-tree change for you to review.
 
 This document is part of the template, not of the projects it creates: the gesture is one-shot, and the bootstrap removes it — with this document — once it has run.
 
 ## The gesture
 
-|            |                                                                                                                                                                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Make       | `make create METHOD=<method> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                        |
-| npm        | `npm run create -- <method> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]` |
-| Needs      | `PIPELEX_API_KEY`, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url)                                                                     |
-| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                            |
-| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                             |
+|            |                                                                                                                                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [MISTRAL_WORKFLOW=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                            |
+| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--mistral-workflow …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]` |
+| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot)         |
+| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                              |
+| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                               |
 
-`METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each.
+`METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each. `SNAPSHOT` takes its place, and giving both is refused.
 
 Nothing asks a question. A value the gesture cannot derive is a refusal naming the flag that supplies it, so a person runs the command exactly as an agent does. Only a variable given on the `make` command line counts: a `NAME` or `TITLE` your shell happens to export is ignored. A value is passed to the script exactly as typed, quotes and `$` included, and a blank one (`TITLE=`) counts as not given.
+
+## From a method snapshot
+
+```bash
+npm run create -- --snapshot "https://api.pipelex.com/v1/public/method-snapshots?token=…"
+npm run create -- --snapshot ./receipt-review.snapshot.json
+```
+
+A method snapshot is one file holding what the API answers about a saved method at one version, so the gesture reads it in the API's place and **needs no key**: none is sought, and none is asked for. It is meant for a machine that has none, such as a coding agent's cloud environment. A file saved in the project's root is best named `<anything>.snapshot.json`: git and Prettier ignore that name there, so the file is neither committed nor checked. [`add-method.md`](add-method.md#a-method-snapshot) says where a link may point and what a refusal means. The app is the one the same answers would have made live, byte for byte.
+
+Three things differ from a run with a key:
+
+- **The base URL `.env.local` gets is the API the link is on**, since the method is known to that API alone. A file does not say where it came from, so for one it is the base URL a run with a key would use.
+- **A setting that would run the app on another API is pointed out**, with the place to change it: your shell, an existing `.env.local`, or `.env.development.local`, which the dev server reads first. It wins over what the gesture writes, and the app would then look for its method where it does not exist.
+- **The app still needs a key to run the method**, one of the organization that holds it. Put it in `.env.local` before `npm run dev`. A key [the login](#the-logins-key) saved for that same API serves the dev server as usual; one saved for another API is never sent to the link's, and the closing lines say so.
+
+## For a method that runs on Mistral Workflows
+
+```bash
+npm run create -- path/to/returns.mthds --mistral-workflow returns-decision
+```
+
+`--mistral-workflow <name>` (`MISTRAL_WORKFLOW=` to make) creates an app whose method runs as the workflow `<name>` in a Mistral workspace, where a worker holds the method. [`mistral-workflows.md`](mistral-workflows.md) says what the app needs and what the workflow must accept and return. The gesture still reads the method through the Pipelex API, or from a snapshot, and then:
+
+- **`.env.local` and `.env.example` name `WORKFLOWS_API_KEY`, a Mistral API key, and `WORKFLOWS_DEPLOYMENT`**, and no Pipelex variable, since the app calls the Pipelex API for nothing while it serves. An existing `.env.local` is left alone.
+- **The project's `README.md` and `CLAUDE.md` say where the method runs**, and the README which key goes where.
 
 ## What it derives, and how to override it
 
@@ -33,12 +61,19 @@ The method is fetched once, and everything below is read from that one fetch.
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | The method's directory name     | `add-method`'s rule: a bundle's domain, a catalog method's name, an address's package — kebab-cased                                                                                                                                                                   | `METHOD_NAME` / `--method-name`                                                        |
 | Package name                    | The method's directory name                                                                                                                                                                                                                                           | `NAME` / `--name`                                                                      |
+| Name on Mistral's app hosting   | The package name, reduced to what Mistral accepts: see [`mistral.json`](#mistraljson)                                                                                                                                                                                 | `NAME` / `--name`                                                                      |
 | Title                           | A catalog method's name; otherwise the package name, title-cased (`receipt-review` → `Receipt Review`)                                                                                                                                                                | `TITLE` / `--title`                                                                    |
 | Description                     | The domain's own `description`, read from the files the app runs (for a catalog id, the version its selector names, never the draft's description the catalog entry carries); otherwise the chosen pipe's; otherwise a sentence naming the method. Always on one line | `DESCRIPTION` / `--description`                                                        |
 | Pipe, label                     | `add-method`'s pipe rule and label rule                                                                                                                                                                                                                               | `PIPE`, `LABEL`                                                                        |
 | Author, repository URL, license | Nothing: the bootstrap's own rules — optional, never invented, MIT unless asked                                                                                                                                                                                       | `AUTHOR_NAME`, `AUTHOR_EMAIL`, `REPO_URL`, `LICENSE`, `LICENSE_HOLDER`, `LICENSE_YEAR` |
 
 `NAME` and `METHOD_NAME` are separate on purpose: the package names the app and the directory names the method, and they coincide only until one of them is overridden.
+
+## `mistral.json`
+
+Every copy of the template carries `mistral.json`, which describes the app to the Mistral CLI, so `mistral deploy` needs no file written first ([the README](../README.md#deploy-it) has the steps). The bootstrap writes one value in it, the app's `name`, derived from the package name. Mistral accepts 1 to 63 lowercase letters, digits and hyphens, where npm accepts more, so the scope is dropped, any other character becomes a hyphen, and what is past 63 characters is cut: `@acme/invoice_extractor.v2` becomes `invoice-extractor-v2`. A name with no letter or digit becomes `method-app`.
+
+There is no `deployment` block in it: the CLI writes that one at the first deployment, with the organization, the workspace and the app it created. No other gesture touches the file, `npm run add-method` and `npm run codegen` included, and Prettier leaves it as the CLI writes it. The `Dockerfile` it names is the same in every project.
 
 ## Where the method's prose goes
 
@@ -61,7 +96,7 @@ The gesture runs in two halves, like `make add-method`, and nothing is written u
 **Read-only.**
 
 1. Refuse anything but the un-bootstrapped template.
-2. Read `PIPELEX_BASE_URL` and `PIPELEX_API_KEY` from the shell first, then load the env files Next.js reads (`.env.local`, `.env`, and their mode-specific variants), noting which file supplied the base URL when the shell did not set it, and which file holds a key whether or not the shell exports one. The key must be set by one of them; it is used for the gesture's own requests and never written.
+2. Seek `PIPELEX_API_KEY` and `PIPELEX_BASE_URL` exactly as `npm run dev` seeks them, so the run uses the key and base URL the app will run on in local development: the shell first, a blank value counting as none, then the env files `next dev` loads (`.env.development.local`, `.env.local`, `.env.development`, `.env`, the first assigning a variable deciding it), read by Next's own loader in a separate process so references such as `${MY_KEY}` are expanded as Next expands them and nothing is loaded into the gesture's environment, and last the key the Pipelex login saved, as [the login's key](#the-logins-key) says. A production build's own files, `.env.production` and `.env.production.local`, never serve the run; a key one of them holds is only noted, with the dev server's own key file before it, so the `.env.local` written does not hide it. The key must come from one of them; it is used for the gesture's own requests and never written. A failure that names the key or the base URL names the place it came from: your shell, an env file or the login's file.
 3. Run `add-method`'s read-only half: fetch the method, choose the pipe, derive every name, refuse every collision, and render every file in memory.
 4. Derive the project's name, title and description.
 5. Plan `.env.local`.
@@ -72,22 +107,33 @@ The gesture runs in two halves, like `make add-method`, and nothing is written u
 **Write.**
 
 1. **Scaffold the method** with `add-method`'s write half. If it fails, it removes what it wrote, so the template is exactly as it was and the gesture can be run again.
-2. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
+2. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the name in `mistral.json`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
 3. **Write `.env.local`**, unless it already exists (see below).
 4. **Re-sync `package-lock.json`** with `npm install --package-lock-only`, since the package was renamed and CI installs with `npm ci`.
-5. **Run `make all`.**
-6. **Remove the bootstrap skill**, only once `make all` is green.
+5. **Run `npm run all`**, the checks, the unit tests and the build, which `make all` runs too.
+6. **Remove the bootstrap skill**, only once `npm run all` is green.
 
-A failure after step 1 cannot be undone by running the gesture again, because the template has become a project and the gesture refuses it. The message names the steps that are left, and they are ordinary commands: fix the cause (never by editing `src/generated/`), then `npm install --package-lock-only`, `make all`, and `rm -rf .claude/skills/bootstrap`.
+A failure after step 1 cannot be undone by running the gesture again, because the template has become a project and the gesture refuses it. The message names the steps that are left, and they are ordinary commands: fix the cause (never by editing `src/generated/`), then `npm install --package-lock-only`, `npm run all`, and remove the `.claude/skills/bootstrap/` directory.
 
 ## The key and the base URL
 
 `.env.local` is written only when it does not exist, from `.env.example`. Next.js reads it before every other env file, and the first file that assigns a variable wins even when the value is empty, so the gesture writes it such that it hides nothing another file supplies:
 
 - **exactly one `PIPELEX_BASE_URL` line**, holding the base URL the gesture ran against — the one your shell exports, the one an env file such as `.env` sets, or the default when neither does. Any other assignment of it is dropped, so the file can never hold two;
-- **`PIPELEX_API_KEY` never copied**, not even the one your shell exports: an exported key is whichever key was exported last, often a test key or one of another organization, and copied into the project it would outlive the shell, bill whatever organization it belongs to, and escape every rotation. So `.env.local` carries an empty `PIPELEX_API_KEY` line, and the plan and the closing lines say to put your own key there before `make dev`; a key a shell exports still wins over the file, so start the app from a shell that does not export another. When an env file holds a key, whether or not your shell exports another, `.env.development` included although only the dev server reads it, `.env.local` carries no `PIPELEX_API_KEY` line at all, only a comment naming that file, so the file keeps supplying it. The gesture reads the env files a production build reads, as every script here does, so that file can be `.env.production` or `.env.production.local`, which `make dev` never opens. In that case the comment and the plan say that the dev server will not see the key, and tell you to put it in `.env` or `.env.development.local` before `make dev`.
+- **`PIPELEX_API_KEY` never copied**, not even the one your shell exports: an exported key is whichever key was exported last, often a test key or one of another organization, and copied into the project it would outlive the shell, bill whatever organization it belongs to, and escape every rotation. So `.env.local` carries an empty `PIPELEX_API_KEY` line, and the plan and the closing lines say to put your own key there before `npm run dev`, or that the dev server runs on the login's key when that is the one the gesture ran with; a key a shell exports still wins over the file, so start the app from a shell that does not export another. When an env file holds a key, whether or not your shell exports another, `.env.development` and `.env.development.local` included although only the dev server reads them, `.env.local` carries no `PIPELEX_API_KEY` line at all, only a comment naming that file, so the file keeps supplying it. The gesture runs on the files `npm run dev` loads, but it also notes a key that only `.env.production` or `.env.production.local` holds, files `npm run dev` never opens, so the `.env.local` it writes does not hide that key from a production build. In that case the comment and the plan say that the dev server will not see the key, and tell you to put it in `.env` or `.env.development.local` before `npm run dev`; when the login's key serves the run instead, they say that the dev server runs on the login's key, that a production build runs on the key that file holds, and that moving it to `.env` or `.env.development.local` puts the dev server on it too. When no other source holds a key at all, the refusal names that file as the one `npm run dev` never reads and says to move the key to `.env` or `.env.development.local`, rather than saying only that `PIPELEX_API_KEY` is not set.
 
 The file is created readable by you alone. An existing `.env.local` is yours and is never touched; when your shell exports a base URL the file disagrees with, the plan says so, because the app reads the file whenever the shell does not set the variable.
+
+### The login's key
+
+`npx -y @pipelex/code-mcp@latest login` (`npx.cmd` on Windows) saves your key as `PIPELEX_API_KEY` in `~/.pipelex/.env`, or in the `.env` of the directory `PIPELEX_HOME` names, and the Pipelex plugin's tools read that file on every call. The gesture reads it too, as the last source of the key: only when neither your shell nor an env file of the project holds one. The app's local dev server, `npm run dev` or `npm run serve`, reads it again under the same rules each time it starts, as the README's "Where the running app finds its key" says, and a production build never does. So one login serves the plugin, the gesture and the app in local development, including in an app such as Claude's desktop app, where a variable set in a terminal window never reaches the agent.
+
+- **Where it is.** `PIPELEX_HOME` is read from your shell alone, never from an env file, which a cloned repository could ship. A leading `~/` (or `~\` on Windows), or `~` alone, is your home directory. A `PIPELEX_HOME` that is neither absolute nor starts with `~/` is refused rather than resolved against the working directory, and the refusal says so.
+- **What counts as the file.** A regular file of at most one mebibyte, a symlink followed to its target, read with Node's own `.env` parser. An empty value counts as no value.
+- **Its base URL comes with its key, and with it alone.** When the key is the login's, the gesture runs against the `PIPELEX_BASE_URL` your shell or an env file the dev server loads sets, else the one the login saved beside the key, else the default, so a development key saved beside a development base URL is not sent to production. **When an env file names another API than the one the key was saved for**, the key is left out: the gesture refuses, naming both, and the dev server starts without a key and says why. A base URL your shell exports is your own choice for that run, and the key is used with it. No `PIPELEX_BASE_URL` line is written into `.env.local` then, unless your shell set the base URL, so the dev server keeps taking the base URL the login saves beside its key at every start, and a later login's key is never paired with this run's URL; the plan says which base URL the run used and where it came from.
+- **The key is never copied**, like every other: `.env.local` still gets an empty `PIPELEX_API_KEY` line, for a key of your own should you want one, or is left as it is when it exists. While that line stays empty and your shell exports no key, `npm run dev` and `npm run serve` run on the login's key, handed to the dev server when it starts. A production build (`npm run build`, then `npm run start`) and a deployment never read the login's file, so the gesture prints a warning, a line opening with `! ` that the initializer repeats at the end, saying that the dev server runs on the login's key and that production needs a `PIPELEX_API_KEY` of its own, unless `.env.production` or `.env.production.local` holds one, which a production build then runs on, and the closing lines say the same.
+
+When no source holds a key, the refusal names the login first, with the file it looked in, then the env files and the shell. The family's initializer, `npm create @pipelex/method-app`, reads the same file under the same rules before it runs this gesture; both suites execute the same table of cases, `scripts/lib/fixtures/login-key.json` here, a copy of the family's `initializers/login-key.json`, and both follow the file's owner, `src/credentials.ts` in `pipelex-code-mcp`. The template's reader is `scripts/lib/login.mts`, shared by the gesture and the dev server (`devCredentials`), so a project keeps it with its test and the fixture after the bootstrap runs.
 
 ## What it leaves for later
 

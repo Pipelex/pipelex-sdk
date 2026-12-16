@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ApiResponseError, ApiUnreachableError, ArtifactFetchError } from "@pipelex/sdk";
 import { isLogoDigest, organizationLogos, type LogoRecord } from "@/lib/branding";
-import { readOrganizationBranding } from "@/lib/brandingRead";
+import { readAppBranding } from "@/lib/brandingRead";
 import { buildLogoHeaders, matchesEtag } from "@/lib/logoHeaders";
 import { getPipelexClient } from "@/lib/pipelexClient";
 import { allowPlainHttpArtifacts } from "@/lib/serverEnv";
@@ -67,7 +67,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
     return refusal(400, "invalid_logo_path", "The path does not name a logo by its digest.");
   }
 
-  const logos = organizationLogos(await readOrganizationBranding());
+  const logos = organizationLogos(await readAppBranding());
   const logo = logos.find((candidate) => candidate.sha256 === sha256);
   if (logo === undefined) {
     return refusal(404, "logo_not_found", "The organization has no logo with this digest.");

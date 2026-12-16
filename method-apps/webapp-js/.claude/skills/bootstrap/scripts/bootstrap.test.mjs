@@ -32,10 +32,13 @@ import {
   TEMPLATE_TITLE,
   TEMPLATE_URL,
   claudeDescriptionLine,
+  mistralAppName,
+  renderReadme,
   resolveLicense,
   stripTemplateOnly,
   stripTemplateParagraph,
   titleFromName,
+  transformMistralJson,
   transformPackageJson,
   transformSite,
 } from "./bootstrap.mjs";
@@ -112,7 +115,9 @@ function keptTextFiles() {
       else if (
         entry.isFile() &&
         !rewritten.has(child) &&
-        /\.(md|mts|ts|tsx|mjs|js|json|yml|css)$|^Makefile$/.test(entry.name)
+        /\.(md|mts|ts|tsx|mjs|js|json|yml|css)$|^(Makefile|Dockerfile|\.dockerignore)$/.test(
+          entry.name,
+        )
       )
         found.push(child);
     }
@@ -172,6 +177,12 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     expect(pkg.repository).toBe("https://github.com/acme/invoice-extractor");
     expect(pkg.description).toBe("Extracts invoices.");
 
+    const mistral = JSON.parse(read(root, "mistral.json"));
+    expect(mistral).toEqual({
+      ...JSON.parse(read(REPO_ROOT, "mistral.json")),
+      name: "invoice-extractor",
+    });
+
     // The README is the project's own; the template is named once, as provenance.
     const readme = read(root, "README.md");
     expect(readme.startsWith("# Invoice Extractor\n\nExtracts invoices.\n")).toBe(true);
@@ -221,7 +232,19 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     expect(read(root, "Makefile")).not.toMatch(/\n\n\n/);
   });
 
-  it("names the create gesture, the mono-repo and every removed file only in what a project does not keep", () => {
+  it("prints the next commands as npm's, one per line, never chained", () => {
+    const root = makeTempRepo();
+    const res = runScript([...baseArgs(root), "--clean"]);
+    expect(res.status).toBe(0);
+    // Windows PowerShell 5.1 has no `&&`, so a person runs each line on its own,
+    // and runs npm as npm.cmd there.
+    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+    expect(res.stdout).toContain(`\n  ${npm} install --package-lock-only\n  ${npm} run all\n`);
+    expect(res.stdout).not.toContain("&&");
+    expect(res.stdout).not.toMatch(/\bmake /);
+  });
+
+  it("names the create gesture, the mono-repo, its shared files and every removed file only in what a project does not keep", () => {
     // Every other mention would describe, in a project, a gesture that is gone,
     // a repository the project was never part of, or a file that is not there.
     // A removed file is looked for by its path and, since a relative link names
@@ -239,7 +262,7 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
       // The charter paragraph goes too: `make create` always passes --clean.
       if (rel === "CLAUDE.md") kept = stripTemplateParagraph(kept);
       return (
-        /make create|npm run create|scripts\/create\.mts|lib\/create\.mts|pipelex-method-apps|method-apps\/|mono-repo/.test(
+        /make create|npm run create|scripts\/create\.mts|lib\/create\.mts|pipelex-method-apps|method-apps\/|mono-repo|shared-files|the family's (?:initializer|table)/.test(
           kept,
         ) || removedPattern.test(kept)
       );
@@ -437,10 +460,73 @@ describe("bootstrap.mjs input guards", SPAWNS, () => {
 });
 
 describe("bootstrap.mjs helpers", () => {
+  it("gives every command in the project's README as an npm script, make's only beside it", () => {
+    const readme = renderReadme(
+      "",
+      { title: "Invoice Extractor" },
+      {
+        description: "Extracts invoices.",
+        lic: resolveLicense(undefined, "Acme", 2026),
+      },
+    );
+    const scripts = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+    ).scripts;
+    const targets = new Set(
+      [...fs.readFileSync(path.join(REPO_ROOT, "Makefile"), "utf8").matchAll(/^([\w-]+):/gm)].map(
+        (match) => match[1],
+      ),
+    );
+    const named = [...readme.matchAll(/\bnpm run ([\w:-]+)/g)].map((match) => match[1]);
+    expect(new Set(named)).toEqual(
+      new Set(["dev", "serve", "build", "start", "add-method", "codegen", "all"]),
+    );
+    for (const script of named) expect(scripts[script]).toBeDefined();
+    for (const [, target] of readme.matchAll(/\bmake ([\w-]+)/g)) expect(targets).toContain(target);
+    // A make target is the shorthand for whoever has make, never the only way.
+    for (const line of readme.split("\n").filter((each) => /`make /.test(each))) {
+      expect(line).toMatch(/`npm /);
+    }
+    // Windows PowerShell 5.1 has no `&&`, so nothing the README gives chains with it.
+    expect(readme).not.toContain("&&");
+  });
+
+  it("says in the README where the app's one key comes from, whichever service runs the method", () => {
+    const lic = resolveLicense(undefined, "Acme", 2026);
+    const readme = (workflow) =>
+      renderReadme("", { title: "Returns" }, { description: "Decides.", lic, workflow });
+    expect(readme(null)).toContain("add `PIPELEX_API_KEY` with the type **Secret**");
+    expect(readme(null)).not.toContain("WORKFLOWS_API_KEY");
+    const onMistral = readme("returns-decision");
+    expect(onMistral).toContain("starts the workflow `returns-decision`");
+    expect(onMistral).toContain("add `WORKFLOWS_API_KEY` with the type **Secret**");
+    expect(onMistral).not.toContain("add `PIPELEX_API_KEY`");
+    expect(claudeDescriptionLine("returns", "returns-decision")).toContain(
+      "as a workflow on Mistral",
+    );
+  });
+
   it("derives titles from package names, scope stripped", () => {
     expect(titleFromName("invoice-extractor")).toBe("Invoice Extractor");
     expect(titleFromName("@acme/invoice-extractor")).toBe("Invoice Extractor");
     expect(titleFromName("my_cool.app")).toBe("My Cool App");
+  });
+
+  it("reduces a package name to one Mistral's app hosting accepts", () => {
+    expect(mistralAppName("invoice-extractor")).toBe("invoice-extractor");
+    expect(mistralAppName("@acme/invoice_extractor.v2")).toBe("invoice-extractor-v2");
+    expect(mistralAppName("-_odd..~name~-")).toBe("odd-name");
+    expect(mistralAppName("2026-report")).toBe("2026-report");
+    expect(mistralAppName("@acme/~")).toBe("method-app");
+    // Cut at 63 characters, and not left on the hyphen that falls there.
+    expect(mistralAppName("a".repeat(214))).toBe("a".repeat(63));
+    expect(mistralAppName(`${"a".repeat(62)}-b`)).toBe("a".repeat(62));
+  });
+
+  it("names the app in mistral.json and keeps the rest, a saved deployment included", () => {
+    const before = { schemaVersion: 2, name: "old", modules: [], deployment: { appId: "x" } };
+    const after = transformMistralJson(JSON.stringify(before), { name: "@acme/new" });
+    expect(JSON.parse(after)).toEqual({ ...before, name: "new" });
   });
 
   it("resolves license choices to npm field values", () => {

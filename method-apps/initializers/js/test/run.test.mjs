@@ -1,5 +1,5 @@
-// A whole run, against the stub make: what reaches make create, what is
-// printed, and what never is.
+// A whole run, against the stub npm: what reaches npm install and
+// npm run create, what is printed, and what never is.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,19 +7,22 @@ import path from "node:path";
 import process from "node:process";
 import { describe, it } from "node:test";
 
+import { displayPath } from "../lib/login.mjs";
+import { discardCommands, dryRunStands } from "../lib/main.mjs";
 import { decodePack } from "../lib/pack.mjs";
 import { loadTable, TABLE_FILE } from "../lib/templates.mjs";
+import { shellQuote } from "../lib/verdict.mjs";
 import {
   git,
-  makeRecord,
+  LOGIN_KEY,
+  npmRecord,
   packs,
   runEnv,
   runInitializer,
   scopeIdentity,
+  SHELL_KEY,
   tempRoot,
 } from "./support.mjs";
-
-const KEY = "pk_test_never_printed_8d1f";
 
 /** A fresh root with a `work/` directory to run from. */
 function workspace() {
@@ -30,7 +33,7 @@ function workspace() {
 }
 
 describe("a run", () => {
-  it("forwards every create value to make as one NAME=value word, in the contract's order", async () => {
+  it("installs, then forwards every create value to npm run create as one argument, in the contract's order", async () => {
     const { root, work } = workspace();
     const tricky = (name) => `${name} Bob's "$5" \`x\` $(no) 'q'`;
     const flags = [
@@ -47,43 +50,67 @@ describe("a run", () => {
       ["--license-year", "LICENSE_YEAR", "2026"],
       ["--method-name", "METHOD_NAME", "receipts"],
       ["--label", "LABEL", tricky("LABEL")],
+      ["--mistral-workflow", "MISTRAL_WORKFLOW", "receipts-workflow"],
     ];
     const argv = [
       "app",
       ...flags.reverse().flatMap(([flag, , value]) => [flag, value]),
       "--dry-run",
     ];
-    const env = { ...runEnv(root), MAKEFLAGS: "NAME=from-an-enclosing-make", MAKELEVEL: "1" };
-    const { verdict, output } = await runInitializer(argv, { cwd: work, env });
+    const { verdict, output } = await runInitializer(argv, { cwd: work, env: runEnv(root) });
     assert.equal(verdict, "copied", output);
-    const record = makeRecord(root);
-    assert.deepEqual(record.args, [
-      "create",
-      "METHOD=mt_forward",
-      "NAME=my-pkg",
-      `TITLE=${tricky("TITLE")}`,
-      `DESCRIPTION=${tricky("DESCRIPTION")}`,
-      "PIPE=main_pipe",
-      `AUTHOR_NAME=${tricky("AUTHOR_NAME")}`,
-      "AUTHOR_EMAIL=a@example.com",
-      "REPO_URL=https://example.com/r",
-      "LICENSE=mit",
-      `LICENSE_HOLDER=${tricky("LICENSE_HOLDER")}`,
-      "LICENSE_YEAR=2026",
-      "DRY_RUN=1",
-      "METHOD_NAME=receipts",
-      `LABEL=${tricky("LABEL")}`,
-    ]);
-    assert.equal(record.cwd, path.join(work, "app"));
-    assert.equal(
-      record.makeflags,
-      "unset",
-      "an enclosing make's variables do not reach make create",
+    const record = npmRecord(root);
+    assert.deepEqual(
+      record.calls.map((call) => call.args[0]),
+      ["install", "run"],
+      "npm install runs first, once",
     );
-    assert.equal(record.sawKey, true);
+    assert.deepEqual(record.install.args, ["install"]);
+    const words = [
+      "mt_forward",
+      "--name",
+      "my-pkg",
+      "--title",
+      tricky("TITLE"),
+      "--description",
+      tricky("DESCRIPTION"),
+      "--pipe",
+      "main_pipe",
+      "--author-name",
+      tricky("AUTHOR_NAME"),
+      "--author-email",
+      "a@example.com",
+      "--repo-url",
+      "https://example.com/r",
+      "--license",
+      "mit",
+      "--license-holder",
+      tricky("LICENSE_HOLDER"),
+      "--license-year",
+      "2026",
+      "--dry-run",
+      "--method-name",
+      "receipts",
+      "--label",
+      tricky("LABEL"),
+      "--mistral-workflow",
+      "receipts-workflow",
+    ];
+    assert.deepEqual(record.create.args, ["run", "create", "--", ...words]);
+    for (const call of record.calls) {
+      assert.equal(call.cwd, path.join(work, "app"));
+      assert.equal(call.sawKey, true);
+    }
+    const dest = path.join(work, "app");
+    const next = words.filter((word) => word !== "--dry-run").map((word) => shellQuote(word));
+    assert.equal(
+      output.trimEnd().split("\n").at(-1),
+      `copied ${dest} (${dryRunStands({ dest, existed: "missing", committed: true })}); next: \`cd ${shellQuote(dest)}\`, then \`npm run create -- ${next.join(" ")}\``,
+      "the next command drops --dry-run, and needs no install again",
+    );
   });
 
-  it("keeps a caller's GIT_DIR from make create, and from the repository it makes", async () => {
+  it("keeps a caller's GIT_DIR from npm, and from the repository it makes", async () => {
     const { root, work } = workspace();
     const theirs = path.join(root, "theirs");
     fs.mkdirSync(theirs);
@@ -94,7 +121,7 @@ describe("a run", () => {
       env,
     });
     assert.equal(verdict, "created", output);
-    assert.equal(makeRecord(root).gitDir, "unset");
+    for (const call of npmRecord(root).calls) assert.equal(call.gitDir, "unset");
     assert.equal(git(path.join(work, "app"), ["rev-list", "--count", "HEAD"], runEnv(root)), "1");
     assert.equal(fs.readdirSync(path.join(theirs, ".git", "refs", "heads")).length, 0);
   });
@@ -107,9 +134,7 @@ describe("a run", () => {
       cwd: work,
       env: runEnv(root),
     });
-    assert.ok(
-      makeRecord(root).args.includes(`METHOD=${path.join(work, "methods", "receipt.mthds")}`),
-    );
+    assert.ok(npmRecord(root).create.args.includes(path.join(work, "methods", "receipt.mthds")));
 
     for (const method of [
       "mt_abc123",
@@ -121,8 +146,20 @@ describe("a run", () => {
         cwd: again.work,
         env: runEnv(again.root),
       });
-      assert.ok(makeRecord(again.root).args.includes(`METHOD=${method}`), method);
+      assert.ok(npmRecord(again.root).create.args.includes(method), method);
     }
+  });
+
+  it("makes a relative --snapshot path absolute, and names the command to run with no method in it", async () => {
+    const { root, work } = workspace();
+    fs.writeFileSync(path.join(work, "review.json"), "{}");
+    const { verdict, output } = await runInitializer(
+      ["one", "--no-create", "--snapshot", "review.json"],
+      { cwd: work, env: runEnv(root, { key: false }) },
+    );
+    assert.match(verdict, /^copied/, output);
+    assert.ok(output.includes(path.join(work, "review.json")), output);
+    assert.ok(!output.includes("<method>"), output);
   });
 
   it("prints the gesture's warnings once each, then the git outcome, then the verdict", async () => {
@@ -132,9 +169,9 @@ describe("a run", () => {
       env: runEnv(root),
     });
     const lines = output.trimEnd().split("\n");
-    const summary = lines.slice(lines.indexOf("warnings from make create:"));
+    const summary = lines.slice(lines.indexOf("warnings from npm run create:"));
     assert.deepEqual(summary.slice(0, 3), [
-      "warnings from make create:",
+      "warnings from npm run create:",
       "  ! the method declares no description",
       "  warning: LICENSE copyright line left untouched — pass --license-holder to claim it.",
     ]);
@@ -144,13 +181,13 @@ describe("a run", () => {
     );
     assert.equal(
       summary[4],
-      `created ${path.join(work, "app")}; next: cd ${path.join(work, "app")} && make serve`,
+      `created ${path.join(work, "app")}; next: \`cd ${shellQuote(path.join(work, "app"))}\`, then \`npm run serve\``,
     );
     assert.equal(summary.length, 5);
-    assert.ok(output.includes("create: 5/6 run make all"), "the stream reaches the output");
+    assert.ok(output.includes("create: 5/6 run npm run all"), "the stream reaches the output");
   });
 
-  it("with --quiet, writes make create's output to a log and prints its path", async () => {
+  it("with --quiet, writes npm's output to a log and prints its path", async () => {
     const { root, work } = workspace();
     const tmpDir = tempRoot();
     const { output, verdict } = await runInitializer(["app", "--method", "mt_1", "--quiet"], {
@@ -159,28 +196,117 @@ describe("a run", () => {
       tmpDir,
     });
     assert.equal(verdict, "created");
-    assert.ok(!output.includes("create: 5/6 run make all"), "the stream stays out of the output");
-    const logFile = /its output goes to (\S+)$/m.exec(output)[1];
+    assert.ok(
+      !output.includes("create: 5/6 run npm run all"),
+      "the stream stays out of the output",
+    );
+    const logFile = /their output goes to (\S+)$/m.exec(output)[1];
     assert.ok(logFile.startsWith(tmpDir));
     const log = fs.readFileSync(logFile, "utf8");
-    assert.ok(log.includes("create: 5/6 run make all"));
+    assert.ok(log.includes("stub npm: installed"), "the install's output is in the log too");
+    assert.ok(log.includes("create: 5/6 run npm run all"));
     assert.ok(
       output.includes("  ! the method declares no description"),
       "the warnings still reach the summary",
     );
   });
 
-  it("with --quiet, names the log when make create fails", async () => {
+  it("with --quiet, names the log when npm run create fails", async () => {
     const { root, work } = workspace();
     const { output, verdict } = await runInitializer(["app", "--method", "mt_1", "--quiet"], {
       cwd: work,
-      env: runEnv(root, { makeExit: 2 }),
+      env: runEnv(root, { createExit: 2 }),
       tmpDir: tempRoot(),
     });
     assert.equal(verdict, "failed: create");
     assert.match(
       output.trimEnd().split("\n").at(-1),
-      /make create exited 2\. The copy and its commit stand in .*the end of its log, \/.*make-create\.log, says what to run next/,
+      /npm run create exited 2\. The copy and its commit stand in .*the end of its log, .*create\.log, says what to run next/,
+    );
+  });
+
+  it("runs no npm run create when npm install fails, and names both commands to run", async () => {
+    const { root, work } = workspace();
+    const { output, verdict } = await runInitializer(["app", "--method", "mt_1"], {
+      cwd: work,
+      env: runEnv(root, { installExit: 1 }),
+    });
+    assert.equal(verdict, "failed: create", output);
+    const record = npmRecord(root);
+    assert.notEqual(record.install, null);
+    assert.equal(record.create, null, "npm run create did not run");
+    const dest = path.join(work, "app");
+    assert.equal(
+      output.trimEnd().split("\n").at(-1),
+      `failed: create — npm install exited 1, so npm run create did not start. The copy and its commit stand in ${dest}, and its own message above says why; once that is fixed, run \`cd ${shellQuote(dest)}\`, then \`npm install\`, then \`npm run create -- mt_1\``,
+    );
+    assert.ok(fs.existsSync(path.join(dest, "package.json")), "the copy stands");
+  });
+
+  it("leaves the install's stamp newer than the lock the gesture re-syncs, as make create does", async () => {
+    const { root, work } = workspace();
+    const env = { ...runEnv(root), STUB_NPM_MODULES: "1" };
+    const { output, verdict } = await runInitializer(["app", "--method", "mt_1"], {
+      cwd: work,
+      env,
+    });
+    assert.equal(verdict, "created", output);
+    const dest = path.join(work, "app");
+    const stamp = fs.statSync(path.join(dest, "node_modules", ".lock-installed"));
+    const lock = fs.statSync(path.join(dest, "package-lock.json"));
+    assert.ok(stamp.mtimeMs >= lock.mtimeMs, "the stamp is not older than the lock");
+  });
+
+  it("goes on with the key the login saved when the environment holds none, and never copies it into npm's environment", async () => {
+    const { root, work } = workspace();
+    const env = runEnv(root, { key: false, login: true });
+    const { verdict, output } = await runInitializer(["app", "--method", "mt_1"], {
+      cwd: work,
+      env,
+    });
+    assert.equal(verdict, "created", output);
+    const record = npmRecord(root);
+    assert.equal(record.create.sawKey, false, "npm run create reads the login's file itself");
+  });
+
+  it("names the login first when no key is found, with the file it looked in", async () => {
+    const { root, work } = workspace();
+    const env = runEnv(root, { key: false });
+    const { verdict, output } = await runInitializer(["app", "--method", "mt_1"], {
+      cwd: work,
+      env,
+    });
+    assert.equal(verdict, "refused: no-key", output);
+    const last = output.trimEnd().split("\n").at(-1);
+    assert.ok(
+      last.includes(
+        `no key is saved in ${displayPath(path.join(root, "pipelex-home", ".env"))}: run npx -y @pipelex/code-mcp@latest login to save one there, export PIPELEX_API_KEY in this shell, or pass --no-create`,
+      ),
+      last,
+    );
+  });
+
+  it("spells the login with npx.cmd on Windows", async () => {
+    const { root, work } = workspace();
+    const { output } = await runInitializer(["app", "--method", "mt_1"], {
+      cwd: work,
+      env: runEnv(root, { key: false }),
+      platform: "win32",
+    });
+    assert.ok(output.includes("run npx.cmd -y @pipelex/code-mcp@latest login to save"), output);
+  });
+
+  it("does not read a relative PIPELEX_HOME, and says so", async () => {
+    const { root } = workspace();
+    const env = { ...runEnv(root, { key: false, login: true }), PIPELEX_HOME: "pipelex-home" };
+    const { verdict, output } = await runInitializer(["app", "--method", "mt_1"], {
+      cwd: root,
+      env,
+    });
+    assert.equal(verdict, "refused: no-key", output);
+    assert.ok(
+      output.includes("PIPELEX_HOME is neither an absolute path nor one starting with ~/"),
+      output,
     );
   });
 
@@ -188,10 +314,14 @@ describe("a run", () => {
     const runs = [
       [["app", "--method", "mt_1"], {}],
       [["app", "--method", "mt_1", "--quiet"], {}],
-      [["app", "--method", "mt_1"], { makeExit: 2 }],
+      [["app", "--method", "mt_1"], { createExit: 2 }],
+      [["app", "--method", "mt_1"], { installExit: 1 }],
       [["app"], {}],
       [["app", "--method", "mt_1", "--colour", "x"], {}],
-      [["app", "--method", "mt_1"], { tools: ["git"] }],
+      [["app", "--method", "mt_1"], { npm: false }],
+      [["app", "--method", "mt_1"], { key: false, login: true }],
+      [["app", "--method", "mt_1", "--quiet"], { key: false, login: true, createExit: 2 }],
+      [["app", "--method", "mt_1"], { key: false, login: true, npm: false }],
     ];
     for (const [argv, options] of runs) {
       const { root, work } = workspace();
@@ -201,10 +331,12 @@ describe("a run", () => {
         env: runEnv(root, options),
         tmpDir,
       });
-      assert.ok(!output.includes(KEY), `${argv.join(" ")} printed the key`);
-      for (const dir of fs.readdirSync(tmpDir)) {
-        const log = path.join(tmpDir, dir, "make-create.log");
-        if (fs.existsSync(log)) assert.ok(!fs.readFileSync(log, "utf8").includes(KEY));
+      for (const key of [SHELL_KEY, LOGIN_KEY]) {
+        assert.ok(!output.includes(key), `${argv.join(" ")} printed a key`);
+        for (const dir of fs.readdirSync(tmpDir)) {
+          const log = path.join(tmpDir, dir, "create.log");
+          if (fs.existsSync(log)) assert.ok(!fs.readFileSync(log, "utf8").includes(key));
+        }
       }
     }
   });
@@ -244,10 +376,10 @@ describe("a run", () => {
     assert.ok(output.includes("a global hook said no"));
     assert.match(
       output.trimEnd().split("\n").at(-1),
-      /commit it with git -C (\S+) init -q && git -C \1 symbolic-ref HEAD refs\/heads\/main && git -C \1 add --force -A && git -C \1 commit -m 'Start from .*', then run cd .* && make create METHOD=mt_1$/,
+      /commit it with `git -C (\S+) init -q`, then `git -C \1 symbolic-ref HEAD refs\/heads\/main`, then `git -C \1 add --force -A`, then `git -C \1 commit -m 'Start from [^`]*'`, then run `cd [^`]*`, then `npm install`, then `npm run create -- mt_1`$/,
     );
     assert.ok(fs.existsSync(path.join(work, "app", "package.json")), "the copy stands");
-    assert.equal(makeRecord(root), null, "make create did not run");
+    assert.equal(npmRecord(root), null, "npm did not run");
   });
 
   it("commits every file of the template, whatever git is told to ignore", async () => {
@@ -414,7 +546,7 @@ describe("a run", () => {
     assert.doesNotMatch(said, /under no version control/);
   });
 
-  it("names the copy and the next make create after --no-create", async () => {
+  it("names the copy and the next npm install and npm run create after --no-create", async () => {
     const { root, work } = workspace();
     const { output } = await runInitializer(["my app", "--no-create", "--title", "Bob's app"], {
       cwd: work,
@@ -423,7 +555,7 @@ describe("a run", () => {
     const dest = path.join(work, "my app");
     assert.equal(
       output.trimEnd().split("\n").at(-1),
-      `copied ${dest}; next: cd '${dest}' && make create METHOD=<method> 'TITLE=Bob'\\''s app'`,
+      `copied ${dest}; next: \`cd '${dest}'\`, then \`npm install\`, then \`npm run create -- <method> --title 'Bob'\\''s app'\``,
     );
   });
 
@@ -515,7 +647,7 @@ describe("a run", () => {
         fs.chmodSync(locked, 0o755);
       }
       assert.deepEqual(fs.readdirSync(locked), []);
-      assert.equal(makeRecord(root), null);
+      assert.equal(npmRecord(root), null);
     },
   );
 
@@ -542,7 +674,7 @@ describe("a run", () => {
     })();
     assert.equal(verdict, "failed: write", output);
     assert.deepEqual(fs.readdirSync(work), []);
-    assert.equal(makeRecord(root), null);
+    assert.equal(npmRecord(root), null);
   });
 
   it("ends in failed: write when the package carries no pack", async () => {
@@ -572,5 +704,108 @@ describe("a run", () => {
       version.output.trim(),
       JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version,
     );
+  });
+});
+
+describe("what a dry run's verdict says stands", () => {
+  it("names the files, the dependencies and the commit, and a command that discards them, in every shell", () => {
+    assert.equal(
+      dryRunStands({
+        dest: "/work/my app",
+        existed: "missing",
+        committed: true,
+        platform: "darwin",
+      }),
+      "only npm run create was dry and changed nothing; the copy stands, with its files, the " +
+        "dependencies npm install wrote into node_modules, and the pristine commit; to discard " +
+        `it, run \`node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" ` +
+        "'/work/my app'` from outside '/work/my app'",
+    );
+    assert.equal(
+      dryRunStands({
+        dest: "C:\\work\\my app",
+        existed: "missing",
+        committed: false,
+        platform: "win32",
+      }),
+      "only npm run create was dry and changed nothing; the copy stands, with its files and the " +
+        "dependencies npm install wrote into node_modules; to discard it, run " +
+        '`node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" "C:\\work\\my app"` ' +
+        'from outside "C:\\work\\my app"',
+    );
+  });
+
+  it("keeps a directory that stood there, and the repository it held, with no commit", () => {
+    const empties = (keep) =>
+      `node -e "for (const entry of fs.readdirSync(process.argv[1])) ${keep}` +
+      `fs.rmSync(path.join(process.argv[1], entry), { recursive: true, force: true })" '/work/my app'`;
+    assert.deepEqual(
+      discardCommands({
+        dest: "/work/my app",
+        existed: "empty",
+        committed: true,
+        platform: "darwin",
+      }),
+      [empties("")],
+    );
+    assert.deepEqual(
+      discardCommands({
+        dest: "/work/my app",
+        existed: "lone-git",
+        committed: true,
+        platform: "darwin",
+      }),
+      [
+        empties("entry === '.git' || "),
+        "git -C '/work/my app' update-ref -d HEAD",
+        "git -C '/work/my app' read-tree --empty",
+        "git -C '/work/my app' config --unset core.hooksPath .husky/_",
+      ],
+    );
+    assert.deepEqual(
+      discardCommands({
+        dest: "/work/my app",
+        existed: "lone-git",
+        committed: false,
+        platform: "darwin",
+      }),
+      [
+        empties("entry === '.git' || "),
+        "git -C '/work/my app' config --unset core.hooksPath .husky/_",
+      ],
+    );
+    const said = dryRunStands({
+      dest: "/work/my app",
+      existed: "lone-git",
+      committed: true,
+      platform: "darwin",
+    });
+    assert.ok(
+      said.includes("the pristine commit, the first in the repository '/work/my app' held"),
+      said,
+    );
+    assert.ok(
+      said.includes("to discard it and leave '/work/my app' as it was before, run `"),
+      said,
+    );
+    // A destination whose parents the run made too is deleted from the highest of them.
+    assert.deepEqual(
+      discardCommands({
+        dest: "/work/new/nested/app",
+        made: "/work/new",
+        existed: "missing",
+        committed: true,
+        platform: "darwin",
+      }),
+      [`node -e "fs.rmSync(process.argv[1], { recursive: true, force: true })" /work/new`],
+    );
+    for (const command of discardCommands({
+      dest: "/work/my app",
+      existed: "lone-git",
+      committed: true,
+    })) {
+      // Nothing an interactive bash or PowerShell would expand.
+      assert.doesNotMatch(command, /[!$`]/, command);
+    }
   });
 });

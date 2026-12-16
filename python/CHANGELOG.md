@@ -4,7 +4,214 @@
 
 ### Added
 
-- **What a run was charged**: `read_run_charges(run_ids)` reads `POST /v1/billing/run-charges` and returns a `RunCharges` per run found, in the order given: its inference credits (`inference.amount` in US dollars, `calls`, `unpriced_calls`, a lower bound when some calls found no price), its usage credits (`usage.amount`, `pipes`, `amount_usd`), `total_usd`, and whether the figures are `settled`, with `settles_at` and `ended_at`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per request, a repeated id once; a run the organization does not have is left out, and a runner is refused with `403` (`docs/architecture.md`, "Billing").
+- **What a run was charged**: `read_run_charges(run_ids)` reads `POST /v1/billing/run-charges` and returns a `RunCharges` per run found, in the order given: its inference credits (`inference.amount` in US dollars, `calls`, `unpriced_calls`, a lower bound when some calls found no price), its usage credits (`usage.amount`, `pipes`, `calls` and `unpriced_calls` for the model calls of a run of one of Pipelex's own methods, `amount_usd`), `total_usd`, and whether the figures are `settled`, with `settles_at` and `ended_at`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per request, a repeated id once; a run the caller cannot reach is left out, and a caller who builds in no workspace, a Runner everywhere, is refused with `403` (`docs/architecture.md`, "Billing").
+
+## [v0.88.0] - 2026-12-16
+
+### Added
+
+- **A method version's `note`**: `MethodVersionSummary`, and so `MethodVersion` and a method's `latest_published`, types `note: str | None`, the line saying where a version the platform published itself came from, such as "Copied from the template Invoices" on version 1 of a copy made from a template. It is `None` on a version a person published, and when another organization reads a public method.
+- **Every filter of the run history, on `list_runs` and `iterate_runs`**: `method_id` and `created_by` take one value or any iterable of them, `created_by` naming members by user id as well as `"me"`; `method_version` keeps the runs of one or several versions, numbers or `"draft"`; `status` takes a single status as well as an iterable; and `q` searches by run id. An empty iterable of any of them, or a `method_version` that is neither a positive integer nor `"draft"`, raises `RequestArgumentError` before any request. `q`, `method_version`, several `method_id` and a `created_by` other than `"me"` need a release of the hosted platform that takes them.
+- **The counts of the run history's filters**: `list_runs` takes `include=RunListInclude.FACETS`, with exactly one `method_id`, and the page then carries `facets`, a `RunListFacets`: the method's runs (`total`), those the filters keep (`matched`), and how many each choice of version, member, status and date would show (`RunChoiceCount`), with `is_exact` saying whether they are exact or lower bounds. `facet_created_from` sends the instants of the date choices to count. `iterate_runs` never asks for them. They need a release of the hosted platform that serves them, and `facets` is `None` on a page from one that does not (`docs/architecture.md`, "The counts of the filters").
+
+### Changed
+
+- **A single `RunStatus` is a `status` filter of `list_runs` and `iterate_runs`**: it raised `TypeError`, where it now lists the runs in that one status.
+
+## [v0.86.0] - 2026-12-15
+
+### Added
+
+- **`list_branding_templates` reads a workspace's or a project's kit, `workspace_id` and `project_id`**: beside `kit_id`, it takes the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a `kit_id` of a workspace's or a project's kit is no longer refused as outside the organization's. Naming both is refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither reads the organization's kits as before (`docs/organization-branding.md`, "A kit's document templates").
+- **`list_branding_kits` and `get_branding_kit` read a workspace's or a project's kits, `workspace_id` and `project_id`**: both take the workspace whose own kits are read or the project whose app's kits are read, sent as the `workspace_id` or `project_id` query parameter, so a caller can list a workspace's or a project's kits and read one of them by id. Naming both is refused with a `RequestArgumentError` naming `project_id` before any request, and a call naming neither, `get_branding_kit(kit_id)` included, reads the organization's kits as before (`docs/organization-branding.md`, "Several kits").
+
+### Removed
+
+- **`set_method_branding_kit` (Breaking)**: the call that named the kit a method's app wears is gone, because the platform retires the route it called: an app is given its kit through its design draft. `get_method_branding_kit` stays and answers the kit the method's app wears.
+
+## [v0.85.1] - 2026-12-14
+
+### Added
+
+- **An upload can name its workspace, `workspace_id`**: `request_upload_grant`, `upload_file` and `prepare_inputs`, the last as `upload=UploadKindOptions(workspace_id=…)` for every file it uploads, take the id of the workspace the file goes to (`UploadGrantInput.workspace_id` and `UploadKindOptions.workspace_id`), the organization's Default one when it is left out, in which case nothing is sent for it. `upload_file` and `prepare_inputs` refuse an empty or non-string value before any file is read, and a workspace the platform refuses is an `UploadAuthenticationError` whose message names it, except for a test file's `403`, which stays a `TestFileRefusedError` naming the workspace in its message. It needs a release of the hosted platform that takes the field (`docs/input-preparation.md`, "Uploading to a workspace").
+- **A run of a tree or of a published address can name its workspace, `workspace_id`**: `start`, `execute` and `start_and_wait` take it as a `workspace_id` argument, on the blocking fallback too, and send nothing for it when it is left out, when the run lives in the organization's Default workspace. It is nothing to run on its own, it is refused inside `extra`, and an empty or non-string value is refused before anything is sent. It needs a release of the hosted platform that takes the field (`docs/architecture.md`, "A run's workspace").
+
+### Changed
+
+- **Documentation: a `pipelex-storage://` address is opaque**: the documentation of a logo's address and of a refused method copy no longer spells the path inside an address, which is the platform's to choose. Pass an address on as it is and read nothing from its path.
+
+## [v0.85.0] - 2026-12-14
+
+### Changed
+
+- **Requires `mthds` 0.33.0, which carries MTHDS standard `12.0.0` and the `construct_field` site (Breaking)**: the exact pin moves from `mthds==0.32.0` to `mthds==0.33.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `MethodOptionalUnhandledSite` gains `CONSTRUCT_FIELD`, the site of a `method.optional_unhandled` error where a PipeCompose construct reads an optional input into a field that needs a value, so a `match` over it that names every case needs the new arm, and the standard version `12.0.0` no longer satisfies a manifest capped below it, such as `mthds_version = "^11.0.0"`. Nothing in `pipelex-sdk`'s own surface moves.
+
+## [v0.84.0] - 2026-12-10
+
+### Changed
+
+- **Requires `mthds` 0.32.0, which carries MTHDS standard `11.2.0`, the pipe hints and the file formats (Breaking)**: the exact pin moves from `mthds==0.31.0` to `mthds==0.32.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `HintKey` gains `STAGE`, `TASK`, `FOCUS` and `STAKES` and `MethodHintInvalidReason` gains their `unknown_…` and `inapplicable_…` reasons, so a `match` over either that names every case needs the new arms; the input-form and output-form `document`, `image` and `audio` nodes carry an optional `file_formats`, named by the new `mthds.protocol.file_formats`; and the standard version and core error registry `11.2.0` no longer satisfy a manifest capped below them, such as `mthds_version = "~11.1.0"`. Nothing in `pipelex-sdk`'s own surface moves.
+
+## [v0.83.0] - 2026-12-10
+
+### Changed
+
+- **`execute()` refuses the hosted API (Breaking)**: it now asks the `/v1/version` handshake first, as `start_and_wait` does, and when the handshake names the Pipelex Hosted API (`pipelex-hosted`) raises the new `ExecuteUnsupportedError` (`runtime.unsupported`, `retry` `no`) from `pipelex_sdk.errors` before sending the run, uploading nothing; any other runner gets the request, and a `501` `runtime.unsupported` answer from `/v1/execute` naming `synchronous execution` raises the same error, its answer as the `__cause__`, while any other `501` stays an `ApiResponseError`. A run naming nothing to run is refused before the handshake, sending nothing. Run a method on the hosted API with `start_and_wait`, or `start` then `wait_for_result`.
+- **`start_and_wait` never falls back to the blocking execute on the hosted API, and falls back on a runner declining asynchronous execution (Breaking)**: on a target whose handshake names `pipelex-hosted`, a start it refuses, a `404` included, is raised as it is, where a missing-route `404` fell back to `/v1/execute`; on any other target that is not a bare `pipelex-api` runner, a start answered `501` `runtime.unsupported` naming `asynchronous execution`, an open runner on direct orchestration, now falls back to the blocking execute for that call, as a missing-route `404` does; the client remembers the missing route, and not the `501`, since an open runner resolves its orchestration per request. A missing-route `404` from the start, the status read or the results read of a target whose handshake names `pipelex-hosted` is no longer read as a bare runner's, whichever call reads the handshake first. A handshake that answered no usable version is no longer kept for the client's lifetime: it is asked again on the next call.
+
+### Removed
+
+- **`PipelineExecuteTimeoutError` and `pipelex_sdk.client.is_gateway_cut_off` (Breaking)**: they read the hosted gateway cutting off a blocking execute at about 30 seconds, which `execute()` no longer sends to the hosted API; a handler that caught the error catches `ExecuteUnsupportedError` instead.
+
+## [v0.82.0] - 2026-12-08
+
+### Changed
+
+- **Requires `mthds` 0.31.0, which carries MTHDS standard `11.1.0` and the `webpage` intent word (Breaking)**: the exact pin moves from `mthds==0.30.1` to `mthds==0.31.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `IntentWord` gains `WEBPAGE`, so a `match` over it that names every case needs a `webpage` arm, and the standard version `11.1.0` no longer satisfies a manifest capped below it, such as `mthds_version = "^10.0.0"`; nothing in `pipelex-sdk`'s own surface moves.
+
+## [v0.81.0] - 2026-12-07
+
+### Added
+
+- **A `files` map's inline entries travel by hash past 256 KiB, and `prepare_files_map` prepares one for a route of the caller's own**: every call taking `files` weighs its inline entries as the platform counts them against its `max_inline_bytes`, hash entries left out, and past 256 KiB, against an API keeping a blob store, hashes the ones it can read as bytes, asks `POST /v1/blobs/missing` which of those the organization lacks, uploads their bytes to the targets it answers and sends them as `HashFileEntry`s, passing the map's own hash entries through unread, where it was sent as given and refused `413` `request.too_large`. A map at or under 256 KiB is still sent as given with no handshake, so a deployment announcing a `max_inline_bytes` below 256 KiB can still refuse one; the hosted platform announces 256 KiB. `prepare_files_map(files, *, read_scope=None)` returns that map for a caller posting to a route the client does not call, such as the build assistant's session runs (`docs/method-trees.md`, "A `files` map").
+
+### Removed
+
+- **`PipelexAPIClient.upload`, the raw base64 upload to `POST /v1/upload` (Breaking)**: the platform retires that route, so the client no longer offers the method, and `pipelex_sdk.product_models` no longer has `UploadInput` or `UploadedFile`; store a file with `upload_file` or `prepare_inputs`, or with `request_upload_grant` and `upload_with_grant` where the bytes and the credential sit apart.
+
+## [v0.80.0] - 2026-12-06
+
+### Changed
+
+- **Requires `mthds` 0.30.1 (Breaking)**: the exact pin moves from `mthds==0.30.0` to `mthds==0.30.1`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `mthds` 0.30.1 matches a method tree's `.gitignore` and `[package] exclude` patterns holding `**/` with less work, every pattern still matching exactly as git matches it; nothing in `pipelex-sdk`'s own surface moves.
+
+## [v0.79.0] - 2026-12-04
+
+### Added
+
+- **Audio inputs and the two audio model categories**: `prepare_inputs` uploads the value at an `audio` input, a `native.Audio` or a concept refining it, at any depth, as it does at a `document` or `image` one; `upload_file` and `prepare_inputs` send an M4A as `audio/mp4`, an MP3 as `audio/mpeg`, a WAV as `audio/wav`, an Ogg, `.oga` or `.opus` file as `audio/ogg`, FLAC, AAC and AIFF under `audio/flac`, `audio/aac` and `audio/aiff`, and CAF, WebM (`.webm`, `.weba`), Matroska audio, WMA and AMR under `audio/x-caf`, `audio/webm`, `audio/x-matroska`, `audio/x-ms-wma` and `audio/amr`, the names the runtime gives those formats, from the SDK's own table rather than the system's guess; `ModelCheckCategory` gains `TRANSCRIPTION` and `SPEECH_GEN`, the categories of `PipeTranscribe` and `PipeSpeechGen`, which `models` also takes through the `mthds` it is built on; a run's `native.Audio` output that no form describes is read as an `audio` node; and a recording downloaded from a key with no extension is named by its type (`.mp3`, `.ogg`, `.wav`, `.m4a`, …).
+
+### Changed
+
+- **The `mthds` dependency moves to `mthds==0.30.0`, which carries the `audio` form kind (Breaking)**: `FieldKind`, `InputFormItem` and `ModelCategory` now name `AUDIO`, `AudioItem` and `AudioField`, `TRANSCRIPTION` and `SPEECH_GEN`, so a `match` over them that names every case needs an arm for each.
+
+## [v0.78.1] - 2026-11-30
+
+### Changed
+
+- **Documentation: a kit's templates are bound at run time by role**: `docs/organization-branding.md`, "Templates bound at run time", no longer says that nothing reads a kit's template at run time. A hosted run binds the running organization's kit templates by role, the oldest per role and format and only the office ones, from the kit the method wears for that organization, else its default kit, and a `PipeDocGen` step naming a `template_role` prints on the bound template when it fits the shapes of the step's declared inputs, and on its `template_file` or its auto-layout, with a warning, when it does not; the SDK needs no new call.
+
+## [v0.78.0] - 2026-11-30
+
+### Changed
+
+- **A stored layout names the page shell it was designed for, `provenance.shell`, in place of `style` (Breaking)**: `LayoutProvenance.shell` and `LayoutProvenanceInput.shell` replace `style`, `store_method_layout` sends `shell`, and a read takes it as `None` when it is missing or not a string. The platform's write body is closed and refuses `style` from platform 0.152.0, and from platform 0.153.0 a layout's identity includes its shell, so a write for one shell never replaces another shell's layout of the same pipe and catalog (`docs/method-layouts.md`).
+
+## [v0.77.0] - 2026-11-30
+
+### Added
+
+- **The upload grant: `request_upload_grant` and `upload_with_grant`**: `request_upload_grant(UploadGrantInput)` asks `POST /v1/upload/grant` for a grant for one file described by its name, size and SHA-256, answering an `UploadGrant` that is either `stored: true` or a presigned, create-only `PUT`, and `pipelex_sdk.upload_grant.upload_with_grant(grant, data, label=...)` sends the raw bytes to storage with exactly the grant's headers, reading storage's answers as `@pipelex/sdk`'s `uploadWithGrant` does (`docs/input-preparation.md`, "How a file reaches storage").
+
+### Changed
+
+- **`upload_file` and `prepare_inputs` upload through a grant (Breaking)**: each file is described by its size and SHA-256, nothing is sent when the organization already holds those bytes, and otherwise the bytes go straight to storage under a time limit of 60 s plus 1 s for every started 32 KiB (`upload_timeout_seconds`), so a file of several megabytes on a slow link no longer fails at the 30-second poll timeout reported as an unreachable API; a failure on the way to storage now says the upload to storage failed. A custom client passed to `upload_file` or `prepare_inputs` must now offer `request_upload_grant` rather than `upload`.
+- **The raw `upload` takes a time limit that grows with its body**: `POST /v1/upload` now runs under the same size-scaled limit, counted on its base64 text, rather than the 30-second poll timeout, and a timed-out upload says it timed out and after how many seconds rather than that the API could not be reached; `ApiUnreachableError` gains `timeout_seconds`, the limit that ran out.
+
+## [v0.76.2] - 2026-11-29
+
+### Added
+
+- **An app's fixed inputs: `get_method_fixed_inputs`, `fix_method_input` and `unfix_method_input`**: a builder fixes the value of an input once on a method's app, so the host shows its runners only the other inputs and merges the fixed values into every run under the person's own. `GET /v1/methods/{id}/fixed-inputs` reads the map, every member included, and `PUT` and `DELETE /v1/methods/{id}/fixed-inputs/{input_name}` fix and unfix one input, each answering the whole `MethodFixedInputs`, keyed by input name, of `MethodFixedInput` entries whose `value` is a `FixedInputValue` in the run wire's `{concept, content}` shape, in the new `pipelex_sdk/method_fixed_input_models.py`. The map is read entry by entry, one it cannot read left out, the fix sends the closed `{concept, content}` alone, a content holding a number that is not finite is refused before sending, and both writes take an `idempotency_key` (`docs/method-fixed-inputs.md`).
+
+## [v0.76.0] - 2026-11-29
+
+### Added
+
+- **A branding write's precondition, `expected_revision`**: `OrganizationBrandingUpdate` and `BrandingKitUpdate` gain an optional `expected_revision`, the `revision` of the kit the caller read (an explicit `None` on `OrganizationBrandingUpdate` for an organization read with no kit), sent only when set, so the write lands only over that kit and a kit written since is refused `409` `pipelex.org.not_manageable` with the new `BrandingKitRefusalReason.KIT_CHANGED` (`branding_kit_changed`), naming `expected_revision` in `location.field`. Left unset, a write lands as before (`docs/organization-branding.md`, "Writing over the kit that was read").
+- **Every kit answer carries its `revision`**: `OrganizationBranding`, `BrandingKit` and `BrandingKitSummary` gain `revision`, a string fresh on every write of the kit, `None` for an organization with no kit and read as `None` from a platform that predates it.
+
+### Changed
+
+- **The kit writes no longer extend `OrganizationBrandingUpdate` (Breaking)**: the branding fields the three writes share are the new `BrandingFieldsUpdate`, which `OrganizationBrandingUpdate` extends with `expected_revision`, `BrandingKitUpdate` with `name` and an `expected_revision` that refuses `None`, and `BrandingKitCreate` with `name` alone, so a `BrandingKitCreate` or a `BrandingKitUpdate` is no longer an `OrganizationBrandingUpdate`, and a `match` over `BrandingKitRefusalReason` must handle `KIT_CHANGED`.
+
+## [v0.75.1] - 2026-11-29
+
+### Added
+
+- **A kit's document templates: `list_branding_templates`, `add_branding_template`, `update_branding_template` and `delete_branding_template`**: a branding kit holds the team's Word, Excel, PowerPoint and HTML templates, each under a role, and the client now lists them (`GET /v1/branding/templates`, the default kit's unless `kit_id` names another, for any role by web session or API key, answering a `DocumentTemplateList`) and writes them under `/v1/organizations/{org_id}/branding/templates` (`DocumentTemplateCreate`, `DocumentTemplateUpdate`, answering a `DocumentTemplate`, and a `DocumentTemplateDeletion` for the deletion). The addition and the deletion take an `idempotency_key`, since either sent again without one is refused, and `DocumentTemplateFormat` and `DocumentTemplateRole` name the formats and roles the platform knows, both read open, and `pipelex_sdk.errors` gains `DocumentTemplateRefusalCode`, the reasons a refused file carries, and `DocumentTemplateRefusalReason`, the reasons of a `409` `pipelex.org.not_manageable`; `get_branding` carries no template.
+
+## [v0.75.0] - 2026-11-29
+
+### Added
+
+- **Branding kits: `list_branding_kits`, `get_branding_kit`, `create_branding_kit`, `update_branding_kit`, `set_default_branding_kit` and `delete_branding_kit`**: an organization keeps several branding kits, one of them the default, and the client now reads them (`GET /v1/branding/kits[/{kit_id}]`, answering `BrandingKitList` of `BrandingKitSummary` and `BrandingKit`) and writes them under `/v1/organizations/{org_id}/branding/kits` (`BrandingKitCreate`, the branding write plus a required `name`; `BrandingKitUpdate`, plus an optional one that refuses `None` at construction; `BrandingKitDeletion`, naming the methods moved to the default). `create_branding_kit` and `delete_branding_kit` take an `idempotency_key`, and `BrandingKitRefusalReason` names the `params.reason` of a `409` `pipelex.org.not_manageable` refusal: `default_branding_kit`, `branding_kit_name_taken`, `branding_kit_limit` and `personal_organization` (`docs/organization-branding.md`, "Several kits").
+- **The kit a method's app wears: `get_method_branding_kit` and `set_method_branding_kit`**: `GET` and `PUT /v1/methods/{id}/branding/kit` answer a `MethodBrandingKit`, the `kit_id` the method names and the `kit` it wears, the named one or the default; `set_method_branding_kit(method_id, None)` makes the app follow the default.
+
+### Changed
+
+- **`OrganizationBranding` names the default kit it answers**: `get_branding` and `update_organization_branding` now read `kit_id` and `kit_name`, both `None` for an organization with no kit and read as `None` from a platform that predates several kits. Its branding fields move to the new `BrandingFields` base, which `BrandingKit` shares. The logo fields of a branding write also take the URI of a logo of one of the organization's kits, which the platform copies, and the documentation of `logo_not_an_upload` and `logo_not_found` says so.
+
+## [v0.74.0] - 2026-11-28
+
+### Added
+
+- **`RunResults.artifact_links`, `follow_artifact_links`, `fetch_run_artifact` and `parse_run_artifact`**: a hosted results read that hands its largest artifacts back by reference, because inline they would take the body past the API Gateway's limit, now exposes each one's signed link as the typed `artifact_links`, a `dict[str, RunArtifactLink]` (`url`, `expires_at`) read by `results.artifact_link(artifact)`, where it rode `model_extra`. `get_run_result`, `wait_for_result` and `start_and_wait` follow those links by default, before the main-stuff check and the stored-text load, so a referenced artifact reads as its content; `follow_artifact_links=False` hands the links back untouched for a caller that must not pull the file through itself, `client.follow_artifact_links(results)` follows them later, `client.fetch_run_artifact(artifact, link)` fetches one, and the pure `parse_run_artifact(artifact, content)` in `pipelex_sdk.artifacts` reads a file the caller fetched itself, with the usage envelope unpacked (`docs/run-results.md`, "Artifacts handed back by reference").
+
+### Fixed
+
+- **A result handed back by reference no longer reads as missing**: a referenced `main_stuff` no longer raises `MissingMainStuffError`, which is now raised only for a `None` main stuff with no link; a referenced `working_memory` no longer makes the stored-text load raise `StoredTextLoadError` (`concepts_missing`) after `wait_for_result` polled again for it; and a referenced `graph_spec` or usage envelope no longer reads as not written. A `RunTimeoutError` raised while a completed run's artifacts or texts load says so.
+- **`load_stored_texts` and `download_artifacts` read a result whose artifacts came back by reference**: `load_stored_texts` follows a referenced `main_stuff` into the result and fetches a referenced working memory or form for the load alone, where it raised `concepts_missing`; `download_artifacts` follows its scope's link and the concept links its walk needs under its own `max_bytes`, `timeout_seconds` and `allow_http`, where a result read without following raised `ScopeUnavailableError`. `follow_artifact_links` refuses an empty selection, and a followed file that does not validate names its own artifact. `ArtifactFetchError` now documents the `unreadable` reason. The `run` command no longer says a completed run whose output could not be fetched may still be going.
+
+## [v0.73.0] - 2026-11-28
+
+### Changed
+
+- **`OrganizationBranding` and `OrganizationBrandingUpdate` carry the branding kit, and `style` is gone (Breaking)**: both models gain `dark_square_logo` and `dark_wide_logo` (a dark-mode logo, `None` falling back to the slot's light logo), `preset` and `shell` (ids of the shape `^[a-z0-9-]{1,32}$`) and `design_system`, a DTCG token document typed by the new `BrandingDesignSystem` alias, which a write replaces whole and `None` removes; `style` is removed from both, since the platform no longer answers it and refuses a write naming it, so `OrganizationBrandingUpdate(style=…)` is now refused when it is built and a caller sets `preset` instead. `get_branding` and `update_organization_branding` read each new field as `None` when the answer leaves it out or, for the ids and the design system, sends another type (`docs/organization-branding.md`).
+
+### Fixed
+
+- **A refused logo is documented as the platform sends it**: `docs/organization-branding.md`, `docs/errors.md`, `update_organization_branding` and `LogoRefusalCode` now say that a logo the platform read and refused is a `422` `request.unsupported` naming the slot in `location.field` and `params.field` and the `LogoRefusalCode` in `params.reason`, with one item per broken rule in `errors` only when several rules are broken, and that a logo URI refused before any read names its slot on the problem itself; they used to promise an item per refused logo whose `code` was the `LogoRefusalCode` and whose `detail` was the sentence to show, which the platform never sends.
+
+## [v0.72.0] - 2026-11-28
+
+### Changed
+
+- **Requires `mthds` 0.29.0, the release that follows MTHDS standard 9.2.0 (Breaking)**: the exact pin moves from `mthds==0.28.0` to `mthds==0.29.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `mthds` 0.29.0 reports `MTHDS_STANDARD_VERSION` `9.2.0`, so a manifest's `mthds_version` of an exact `9.0.0` or a `~9.1.0` no longer passes while `>=9.2.0` does, reads a manifest's `result_line` and `examples`, and reads problems against the core error registry `9.2.0`, which adds `method.contract_fact_invalid` and the warning `method.choice_option_dubious`; `PROTOCOL_VERSION` stays at `2.0.1`. The input- and output-form descriptors this client parses from `pipe_io`, `validate` and a run's results now carry a `number` node's `unit` and `aggregate` and an `enum` node's `options`, and are typed more closely: a text node's `format` must be one of the standard's `ContractFormat` values, its `min_length` and `max_length` non-negative integers and its `examples` a non-empty list of strings and numbers, so an answer carrying another shape no longer parses.
+- **`pipelex-sdk run --inputs-template` writes a `JSON` input as a bare object (Breaking)**: the template prints a `JSON` input, or one whose concept refines `JSON`, as the object it carries, `{}` to fill in, where it printed `{"concept": "native.JSON", "content": {"json_obj": {}}}`, since a run reads a bare object at a `JSON` position literally; inputs written in the explicit envelope still run.
+
+### Fixed
+
+- **A `JSON` input the inputs template cannot render is a malformed input form**: `pipelex-sdk run --inputs-template` and `pipelex-sdk script` refuse a pipe I/O answer describing a `JSON` input, or one whose concept refines `JSON`, as anything but an object carrying `json_obj`, with the malformed-input-form error, where `--inputs-template` ended in an unexpected failure and `script` wrote its script.
+
+## [v0.71.0] - 2026-11-26
+
+### Changed
+
+- **A plain `http:` link on the client's own origin is fetched without `allow_http`**: `load_stored_texts`, the result readers that load stored texts, `fetch_artifact` and `download_artifacts` accept a resolved link on plain `http:` when its origin (scheme, host and port) is the origin of the client's configured base URL, so a self-hosted runner listening on plain http hands back its stored texts, images and documents with no option set; a plain `http:` link on any other origin is still refused unless `allow_http` is set.
+- **`fetch_artifact`, `load_stored_texts` and `download_artifacts` take a client carrying `origin_url` (Breaking)**: the client handed to them states the origin of its configured base URL, as `PipelexAPIClient.origin_url` already does, through the new `ArtifactFetchClient` protocol, which `ArtifactCapableClient` now extends; a fake or a wrapper passed to them adds the member. `resolve_artifacts` still takes a `BulkResolveClient`, which only resolves.
+
+### Fixed
+
+- **A self-hosted runner's refusals read as the platform's**: a reference a self-hosted runner's bulk resolve route refuses as outside the caller's scope, `auth.forbidden` whose `params.requirement` is `read_scope_under_caller`, now gives `StoredTextLoadError` and `ArtifactFetchError` the problem `input.reference_not_found`, as the platform's `pipelex.org.mismatch` does, instead of `runtime.unexpected`; an `auth.forbidden` naming any other requirement still reads as `runtime.unexpected`. `ArtifactItemError` carries the refusal's `params` and its `requirement`, on the resolve route's items and on the download verdict's, `artifact_fetch_problem` takes the `requirement`, and `ArtifactFetchError` and `StoredTextLoadError` take it beside their reason and keep it as their `requirement`, `None` when the refusal names none, so a caller tells a scope refusal from another `auth.forbidden`, whose problem keeps no requirement.
+
+## [v0.69.5] - 2026-11-20
+
+### Added
+
+- **`LoadStoredTextsOptions.max_total_bytes`**: one load of a result's stored texts is bounded as a whole, 256 MiB by default (`DEFAULT_STORED_TEXT_MAX_TOTAL_BYTES`), checked against the sizes the references state before anything is sent and then counted as the bytes arrive, so a list of long texts raises `StoredTextLoadError` with the reason `total_limit_exceeded` instead of exhausting the process; each text's own `max_bytes` is now also checked against its stated size first, and a `data:` URL's decoded size is bounded from its length before it is decoded (`docs/run-results.md`).
+
+### Fixed
+
+- **A result that does not say which values are texts no longer hands their references on**: when `working_memory` names no main stuff, or the main stuff's concept is the method's own and no form describes it, while `main_stuff` holds something shaped like a stored text's reference, `load_stored_texts` and the result readers raise `StoredTextLoadError` with the reason `concepts_missing` instead of returning `{url, size, mime_type, preview}` where a text was promised; `wait_for_result` and `start_and_wait` first poll again a few times, since the runtime writes `output_form` after `main_stuff`. `pipelex_sdk.artifacts.lacks_stored_text_concepts` and `STORED_TEXT_CONCEPTS_MISSING` are added.
+- **A stored text's link about to expire is resolved again before its read**: a load of many texts no longer fails with a storage refusal when a text's turn comes after its signed link has expired; a link within ten seconds of its `expires_at` is resolved again first, and the first text that fails stops the other reads in flight.
+- **A `data:` URL's base64 is read as the TypeScript SDK reads it**: ASCII whitespace inside the payload is dropped and missing padding is accepted, as `atob` does, so a wrapped or unpadded `data:` URL that loads in `@pipelex/sdk` no longer fails here as `unsupported_url`; its size is still bounded before anything is decoded or copied.
+
+## [v0.69.4] - 2026-11-19
+
+### Added
+
+- **`UploadKind` and `FileKind` gain `ATTACHMENT`**: a file attached to a conversation, such as a build assistant's chat, is uploaded as `kind="attachment"` and is not an input; the platform records it as `uploaded` once a run or a method's example uses it. `upload_file` and `prepare_inputs` accept the new kind.
 
 ## [v0.69.0] - 2026-11-16
 

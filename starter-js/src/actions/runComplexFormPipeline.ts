@@ -3,7 +3,6 @@
 import { PIPE_IO_CONTRACTS } from "@/generated/complex-form/contracts";
 import { loadMethodBundles } from "@/lib/loadBundle";
 import { parseExtractionBriefResult, type ExtractionBrief } from "@/types/complexFormPipeline";
-import { executeBlockingRun, type BlockingOutcome } from "@/lib/blockingRun";
 import {
   pollDurableRun,
   startDurableRun,
@@ -27,7 +26,7 @@ const PIPE_REF = "complex_form.extract_brief";
 // and a plural one, and the gate applies both rules from the contract alone.
 const CONTRACT = requireContract(PIPE_IO_CONTRACTS, "complex_form", PIPE_CODE);
 
-/** SDK options shared by both paths — `execute` and `start` take the same shape. */
+/** The SDK options `start` takes. */
 async function buildOptions(inputs: Record<string, unknown>): Promise<PipelexStartOptions> {
   return {
     pipe_code: PIPE_REF,
@@ -36,27 +35,14 @@ async function buildOptions(inputs: Record<string, unknown>): Promise<PipelexSta
   };
 }
 
-/**
- * BLOCKING path: run the complex-form pipeline synchronously (`POST /v1/execute`).
- * Behind the hosted gateway this is cut off at ~30s. Returns a structured
- * outcome (never throws across the server→client boundary).
- */
-export async function runComplexFormBlocking(
-  data: Record<string, unknown>,
-): Promise<BlockingOutcome<ExtractionBrief>> {
-  const gated = gateRunInputs(CONTRACT, data);
-  if (!gated.ok) return gated;
-  return executeBlockingRun(() => buildOptions(gated.inputs), parseExtractionBriefResult);
-}
-
-/** DURABLE path — start the run (`POST /v1/start`) and return its id to poll. */
+/** Start the run (`POST /v1/start`) and return its id to poll. */
 export async function startComplexFormRun(data: Record<string, unknown>): Promise<StartOutcome> {
   const gated = gateRunInputs(CONTRACT, data);
   if (!gated.ok) return gated;
   return startDurableRun(() => buildOptions(gated.inputs));
 }
 
-/** DURABLE path — poll one tick of a started run by id. */
+/** Poll one tick of a started run by id. */
 export async function pollComplexFormRun(runId: string): Promise<PollOutcome<ExtractionBrief>> {
   return pollDurableRun(runId, parseExtractionBriefResult);
 }

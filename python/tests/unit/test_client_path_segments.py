@@ -17,8 +17,17 @@ import httpx
 import pytest
 
 from pipelex_sdk.errors import ApiResponseError, RequestArgumentError
+from pipelex_sdk.method_fixed_input_models import FixedInputValue
 from pipelex_sdk.method_layout_models import MethodLayoutInput
-from pipelex_sdk.product_models import MethodDraftInput, OrganizationBrandingUpdate, UpdateRunInput
+from pipelex_sdk.product_models import (
+    BrandingKitCreate,
+    BrandingKitUpdate,
+    DocumentTemplateCreate,
+    DocumentTemplateUpdate,
+    MethodDraftInput,
+    OrganizationBrandingUpdate,
+    UpdateRunInput,
+)
 from tests.unit.conftest import BASE_URL
 from tests.unit.test_data import MethodExampleBodies, MethodLayoutBodies, MethodShowcaseBodies
 
@@ -47,6 +56,7 @@ _A_METHOD_ID = "a method id"
 _AN_EXAMPLE_ID = "an example id"
 _A_RUN_ID = "a run id"
 _A_SHOWCASE_ID = "a showcase id"
+_AN_INPUT_NAME = "an input name"
 _SHOWCASE_ID = MethodShowcaseBodies.SHOWCASE_ID
 
 #: Each route that puts an id in its path: what the id is, the route's name as a refusal names it, the call given
@@ -95,6 +105,36 @@ _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
         "set_method_layouts_off",
         lambda client, id_: client.set_method_layouts_off(id_, []),
         lambda seg: f"{_METHODS_URL}/{seg}/layouts-off",
+    ),
+    (
+        _A_METHOD_ID,
+        "get_method_fixed_inputs",
+        lambda client, id_: client.get_method_fixed_inputs(id_),
+        lambda seg: f"{_METHODS_URL}/{seg}/fixed-inputs",
+    ),
+    (
+        _A_METHOD_ID,
+        "fix_method_input",
+        lambda client, id_: client.fix_method_input(id_, "language", FixedInputValue(concept="Text", content="fr")),
+        lambda seg: f"{_METHODS_URL}/{seg}/fixed-inputs/language",
+    ),
+    (
+        _A_METHOD_ID,
+        "unfix_method_input",
+        lambda client, id_: client.unfix_method_input(id_, "language"),
+        lambda seg: f"{_METHODS_URL}/{seg}/fixed-inputs/language",
+    ),
+    (
+        _AN_INPUT_NAME,
+        "fix_method_input",
+        lambda client, id_: client.fix_method_input(_METHOD_ID, id_, FixedInputValue(concept="Text", content="fr")),
+        lambda seg: f"{_METHODS_URL}/{_METHOD_ID}/fixed-inputs/{seg}",
+    ),
+    (
+        _AN_INPUT_NAME,
+        "unfix_method_input",
+        lambda client, id_: client.unfix_method_input(_METHOD_ID, id_),
+        lambda seg: f"{_METHODS_URL}/{_METHOD_ID}/fixed-inputs/{seg}",
     ),
     (
         _A_METHOD_ID,
@@ -221,6 +261,90 @@ _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
         "update_organization_branding",
         lambda client, id_: client.update_organization_branding(id_, OrganizationBrandingUpdate(colors=None)),
         lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding",
+    ),
+    (
+        "an organization id",
+        "create_branding_kit",
+        lambda client, id_: client.create_branding_kit(id_, BrandingKitCreate(name="n")),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/kits",
+    ),
+    (
+        "an organization id",
+        "update_branding_kit",
+        lambda client, id_: client.update_branding_kit(id_, "kit_1", BrandingKitUpdate()),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/kits/kit_1",
+    ),
+    (
+        "a branding kit id",
+        "update_branding_kit",
+        lambda client, id_: client.update_branding_kit("org-1", id_, BrandingKitUpdate()),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/kits/{seg}",
+    ),
+    (
+        "an organization id",
+        "set_default_branding_kit",
+        lambda client, id_: client.set_default_branding_kit(id_, "kit_1"),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/kits/kit_1/default",
+    ),
+    (
+        "a branding kit id",
+        "set_default_branding_kit",
+        lambda client, id_: client.set_default_branding_kit("org-1", id_),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/kits/{seg}/default",
+    ),
+    (
+        "an organization id",
+        "delete_branding_kit",
+        lambda client, id_: client.delete_branding_kit(id_, "kit_1"),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/kits/kit_1",
+    ),
+    (
+        "a branding kit id",
+        "delete_branding_kit",
+        lambda client, id_: client.delete_branding_kit("org-1", id_),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/kits/{seg}",
+    ),
+    (
+        "an organization id",
+        "add_branding_template",
+        lambda client, id_: client.add_branding_template(id_, DocumentTemplateCreate(file="pipelex-storage://o/u.docx", role="r")),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/templates",
+    ),
+    (
+        "an organization id",
+        "update_branding_template",
+        lambda client, id_: client.update_branding_template(id_, "doctpl_1", DocumentTemplateUpdate()),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/templates/doctpl_1",
+    ),
+    (
+        "a document template id",
+        "update_branding_template",
+        lambda client, id_: client.update_branding_template("org-1", id_, DocumentTemplateUpdate()),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/templates/{seg}",
+    ),
+    (
+        "an organization id",
+        "delete_branding_template",
+        lambda client, id_: client.delete_branding_template(id_, "doctpl_1"),
+        lambda seg: f"{BASE_URL}/v1/organizations/{seg}/branding/templates/doctpl_1",
+    ),
+    (
+        "a document template id",
+        "delete_branding_template",
+        lambda client, id_: client.delete_branding_template("org-1", id_),
+        lambda seg: f"{BASE_URL}/v1/organizations/org-1/branding/templates/{seg}",
+    ),
+    (
+        "a branding kit id",
+        "get_branding_kit",
+        lambda client, id_: client.get_branding_kit(id_),
+        lambda seg: f"{BASE_URL}/v1/branding/kits/{seg}",
+    ),
+    (
+        _A_METHOD_ID,
+        "get_method_branding_kit",
+        lambda client, id_: client.get_method_branding_kit(id_),
+        lambda seg: f"{_METHODS_URL}/{seg}/branding/kit",
     ),
     (
         "an organization id",

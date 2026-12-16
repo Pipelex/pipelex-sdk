@@ -14,12 +14,37 @@ import {
   formatItem,
   isProblemError,
   readProblemBody,
-  type PipelexApiClient,
   type ProblemItem,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
 
 import { describeSelector, selectorKind } from "./shared.mts";
+
+/**
+ * Where the key and the base URL a request used came from, as a message names
+ * the place to check: an env file's name, `your shell`, or the login's file.
+ * The scripts read both from the environment and `.env.local` is where a
+ * person puts them, so that is the place named unless the caller knows better;
+ * a base URL with no source named is the default, or one whose source is not
+ * known.
+ */
+export interface CredentialSources {
+  key: string;
+  baseUrl?: string;
+}
+
+/** The place every keyed script names unless its caller knows where the values came from. */
+export const ENV_FILE_SOURCES: CredentialSources = { key: ".env.local" };
+
+/** The line telling the person where to fix the base URL, or to drop it. */
+export function baseUrlFix(sources: CredentialSources): string {
+  return `check PIPELEX_BASE_URL in ${sources.baseUrl ?? ".env.local"}, or drop it to use the default.`;
+}
+
+/** The handshake, as narrow as it is read: a snapshot answers it with no version to report. */
+export interface VersionClient {
+  version(): Promise<object>;
+}
 
 /**
  * Refuse a base URL that does not advertise the selector kinds a run needs.
@@ -38,16 +63,17 @@ import { describeSelector, selectorKind } from "./shared.mts";
  * origin that does not advertise capabilities at all).
  */
 export async function assertSelectorSupport(
-  client: Pick<PipelexApiClient, "version">,
+  client: VersionClient,
   baseUrl: string,
   kinds: ReadonlySet<"method_ref" | "method_id">,
+  sources: CredentialSources = ENV_FILE_SOURCES,
 ): Promise<string | null> {
   if (kinds.size === 0) return null;
 
   let extensions: string[];
   try {
     const info = await client.version();
-    const advertised: unknown = info.extensions;
+    const advertised = (info as { extensions?: unknown }).extensions;
     if (!Array.isArray(advertised) || advertised.some((item) => typeof item !== "string")) {
       return null;
     }
@@ -64,8 +90,8 @@ export async function assertSelectorSupport(
     `  Base URL: ${baseUrl}`,
     `  It advertises: ${extensions.join(", ") || "(nothing)"}`,
     "  A method named by a manifest is resolved server-side, so the API has to",
-    "  forward the selector. The hosted Pipelex API serves this — check",
-    "  PIPELEX_BASE_URL in .env.local, or drop it to use the default.",
+    "  forward the selector. The hosted Pipelex API serves this:",
+    `  ${baseUrlFix(sources)}`,
   ].join("\n");
 }
 
@@ -135,14 +161,24 @@ export function explainSelectorFailure(
  *
  * A bare `403` ({@link isBareForbidden}) names both of its possible causes,
  * the key and the base URL, rather than the SDK's reading of the status alone,
- * which would send the developer to a key that may well be fine.
+ * which would send the developer to a key that may well be fine. Each is named
+ * where it came from (`sources`), so a key the login saved is not looked for in
+ * an env file that never held it.
  */
-export function describeRequestFailure(error: unknown, route: string, baseUrl?: string): string {
+export function describeRequestFailure(
+  error: unknown,
+  route: string,
+  baseUrl?: string,
+  sources: CredentialSources = ENV_FILE_SOURCES,
+): string {
   if (isBareForbidden(error)) {
+    const shown = [baseUrl, sources.baseUrl === undefined ? undefined : `from ${sources.baseUrl}`]
+      .filter((part) => part !== undefined)
+      .join(", ");
     return [
       `HTTP 403 from ${route}, with no problem document: either the API key was refused, or the base URL does not serve this route, which a gateway answers alike.`,
-      "  Check PIPELEX_API_KEY in .env.local, and that PIPELEX_BASE_URL" +
-        (baseUrl !== undefined ? ` (${baseUrl})` : "") +
+      `  Check PIPELEX_API_KEY in ${sources.key}, and that PIPELEX_BASE_URL` +
+        (shown !== "" ? ` (${shown})` : "") +
         ` points at a Pipelex API that serves ${route}.`,
       ...(error.requestId !== undefined ? [`  Request id: ${error.requestId}`] : []),
     ].join("\n");

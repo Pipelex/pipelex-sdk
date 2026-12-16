@@ -15,6 +15,7 @@ import type {
   OrgRole,
   PipelineRun,
   RunHistoryItem,
+  RunListFacets,
   RunPage,
 } from "../src/product-models.js";
 import type { RunStatus } from "../src/runs.js";
@@ -911,29 +912,6 @@ describe("storage", () => {
     expect(resolved).toEqual(items);
   });
 
-  it("POSTs /v1/upload with the base64 payload", async () => {
-    const client = makeClient();
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, {
-        uri: "s3://x",
-        filename: "f.pdf",
-        file_id: "fl_01a16405-12a5-757c-b44c-10c40b5a947b",
-      }),
-    );
-
-    const result = await client.upload({
-      filename: "f.pdf",
-      data: "Zm9v",
-      content_type: "application/pdf",
-    });
-
-    const req = lastRequest(spy);
-    expect(req.url).toBe("http://localhost:8081/v1/upload");
-    expect(req.body).toEqual({ filename: "f.pdf", data: "Zm9v", content_type: "application/pdf" });
-    expect(result.uri).toBe("s3://x");
-    expect(result.file_id).toBe("fl_01a16405-12a5-757c-b44c-10c40b5a947b");
-  });
-
   it("POSTs /v1/upload/grant with the file's description and returns the grant as sent", async () => {
     const client = makeClient();
     const grant = {
@@ -1067,9 +1045,11 @@ describe("runs list / update", () => {
   it("takes the method as one optional member of its query, not a first argument", () => {
     expectTypeOf<Parameters<PipelexApiClient["listRuns"]>>().toEqualTypeOf<[ListRunsQuery?]>();
     expectTypeOf<Parameters<PipelexApiClient["iterateRuns"]>>().toEqualTypeOf<
-      [Omit<ListRunsQuery, "cursor">?]
+      [Omit<ListRunsQuery, "cursor" | "include" | "facetCreatedFrom">?]
     >();
-    expectTypeOf<ListRunsQuery["methodId"]>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<ListRunsQuery["methodId"]>().toEqualTypeOf<
+      string | readonly string[] | undefined
+    >();
   });
 
   it("hands back a failed row's problem as it arrives", async () => {
@@ -1358,6 +1338,206 @@ describe("runs list / update", () => {
     expect(error).toBeInstanceOf(RequestArgumentError);
     expect((error as RequestArgumentError).message).toContain("running");
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  const FACETS: RunListFacets = {
+    total: { count: 214, is_exact: true },
+    matched: { count: 37, is_exact: true },
+    versions: [
+      { value: "12", count: 20 },
+      { value: "draft", count: 2 },
+    ],
+    created_by: [{ value: "u1", count: 30 }],
+    statuses: [
+      { value: "PENDING", count: 0 },
+      { value: "COMPLETED", count: 30 },
+    ],
+    created_from: [{ value: "2026-12-16T00:00:00+01:00", count: 3 }],
+    is_exact: true,
+  };
+
+  it("sends every filter of the list, each value of a repeating one as its own parameter", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
+
+    await makeClient().listRuns({
+      methodId: ["m1", "m2"],
+      createdBy: ["me", "u7"],
+      status: ["FAILED", "PENDING"],
+      methodVersion: [12, "draft"],
+      q: "A1 b",
+      limit: 10,
+    });
+
+    expect(lastRequest(spy).url).toBe(
+      "http://localhost:8081/v1/runs?method_id=m1&method_id=m2&created_by=me&created_by=u7" +
+        "&status=PENDING&status=FAILED&method_version=12&method_version=draft&q=A1+b&limit=10",
+    );
+  });
+
+  it("takes a single value of each repeating filter as a list of that one", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
+
+    await makeClient().listRuns({
+      methodId: "m1",
+      createdBy: "u7",
+      status: "FAILED",
+      methodVersion: 3,
+      include: "facets",
+      facetCreatedFrom: "2026-12-16T00:00:00+01:00",
+    });
+
+    expect(lastRequest(spy).url).toBe(
+      "http://localhost:8081/v1/runs?method_id=m1&created_by=u7&status=FAILED&method_version=3" +
+        "&include=facets&facet_created_from=2026-12-16T00%3A00%3A00%2B01%3A00",
+    );
+  });
+
+  it("asks for the facets with the date choices in the order given, and reads them typed", async () => {
+    // A field a later platform adds to the facets stays readable.
+    const served = { ...FACETS, origins: [{ value: "app", count: 1 }] };
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        jsonResponse(200, { items: [RUN_ROW], next_cursor: "c1", facets: served }),
+      );
+
+    const page = await makeClient().listRuns({
+      methodId: "m1",
+      include: ["facets"],
+      facetCreatedFrom: ["2026-12-16T00:00:00+01:00", "2026-12-01T00:00:00+01:00"],
+    });
+
+    const params = new URL(lastRequest(spy).url).searchParams;
+    expect(params.getAll("include")).toEqual(["facets"]);
+    expect(params.getAll("facet_created_from")).toEqual([
+      "2026-12-16T00:00:00+01:00",
+      "2026-12-01T00:00:00+01:00",
+    ]);
+    expect(page).toEqual({ items: [RUN_ROW], nextCursor: "c1", facets: served });
+    expectTypeOf(page.facets).toEqualTypeOf<RunListFacets | undefined>();
+  });
+
+  it("asks for nothing with an empty include or no date choice", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
+
+    await makeClient().listRuns({ methodId: "m1", include: [], facetCreatedFrom: [] });
+
+    expect(lastRequest(spy).url).toBe("http://localhost:8081/v1/runs?method_id=m1");
+  });
+
+  it.each([
+    ["no facets", {}],
+    ["null facets", { facets: null }],
+  ])("reads a page with %s, as one from a platform that serves none", async (_, extra) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(200, { items: [RUN_ROW], next_cursor: null, ...extra }),
+    );
+
+    const page = await makeClient().listRuns({ methodId: "m1", include: "facets" });
+
+    expect(page.items).toEqual([RUN_ROW]);
+    expect(Object.hasOwn(page, "facets")).toBe(false);
+  });
+
+  it.each([
+    ["that are no object", "many"],
+    ["missing a filter's choices", { ...FACETS, versions: undefined }],
+    ["whose count is no integer", { ...FACETS, total: { count: "214", is_exact: true } }],
+    ["whose choice has no count", { ...FACETS, statuses: [{ value: "FAILED" }] }],
+    ["that do not say whether they are exact", { ...FACETS, is_exact: null }],
+  ])("refuses facets %s as an answer it cannot read", async (_, facets) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(200, { items: [], next_cursor: null, facets }),
+    );
+
+    const error = await makeClient()
+      .listRuns({ methodId: "m1", include: "facets" })
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(ApiResponseError);
+    expect((error as ApiResponseError).problem.code).toBe("client.response_unreadable");
+  });
+
+  it.each([
+    ["methodId", { methodId: [] }, "empty"],
+    ["createdBy", { createdBy: [] }, "empty"],
+    ["methodVersion", { methodVersion: [] }, "empty"],
+    ["methodVersion", { methodVersion: 0 }, "not_a_method_version"],
+    ["methodVersion", { methodVersion: [1, 2.5] }, "not_a_method_version"],
+    ["methodVersion", { methodVersion: "3" as "draft" }, "not_a_method_version"],
+  ] as [string, ListRunsQuery, string][])(
+    "refuses a %s filter of %j before any request",
+    async (argument, query, reason) => {
+      const spy = vi.spyOn(globalThis, "fetch");
+
+      const error = await makeClient()
+        .listRuns(query)
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toBeInstanceOf(RequestArgumentError);
+      expect((error as RequestArgumentError).problem.params).toEqual({ argument, reason });
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("iterateRuns sends every filter with every page, and never asks for the facets", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { items: [RUN_ROW], next_cursor: "c1" }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [], next_cursor: null }));
+    // Held in a variable, a whole list query passes the iterator's type.
+    const query: ListRunsQuery = {
+      methodId: "m1",
+      createdBy: ["u7", "u8"],
+      methodVersion: "draft",
+      q: "ab",
+      include: "facets",
+      facetCreatedFrom: "2026-12-16T00:00:00Z",
+    };
+
+    for await (const run of makeClient().iterateRuns(query)) expect(run).toEqual(RUN_ROW);
+
+    const filters = "method_id=m1&created_by=u7&created_by=u8&method_version=draft&q=ab";
+    expect(spy.mock.calls.map((call) => String(call[0]))).toEqual([
+      `http://localhost:8081/v1/runs?${filters}`,
+      `http://localhost:8081/v1/runs?${filters}&cursor=c1`,
+    ]);
+  });
+
+  it("iterateRuns sends every page the filters it was called with, whatever becomes of the caller's lists", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { items: [RUN_ROW], next_cursor: "c1" }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [], next_cursor: null }));
+    const methodId = ["m1"];
+    const createdBy = ["u7"];
+    const status: RunStatus[] = ["FAILED"];
+    const methodVersion: (number | "draft")[] = [1];
+
+    for await (const run of makeClient().iterateRuns({
+      methodId,
+      createdBy,
+      status,
+      methodVersion,
+    })) {
+      expect(run).toEqual(RUN_ROW);
+      methodId.push("m2");
+      createdBy.push("u8");
+      status.push("RUNNING");
+      methodVersion[0] = 2;
+    }
+
+    const filters = "method_id=m1&created_by=u7&status=FAILED&method_version=1";
+    expect(spy.mock.calls.map((call) => String(call[0]))).toEqual([
+      `http://localhost:8081/v1/runs?${filters}`,
+      `http://localhost:8081/v1/runs?${filters}&cursor=c1`,
+    ]);
   });
 
   /** The two calls as untyped JavaScript, or a cast, reaches them: any arguments at all. */

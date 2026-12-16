@@ -14,7 +14,7 @@ collect this directory at all, never reaches it. The inline `files` and `method_
 the runner. The hosted `method_id` case needs the platform: it skips unless `PIPELEX_API_KEY` and
 `PIPELEX_E2E_METHOD_ID` are both set, the second naming a method already stored in that key's
 organization whose entry pipe takes a Document or an Image. It creates nothing in the catalog, and it
-is the one case here that uploads, since a bare runner serves no `/v1/upload`.
+is the one case here that uploads, since a bare runner serves no `/v1/upload/grant`.
 
 What the unit suite cannot prove: that the answer the models parse, the selection the route makes,
 and the refusal `prepare_inputs` maps are the ones a real server produces.

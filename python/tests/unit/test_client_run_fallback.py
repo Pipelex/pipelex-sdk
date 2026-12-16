@@ -1,7 +1,7 @@
 """Tests for `start_and_wait`'s hosted/bare self-healing — the version handshake + blocking fallback.
 
 No equivalent exists in `mthds-python` (whose `start_and_wait` raises on a bare runner); this is the
-SDK's own enhancement (`supports_run_lifecycle` + `execute_blocking`), mirroring `pipelex-sdk-js`.
+SDK's own enhancement (`_read_run_target` + `_execute_blocking`), mirroring `pipelex-sdk-js`.
 """
 
 from __future__ import annotations
@@ -622,7 +622,7 @@ class TestClientRunFallback:
         assert exc_info.value.status == 404
         assert exc_info.value.problem.code == body["code"]
         assert _urls(send) == [f"{_BASE_URL}/v1/version", f"{_BASE_URL}/v1/start"]
-        assert client._lifecycle_available is True
+        assert client._durable_start_declined is False
 
     def test_self_heals_on_a_runners_request_not_found_document(self, mocker: MockerFixture) -> None:
         """pipelex-api 0.90 and later answers a path no route serves with a `request.not_found` problem document
@@ -640,7 +640,7 @@ class TestClientRunFallback:
 
         assert result.pipeline_run_id == "run-x"
         assert _urls(send) == [f"{_BASE_URL}/v1/version", f"{_BASE_URL}/v1/start", f"{_BASE_URL}/v1/execute"]
-        assert client._lifecycle_available is False
+        assert client._durable_start_declined is True
 
     def test_a_native_coded_404_on_start_is_the_starts_refusal_on_every_call(self, mocker: MockerFixture) -> None:
         """Today's platform answers a method it does not know with a native body naming its code: the route exists and
@@ -669,26 +669,28 @@ class TestClientRunFallback:
             asyncio.run(client.start_and_wait(pipe_code="p"))
         assert not isinstance(first.value, RunLifecycleUnavailableError)
         assert first.value.status == 404
-        assert client._lifecycle_available is True
+        assert client._durable_start_declined is False
 
         with pytest.raises(ApiResponseError) as second:
             asyncio.run(client.start_and_wait(pipe_code="p"))
         assert not isinstance(second.value, RunLifecycleUnavailableError)
         assert _urls(send) == [f"{_BASE_URL}/v1/version", f"{_BASE_URL}/v1/start", f"{_BASE_URL}/v1/start"]
-        assert client._lifecycle_available is True
+        assert client._durable_start_declined is False
 
-    def test_handshake_failure_assumes_hosted(self, mocker: MockerFixture) -> None:
-        """When the /v1/version handshake itself fails, assume hosted and let start surface the real error."""
+    def test_a_failed_handshake_tries_the_start_and_is_not_kept(self, mocker: MockerFixture) -> None:
+        """When the /v1/version handshake itself fails, the target is not confirmed hosted: the start is tried and
+        surfaces the real error, and nothing is kept, so the next call asks again.
+        """
         client = self._client()
         mocker.patch.object(
             client, "_send", mocker.AsyncMock(return_value=_response(500, json=problem_document("runtime.unexpected", 500, detail="boom")))
         )
 
-        # version 500 → assume hosted → start hits the same 500 → ApiResponseError, naming the start.
+        # version 500 → not confirmed hosted → start hits the same 500 → ApiResponseError, naming the start.
         with pytest.raises(ApiResponseError) as exc_info:
             asyncio.run(client.start_and_wait(pipe_code="p"))
         assert str(exc_info.value) == "API POST /v1/start failed (500): boom"
-        assert client._lifecycle_available is True
+        assert client._run_target is None
 
     def test_lifecycle_primitives_raise_unavailable_on_bare_404(self, mocker: MockerFixture) -> None:
         """The poll primitives surface a clear RunLifecycleUnavailableError on the bare-runner 404."""
@@ -790,7 +792,7 @@ class TestClientRunFallback:
         assert exc_info.value.network_code == "ConnectTimeout"
         assert exc_info.value.problem.code == "client.unreachable"
         assert [path for path, _ in server.requests] == ["/v1/version"]
-        assert client._lifecycle_available is None
+        assert client._run_target is None
 
         # Nothing was cached, so the next call asks again, and runs once the server answers.
         asyncio.run(client.start_and_wait(pipe_code="p"))
@@ -808,15 +810,17 @@ class TestClientRunFallback:
         ],
         ids=["body-that-does-not-decode", "body-that-is-not-json", "body-that-is-not-utf8", "json-that-is-no-version"],
     )
-    def test_a_handshake_answered_with_no_usable_version_assumes_hosted(self, answer: httpx.Response) -> None:
-        """The server answered, so the start is sent: a body that arrived and cannot be decoded is an answer too."""
+    def test_a_handshake_answered_with_no_usable_version_tries_the_start(self, answer: httpx.Response) -> None:
+        """The server answered, so the start is sent: a body that arrived and cannot be decoded is an answer too. It is
+        no usable version, so nothing is kept and the next call asks again.
+        """
         server = _Server({"/v1/version": [answer], **_hosted_run("r1")})
         client = server.client()
 
         asyncio.run(client.start_and_wait(pipe_code="p"))
 
         assert [path for path, _ in server.requests] == ["/v1/version", "/v1/start", "/v1/runs/r1/results"]
-        assert client._lifecycle_available is True
+        assert client._run_target is None
 
     # ── The moment a run may start: on_starting, and a cancellation before it ──
 

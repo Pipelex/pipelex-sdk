@@ -60,7 +60,7 @@ interface FakeClient extends PrepareCapableClient {
   uploadCalls: number;
 }
 
-/** A client whose `pipeIo` answers one pipe's descriptor and whose `upload` counts its calls. */
+/** A client whose `pipeIo` answers one pipe's descriptor and whose grant requests are counted. */
 function makeClient(fields: InputFormTopLevelField[]): FakeClient {
   const inputForm: InputForm = { "demo.main": { fields } };
   const client: FakeClient = {
@@ -79,11 +79,15 @@ function makeClient(fields: InputFormTopLevelField[]): FakeClient {
         is_runnable: true,
       };
     },
-    async upload(input) {
+    async requestUploadGrant() {
       client.uploadCalls += 1;
       return {
         uri: `pipelex-storage://user/assets/${client.uploadCalls}.bin`,
-        filename: input.filename,
+        stored: true,
+        url: null,
+        headers: null,
+        expires_at: null,
+        max_bytes: 52_428_800,
       };
     },
   };

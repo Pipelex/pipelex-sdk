@@ -58,6 +58,8 @@ import type {
   MethodShowcaseInput,
   MethodShowcaseList,
 } from "./method-showcases.js";
+import { methodFixedInputsFault, readMethodFixedInputs } from "./method-fixed-inputs.js";
+import type { FixedInputValue, MethodFixedInputs } from "./method-fixed-inputs.js";
 import {
   assertArtifactSelection,
   assertWaitOptions,
@@ -70,6 +72,7 @@ import {
   throwIfAborted,
   withCheckedProgressHealth,
   type GetRunResultOptions,
+  type RunArtifactLink,
   type RunProgress,
   type RunRead,
   type RunResultArtifact,
@@ -93,17 +96,32 @@ import type {
   FileLinkTarget,
   FileLinksResult,
   FilePage,
+  FilePreview,
+  FilePreviewState,
   FileRecord,
   FileRecordList,
   FileRenameInput,
   FileSummary,
   GetFileQuery,
+  GetFilePreviewOptions,
   GetFilesByUriOptions,
   InvoiceView,
   Membership,
   MembershipsResponse,
   OrganizationBranding,
   OrganizationBrandingUpdate,
+  BrandingKit,
+  BrandingKitCreate,
+  BrandingKitDeletion,
+  BrandingKitList,
+  BrandingKitSummary,
+  BrandingKitUpdate,
+  DocumentTemplate,
+  DocumentTemplateCreate,
+  DocumentTemplateDeletion,
+  DocumentTemplateList,
+  DocumentTemplateUpdate,
+  MethodBrandingKit,
   ListFilesQuery,
   ListMethodExamplesQuery,
   ListMethodsQuery,
@@ -130,6 +148,7 @@ import type {
   MethodPublishInput,
   MethodPublishResult,
   MethodRenameInput,
+  MethodSnapshotLink,
   MethodSummary,
   MethodTemplate,
   MethodTemplatePage,
@@ -146,6 +165,7 @@ import type {
   RunDetail,
   RunFilesPage,
   RunFilesState,
+  RunListFacets,
   RunPage,
   PlanView,
   ResolvedStorageUrl,
@@ -154,8 +174,6 @@ import type {
   UpdateRunInput,
   UploadGrant,
   UploadGrantInput,
-  UploadInput,
-  UploadedFile,
   UserProfile,
 } from "./product-models.js";
 import {
@@ -163,9 +181,9 @@ import {
   ApiResponseError,
   argumentInvalidProblem,
   ApiUnreachableError,
+  ExecuteUnsupportedError,
   MissingMainStuffError,
   PagingNotTerminatingError,
-  PipelineExecuteTimeoutError,
   ProblemError,
   RequestArgumentError,
   RunLifecycleUnavailableError,
@@ -182,12 +200,15 @@ import {
   REQUEST_SENDING,
   SAVE_SENDING,
   announcedTreeLimits,
+  carriesInlineEntry,
   contentsTreeSource,
   declaresBlobStore,
   emptyTreeRefusal,
   fileByBlob,
   forEachConcurrently,
   hashMethodFiles,
+  inlineEntriesBytes,
+  inlineEntriesTree,
   inlineFilesOf,
   inlineMapBytes,
   inlineThreshold,
@@ -204,9 +225,11 @@ import {
   treeTotalSize,
   uniqueBlobs,
   uploadBlob,
+  withEntriesByHash,
   writeMethodTreeTo,
 } from "./method-trees.js";
 import type {
+  MethodSaveOptions,
   MethodTreeForms,
   MethodTreeLimits,
   TreeSending,
@@ -229,12 +252,13 @@ import type {
   WebhookSecret,
   WebhookSecretRotateOptions,
 } from "./webhooks.js";
-import { uploadFile as uploadFileImpl } from "./upload.js";
+import { uploadFile as uploadFileImpl, workspaceIdFault } from "./upload.js";
 import type { UploadableAsset, UploadFileOptions, UploadRecord } from "./upload.js";
 import { prepareInputs as prepareInputsImpl } from "./prepare-inputs.js";
 import type { PrepareInputsRequest, PreparedInputs } from "./prepare-inputs.js";
 import {
   carriesConceptArtifacts,
+  CONCEPT_ARTIFACTS,
   downloadArtifacts as downloadArtifactsImpl,
   fetchArtifact as fetchArtifactImpl,
   loadStoredTexts as loadStoredTextsImpl,
@@ -242,6 +266,12 @@ import {
   resolveArtifacts as resolveArtifactsImpl,
   withConceptArtifacts,
 } from "./artifacts.js";
+import {
+  fetchRunArtifact as fetchRunArtifactImpl,
+  followArtifactLinks as followArtifactLinksImpl,
+  holdsArtifactLinks,
+} from "./run-artifact-links.js";
+import type { FollowArtifactLinksOptions } from "./run-artifact-links.js";
 import type {
   BulkResolveStorageUrlsInput,
   BulkResolvedStorageUrls,
@@ -261,7 +291,7 @@ import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
 // It counts TOTAL pages, not empty ones. An earlier version capped consecutive
 // empty pages, which is the wrong axis: an empty page whose cursor ADVANCED is
 // real progress through the index — the platform applies the list filters
-// (`q`, `published` and `createdBy` on methods, `createdBy` and `status` on runs) after a
+// (`q`, `published` and `createdBy` on methods, all but the dates on runs) after a
 // bounded read per request, so a sparse match legitimately yields runs of
 // empty pages — and capping them turns a valid sparse search into a thrown
 // error. The stuck case is already caught by the no-progress check (the
@@ -422,6 +452,23 @@ export interface PipelexHostedRunExtensions {
    * An empty string is treated as absent and is not sent.
    */
   method_id?: string | null;
+  /**
+   * The id of the workspace a run that names no saved method lives in (`ws_…`): a run of the
+   * method's tree, or of a published address (`method_ref`). The organization's Default workspace
+   * when absent. The run reads that workspace's files and no other's, so upload its inputs there
+   * too (`UploadKindOptions.workspace_id`). The platform refuses a workspace the caller may not
+   * build in, and one other than its method's for a run naming a saved method (`method_id`),
+   * which already lives in that method's workspace.
+   *
+   * It needs a release of the hosted platform that takes it: an earlier one refuses the start as
+   * carrying an unknown field (a `422` `request.invalid`), so leave it out unless the platform you
+   * call takes it.
+   *
+   * Not a run source: a run still needs something to run. A value that is not a string, and an
+   * empty one, are a `RequestArgumentError` before anything is sent, since a run sent without the
+   * workspace its caller meant would land in the Default one without a word.
+   */
+  workspace_id?: string | null;
 }
 
 /**
@@ -429,7 +476,9 @@ export interface PipelexHostedRunExtensions {
  * of `MethodTreeForms` (the protocol's `files` and `tree`, and this client's `directory` and
  * `contents`), and the Pipelex API and hosted extensions.
  *
- * The tree is given in at most one form. `files` is sent as given; a `directory`, `contents` or
+ * The tree is given in at most one form. `files` is sent as given while its inline entries weigh
+ * 256 KiB or less, and otherwise with its inline entries by hash, after uploading the ones the API
+ * lacks, its hash entries never read (`prepareFilesMap`); a `directory`, `contents` or
  * `tree` is sent as the `files` map, inline when its inline map weighs 256 KiB or less and no more
  * than the inline limit the API announces, or whatever its weight when the API keeps no blob store,
  * and otherwise every file by hash, after uploading the files the API lacks (see
@@ -509,6 +558,15 @@ export interface MethodLayoutListOptions {
   signal?: AbortSignal;
 }
 
+/** Options for `createMethodSnapshot`. */
+export interface MethodSnapshotOptions {
+  /**
+   * Caller-driven cancellation; the abort reason propagates untouched. The platform may still
+   * finish the snapshot, whose link nobody then holds.
+   */
+  signal?: AbortSignal;
+}
+
 /** Options for the reads of a method's showcases. */
 export interface MethodShowcaseReadOptions {
   /**
@@ -530,6 +588,102 @@ export interface MethodShowcaseWriteOptions {
    * answer was lost, as on a client timeout, reads as a failure: under the same key the hosted API
    * answers the retry with the first write's stored answer and runs nothing. The rest of the rule,
    * a key's form and its `409`s included, is `MethodLayoutWriteOptions.idempotencyKey`'s.
+   */
+  idempotencyKey?: string | null;
+}
+
+/** Options for `createBrandingKit` and `deleteBrandingKit`. */
+export interface BrandingKitWriteOptions {
+  /**
+   * The write's idempotency key, sent as the `Idempotency-Key` header, and not sent at all when
+   * absent or `null`. Generate one per write the caller means to make (a `crypto.randomUUID()` is a
+   * good key), and keep it, with the arguments unchanged, across that write's retries.
+   *
+   * A creation sent again without a key is refused `409` `pipelex.org.not_manageable`
+   * (`branding_kit_name_taken`) when the first landed, and a deletion sent again without one `422`
+   * `request.invalid` naming `kit_id`, so a write whose answer was lost, as on a client timeout,
+   * reads as a failure: under the same key the hosted API answers the retry with the first write's
+   * stored answer and runs nothing. The rest of the rule, a key's form and its `409`s included, is
+   * `MethodLayoutWriteOptions.idempotencyKey`'s.
+   */
+  idempotencyKey?: string | null;
+}
+
+/**
+ * Options for `listBrandingKits` and `getBrandingKit`, and the owner half of
+ * `ListBrandingTemplatesOptions`: at most one owner whose kits are read, `workspaceId` or
+ * `projectId`; the organization's kits when neither is given. Options naming both are a
+ * `RequestArgumentError` before any request.
+ */
+export interface BrandingKitOwnerOptions {
+  /**
+   * The workspace whose own kits are read, sent as the `workspace_id` query parameter; read by a
+   * Builder or a workspace admin of it. Never given beside `projectId`.
+   */
+  workspaceId?: string;
+  /**
+   * The project whose app's kits are read, sent as the `project_id` query parameter: the
+   * organization's, its workspace's, then its own, oldest first within each owner, the default
+   * being the kit its app wears when it was given none: its workspace's default, else the
+   * organization's. Read by a Builder or a workspace admin of its workspace. Never given beside
+   * `workspaceId`.
+   */
+  projectId?: string;
+}
+
+/**
+ * Options for `listBrandingTemplates`: the kit, and at most one owner whose kits it is read among,
+ * `workspaceId` or `projectId`; the organization's kits when neither is given.
+ */
+export interface ListBrandingTemplatesOptions extends BrandingKitOwnerOptions {
+  /**
+   * The kit whose templates to list, sent as the `kit_id` query parameter; the default kit of what
+   * was named when left out.
+   */
+  kitId?: string;
+}
+
+/** Options for `addBrandingTemplate` and `deleteBrandingTemplate`. */
+export interface DocumentTemplateWriteOptions {
+  /**
+   * The write's idempotency key, sent as the `Idempotency-Key` header, and not sent at all when
+   * absent or `null`. Generate one per write the caller means to make (a `crypto.randomUUID()` is a
+   * good key), and keep it, with the arguments unchanged, across that write's retries.
+   *
+   * An addition sent again without a key is refused `409` `pipelex.org.not_manageable`
+   * (`branding_template_role_taken`) when the first landed, and a deletion sent again without one
+   * `422` `request.invalid` naming `template_id`, so a write whose answer was lost, as on a client
+   * timeout, reads as a failure: under the same key the hosted API answers the retry with the first
+   * write's stored answer and runs nothing. The rest of the rule, a key's form and its
+   * `409`s included, is `MethodLayoutWriteOptions.idempotencyKey`'s.
+   */
+  idempotencyKey?: string | null;
+}
+
+/** Options for `getMethodFixedInputs`. */
+export interface MethodFixedInputsReadOptions {
+  /**
+   * Caller-driven cancellation, such as an `AbortSignal.timeout(…)` for a page that would rather
+   * show every input than wait; the abort reason propagates untouched.
+   */
+  signal?: AbortSignal;
+}
+
+/** Options for `fixMethodInput` and `unfixMethodInput`. */
+export interface MethodFixedInputWriteOptions {
+  /**
+   * The write's idempotency key, sent as the `Idempotency-Key` header of
+   * `PUT` or `DELETE /v1/methods/{id}/fixed-inputs/{input_name}`, and not sent at all when absent or
+   * `null`. Generate one per write the caller means to make (a `crypto.randomUUID()` is a good key),
+   * and keep it, with the arguments unchanged, across that write's retries.
+   *
+   * Either write sent again without a key is safe in itself: a fix writes the same value again,
+   * stamping it with a new `fixed_at`, and an unfix of an input no longer fixed answers the map
+   * unchanged. But a write sent again without one lands over any write made in between, so a fix
+   * whose answer was lost, retried after another builder fixed the same input, puts the older value
+   * back. Under the same key the hosted API answers the retry with the first write's stored answer
+   * and runs nothing. The rest of the rule, a key's form and its `409`s included, is
+   * `MethodLayoutWriteOptions.idempotencyKey`'s.
    */
   idempotencyKey?: string | null;
 }
@@ -560,8 +714,8 @@ export interface MethodLayoutWriteOptions {
    *
    * A write sent again without a key runs again: it stamps the layout with a new `stored_at`, which
    * moves it ahead of every layout stored since in the newest-first order, and applies the bound
-   * again, so a layout another producer stored meanwhile, a newer prompt of the same pipe and
-   * catalog included, can be the one removed. Under the same key the hosted API answers the retry
+   * again, so a layout another producer stored meanwhile, a newer prompt of the same pipe, catalog
+   * and shell included, can be the one removed. Under the same key the hosted API answers the retry
    * with the first write's stored answer and runs nothing, so a write whose answer was lost, as on
    * a client timeout, can be sent again unchanged. The write's `200` and its `4xx` refusals are
    * stored alike; a `5xx` and a refusal for its timing (a `408`, `425` or `429`) are not, so the
@@ -732,14 +886,50 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 1_200_000; // 20 min — matches the runner's
 const POLL_REQUEST_TIMEOUT_MS = 30_000; // single status/result GETs; the hosted gateway caps responses at ~30s.
 const DEFAULT_DEGRADED_RETRY_SECONDS = 5; // matches the platform's `_DEGRADE_RETRY_AFTER_SECONDS`.
 const VALIDATE_MARKDOWN_RENDER_FORMAT = "markdown";
+/** What the stored-text load reads: the main stuff, and the artifacts telling its texts by concept. */
+const LOAD_ARTIFACTS: readonly RunResultArtifact[] = ["main_stuff", ...CONCEPT_ARTIFACTS];
 
 /**
- * `VersionInfo.implementation` of the bare open-source runner (no run store).
- * Anything else — the hosted `pipelex-hosted` first — is assumed to serve the
- * durable run-lifecycle extension; a wrong guess still fails with the clear
- * `RunLifecycleUnavailableError` on the first poll.
+ * `VersionInfo.implementation` of the bare open-source runner, which runs a method through the
+ * blocking `execute`. `startAndWaitForResult` sends it there without trying the durable start.
  */
 const BARE_RUNNER_IMPLEMENTATION = "pipelex-api";
+
+/**
+ * `VersionInfo.implementation` of the Pipelex Hosted API, which runs a method only through the
+ * durable run lifecycle. Only a handshake naming it confirms a hosted target: `execute` refuses
+ * there, and `startAndWaitForResult` never falls back to the blocking execute there.
+ */
+const HOSTED_IMPLEMENTATION = "pipelex-hosted";
+
+/**
+ * What a readable `/v1/version` handshake says the target is: the Pipelex Hosted API, a bare
+ * `pipelex-api` runner, or another runner, one naming another implementation or none, which
+ * `startAndWaitForResult` tries the durable start on first.
+ */
+type RunTarget = "hosted" | "bare_runner" | "other";
+
+/** Who sends the blocking execute, which decides what its refusal tells the caller (`executeRefusal`). */
+type ExecuteCaller = "execute" | "fallback" | "bare_runner";
+
+/** The capability the hosted API names when it declines the blocking `POST /v1/execute` with a `501`. */
+const SYNCHRONOUS_EXECUTION_CAPABILITY = "synchronous execution";
+
+/**
+ * The capability an open-source runner names when it declines `POST /v1/start` with a `501`: its
+ * orchestration runs a method only while the caller waits, through the blocking execute.
+ */
+const ASYNCHRONOUS_EXECUTION_CAPABILITY = "asynchronous execution";
+
+/** Whether `err` is a `501` `runtime.unsupported` naming `capability`. */
+function declinesCapability(err: unknown, capability: string): err is ApiResponseError {
+  return (
+    err instanceof ApiResponseError &&
+    err.status === 501 &&
+    err.code === "runtime.unsupported" &&
+    err.problem?.params?.capability === capability
+  );
+}
 
 /**
  * Client for the Pipelex hosted API — and any MTHDS-compliant runner.
@@ -810,6 +1000,28 @@ function productQuery(params: Readonly<Record<string, ProductQueryValue>>): stri
 }
 
 /**
+ * The query parameters naming the owner whose branding kits a read is among, `workspace_id` or
+ * `project_id`, each left out when not given, so a read naming neither reads the organization's.
+ * The platform reads the kits of at most one owner, a project's already including its workspace's,
+ * so options naming both are a `RequestArgumentError` (`client.argument_invalid`, naming
+ * `project_id` with the reason `mutually_exclusive`) before any request, as the platform's own
+ * `422` names `project_id`.
+ */
+function brandingKitOwnerQuery(
+  call: string,
+  options: BrandingKitOwnerOptions,
+): { workspace_id: string | undefined; project_id: string | undefined } {
+  if (options.workspaceId !== undefined && options.projectId !== undefined) {
+    throw new RequestArgumentError(
+      `${call}() reads the kits of at most one owner, workspaceId or projectId; ` +
+        "got both. A project's kits already include its workspace's.",
+      { problem: argumentInvalidProblem("project_id", "mutually_exclusive") },
+    );
+  }
+  return { workspace_id: options.workspaceId, project_id: options.projectId };
+}
+
+/**
  * A list filter sent as one repeated query parameter per value, such as `listFiles`' `format`:
  * `undefined` when omitted, the values as given otherwise. An empty list names no value, and sent
  * as no parameter at all it would read as no filter and list everything, so it is a
@@ -834,6 +1046,68 @@ function repeatedFilter(
   return values;
 }
 
+/**
+ * One of `listRuns`' filters given as one string or a list of them, as the list `productQuery` sends
+ * as one repeated parameter per value: a single string is a list of that one, an empty string
+ * included, which the API refuses, and a list is checked as `repeatedFilter` checks one.
+ */
+function oneOrMoreFilter(
+  call: string,
+  name: string,
+  values: string | readonly string[] | undefined,
+): readonly string[] | undefined {
+  return repeatedFilter(call, name, typeof values === "string" ? [values] : values);
+}
+
+/**
+ * What a list is asked to add or to count (`listRuns`' `include` and `facetCreatedFrom`), given as
+ * one string or a list of them. Unlike a filter's, an empty list says what it means when it is sent
+ * as no parameter, nothing asked, so it reads as not given.
+ */
+function askedValues(
+  call: string,
+  name: string,
+  values: string | readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (Array.isArray(values) && values.length === 0) return undefined;
+  return oneOrMoreFilter(call, name, values);
+}
+
+/**
+ * A filter's value with a list copied, so that the caller changing their own list between two pages
+ * does not send the next page's cursor with other filters. Anything else is given back as it is, for
+ * `listRuns` to check.
+ */
+function ownList<T>(value: T): T {
+  return Array.isArray(value) ? ([...value] as T) : value;
+}
+
+/**
+ * `listRuns`' `methodVersion` filter, one version or a list of them, as the texts sent. Each is a
+ * positive integer or `"draft"`; anything else is a `RequestArgumentError` before any request, as
+ * `getMethodVersion` refuses a version that is none, and so is an empty list.
+ */
+function methodVersionFilter(
+  call: string,
+  given: number | "draft" | readonly (number | "draft")[] | undefined,
+): readonly string[] | undefined {
+  if (given === undefined) return undefined;
+  const versions: readonly unknown[] = Array.isArray(given) ? given : [given];
+  const texts = versions.map((version) => {
+    if (version === "draft" || isPositiveInteger(version)) return String(version);
+    throw argumentRefusal(
+      call,
+      {
+        name: "methodVersion",
+        what: '"methodVersion" as version numbers, positive integers, or "draft"',
+      },
+      typeof version === "string" ? JSON.stringify(version) : describeNumberArgument(version),
+      "not_a_method_version",
+    );
+  });
+  return repeatedFilter(call, "methodVersion", texts);
+}
+
 /** `items` joined as a sentence names them, the last after `conjunction`: `a`, `a or b`, `a, b or c`. */
 function inWords(items: readonly string[], conjunction: "and" | "or"): string {
   if (items.length < 2) return items.join("");
@@ -853,6 +1127,10 @@ interface CallArgument {
 const METHOD_ID_ARGUMENT: CallArgument = {
   name: "method_id",
   what: "a method id, the method's non-empty bare catalog id",
+};
+const METHOD_SELECTOR_ARGUMENT: CallArgument = {
+  name: "method_id",
+  what: "a method id, the method's non-empty catalog id, bare or with `@<version>` or `@draft`",
 };
 const EXAMPLE_ID_ARGUMENT: CallArgument = {
   name: "example_id",
@@ -881,6 +1159,14 @@ const ARCHIVE_ID_ARGUMENT: CallArgument = {
 const DELIVERY_ID_ARGUMENT: CallArgument = {
   name: "delivery_id",
   what: "a delivery id, the delivery's non-empty `delivery_id`",
+};
+const KIT_ID_ARGUMENT: CallArgument = {
+  name: "kit_id",
+  what: "a branding kit id, the kit's non-empty `kit_id`",
+};
+const TEMPLATE_ID_ARGUMENT: CallArgument = {
+  name: "template_id",
+  what: "a document template id, the template's non-empty `template_id`",
 };
 
 /** What the run id of each example write is, as a refusal of it names it. */
@@ -1016,6 +1302,20 @@ const LAYOUT_PROVENANCE_ARGUMENT: CallArgument = {
   what: "the layout's provenance as an object naming at least its producer and its model",
 };
 
+/** What each argument of a fixed-input call is, as a refusal of it names it. */
+const INPUT_NAME_ARGUMENT: CallArgument = {
+  name: "input_name",
+  what: "an input name, the snake_case name the method declares the input under",
+};
+const FIXED_VALUE_ARGUMENT: CallArgument = {
+  name: "value",
+  what: "the value to fix as an object, a FixedInputValue `{ concept, content }`",
+};
+const FIXED_CONCEPT_ARGUMENT: CallArgument = {
+  name: "concept",
+  what: "a value whose `concept` is a non-empty string, the concept the value is an instance of",
+};
+
 /**
  * The refusal of an argument a call cannot take, worded as every such refusal is:
  * `<call>() takes <what>; got <got>.`, with what made it unusable as `cause` when there is one.
@@ -1131,6 +1431,18 @@ function methodPath(methodId: string, call: string): string {
 }
 
 /**
+ * The path of the one method route that takes a version selector, the snapshot's, its segment
+ * refused as `idPathSegment` refuses one. The suffix is the platform's to parse, as on the run and
+ * tooling routes, so a malformed one is sent and answered by its `422`. The `@` goes as itself,
+ * which a path segment may hold (RFC 3986, `pchar`), so the selector reads the same to a gateway
+ * that forwards the path as written and to one that decodes it.
+ */
+function methodSelectorPath(selector: string, call: string): string {
+  const segment = idPathSegment(selector, call, METHOD_SELECTOR_ARGUMENT);
+  return `methods/${segment.replaceAll("%40", "@")}`;
+}
+
+/**
  * The path of one saved example, `methods/{id}/examples/{example_id}`, for a bare catalog id and
  * an example id, each refused as `methodPath` and `idPathSegment` refuse one: an empty example id
  * would address the examples list rather than an example, and `..` the method itself. `call`
@@ -1139,6 +1451,74 @@ function methodPath(methodId: string, call: string): string {
 function methodExamplePath(methodId: string, exampleId: string, call: string): string {
   const path = methodPath(methodId, call);
   return `${path}/examples/${idPathSegment(exampleId, call, EXAMPLE_ID_ARGUMENT)}`;
+}
+
+/**
+ * The path of one fixed input of a method's app, `methods/{id}/fixed-inputs/{input_name}`, for a
+ * bare catalog id and an input name, each refused as `methodPath` and `idPathSegment` refuse one:
+ * an empty name would address the map rather than an input, and `..` the method itself. The
+ * platform judges the rest of the name, a snake_case identifier of at most 64 characters.
+ */
+function methodFixedInputPath(methodId: string, inputName: string, call: string): string {
+  const path = methodPath(methodId, call);
+  return `${path}/fixed-inputs/${idPathSegment(inputName, call, INPUT_NAME_ARGUMENT)}`;
+}
+
+/**
+ * The closed body of a fix, `{ concept, content }` and nothing else, so a value read back from the
+ * map can be passed as it is. A `value` that is not an object, whose `concept` is not a non-empty
+ * string or that has no `content` is refused with `RequestArgumentError` before anything is sent:
+ * left out, `content` would vanish from the JSON and the write would be refused for want of it.
+ * A `content` of `null` is a value and is sent.
+ */
+function fixedInputBody(value: unknown, call: string): { concept: string; content: unknown } {
+  if (!isPlainObject(value)) {
+    throw argumentRefusal(
+      call,
+      FIXED_VALUE_ARGUMENT,
+      describeNumberArgument(value),
+      "not_an_object",
+    );
+  }
+  const concept = requireNonEmptyId(value.concept, call, FIXED_CONCEPT_ARGUMENT);
+  if (value.content === undefined) {
+    throw new RequestArgumentError(
+      `${call}() needs a value with its \`content\`, the value every run sends for the input; ` +
+        "got none. Send null for a content that is null.",
+      { problem: argumentInvalidProblem("content", "missing") },
+    );
+  }
+  const nonFinite = nonFiniteNumberAt(value.content, "content");
+  if (nonFinite !== null) {
+    throw new RequestArgumentError(
+      `${call}() takes a content JSON can spell; got a number that is not finite (NaN or an ` +
+        `infinity) at \`${nonFinite}\`, which JSON would send as null, so nothing was sent.`,
+      { problem: argumentInvalidProblem("content", "not_finite") },
+    );
+  }
+  return { concept, content: value.content };
+}
+
+/**
+ * Where `value` holds a number that is not finite, `NaN` or an infinity, as a path from `root`
+ * (`content.rows[2].total`), or `null` when it holds none. `JSON.stringify` writes such a number as
+ * `null`, so a fixed value holding one would be stored as `null` with no refusal, a different value
+ * every run of the app would then send; the platform refuses the number itself, but never sees it.
+ * Walked with a stack rather than by recursion, so a value of any depth is measured.
+ */
+function nonFiniteNumberAt(value: unknown, root: string): string | null {
+  const pending: [unknown, string][] = [[value, root]];
+  while (pending.length > 0) {
+    const [current, path] = pending.pop()!;
+    if (typeof current === "number") {
+      if (!Number.isFinite(current)) return path;
+    } else if (Array.isArray(current)) {
+      current.forEach((item: unknown, index) => pending.push([item, `${path}[${index}]`]));
+    } else if (isPlainObject(current)) {
+      for (const [key, item] of Object.entries(current)) pending.push([item, `${path}.${key}`]);
+    }
+  }
+  return null;
 }
 
 /**
@@ -1161,6 +1541,14 @@ const isString = (value: unknown): boolean => typeof value === "string";
 
 /** The states an archive is in, the field a caller branches on, in the order a refusal lists them. */
 const FILE_ARCHIVE_STATES: readonly FileArchiveState[] = ["queued", "building", "ready", "failed"];
+
+/** The states a file's preview is in, the field a caller branches on, in the order a refusal lists them. */
+const FILE_PREVIEW_STATES: readonly FilePreviewState[] = [
+  "ready",
+  "preparing",
+  "failed",
+  "unavailable",
+];
 
 /** What a copy into a draft did in the blob store, the field its answer is discriminated on. */
 const DRAFT_FILE_BLOBS: readonly DraftFileBlob[] = ["copied", "already_held"];
@@ -1246,10 +1634,24 @@ type HostedProtocolSurface = Omit<MTHDSProtocol<DictPipeOutput>, "validate">;
 export class PipelexApiClient implements HostedProtocolSurface {
   private readonly apiKey: string | undefined;
   private readonly baseUrl: string;
-  /** Origin root derived from the base URL — `/health` lives here, not under `/v1`. */
-  private readonly originUrl: string;
-  /** Cached `/v1/version` handshake outcome — whether the durable lifecycle is served. */
-  private lifecycleAvailable: boolean | undefined;
+  /**
+   * The origin (`scheme://host[:port]`) of the configured base URL — `/health` lives here, not
+   * under `/v1`, and a resolved storage link on it is fetched over plain http without `allowHttp`.
+   */
+  readonly originUrl: string;
+  /**
+   * What the last readable `/v1/version` handshake said the target is, kept for the client's
+   * lifetime. A handshake that got no answer, or an answer that is no usable version, is not kept,
+   * so the next call asks again.
+   */
+  private runTarget: RunTarget | undefined;
+  /**
+   * Set once a target not confirmed hosted answered the durable start with a missing-route `404`:
+   * `startAndWaitForResult` then goes straight to the blocking execute. A `501` naming
+   * `asynchronous execution` does not set it, since an open runner resolves its orchestration per
+   * request. It is kept apart from `runTarget`, so it never opens `execute`'s guard.
+   */
+  private durableStartDeclined = false;
   /**
    * The last `/v1/version` handshake that answered and when it was asked, kept for
    * `HANDSHAKE_TTL_MS` as `mthds`'s `MthdsApiClient` keeps it: what sending a tree reads from it
@@ -1346,8 +1748,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * whose errors then say whether it may have (see `RunCreation`).
    * `idempotencyKey`, already checked by `idempotencyKeyOf`, is sent as the
    * `Idempotency-Key` header; only `start`, `copyMethod`, `storeMethodLayout`,
-   * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`
-   * and `replayRunWebhookDelivery` pass one.
+   * `setMethodLayoutsOff`, `freezeMethodShowcase`, `withdrawMethodShowcase`, `rotateWebhookSecret`,
+   * `replayRunWebhookDelivery`, `createBrandingKit`, `deleteBrandingKit`, `addBrandingTemplate`,
+   * `deleteBrandingTemplate`, `fixMethodInput` and `unfixMethodInput` pass one.
    */
   private async requestRaw(
     method: HttpMethod,
@@ -1620,14 +2023,27 @@ export class PipelexApiClient implements HostedProtocolSurface {
     endpoint: string,
     rows?: { parse: JsonReader; item: (row: unknown, res: RawResponse) => T },
   ): Promise<{ items: T[]; nextCursor: string | null }> {
+    const { res, items, nextCursor } = await this.requestPageAnswer(endpoint, rows?.parse);
+    if (rows === undefined) return { items: items as T[], nextCursor };
+    return { items: items.map((row: unknown) => rows.item(row, res)), nextCursor };
+  }
+
+  /**
+   * The read behind `requestPage`, which checks the page the same way and also answers the whole
+   * `page` and the response it came in, for a route whose page carries more than its rows and its
+   * cursor (`listRuns`' `facets`).
+   */
+  private async requestPageAnswer(
+    endpoint: string,
+    parse?: JsonReader,
+  ): Promise<{
+    res: RawResponse;
+    page: Record<string, unknown>;
+    items: unknown[];
+    nextCursor: string | null;
+  }> {
     const res = await this.requestProductAnswer("GET", endpoint, undefined);
-    const page = this.readObjectAnswer<Record<string, unknown>>(
-      "GET",
-      endpoint,
-      res,
-      {},
-      rows?.parse,
-    );
+    const page = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res, {}, parse);
     const { items, next_cursor: nextCursor } = page;
     if (!Array.isArray(items)) {
       throw this.unreadableAnswer(
@@ -1645,8 +2061,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
         "a page whose `next_cursor` is neither a string nor null",
       );
     }
-    if (rows === undefined) return { items: items as T[], nextCursor };
-    return { items: items.map((row: unknown) => rows.item(row, res)), nextCursor };
+    return { res, page, items, nextCursor };
   }
 
   /**
@@ -1711,7 +2126,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
     method: HttpMethod,
     endpoint: string,
     body: unknown,
-    options: { signal?: AbortSignal; timeoutMs?: number; idempotencyKey?: string } = {},
+    options: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      idempotencyKey?: string;
+    } = {},
   ): Promise<RawResponse> {
     const res = await this.requestRaw(method, this.url(endpoint), {
       body,
@@ -1908,8 +2327,32 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
+   * `throwIfLifecycleUnavailable`, except on a target whose handshake names the Pipelex Hosted API,
+   * where a missing-route `404` is not a bare runner's and is left for normal handling as the
+   * `ApiResponseError` it is. When no handshake has been read yet, it is read now, so the answer
+   * does not depend on which call came first; a handshake that cannot be read confirms nothing,
+   * and the `404` is then read as a bare runner's.
+   */
+  private async throwIfLifecycleUnavailableOffHosted(res: RawResponse, url: string): Promise<void> {
+    if (res.status !== 404 || !isMissingRoute404(res.body)) return;
+    if (await this.isConfirmedHosted()) return;
+    this.throwIfLifecycleUnavailable(res, url);
+  }
+
+  /** Whether the handshake names the Pipelex Hosted API, read now when it was never read. */
+  private async isConfirmedHosted(): Promise<boolean> {
+    if (this.runTarget !== undefined) return this.runTarget === "hosted";
+    try {
+      return (await this.readRunTarget()) === "hosted";
+    } catch {
+      // No answer to the handshake confirms nothing.
+      return false;
+    }
+  }
+
+  /**
    * Map the protocol's optional 202 execute degrade to a typed
-   * error. Hosted does not emit 202 today, but the protocol permits it;
+   * error. The protocol permits a runner to answer `/execute` with a 202;
    * raising a typed error (with the `pipeline_run_id` + `Location` + `Retry-After`
    * hints) beats a generic parse failure on an unexpected body shape.
    *
@@ -1939,7 +2382,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     throw new RunStillRunningError(
       `execute() was accepted asynchronously (202): run ${runId} is still ` +
-        "running server-side. Poll its results (hosted) or use start().",
+        "running server-side. Read it by its id, through its Location when the runner gave one.",
       runId,
       parseRetryAfter(res.headers),
       res.headers.get("location"),
@@ -1972,16 +2415,29 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Execute a method synchronously and wait for its completion —
-   * `POST /v1/execute`.
+   * `POST /v1/execute`, on a bare `pipelex-api` runner.
    *
    * Returns a `PipelexExecuteResult` — the protocol's raw execute response enriched with a
    * resolved `.main_stuff` accessor, so a blocking result reads its output the same way as a
    * durable one (`result.main_stuff`) instead of digging through `pipe_output`.
    *
-   * Behind the hosted gateway, synchronous requests terminate at ~30s; a run
-   * that exceeds that surfaces as `PipelineExecuteTimeoutError` pointing at the
-   * durable start+poll path. Throws `RunStillRunningError` on the protocol's
-   * optional 202 degrade.
+   * **The Pipelex Hosted API does not serve it.** Its gateway cuts off every request it waits on
+   * at about 30 seconds, so a hosted run goes through the durable lifecycle: use
+   * `startAndWaitForResult`, which starts the run with `POST /v1/start` and waits for its result
+   * on a hosted deployment, and runs this same blocking execute on a bare runner. Before sending the
+   * run, this method asks the `/v1/version` handshake, as `startAndWaitForResult` does, and throws
+   * `ExecuteUnsupportedError` only when the handshake names the Pipelex Hosted API
+   * (`implementation` `pipelex-hosted`): nothing is uploaded and no run is started. Any other
+   * runner gets the request, one naming another implementation or none and one whose handshake
+   * answered no usable version alike, and a deployment that declines it, answering `/v1/execute`
+   * with a `501` `runtime.unsupported` naming `synchronous execution`, throws the same error, the
+   * answer as its `cause`; any other `501` is the `ApiResponseError` it is. Only a readable
+   * handshake is kept, so one that failed is asked again on the next call. A run naming nothing to
+   * run, a `method_ref` paired with another source and a suffixed `method_id` beside a tree are
+   * refused with a `RequestArgumentError` before the handshake, whatever the target, and a handshake
+   * that got no answer throws its `ApiUnreachableError`.
+   *
+   * Throws `RunStillRunningError` on the protocol's optional 202 degrade.
    *
    * The answer is read with `parseExactJson`, so an integer past `Number.MAX_SAFE_INTEGER` in the
    * working memory, the main output included, is a `bigint` holding its exact digits.
@@ -1993,6 +2449,17 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * each before the run is asked.
    */
   async execute(options: PipelexRunOptions): Promise<PipelexExecuteResult> {
+    // The arguments `runParts` refuses first: a refusal of them is the caller's to fix, whatever the target.
+    this.runParts("execute", options);
+    if ((await this.readRunTarget()) === "hosted") {
+      throw new ExecuteUnsupportedError(
+        `execute() runs a method with the blocking POST /${API_PREFIX}/execute, which ${this.baseUrl} ` +
+          "does not serve: it is the Pipelex Hosted API, which runs a method only through the " +
+          "durable run lifecycle. Nothing was sent. Use startAndWaitForResult(), which starts the " +
+          "run with POST /v1/start and waits for its result.",
+        this.baseUrl,
+      );
+    }
     return this.executeRun(options);
   }
 
@@ -2000,20 +2467,21 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `execute`, stopped by `signal` before each step of the tree's preparation and right before the
    * request is sent, never during it, since a request sent may have started a run. `sending` is
    * the tree already prepared, which the blocking fallback of `startAndWaitForResult` sends as the
-   * start sent it rather than preparing it again.
+   * start sent it rather than preparing it again. It asks no handshake: `execute` and
+   * `startAndWaitForResult` have each decided the target may serve it before calling it.
+   * `caller` says who sends it, so a refusal never points the caller to the method it is in:
+   * `execute`, `startAndWaitForResult` after the durable start was declined (`fallback`), or
+   * `startAndWaitForResult` on a bare runner (`bare_runner`).
    */
   private async executeRun(
     options: PipelexRunOptions,
     signal?: AbortSignal,
     sending?: PreparedRunTree,
+    caller: ExecuteCaller = "execute",
   ): Promise<PipelexExecuteResult> {
     const parts = this.runParts("execute", options);
     const source =
       sending?.source ?? (await this.treeToSend("execute", parts.forms, REQUEST_SENDING, signal));
-    // Timed on the monotonic clock, which a change of the system's time does not move, from the
-    // request itself: the tree's preparation, uploads included, is no part of the gateway's cut-off.
-    // Set when the request is sent, which the answer read below always follows.
-    let sentAt = 0;
     const res = await this.postMethodRequest(
       source,
       "execute",
@@ -2022,50 +2490,71 @@ export class PipelexApiClient implements HostedProtocolSurface {
       async (files) => {
         const request = runRequestBody("execute", options, files, parts);
         throwIfAborted(signal);
-        sentAt = performance.now();
-        try {
-          return await this.requestRaw("POST", this.url("execute"), {
-            body: request,
-            ...STARTS_RUN,
-          });
-        } catch (err) {
-          throw executeCutOff(err, sentAt);
-        }
+        return this.requestRaw("POST", this.url("execute"), {
+          body: request,
+          ...STARTS_RUN,
+        });
       },
       sending?.initial,
     );
-    try {
-      this.throwIfExecuteDegraded(res);
-      if (res.status < 200 || res.status >= 300) {
+    this.throwIfExecuteDegraded(res);
+    if (res.status < 200 || res.status >= 300) {
+      try {
         this.throwApiResponseError("POST", "execute", res, STARTS_RUN);
+      } catch (err) {
+        throw this.executeRefusal(err, caller);
       }
-      // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
-      // `main_stuff_name` extension + working memory ride `pipe_output`). Read exactly: the working
-      // memory holds the run's inputs and outputs.
-      const answer = this.readObjectAnswer<DictRunResultExecute>(
-        "POST",
-        "execute",
-        res,
-        STARTS_RUN,
-        parseExactJson,
-      );
-      if (!isCompletedRunAnswer(answer)) {
-        throw this.unreadableAnswer(
-          "POST",
-          `/${API_PREFIX}/execute`,
-          res,
-          "a body that is not the answer the route returns",
-          undefined,
-          STARTS_RUN,
-        );
-      }
-      return new PipelexExecuteResult(answer);
-    } catch (err) {
-      // The hosted gateway terminates synchronous requests at ~30s. A run that exceeds that comes
-      // back as a gateway 503/504 (or a client abort) — translated into a clear, actionable error
-      // pointing at start+poll.
-      throw executeCutOff(err, sentAt);
     }
+    // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
+    // `main_stuff_name` extension + working memory ride `pipe_output`). Read exactly: the working
+    // memory holds the run's inputs and outputs.
+    const answer = this.readObjectAnswer<DictRunResultExecute>(
+      "POST",
+      "execute",
+      res,
+      STARTS_RUN,
+      parseExactJson,
+    );
+    if (!isCompletedRunAnswer(answer)) {
+      throw this.unreadableAnswer(
+        "POST",
+        `/${API_PREFIX}/execute`,
+        res,
+        "a body that is not the answer the route returns",
+        undefined,
+        STARTS_RUN,
+      );
+    }
+    return new PipelexExecuteResult(answer);
+  }
+
+  /**
+   * The error a refused `POST /v1/execute` throws: an `ExecuteUnsupportedError` carrying the
+   * server's problem when the deployment declined the route, answering `501` `runtime.unsupported`
+   * naming `synchronous execution`, and `err` itself otherwise, any other `501` included, such as a
+   * runner missing the orchestration a run needs. The message never points the caller to the
+   * method it is in: met in `startAndWaitForResult`'s fallback, it says the target serves neither
+   * route. The Python SDK's `execute` reads the same answer the same way.
+   */
+  private executeRefusal(err: unknown, caller: ExecuteCaller): unknown {
+    if (!declinesCapability(err, SYNCHRONOUS_EXECUTION_CAPABILITY)) return err;
+    const declined = `${this.baseUrl} does not serve the blocking POST /${API_PREFIX}/execute (501 runtime.unsupported). Nothing was run.`;
+    let message: string;
+    switch (caller) {
+      case "execute":
+        message = `${declined} Use startAndWaitForResult(), which starts the run with POST /${API_PREFIX}/start and waits for its result.`;
+        break;
+      case "fallback":
+        message =
+          `${this.baseUrl} serves neither the durable run (POST /${API_PREFIX}/start) nor the ` +
+          `blocking POST /${API_PREFIX}/execute (501 runtime.unsupported). Nothing was run. Point ` +
+          "PIPELEX_BASE_URL at a deployment that serves one of them.";
+        break;
+      case "bare_runner":
+        message = `${declined} Its handshake names a bare pipelex-api runner, which runs a method through it: check the deployment's configuration.`;
+        break;
+    }
+    return new ExecuteUnsupportedError(message, this.baseUrl, { cause: err, problem: err.problem });
   }
 
   /**
@@ -2144,8 +2633,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
     );
     // A bare runner with no run store 404s here just as it does on the result
     // routes — surface the same clear `RunLifecycleUnavailableError` (and let
-    // `startAndWaitForResult` fall back to the blocking `execute`).
-    this.throwIfLifecycleUnavailable(res, url);
+    // `startAndWaitForResult` fall back to the blocking `execute`). On a target whose handshake
+    // names the Pipelex Hosted API, the 404 is not a bare runner's: it is the `ApiResponseError` it is.
+    await this.throwIfLifecycleUnavailableOffHosted(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("POST", "start", res, STARTS_RUN);
     }
@@ -2186,7 +2676,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * - **the method's tree**, in one of the four forms of `MethodTreeForms`: a
    *   `directory` the `mthds` package's lister lists under the standard's
    *   membership rule (Node only), `contents` by tree path, a listed `tree`, or the
-   *   protocol's `files` map, sent as given. A `directory`, `contents` or `tree` is
+   *   protocol's `files` map, its inline entries by hash past 256 KiB
+   *   (`prepareFilesMap`). A `directory`, `contents` or `tree` is
    *   sent as the `files` map, inline or by hash, exactly as a run sends it (see
    *   `PipelexRunOptions`). Every `.mthds` file of the tree is judged, named by its
    *   tree path in the diagnostics' `source`, and every other file is one a step may
@@ -2679,7 +3170,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * repository first and gets the fetch-sized budget, or its `files` carry more inline than
    * `INLINE_TREE_MAX_BYTES`, which gets the client's request ceiling (`requestTimeoutMs`): a tree
    * sent to an API keeping no blob store travels inline whatever its weight, and so does a `files`
-   * map given as is, and the upload of the body is charged against the budget. A tree sent by
+   * map, and the upload of the body is charged against the budget. A tree sent by
    * hash keeps the default, its files uploaded before the request under the client's own ceiling.
    */
   private crateRequestTimeoutMs(
@@ -2715,7 +3206,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       timeoutMs: POLL_REQUEST_TIMEOUT_MS,
       signal: options.signal,
     });
-    this.throwIfLifecycleUnavailable(res, url);
+    await this.throwIfLifecycleUnavailableOffHosted(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("GET", endpoint, res);
     }
@@ -2794,7 +3285,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * selected one the run never wrote is `null`. Omitted, every artifact is
    * read. An empty selection or an unknown name throws a `RequestArgumentError`
    * before any request. `MissingMainStuffError` is thrown only for a read that asked
-   * for `main_stuff` — no selection, or one naming it.
+   * for `main_stuff` — no selection, or one naming it — and found it `null` with no link.
+   *
+   * An artifact the platform handed back by reference, because inline it would have taken the
+   * body past the API Gateway's limit, is fetched from its signed link into its field by default
+   * (`followArtifactLinks`), before the main-stuff check and the stored-text load, so it reads as
+   * its content. `followArtifactLinks: false` hands the links back on `artifact_links`, each such
+   * field `null`, for a caller that passes the link on rather than pull the file through itself.
    *
    * A completed result is read with `parseExactJson`, so an integer past
    * `Number.MAX_SAFE_INTEGER` anywhere in it, the main output, the working memory and the graph
@@ -2831,13 +3328,22 @@ export class PipelexApiClient implements HostedProtocolSurface {
       if (conflict !== undefined) return conflict;
       this.throwApiResponseError("GET", endpoint, res);
     }
-    this.throwIfLifecycleUnavailable(res, url);
+    await this.throwIfLifecycleUnavailableOffHosted(res, url);
     if (res.status < 200 || res.status >= 300) {
       this.throwApiResponseError("GET", endpoint, res);
     }
     // Read exactly: the output, the working memory and the graph hold the run's data.
-    const result = this.readObjectAnswer<RunResults>("GET", endpoint, res, {}, parseExactJson);
-    if (selectionIncludesMainStuff(options.artifacts) && result.main_stuff == null) {
+    let result = this.readObjectAnswer<RunResults>("GET", endpoint, res, {}, parseExactJson);
+    if (options.followArtifactLinks !== false) {
+      result = await followArtifactLinksImpl(this, result, { signal: options.signal });
+    }
+    // A `main_stuff` handed back by reference is there, at the end of its link: only a null one
+    // with no link breaks the main-stuff invariant.
+    if (
+      selectionIncludesMainStuff(options.artifacts) &&
+      result.main_stuff == null &&
+      result.artifact_links?.main_stuff == null
+    ) {
       throw new MissingMainStuffError(
         `Completed run '${runId}' returned no main stuff — a completed run always delivers a main stuff.`,
         runId,
@@ -2865,9 +3371,16 @@ export class PipelexApiClient implements HostedProtocolSurface {
     signal: AbortSignal | undefined,
   ): Promise<RunResults> {
     if (result.main_stuff == null) return result;
-    if (!carriesConceptArtifacts(selection) && !mayHoldStoredTexts(result.main_stuff)) {
+    // A concept artifact handed back by reference, from a read that did not follow its links,
+    // says nothing until fetched: read like one the selection left out, only when worth it.
+    const linkedConcepts = holdsArtifactLinks(result, CONCEPT_ARTIFACTS);
+    if (
+      (!carriesConceptArtifacts(selection) || linkedConcepts) &&
+      !mayHoldStoredTexts(result.main_stuff)
+    ) {
       return result;
     }
+    // The loader fetches a linked concept artifact for the load alone: the result keeps its links.
     const source = await withConceptArtifacts(this, result, selection, signal);
     const loaded = await loadStoredTextsImpl(this, { ...result, ...source } as RunResults, {
       signal,
@@ -2887,65 +3400,86 @@ export class PipelexApiClient implements HostedProtocolSurface {
    */
   async waitForResult(runId: string, options?: WaitForResultOptions): Promise<RunResults> {
     const selection = options?.artifacts;
+    const follows = options?.followArtifactLinks !== false;
+    const loads = options?.loadStoredTexts !== false && selectionIncludesMainStuff(selection);
     return pollUntilResult(
       (id, opts) => this.getRunResult(id, opts),
       runId,
       options,
       (id, opts) => this.getRunProgress(id, opts),
-      options?.loadStoredTexts === false || !selectionIncludesMainStuff(selection)
+      !follows && !loads
         ? undefined
-        : (result, opts) => this.withStoredTextsLoaded(result, selection, opts.signal),
+        : async (result, opts) => {
+            let current = result;
+            if (follows && loads) {
+              // What the load reads first, and only that: a load that finds the concepts missing
+              // polls again, so nothing else is fetched before it has passed.
+              current = await followArtifactLinksImpl(this, current, {
+                artifacts: LOAD_ARTIFACTS,
+                signal: opts.signal,
+              });
+            }
+            if (loads) current = await this.withStoredTextsLoaded(current, selection, opts.signal);
+            return follows
+              ? followArtifactLinksImpl(this, current, { signal: opts.signal })
+              : current;
+          },
     );
   }
 
   /**
-   * Whether the configured server serves the durable run lifecycle, decided
-   * via the `GET /v1/version` handshake and cached for the client's lifetime. A
-   * bare `pipelex-api` runner has no run store; anything else is assumed hosted.
+   * What the configured server is, read from the `GET /v1/version` handshake: the Pipelex Hosted
+   * API (`implementation` `pipelex-hosted`), a bare `pipelex-api` runner, or another runner. The
+   * rule, the one the Python SDK follows: only a readable handshake is kept, for the client's
+   * lifetime. An answer that is not a usable version — a non-2xx status, a body that is not JSON,
+   * not UTF-8 or no version, or one that arrived and could not be decoded (`isUndecodableBody`) —
+   * reads as `other` for this call alone, not confirmed hosted, and the next call asks again.
    *
-   * The rule, the one the Python SDK follows: an answer that is not a usable
-   * version means assume hosted (the SDK default), and let the start surface the
-   * real error; no answer at all propagates, uncached. An answer is anything the
-   * server sent back: a non-2xx status, a body that is not JSON, not UTF-8 or no
-   * version, and a body that arrived but could not be decoded, such as a broken
-   * gzip stream, which `requestRaw` reports as an `ApiResponseError` (see
-   * `isUndecodableBody`).
+   * `signal` stops the handshake: its abort is thrown as is and nothing is kept.
    *
-   * `signal` stops the handshake: its abort is thrown as is and nothing is cached.
-   *
-   * @throws {ApiUnreachableError} The handshake got no answer. Nothing is cached,
-   *   so the next call asks again, and no start is sent to a host that did not
-   *   answer: sending it would wait a second time for the same silence.
+   * @throws {ApiUnreachableError} The handshake got no answer. Nothing is kept, so the next call
+   *   asks again, and no run is sent to a host that did not answer: sending it would wait a second
+   *   time for the same silence.
    */
-  private async supportsRunLifecycle(signal?: AbortSignal): Promise<boolean> {
-    if (this.lifecycleAvailable === undefined) {
-      try {
-        const askedAt = Date.now();
-        const info = await this.requestVersion(signal);
-        this.versionCache = { info, askedAt };
-        const impl = info.implementation;
-        this.lifecycleAvailable = !(
-          typeof impl === "string" && impl === BARE_RUNNER_IMPLEMENTATION
-        );
-      } catch (error) {
-        // The caller's abort is no answer: it propagates, and nothing is cached.
-        if (signal?.aborted === true) throw signal.reason;
-        // No answer at all propagates. Every other failure here is an answer: a non-2xx status, a
-        // body that is no version, or one that arrived and could not be decoded.
-        if (error instanceof ApiUnreachableError) throw error;
-        this.lifecycleAvailable = true;
-      }
+  private async readRunTarget(signal?: AbortSignal): Promise<RunTarget> {
+    if (this.runTarget !== undefined) return this.runTarget;
+    let info: VersionInfo;
+    try {
+      const askedAt = Date.now();
+      info = await this.requestVersion(signal);
+      this.versionCache = { info, askedAt };
+    } catch (error) {
+      // The caller's abort is no answer: it propagates, and nothing is kept.
+      if (signal?.aborted === true) throw signal.reason;
+      // No answer at all propagates. Every other failure here is an answer that is no usable
+      // version: not confirmed hosted, and not kept.
+      if (error instanceof ApiUnreachableError) throw error;
+      return "other";
     }
-    return this.lifecycleAvailable;
+    const impl = info.implementation;
+    this.runTarget =
+      impl === HOSTED_IMPLEMENTATION
+        ? "hosted"
+        : impl === BARE_RUNNER_IMPLEMENTATION
+          ? "bare_runner"
+          : "other";
+    return this.runTarget;
   }
 
   /**
    * Start a run and wait for its result.
    *
-   * - **Hosted** (per the `/v1/version` handshake): durable start + poll, the
-   *   path that survives the gateway's ~30s synchronous ceiling.
-   * - **Bare runner** (no run store): the blocking `POST /v1/execute`, which
+   * - **Hosted** (the `/v1/version` handshake names `pipelex-hosted`): durable start + poll, the
+   *   path that survives the gateway's ~30s synchronous ceiling, and never the blocking execute: a
+   *   start the hosted API refuses, a `404` included, is thrown as it is.
+   * - **Bare runner** (`pipelex-api`): the blocking `POST /v1/execute`, which
    *   has no gateway cap off-platform and returns the native `pipe_output`.
+   * - **Any other target**, a runner naming another implementation or none, or a handshake that
+   *   answered no usable version: the durable start first, and the blocking execute when the start
+   *   is declined before any run exists, with a missing-route `404` or a `501`
+   *   `runtime.unsupported` naming `asynchronous execution`. The client remembers a missing route,
+   *   so its later calls go straight to the blocking execute; it does not remember the `501`, since
+   *   an open runner resolves its orchestration per request, so each later call tries the start again.
    *
    * `pollOptions` are the wait's options, plus `onStarted`, called once with the
    * start acknowledgement as soon as the durable run exists, so the caller holds
@@ -2976,8 +3510,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `options.idempotencyKey` rides the durable start, so a call that failed while its start may
    * have created a run can be made again with the same options and the same key: the hosted API
    * answers the start with the run the first call started, and the wait follows it. The blocking
-   * execute of a bare runner carries no key, a bare runner having no idempotency to honour it. A
-   * malformed key is refused before the version handshake.
+   * execute carries no key, on a bare runner and on the fallback after a declined start alike: a
+   * runner serving it has no idempotency to honour it, so a call that failed there may have run the
+   * method, and calling again runs it again. A malformed key is refused before the version handshake.
    */
   async startAndWaitForResult(
     options: PipelexStartOptions,
@@ -2985,33 +3520,46 @@ export class PipelexApiClient implements HostedProtocolSurface {
   ): Promise<RunResults> {
     // Before the run starts: a refusal after it would carry no run id to re-poll by.
     assertWaitOptions(pollOptions);
-    // Before the handshake too: a key the start would refuse is the caller's to fix, whatever runs.
+    // Before the handshake too: a key or an argument the start would refuse is the caller's to fix,
+    // whatever runs.
     idempotencyKeyOf(options);
+    this.runParts("start", options);
     const { onStarted, onStarting, ...waitOptions } = pollOptions ?? {};
     const signal = waitOptions.signal;
-    const hosted = await this.supportsRunLifecycle(signal);
+    const target = await this.readRunTarget(signal);
     // The handshake may have outlasted the caller's patience: an abort that landed during it
     // creates no run.
     throwIfAborted(signal);
-    const sending = await this.prepareRunTree(hosted ? "start" : "execute", options, signal);
-    if (hosted) {
-      // A runner can look hosted yet lack the durable routes — `implementation`
-      // is an extension field, so a compliant bare runner that omits it is
-      // misdetected here. Such a runner raises `RunLifecycleUnavailableError`
-      // from `start()`, BEFORE any run is created, so falling back to the
-      // blocking path cannot double-run. Cache the negative so later calls skip
-      // the durable attempt.
+    const durable = target === "hosted" || (target === "other" && !this.durableStartDeclined);
+    const sending = await this.prepareRunTree(durable ? "start" : "execute", options, signal);
+    if (durable) {
+      // A runner that is not confirmed hosted may lack the durable routes: `implementation` is an
+      // extension field, so a compliant runner may omit it. Such a runner declines the start BEFORE
+      // any run is created, with a missing-route 404 (`RunLifecycleUnavailableError`) or a 501
+      // naming `asynchronous execution`, so falling back to the blocking path cannot double-run.
+      // Only the 404 is remembered, so later calls skip the durable attempt: the route itself is
+      // absent. The 501 is not, since an open runner resolves its orchestration per request, so it
+      // can decline one start and take the next. A confirmed hosted target never falls back: its
+      // refusal is thrown as it is.
       let ack: PipelexRunResultStart;
       try {
         throwIfAborted(signal);
         onStarting?.();
         ack = await this.startRun(options, signal, sending);
       } catch (err) {
-        if (!(err instanceof RunLifecycleUnavailableError)) throw err;
-        this.lifecycleAvailable = false;
+        if (target === "hosted") throw err;
+        const routeMissing = err instanceof RunLifecycleUnavailableError;
+        if (!routeMissing && !declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY)) throw err;
+        if (routeMissing) this.durableStartDeclined = true;
         throwIfAborted(signal);
         onStarting?.();
-        return this.executeBlocking(options, signal, sending, waitOptions.loadStoredTexts);
+        return this.executeBlocking(
+          options,
+          signal,
+          sending,
+          waitOptions.loadStoredTexts,
+          "fallback",
+        );
       }
       onStarted?.(ack);
       return this.waitForResult(ack.pipeline_run_id, waitOptions);
@@ -3019,13 +3567,19 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
     throwIfAborted(signal);
     onStarting?.();
-    return this.executeBlocking(options, signal, sending, waitOptions.loadStoredTexts);
+    return this.executeBlocking(
+      options,
+      signal,
+      sending,
+      waitOptions.loadStoredTexts,
+      this.durableStartDeclined ? "fallback" : "bare_runner",
+    );
   }
 
   /**
    * A run's tree prepared once for `startAndWaitForResult`, under `call`'s refusals: the run's
    * arguments checked, the tree listed or read, and its `files` prepared, uploads included, under
-   * `signal`. A `files` map given as is, or no tree, needs no preparation.
+   * `signal`, a `files` map given as a tree is (`prepareFilesMap`). No tree needs no preparation.
    */
   private async prepareRunTree(
     call: "execute" | "start",
@@ -3034,15 +3588,15 @@ export class PipelexApiClient implements HostedProtocolSurface {
   ): Promise<PreparedRunTree> {
     const parts = this.runParts(call, options);
     const source = await this.treeToSend(call, parts.forms, REQUEST_SENDING, signal);
-    if (source === undefined || !("tree" in source)) return { source, initial: undefined };
+    if (source === undefined) return { source, initial: undefined };
     const read = new Map<string, Uint8Array>();
-    const prepared = await this.prepareFiles(source, call, REQUEST_SENDING, { signal }, read);
+    const prepared = await this.preparedFilesOf(source, call, REQUEST_SENDING, { signal }, read);
     return { source, initial: { prepared, read } };
   }
 
   // ── Pipelex product surface (hosted management routes) ─────────────────
   //
-  // The hosted catalog/account routes the webapp drives. Every one rides the
+  // The hosted catalog/account routes the Pipelex Studio drives. Every one rides the
   // same `{base}/v1/*` surface, `Authorization: Bearer`, org-from-JWT contract
   // as the protocol routes, and maps a non-2xx `problem+json` to a typed
   // `ApiResponseError` (branch on its problem's `code`, not the status).
@@ -3294,7 +3848,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * published version, so its bare id answers `409` `pipelex.catalog.not_published` on the run and
    * tooling routes until its first `publishMethod`; its draft runs as `mt_…@draft` at once.
    *
-   * The tree is `files`, sent as given, or `tree` or `contents`, which the client sends inline
+   * The tree is `files`, sent as given, its inline entries by hash past 256 KiB
+   * (`prepareFilesMap`), or `tree` or `contents`, which the client sends inline
    * when its inline map weighs 256 KiB or less, or when the platform keeps no blob store, and
    * otherwise every file by hash, after asking `POST /v1/blobs/missing` which files the
    * organization lacks and uploading those: a file uploaded once is never uploaded again. With
@@ -3309,9 +3864,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `request.blobs_missing` for a hash entry whose bytes the organization does not hold; `413`
    * `request.too_large` for a method that would leave no room for a publish.
    */
-  async createMethod(input: MethodWriteInput): Promise<MethodData> {
-    const source = await this.treeToSend("createMethod", input, SAVE_SENDING);
-    return this.saveMethodTree("POST", "methods", "createMethod", source, (files) => {
+  async createMethod(
+    input: MethodWriteInput,
+    options: MethodSaveOptions = {},
+  ): Promise<MethodData> {
+    const { signal } = options;
+    const source = await this.treeToSend("createMethod", input, SAVE_SENDING, signal);
+    return this.saveMethodTree("POST", "methods", "createMethod", source, signal, (files) => {
       const body: Record<string, unknown> = { name: input.name };
       if (files != null) body.files = files;
       if (input.input_data !== undefined) body.input_data = input.input_data;
@@ -3325,8 +3884,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    *
    * The draft is never validated on write, and writing it changes nothing for the callers of
    * the method's bare id, who run the latest published version until the next `publishMethod`.
-   * The write replaces the draft's whole tree, given in exactly one form: `files`, sent as given,
-   * `files: null` emptying the draft, or `tree` or `contents`, sent inline or by hash as
+   * The write replaces the draft's whole tree, given in exactly one form: `files`, sent as
+   * `createMethod` sends it, `files: null` emptying the draft, or `tree` or `contents`, sent inline or by hash as
    * `createMethod` sends them. `input_data` is three-way (see `MethodDraftInput`). With
    * `expected_updated_at`, the write is a compare-and-swap on the draft token: a draft that
    * moved since is refused with a `409` whose `code` is `pipelex.catalog.update_conflict`, and nothing is
@@ -3341,7 +3900,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * room a publish needs, `403` for a read-only key, and a `503` that wrote nothing, safe to retry,
    * when the method kept changing under the write.
    */
-  async writeDraft(methodId: string, input: MethodDraftInput): Promise<MethodData> {
+  async writeDraft(
+    methodId: string,
+    input: MethodDraftInput,
+    options: MethodSaveOptions = {},
+  ): Promise<MethodData> {
+    const { signal } = options;
     const endpoint = `${methodPath(methodId, "writeDraft")}/draft`;
     if (treeFormsGiven(input).length === 0) {
       throw new RequestArgumentError(
@@ -3350,8 +3914,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
         { problem: argumentInvalidProblem("files", "missing") },
       );
     }
-    const source = await this.treeToSend("writeDraft", input, SAVE_SENDING);
-    return this.saveMethodTree("PUT", endpoint, "writeDraft", source, (files) => {
+    const source = await this.treeToSend("writeDraft", input, SAVE_SENDING, signal);
+    return this.saveMethodTree("PUT", endpoint, "writeDraft", source, signal, (files) => {
       const body: Record<string, unknown> = { files: files ?? null };
       if (input.input_data !== undefined) body.input_data = input.input_data;
       if (input.expected_updated_at !== undefined) {
@@ -3365,19 +3929,23 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Send a save carrying a method's tree (`createMethod`, `writeDraft`) through the path every
    * request sends a tree by (`postMethodRequest`), its body built by `bodyOf` from the `files`
    * prepared, under `saveTimeoutMs`, and read the stored method it answers as
-   * `requestMethodData` reads it.
+   * `requestMethodData` reads it. `signal` is read before each step of the tree's preparation and
+   * reaches the save itself, so an abort stops the handshake, the blob route, an upload or the save
+   * under way and is thrown as is.
    */
   private async saveMethodTree(
     method: HttpMethod,
     endpoint: string,
     call: string,
     source: TreeToSend,
+    signal: AbortSignal | undefined,
     bodyOf: (files: MethodFiles | null | undefined) => Record<string, unknown>,
   ): Promise<MethodData> {
-    const res = await this.postMethodRequest(source, call, SAVE_SENDING, {}, (files) =>
+    const res = await this.postMethodRequest(source, call, SAVE_SENDING, { signal }, (files) =>
       this.requestRaw(method, this.url(endpoint), {
         body: bodyOf(files),
         timeoutMs: this.saveTimeoutMs(files),
+        signal,
       }),
     );
     if (res.status < 200 || res.status >= 300) {
@@ -3389,7 +3957,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   /**
    * The time limit of a save carrying `files`: the client's request ceiling, as for a `start`
    * carrying its method, since a tree sent inline to a deployment with no blob store weighs up to
-   * its `max_inline_bytes`, a `files` map given as is whatever it weighs, and the whole upload is
+   * its `max_inline_bytes`, a `files` map whatever it weighs, and the whole upload is
    * charged against the limit; the poll timeout for a save sending no tree.
    */
   private saveTimeoutMs(files: MethodFiles | null | undefined): number {
@@ -3515,7 +4083,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Post a request carrying a method's tree, by `mthds`'s `MthdsApiClient` rule: prepare the
-   * tree's `files` (`prepareFiles`), hand them to `post`, which builds the body and sends it, and
+   * tree's `files` (`preparedFilesOf`), hand them to `post`, which builds the body and sends it, and
    * answer the two refusals that call for sending the same request once more, as `mthds` does.
    *
    * - A `422` coded `request.blobs_missing` whose `missing_blobs` the tree sent by hash holds, such
@@ -3523,10 +4091,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    *   uploaded, and the request is sent once more (`postWithBlobRetry`).
    * - A `422` refusing a tree the client prepared as past one of the receiver's limits
    *   (`isMethodTreeTooLarge`): the handshake that announced the limits may be stale, so it is
-   *   forgotten, and the tree prepared again on a fresh one and sent once more. A `files` map
-   *   given as is was not prepared, so it is never sent again; nor is a request whose
-   *   `options.retryTooLarge` is `false`, a start under an idempotency key, which the platform
-   *   binds to the refusal it stores.
+   *   forgotten, and the tree prepared again on a fresh one and sent once more. A `files` map is
+   *   held to 256 KiB alone, never to an announced limit, so it is never sent again; nor is a
+   *   request whose `options.retryTooLarge` is `false`, a start under an idempotency key, which
+   *   the platform binds to the refusal it stores.
    *
    * A `422` created nothing, so the request sent again is no repeat of one whose outcome is
    * unknown. `initial`, when given, is the tree already prepared for the first send, with the
@@ -3545,7 +4113,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const read = initial?.read ?? new Map<string, Uint8Array>();
     let ready = initial?.prepared;
     const send = async (): Promise<RawResponse> => {
-      const prepared = ready ?? (await this.prepareFiles(source, call, sending, options, read));
+      const prepared = ready ?? (await this.preparedFilesOf(source, call, sending, options, read));
       ready = undefined;
       throwIfAborted(options.signal);
       return this.postWithBlobRetry(prepared, read, post, sending, options);
@@ -3597,10 +4165,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * The `files` a request or a save sends for `source`: a `files` map as given, a tree prepared
-   * (`prepareTree`), or none.
+   * The `files` a request or a save sends for `source`: a `files` map prepared (`prepareMap`), a
+   * tree prepared (`prepareTree`), or none. A `files: null`, which empties a draft, is sent as is.
    */
-  private async prepareFiles(
+  private async preparedFilesOf(
     source: TreeToSend,
     call: string,
     sending: TreeSending,
@@ -3608,8 +4176,103 @@ export class PipelexApiClient implements HostedProtocolSurface {
     read: Map<string, Uint8Array>,
   ): Promise<PreparedFiles> {
     if (source === undefined) return { files: undefined, byHashTree: undefined };
-    if ("files" in source) return { files: source.files, byHashTree: undefined };
+    if ("files" in source) {
+      return source.files === null
+        ? { files: null, byHashTree: undefined }
+        : this.prepareMap(source.files, sending, options, read);
+    }
     return this.prepareTree(source.tree, call, sending, options, read);
+  }
+
+  /**
+   * Make a `files` map one the platform takes inline — for a caller posting a map to a route of
+   * its own, such as the build assistant's `POST /v1/build-assistant/sessions/{id}/runs`, that the
+   * client's own calls do not send. It answers the map to send, which every call taking a `files`
+   * map prepares the same way.
+   *
+   * A map whose inline entries (a text, a `{ base64 }`) weigh no more than 256 KiB
+   * (`INLINE_TREE_MAX_BYTES`) is answered as given, with no request; a map carrying no inline
+   * entry too. The weight is counted as the platform counts it against its `max_inline_bytes`: the
+   * map as JSON with no whitespace, in UTF-8, less each hash entry. Past 256 KiB, the version
+   * handshake is read, kept as for a tree: when the platform keeps a blob store, each inline entry
+   * is hashed, `POST /v1/blobs/missing` is asked which of them the organization lacks, those are
+   * uploaded, and each inline entry is answered as its hash entry; when it keeps none, the map is
+   * answered as given. A hash entry given (`{ sha256, size }`) is answered as given and its file
+   * never read or downloaded, since the organization holds it already. An inline entry whose bytes
+   * the client cannot read — a text holding a lone surrogate, Base64 that is not canonical, any
+   * other shape — stays as given, for the platform to refuse naming its path. The answer keeps the
+   * map's order. Hashing is deterministic, so a map prepared again answers the same map, and a
+   * caller resending one request under an idempotency key may prepare it again or resend the map
+   * it was answered.
+   *
+   * `options.signal` is read before the handshake, the blob route and each upload, and reaches each
+   * of them, so an abort stops a request or an upload under way and is thrown as is.
+   * `options.readScope` is the `read_scope` the blob route is asked under, for a request carrying
+   * one.
+   *
+   * Throws `RequestArgumentError` for a `files` that is not a map, before any request;
+   * `MethodFileTransferError` when a file the organization lacks could not be uploaded;
+   * `ApiResponseError` and `ApiUnreachableError` from the handshake and the blob route.
+   */
+  async prepareFilesMap(files: MethodFiles, options: TreeSendOptions = {}): Promise<MethodFiles> {
+    if (
+      files === null ||
+      typeof files !== "object" ||
+      Array.isArray(files) ||
+      Object.prototype.toString.call(files) !== "[object Object]"
+    ) {
+      throw new RequestArgumentError(
+        "prepareFilesMap() takes the method's tree as a files map, from tree path to file entry.",
+        { problem: argumentInvalidProblem("files", "not_a_map") },
+      );
+    }
+    const prepared = await this.prepareMap(files, REQUEST_SENDING, options, new Map());
+    return prepared.files as MethodFiles;
+  }
+
+  /**
+   * The `files` map that sends `files` (see `prepareFilesMap`), and, when its inline entries went
+   * by hash, the tree of those entries, which reads their bytes from memory, so a blob a refusal
+   * names as missing can be uploaded again (`postWithBlobRetry`); a hash entry given is in no tree,
+   * so a refusal naming one is answered as it came. A `404` from the blob route
+   * says the handshake that declared the store is stale, so it is forgotten and the map prepared
+   * once more on a fresh one, as `prepareTree` does.
+   */
+  private async prepareMap(
+    files: MethodFiles,
+    sending: TreeSending,
+    options: TreeSendOptions,
+    read: Map<string, Uint8Array>,
+    retried = false,
+  ): Promise<PreparedFiles> {
+    const { signal, readScope } = options;
+    const asGiven: PreparedFiles = { files, byHashTree: undefined };
+    // A value that is not a map, such as a list, is posted as given for the server to refuse.
+    if (!isPlainObject(files) || !carriesInlineEntry(files)) return asGiven;
+    // Past 256 KiB no announced limit lets the map travel inline, and below it the map is sent with
+    // no round trip, as the `mthds` clients send a small tree. A map JSON cannot write, such as one
+    // holding a cycle, or one only the request writer writes, such as one holding a `bigint`, is
+    // sent as given, so the request writer refuses it or writes it as it always has.
+    if ((inlineEntriesBytesOrUndefined(files) ?? 0) <= INLINE_TREE_MAX_BYTES) return asGiven;
+    throwIfAborted(signal);
+    const version = await this.cachedVersion(signal);
+    throwIfAborted(signal);
+    if (!declaresBlobStore(version)) return asGiven;
+    const tree = await inlineEntriesTree(files);
+    if (tree === undefined) return asGiven;
+    throwIfAborted(signal);
+    let asked: { result: MissingBlobsResult; res: RawResponse };
+    try {
+      asked = await this.findMissingBlobs({ blobs: uniqueBlobs(tree) }, readScope, signal);
+    } catch (err) {
+      if (!retried && err instanceof ApiResponseError && err.status === 404) {
+        this.forgetHandshake();
+        return this.prepareMap(files, sending, options, read, true);
+      }
+      throw err;
+    }
+    await this.uploadMissing(tree, asked, read, sending, signal);
+    return { files: withEntriesByHash(files, tree), byHashTree: tree };
   }
 
   /**
@@ -3907,7 +4570,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Pass the page's `nextCursor` back as `cursor` to continue; `null` is the last page. A page
    * may be short while `nextCursor` is set, because the platform reads versions whole. A method
    * never published answers an empty page. Another organization's public method lists its
-   * versions too, each without its `published_by`.
+   * versions too, each without its `published_by` and its `note`.
    *
    * Takes a bare catalog id, as `getMethod` does. Throws `ApiResponseError`: `404`
    * `pipelex.catalog.not_found` for an unknown method and for another organization's internal
@@ -3929,7 +4592,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * One published version of a method, with its files — `GET /v1/methods/{id}/versions/{n}`.
    * `files` lists the version's tree as `getMethod` lists the draft's, each file with a link to
    * its bytes valid for about fifteen minutes, which `writeMethodTree` writes to disk. Another
-   * organization's public method reads its versions too, without their `published_by`, the files
+   * organization's public method reads its versions too, without their `published_by` and `note`, the files
    * linked in the organization that holds it.
    *
    * Takes a bare catalog id, as `getMethod` does, and the version number. Throws
@@ -3960,6 +4623,61 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
+   * Prepare a snapshot of a method and answer the link it is read by —
+   * `POST /v1/methods/{id}/snapshots`.
+   *
+   * A snapshot is what a project's code is generated from, for one revision of the method: its typed
+   * models and its pipes' contracts, the method's `.mthds` files among them, in one JSON document.
+   * Anyone holding the link reads it with no API key, as often as needed until `expires_at`, an hour
+   * ahead, so it serves a code generator running where there is no key. The link is a bearer
+   * credential for that hour. Each call prepares a new snapshot, with a link of its own.
+   *
+   * **Takes a version selector**, where the other method routes take a bare id: `mt_…` for the latest
+   * published version, `mt_…@<n>` for version `n` and `mt_…@draft` for the draft, which is used only
+   * when it is named. The answer's `method_id` names the revision the snapshot holds, so a bare id
+   * comes back pinned, `mt_…@3`.
+   *
+   * The preparation asks the runner for the method's types and contracts, which can take several
+   * seconds. The platform gives up at 27 seconds, within the 30 the client waits.
+   *
+   * Throws `RequestArgumentError` before any request for an id that is empty, `.` or `..`, is not a
+   * string or holds a lone surrogate. Throws `ApiResponseError`: `409`
+   * `pipelex.catalog.not_published` for a bare id of a method never published, whose next step names
+   * the two ways on, publish it or name its draft; `404` `pipelex.catalog.not_found` for an unknown
+   * method, another organization's internal one or the draft of its public one, its
+   * `params.resource` `method`, and for a version never published, its `params.resource` `version`;
+   * `403` `auth.forbidden` for a caller who may run the method and not build it; `409`
+   * `pipelex.catalog.being_deleted` while the method's erasure is pending, under way or stopped;
+   * `422` `pipelex.catalog.selector_invalid` for a malformed id or suffix; `422` `method.invalid`
+   * for a method that does not load, its faults in the problem's `errors`; `422`
+   * `method.package_invalid` for one with no `.mthds` source or whose snapshot is too large for its
+   * link to serve (`params.reason` `snapshot_too_large`); and `503` `runtime.unavailable`, with
+   * `retry` `yes`, past the platform's deadline. An answer missing a member of the link is an answer
+   * the SDK cannot read, thrown as an `ApiResponseError` too, its link redacted.
+   */
+  async createMethodSnapshot(
+    methodId: string,
+    options: MethodSnapshotOptions = {},
+  ): Promise<MethodSnapshotLink> {
+    const endpoint = `${methodSelectorPath(methodId, "createMethodSnapshot")}/snapshots`;
+    const res = withLinks(
+      await this.requestProductAnswer("POST", endpoint, undefined, { signal: options.signal }),
+    );
+    const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+    for (const member of ["url", "expires_at", "method_id"]) {
+      if (typeof answer[member] !== "string") {
+        throw this.unreadableAnswer(
+          "POST",
+          `/${API_PREFIX}/${endpoint}`,
+          res,
+          `a snapshot link whose \`${member}\` is not a string`,
+        );
+      }
+    }
+    return answer as unknown as MethodSnapshotLink;
+  }
+
+  /**
    * Store a layout designed for one pipe of a published version of a method —
    * `POST /v1/methods/{id}/versions/{n}/layouts` — and answer it as stored, with the `stored_at` the
    * platform stamped.
@@ -3973,13 +4691,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `layout.tree_digest` must be the digest of the tree `version` holds, its
    * `MethodVersionSummary.tree_digest`: a producer designs over the descriptor of the version it was
    * handed. **A write of the same identity replaces the layout**, the identity being `tree_digest`,
-   * `pipe_ref`, `catalog` and `prompt_hash`, and is answered the same `200` whether it stored a new
+   * `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash`, and is answered the same `200` whether it stored a new
    * layout or replaced one. `options.idempotencyKey` is sent as the `Idempotency-Key` header, so a
    * write whose answer was lost is sent again under the same key and answered as the first was; sent
    * again without one, it runs again, with a new `stored_at` and the bound applied again
    * (`MethodLayoutWriteOptions`). A content keeps at most 16
-   * layouts, every pipe, catalog and prompt hash together; past the bound a write removes first what
-   * newer prompts of the same pipe and catalog superseded (see `docs/method-layouts.md`).
+   * layouts, every pipe, catalog, shell and prompt hash together; past the bound a write removes first what
+   * newer prompts of the same pipe, catalog and shell superseded (see `docs/method-layouts.md`).
    * `layout.sample_json` keeps a written sample with the layout, never a run's output.
    *
    * The write changes the method, so it takes an `admin` or a `member` of the method's
@@ -4372,6 +5090,127 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     const idempotencyKey = idempotencyKeyOf(options, "set the layouts off");
     return this.requestMethodData("PUT", endpoint, { catalogs }, { idempotencyKey });
+  }
+
+  // ── An app's fixed inputs (`/v1/methods/{id}/fixed-inputs`) ─────────────
+  // A builder fixes the value of an input once, on the app, and the host shows the app's runners
+  // only the other inputs, merging the fixed values into every run it starts under the person's
+  // own. Every route answers the whole map, read with `parseExactJson`, since a value is a person's
+  // data, and checked by `methodFixedInputsFault`, its entries read one by one
+  // (`readMethodFixedInputs`). See `docs/method-fixed-inputs.md`.
+
+  /**
+   * Every input a builder fixed on a method's app — `GET /v1/methods/{id}/fixed-inputs` — keyed by
+   * input name, in the order the inputs were first fixed; `fixed` is empty when none is.
+   *
+   * Every member of the organization that holds the method reads it, the runner role included,
+   * since a runner's host needs the values to send them. The platform never checks a value against
+   * the method's inputs: a host sends a fixed value only for an input the version it runs declares,
+   * under the person's own inputs, and treats a value whose concept differs from the one that
+   * version declares as stale. Takes a bare catalog id, as `getMethod` does, and `options.signal`
+   * cancels the read. Throws `ApiResponseError`: `404` `pipelex.catalog.not_found` for an unknown
+   * method or another organization's, a public one included, and `409`
+   * `pipelex.catalog.being_deleted` while its erasure is pending, under way or stopped. An answer
+   * that does not read as the map is an answer the SDK cannot read, thrown as an
+   * `ApiResponseError` too; an entry that does not read as a fixed input is left out.
+   */
+  async getMethodFixedInputs(
+    methodId: string,
+    options: MethodFixedInputsReadOptions = {},
+  ): Promise<MethodFixedInputs> {
+    const endpoint = `${methodPath(methodId, "getMethodFixedInputs")}/fixed-inputs`;
+    return this.requestMethodFixedInputs("GET", endpoint, undefined, { signal: options.signal });
+  }
+
+  /**
+   * Fix one input of a method's app to `value` —
+   * `PUT /v1/methods/{id}/fixed-inputs/{input_name}` — replacing the value it held, and answer the
+   * whole map.
+   *
+   * `value` is in the run wire's own shape, `{ concept, content }`, and the client sends those two
+   * members and nothing else, the route's body being closed, so a value read back from the map can
+   * be passed as it is. `content` is written with `stringifyExactJson`, so a `bigint` goes as its
+   * exact digits. The platform holds the value to the checks a run's inputs are held to, refusing it
+   * with the problem a run would answer, and copies a file a run made into the organization's
+   * `assets/`, the value then naming the copy. It never checks the value against the method's
+   * inputs: an input the method does not declare is stored as any other.
+   *
+   * The write changes the app, so it takes an `admin` or a `member` of the method's organization.
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header (`MethodFixedInputWriteOptions`).
+   * Takes a bare catalog id, as `getMethod` does. Throws `RequestArgumentError` before any request
+   * for an input name that is empty, `.` or `..`, or holds a lone surrogate, for a `value` that is
+   * not an object, whose `concept` is not a non-empty string, that has no `content` or whose
+   * `content` holds a number that is not finite, which JSON would send as `null`, and for a
+   * malformed idempotency key; the platform judges the rest of the name's and the value's shape.
+   * Throws `ApiResponseError`: `403` `auth.forbidden` naming the `member` requirement for a
+   * `runner`; `404` `pipelex.catalog.not_found` for an unknown method or another organization's;
+   * `409` `pipelex.catalog.being_deleted` during its erasure; `413` `request.too_large` for a map
+   * that would no longer fit the one item that holds it; `422` `request.invalid` for an input name
+   * that is not a snake_case identifier of at most 64 characters, a concept over 256 characters, a
+   * content nesting deeper than 64 levels, or a stored file that is neither an upload nor a run's
+   * file; the run inputs' own refusals, `403` `pipelex.org.mismatch`, `422`
+   * `pipelex.storage.uri_invalid`, `422` `security.input_url_refused` and `422`
+   * `pipelex.security.reserved_key`; `422` `input.reference_not_found` for a file of a deleted run
+   * and `422` `input.too_large` for one too large to copy; and `503` `runtime.unavailable`, with
+   * `retry` `yes`, when the map kept changing under the write. Nothing is stored on any of them.
+   */
+  async fixMethodInput(
+    methodId: string,
+    inputName: string,
+    value: FixedInputValue,
+    options: MethodFixedInputWriteOptions = {},
+  ): Promise<MethodFixedInputs> {
+    const call = "fixMethodInput";
+    const endpoint = methodFixedInputPath(methodId, inputName, call);
+    const body = fixedInputBody(value, call);
+    const idempotencyKey = idempotencyKeyOf(options, "fix the input");
+    return this.requestMethodFixedInputs("PUT", endpoint, body, { idempotencyKey });
+  }
+
+  /**
+   * Unfix one input of a method's app, so its runners give it again —
+   * `DELETE /v1/methods/{id}/fixed-inputs/{input_name}` — and answer the whole map. An input that
+   * was not fixed answers the map unchanged, so a retry is safe.
+   *
+   * The write takes an `admin` or a `member`, as `fixMethodInput` does, and
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header. Throws `RequestArgumentError`
+   * before any request for a method id or an input name `fixMethodInput` refuses and for a
+   * malformed idempotency key. Throws `ApiResponseError`: `403` `auth.forbidden` for a `runner`,
+   * `404` `pipelex.catalog.not_found`, `409` `pipelex.catalog.being_deleted`, `422`
+   * `request.invalid` for an input name that is not a snake_case identifier of at most 64
+   * characters, and `503` `runtime.unavailable` when the map kept changing under the write.
+   */
+  async unfixMethodInput(
+    methodId: string,
+    inputName: string,
+    options: MethodFixedInputWriteOptions = {},
+  ): Promise<MethodFixedInputs> {
+    const call = "unfixMethodInput";
+    const endpoint = methodFixedInputPath(methodId, inputName, call);
+    const idempotencyKey = idempotencyKeyOf(options, "unfix the input");
+    return this.requestMethodFixedInputs("DELETE", endpoint, undefined, { idempotencyKey });
+  }
+
+  /** A fixed-inputs route's answer, the whole map, read exactly and checked as `readMethodFixedInputs` reads it. */
+  private async requestMethodFixedInputs(
+    method: HttpMethod,
+    endpoint: string,
+    body: unknown,
+    options: { signal?: AbortSignal; idempotencyKey?: string },
+  ): Promise<MethodFixedInputs> {
+    const res = await this.requestProductAnswer(method, endpoint, body, options);
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      method,
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
+    const fault = methodFixedInputsFault(answer);
+    if (fault !== null) {
+      throw this.unreadableAnswer(method, `/${API_PREFIX}/${endpoint}`, res, fault);
+    }
+    return readMethodFixedInputs(answer);
   }
 
   /**
@@ -4863,15 +5702,19 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * The branding of the caller's active organization — `GET /v1/branding`: its name, its light
-   * and dark colour sets, its two logos, its app style and typeface, and whether it holds the
-   * white-label entitlement. Any role reads it, `runner` included, by web session or API key, so
-   * an app scaffolded from the method-app template reads its organization's branding with its own
-   * key. A personal workspace, or a team that set nothing, answers every colour and logo `null`
-   * and no style or typeface. A logo's `uri` is a `pipelex-storage://` reference, which
-   * `resolveStorageUrl` turns into a short-lived link to its bytes. An answer without `style`,
-   * `typeface` or `white_label`, as a platform that predates them sends, reads as `null`, `null`
-   * and `false`.
+   * The branding of the caller's active organization — `GET /v1/branding`: its default kit, named
+   * by its `kit_id` and `kit_name`, both `null` for an organization with no kit. Its name, its light
+   * and dark colour sets, its square and wide logos with their dark variants, its preset, shell
+   * and typeface, its design system, and whether it holds the white-label entitlement. Any role
+   * reads it, `runner` included, by web session or API key, so an app scaffolded from the
+   * method-app template reads its organization's branding with its own key. A personal workspace,
+   * or a team that set nothing, answers every colour and logo `null`, no preset, shell or typeface
+   * and no design system. A logo's `uri` is a `pipelex-storage://` reference, which
+   * `resolveStorageUrl` turns into a short-lived link to its bytes. An answer without one of the
+   * dark logos, the three ids or the design system, as a platform that predates them sends, reads
+   * it as `null`, and one without `white_label` reads it as `false`. Its `revision`, `null` for an
+   * organization with no kit, is what `updateOrganizationBranding` sends back as
+   * `expected_revision` to land only over the kit read; an answer without one reads it as `null`.
    *
    * Throws `ApiResponseError`: `403` `pipelex.org.required` when the caller has no active
    * organization, `404` when its row is missing, and an answer that is not a JSON object, an
@@ -4884,14 +5727,20 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * Set or clear an organization's branding — `PATCH /v1/organizations/{org_id}/branding`, a
-   * write to the active organization by the `admin` or the `member` role, never a `runner`. Every
+   * write into its default kit by the `admin` or the `member` role, never a `runner`; an
+   * organization with no kit gets its first, the default, named after the organization. Every
    * key of `input` is optional: a value sets it, `null` clears it, and a key left out keeps its
    * value (`OrganizationBrandingUpdate`), so `{}` writes nothing. A new logo is the
-   * `pipelex-storage://` URI of a file the organization uploaded on its own, which the platform
-   * reads and measures, then copies under `branding/`: the answer's `uri` is that copy, and sending
-   * it back unchanged keeps the logo. The logo a write replaces or clears is erased. A style or a
-   * typeface is an id of the shape `^[a-z0-9-]{1,32}$`, stored whether or not it names one that
-   * exists. Answers the branding as the write left it, read as `getBranding` reads it.
+   * `pipelex-storage://` URI of a file the organization uploaded on its own or of a logo of one of
+   * its kits, which the platform reads and measures, then copies under `branding/`: the answer's
+   * `uri` is that copy, and sending
+   * it back unchanged keeps the logo. The logo a write replaces or clears is erased. A preset, a
+   * shell or a typeface is an id of the shape `^[a-z0-9-]{1,32}$`, stored whether or not it names
+   * one that exists. A design system replaces the stored one whole, and `null` removes it. Answers
+   * the branding as the write left it, read as `getBranding` reads it. `input.expected_revision`,
+   * the `revision` `getBranding` answered, or `null` when it answered no kit, makes the write land
+   * only over the kit read (`OrganizationBrandingUpdate`); left out, the write lands over whatever
+   * the kit holds.
    *
    * Throws `RequestArgumentError` for an organization id that is empty, `.` or `..`, before any
    * request. Throws `ApiResponseError`, refusing every change of the request when it refuses one:
@@ -4899,16 +5748,22 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `auth.forbidden` for a runner or a caller with no recognised role, `404`
    * `pipelex.org.not_found` for a missing organization, `409` `pipelex.org.not_manageable` for a
    * personal workspace, which has no branding, and `422` `request.invalid` for a colour that is
-   * not `#rrggbb`, a style or a typeface of another shape, or a key the body does not know, which
-   * names the field in `location.field`: the problem's own when it refuses one field alone, each
-   * item's of its `errors` when it refuses several. `white_label` is such a key, since only
-   * Pipelex staff grant it. A logo's refusal names its slot in its problem's `errors`, each item's
-   * `location.field` being `square_logo` or `wide_logo` and its `detail` the sentence to show under
-   * that slot: `422` `pipelex.storage.uri_invalid` for a URI that is not a storage URI, `403`
-   * `pipelex.org.mismatch` for another organization's file, and `422` `request.invalid` with an
-   * item per broken rule, its code one `LogoRefusalCode` names, for a file the platform refused. A
+   * not `#rrggbb`, a preset, a shell or a typeface of another shape, a design system of another
+   * shape, or a key the body does not know, which names the field in `location.field`: the
+   * problem's own when it refuses one field alone, each item's of its `errors` when it refuses
+   * several. `white_label` is such a key, since only Pipelex staff grant it, and so is `style`, the
+   * retired app style. A logo's refusal names its slot's key, such as `square_logo` or
+   * `dark_wide_logo`, in `location.field`: `422` `pipelex.storage.uri_invalid` for a URI that is
+   * not a storage URI and `403` `pipelex.org.mismatch` for another organization's file, both on the
+   * problem itself, and `422` `request.unsupported` for a file the platform refused, naming the
+   * first broken rule in `params.field` and `params.reason`, a `LogoRefusalCode`, and, when several
+   * rules are broken, one item per rule in its `errors`, each naming its own slot and reason. A
    * `503` `runtime.unavailable` is a failure of the platform's storage or its database, after which
-   * the write may have landed or not: the same input sent again is safe.
+   * the write may have landed or not: the same input sent again is safe, though one carrying an
+   * `expected_revision` is then refused as `branding_kit_changed` when the first landed. A `409`
+   * `pipelex.org.not_manageable` whose `params.reason` is `branding_kit_changed`
+   * (`BrandingKitRefusalReason`), naming `expected_revision` in `location.field`, refuses a write
+   * whose kit was written since it was read, writing nothing.
    */
   async updateOrganizationBranding(
     orgId: string,
@@ -4921,6 +5776,387 @@ export class PipelexApiClient implements HostedProtocolSurface {
       input,
     );
     return withCheckedBrandingChoices(answer);
+  }
+
+  /**
+   * Every branding kit of the caller's active organization — `GET /v1/branding/kits`: the kits
+   * oldest first within each owner, each without its design system (`BrandingKitSummary`), and
+   * which is the default.
+   * The kits read are the organization's when no owner is named, a workspace's own with
+   * `options.workspaceId`, and those a project's app may wear with `options.projectId` (the
+   * organization's, its workspace's, then its own), the default being that owner's, and for
+   * `options.projectId` the kit its app wears when it was given none (its workspace's default,
+   * else the organization's), never a kit the app was given. Any role reads the organization's kits, `runner`
+   * included, by web session or API key; a workspace's or a project's take a Builder or a workspace
+   * admin of the workspace. An organization or a workspace with no kit, a personal workspace among
+   * them, answers no kit and a `null` default, and a project a `null` default only when its
+   * workspace and organization have none. Each kit's dark logos, preset, shell and typeface are read as
+   * `getBranding` reads them.
+   *
+   * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
+   * request. Throws `ApiResponseError`: `404` `pipelex.org.not_found` for a workspace the caller is
+   * not in, or a project of one, as for one that does not exist, and when the organization's row is
+   * missing; `403` `auth.forbidden` naming `member` for a Runner of the workspace; `403`
+   * `pipelex.org.required` when the caller has no active organization; and an answer that is not a
+   * JSON object or whose `kits` is not an array of objects.
+   */
+  async listBrandingKits(options: BrandingKitOwnerOptions = {}): Promise<BrandingKitList> {
+    const endpoint = `branding/kits${productQuery(brandingKitOwnerQuery("listBrandingKits", options))}`;
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
+    const kits: unknown = answer.kits;
+    if (!Array.isArray(kits) || !kits.every(isPlainObject)) {
+      const what = "a kit list whose `kits` is not an array of objects";
+      throw this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return {
+      ...answer,
+      default_kit_id: typeof answer.default_kit_id === "string" ? answer.default_kit_id : null,
+      kits: kits.map(withCheckedKitSummaryChoices),
+    } as BrandingKitList;
+  }
+
+  /**
+   * One branding kit of the caller's active organization, with its design system — `GET
+   * /v1/branding/kits/{kit_id}`. The kit is read among the organization's kits when no owner is
+   * named, a workspace's own with `options.workspaceId`, and those a project's app may wear with
+   * `options.projectId` (the organization's, its workspace's, then its own). Any role reads the
+   * organization's kits, `runner` included, by web session or API key; a workspace's or a
+   * project's take a Builder or a workspace admin of the workspace. Read as `getBranding` reads the
+   * default kit.
+   *
+   * Throws `RequestArgumentError` for a kit id that is empty, `.` or `..`, and for options naming
+   * both a workspace and a project, before any request. Throws `ApiResponseError`: `422`
+   * `request.invalid` naming `kit_id` in `location.field` for a kit outside what was named, another
+   * organization's included; `404` `pipelex.org.not_found` for a workspace the caller is not in, or
+   * a project of one, as for one that does not exist; `403` `auth.forbidden` naming `member` for a
+   * Runner of the workspace; `403` `pipelex.org.required` and `404` `pipelex.org.not_found` as
+   * `getBranding` answers them; and an answer that is not a JSON object.
+   */
+  async getBrandingKit(kitId: string, options: BrandingKitOwnerOptions = {}): Promise<BrandingKit> {
+    const segment = idPathSegment(kitId, "getBrandingKit", KIT_ID_ARGUMENT);
+    const query = productQuery(brandingKitOwnerQuery("getBrandingKit", options));
+    const answer = await this.requestProductObject<Record<string, unknown>>(
+      "GET",
+      `branding/kits/${segment}${query}`,
+    );
+    return withCheckedKitChoices(answer);
+  }
+
+  /**
+   * Create a branding kit — `POST /v1/organizations/{org_id}/branding/kits`, answered `201` with
+   * the kit. A write to the active organization by the `admin` or the `member` role, never a
+   * `runner`, by web session. The body is `updateOrganizationBranding`'s branding keys
+   * (`BrandingFieldsUpdate`) plus the kit's required `name` (`BrandingKitCreate`); a key left out
+   * starts unset. The organization's first kit
+   * becomes its default; any other does not, until `setDefaultBrandingKit` makes it so. A kit is
+   * duplicated by creating one with another kit's values: its logos' URIs are copied into objects
+   * of the new kit's own. `options.idempotencyKey` is sent as the `Idempotency-Key` header
+   * (`BrandingKitWriteOptions`).
+   *
+   * Throws `RequestArgumentError` for an organization id that is empty, `.` or `..`, and for a
+   * malformed idempotency key, before any request. Throws `ApiResponseError` with
+   * `updateOrganizationBranding`'s refusals, and `409` `pipelex.org.not_manageable` whose
+   * `params.reason` (`BrandingKitRefusalReason`) is `branding_kit_name_taken` for a name another
+   * kit carries or `branding_kit_limit` past the most kits an organization keeps, and
+   * `personal_organization` for a personal workspace; a `422` `request.invalid` naming `name`
+   * for a name that is empty once trimmed, too long or holds a control character.
+   */
+  async createBrandingKit(
+    orgId: string,
+    input: BrandingKitCreate,
+    options: BrandingKitWriteOptions = {},
+  ): Promise<BrandingKit> {
+    const endpoint = brandingKitsPath(orgId, "createBrandingKit");
+    const idempotencyKey = idempotencyKeyOf(options, "create the kit");
+    const res = await this.requestProductAnswer("POST", endpoint, input, { idempotencyKey });
+    return withCheckedKitChoices(
+      this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res),
+    );
+  }
+
+  /**
+   * Write into a branding kit, its name included — `PATCH
+   * /v1/organizations/{org_id}/branding/kits/{kit_id}`. The body is `updateOrganizationBranding`'s
+   * branding keys (`BrandingFieldsUpdate`) plus an optional `name` and an optional
+   * `expected_revision` (`BrandingKitUpdate`), so a rename is `{ name }` alone, and every key left
+   * out keeps its value. Answers the kit as the write left it. Who may call it is
+   * `createBrandingKit`'s. `input.expected_revision`, the `revision` the kit was read at, makes the
+   * write land only over the kit as it was read (`BrandingKitUpdate`); left out, the write lands
+   * over whatever the kit holds.
+   *
+   * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, before
+   * any request. Throws `ApiResponseError` with `updateOrganizationBranding`'s refusals, `409`
+   * `pipelex.org.not_manageable` with the reason `branding_kit_name_taken` for a name another kit
+   * carries or `branding_kit_changed`, naming `expected_revision` in `location.field`, for a kit
+   * written since the revision the write expected, and `422` `request.invalid` naming `kit_id` for
+   * a kit the organization does not have, one deleted while the write ran included, which then
+   * writes nothing, or naming `expected_revision` for a `null` one.
+   */
+  async updateBrandingKit(
+    orgId: string,
+    kitId: string,
+    input: BrandingKitUpdate,
+  ): Promise<BrandingKit> {
+    const call = "updateBrandingKit";
+    const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}`;
+    const answer = await this.requestProductObject<Record<string, unknown>>(
+      "PATCH",
+      endpoint,
+      input,
+    );
+    return withCheckedKitChoices(answer);
+  }
+
+  /**
+   * Make a branding kit the organization's default — `POST
+   * /v1/organizations/{org_id}/branding/kits/{kit_id}/default`: `getBranding` then answers it, and
+   * every method that names no kit wears it. Setting the default again answers the same. Answers
+   * the kit, now `is_default`. Who may call it is `createBrandingKit`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, before
+   * any request. Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` for a kit the
+   * organization does not have, and the guards' refusals `updateOrganizationBranding` names (`403`
+   * `pipelex.org.mismatch`, `403` `auth.forbidden`, `404` `pipelex.org.not_found`, `409`
+   * `pipelex.org.not_manageable` for a personal workspace).
+   */
+  async setDefaultBrandingKit(orgId: string, kitId: string): Promise<BrandingKit> {
+    const call = "setDefaultBrandingKit";
+    const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}/default`;
+    const answer = await this.requestProductObject<Record<string, unknown>>("POST", endpoint);
+    return withCheckedKitChoices(answer);
+  }
+
+  /**
+   * Delete a branding kit — `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}`. Its logos
+   * and its document templates, with their files, are erased, and every method whose app wore it moves to the default, each listed in the
+   * answer's `moved_method_ids` (`BrandingKitDeletion`). The default kit is never deleted: make
+   * another kit the default first. `options.idempotencyKey` is sent as the `Idempotency-Key`
+   * header (`BrandingKitWriteOptions`). Who may call it is `createBrandingKit`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or kit id that is empty, `.` or `..`, and for
+   * a malformed idempotency key, before any request. Throws `ApiResponseError`: `409`
+   * `pipelex.org.not_manageable` with the reason `default_branding_kit` for the default kit, `422`
+   * `request.invalid` naming `kit_id` for a kit the organization does not have, one already
+   * deleted included, the guards' refusals `setDefaultBrandingKit` names, and an answer that is not
+   * a JSON object holding a `deleted_kit_id`, a `default_kit_id` (a string or `null`) and
+   * `moved_method_ids` as a list of method ids.
+   */
+  async deleteBrandingKit(
+    orgId: string,
+    kitId: string,
+    options: BrandingKitWriteOptions = {},
+  ): Promise<BrandingKitDeletion> {
+    const call = "deleteBrandingKit";
+    const endpoint = `${brandingKitsPath(orgId, call)}/${idPathSegment(kitId, call, KIT_ID_ARGUMENT)}`;
+    const idempotencyKey = idempotencyKeyOf(options, "delete the kit");
+    const res = await this.requestProductAnswer("DELETE", endpoint, undefined, { idempotencyKey });
+    const deletion = this.readObjectAnswer<Record<string, unknown>>("DELETE", endpoint, res);
+    const moved: unknown = deletion.moved_method_ids;
+    if (
+      typeof deletion.deleted_kit_id !== "string" ||
+      (deletion.default_kit_id !== null && typeof deletion.default_kit_id !== "string") ||
+      !Array.isArray(moved) ||
+      !moved.every((methodId) => typeof methodId === "string")
+    ) {
+      const what =
+        "a kit deletion without its `deleted_kit_id`, `default_kit_id` or `moved_method_ids`";
+      throw this.unreadableAnswer("DELETE", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return deletion as unknown as BrandingKitDeletion;
+  }
+
+  /**
+   * The kit a method's surfaces wear — `GET /v1/methods/{id}/branding/kit` (`MethodBrandingKit`):
+   * the `kit` its app was given through its design draft, else the kit the method's own branding
+   * still names (the top-level `kit_id`), else its workspace's default kit, else the organization's
+   * default; `null` when none exists. Read its id from `kit.kit_id`. The step through the method's
+   * own branding goes away when the platform retires per-method branding. The top-level `kit_id` is the kit a
+   * method's own branding still names, which the platform retires with per-method branding: do not
+   * rely on it. A Builder of the method's workspace reads it, by web session or API key; a `runner`
+   * is refused `403` `auth.forbidden` and reads the brand an app shows through `/v1/apps`. Takes a
+   * bare catalog id, as `getMethod` does.
+   *
+   * Throws `RequestArgumentError` for a method id that is empty, `.` or `..`, or carries a version
+   * suffix, before any request. Throws `ApiResponseError`: `403` `auth.forbidden` for a `runner`,
+   * `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an answer
+   * that is not a JSON object or whose `kit` is neither an object nor `null`.
+   */
+  async getMethodBrandingKit(methodId: string): Promise<MethodBrandingKit> {
+    const endpoint = `${methodPath(methodId, "getMethodBrandingKit")}/branding/kit`;
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    return this.readMethodBrandingKit("GET", endpoint, res);
+  }
+
+  /**
+   * A method's kit answer, read as `readObjectAnswer` reads it, then its `kit` checked: one that is
+   * missing, or neither an object nor `null`, is an answer the SDK cannot read, as the Python twin
+   * reads it; an object is read as
+   * `getBrandingKit` reads a kit, and a `kit_id` that is not a string as `null`.
+   */
+  private readMethodBrandingKit(
+    method: HttpMethod,
+    endpoint: string,
+    res: RawResponse,
+  ): MethodBrandingKit {
+    const answer = this.readObjectAnswer<Record<string, unknown>>(method, endpoint, res);
+    const kit: unknown = answer.kit;
+    if (kit !== null && !isPlainObject(kit)) {
+      const what = "a method's kit whose `kit` is missing, or neither an object nor null";
+      throw this.unreadableAnswer(method, `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return {
+      ...answer,
+      kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
+      kit: kit === null ? null : withCheckedKitChoices(kit),
+    } as MethodBrandingKit;
+  }
+
+  /**
+   * The document templates of one branding kit of the caller's active organization — `GET
+   * /v1/branding/templates`: the default kit's, or those of the kit `options.kitId` names, oldest
+   * first (`DocumentTemplateList`). The kits it is read among are the organization's when no owner
+   * is named, a workspace's own with `options.workspaceId`, and those a project's app may wear with
+   * `options.projectId` (the organization's, its workspace's, then its own), the default kit being
+   * that owner's. Any role reads the organization's kits, `runner` included, by web session or API
+   * key, so a program holding only an API key, such as a method app or an agent, sees the kit's
+   * templates; a workspace's or a project's take a Builder or a workspace admin of the workspace.
+   * An organization or a workspace with no kit, a personal workspace among them, answers a `null`
+   * `kit_id` and no template, and so does a project whose workspace and organization have none. A
+   * template's `uri` is a `pipelex-storage://` reference, which `resolveStorageUrl`
+   * turns into a short-lived link to its bytes.
+   *
+   * Throws `RequestArgumentError` for options naming both a workspace and a project, before any
+   * request. Throws `ApiResponseError`: `422` `request.invalid` naming `kit_id` in
+   * `location.field` for a kit outside what was named, another organization's included; `404`
+   * `pipelex.org.not_found` for a workspace the caller is not in, or a project of one, as for one
+   * that does not exist, and when the organization's row is missing; `403` `auth.forbidden` naming
+   * `member` for a Runner of the workspace; `403` `pipelex.org.required` when the caller has no
+   * active organization; and an answer that is not a JSON object or whose `templates` is not an
+   * array of objects.
+   */
+  async listBrandingTemplates(
+    options: ListBrandingTemplatesOptions = {},
+  ): Promise<DocumentTemplateList> {
+    const endpoint = `branding/templates${productQuery({
+      kit_id: options.kitId,
+      ...brandingKitOwnerQuery("listBrandingTemplates", options),
+    })}`;
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
+    const templates: unknown = answer.templates;
+    if (!Array.isArray(templates) || !templates.every(isPlainObject)) {
+      const what = "a template list whose `templates` is not an array of objects";
+      throw this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return {
+      ...answer,
+      kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
+      templates,
+    } as unknown as DocumentTemplateList;
+  }
+
+  /**
+   * Add a document template to a branding kit — `POST
+   * /v1/organizations/{org_id}/branding/templates`, answered `201` with the template. A write to
+   * the active organization by the `admin` or the `member` role, never a `runner`, by web session.
+   * The body (`DocumentTemplateCreate`) names the file by its `pipelex-storage://` URI, its role,
+   * and optionally its `filename` and the `kit_id` it goes on, the default kit when left out; an
+   * organization with no kit gets its first, the default, as `updateOrganizationBranding` gives
+   * it. A template of another kit is copied into this one by sending its URI.
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header
+   * (`DocumentTemplateWriteOptions`).
+   *
+   * Throws `RequestArgumentError` for an organization id that is empty, `.` or `..`, and for a
+   * malformed idempotency key, before any request. Throws `ApiResponseError`:
+   *
+   * - the guards of `updateOrganizationBranding`, in its order: `403` `pipelex.org.mismatch` when
+   *   `orgId` is not the active organization, `403` `auth.forbidden` for a runner or a caller with
+   *   no recognised role, `404` `pipelex.org.not_found` for a missing organization, and `409`
+   *   `pipelex.org.not_manageable` with the reason `personal_organization` for a personal
+   *   workspace;
+   * - the file's refusals: `422` `pipelex.storage.uri_invalid` for a URI that is not a storage URI
+   *   and `403` `pipelex.org.mismatch` for another organization's file, both naming `file` in
+   *   `location.field`, and `422` `request.unsupported` with `params.field` `file` and a
+   *   `params.reason` (`DocumentTemplateRefusalCode`) for a file the platform read and refused;
+   * - `409` `pipelex.org.not_manageable` with the reason (`DocumentTemplateRefusalReason`)
+   *   `branding_template_role_taken` for a role the kit already holds in the file's format, or
+   *   `branding_template_limit` past the most templates a kit holds;
+   * - `422` `request.invalid` naming `role` for a role that is empty once trimmed, too long or
+   *   holds a control character, `filename` for a name made of dots alone or too long, and
+   *   `kit_id` for a kit the organization does not have, one deleted while the write ran included;
+   * - `503` `runtime.unavailable`, a failure of the platform's storage or its database.
+   */
+  async addBrandingTemplate(
+    orgId: string,
+    input: DocumentTemplateCreate,
+    options: DocumentTemplateWriteOptions = {},
+  ): Promise<DocumentTemplate> {
+    const endpoint = brandingTemplatesPath(orgId, "addBrandingTemplate");
+    const idempotencyKey = idempotencyKeyOf(options, "add the template");
+    const res = await this.requestProductAnswer("POST", endpoint, input, { idempotencyKey });
+    return this.readObjectAnswer<DocumentTemplate>("POST", endpoint, res);
+  }
+
+  /**
+   * Replace a document template's file, or change its role or its name — `PATCH
+   * /v1/organizations/{org_id}/branding/templates/{template_id}`. Each key of `input`
+   * (`DocumentTemplateUpdate`) is optional and a key left out is kept, so `{}` writes nothing and
+   * answers the template as it stands. A new file of another format, sent without a `filename`,
+   * keeps the name it had under the new format's extension, and the previous file is erased once
+   * the template names the new one. Answers the template as the write left it. Who may call it is
+   * `addBrandingTemplate`'s, and sending the same input again is safe.
+   *
+   * Throws `RequestArgumentError` for an organization or template id that is empty, `.` or `..`,
+   * before any request. Throws `ApiResponseError` with `addBrandingTemplate`'s refusals, a role
+   * already taken counting the template's new format, and `422` `request.invalid` naming
+   * `template_id` for a template the organization does not have, one deleted while the write ran
+   * included.
+   */
+  async updateBrandingTemplate(
+    orgId: string,
+    templateId: string,
+    input: DocumentTemplateUpdate,
+  ): Promise<DocumentTemplate> {
+    const call = "updateBrandingTemplate";
+    const endpoint = `${brandingTemplatesPath(orgId, call)}/${idPathSegment(templateId, call, TEMPLATE_ID_ARGUMENT)}`;
+    return this.requestProductObject<DocumentTemplate>("PATCH", endpoint, input);
+  }
+
+  /**
+   * Delete a document template, then its file — `DELETE
+   * /v1/organizations/{org_id}/branding/templates/{template_id}`, answering the organization, the
+   * kit and the template deleted (`DocumentTemplateDeletion`). A deletion sent again once the first
+   * landed finds no template and is refused `422` `request.invalid` naming `template_id`, so
+   * `options.idempotencyKey` is sent as the `Idempotency-Key` header
+   * (`DocumentTemplateWriteOptions`), under which a retry gets the first deletion's answer. Who may
+   * call it is `addBrandingTemplate`'s.
+   *
+   * Throws `RequestArgumentError` for an organization or template id that is empty, `.` or `..`,
+   * and for a malformed idempotency key, before any request. Throws `ApiResponseError`: `422`
+   * `request.invalid` naming `template_id` for a template the organization does not have, one
+   * already deleted included, the guards' refusals `addBrandingTemplate` names, and an answer that
+   * is not a JSON object holding an `org_id`, a `kit_id` and a `deleted_template_id`.
+   */
+  async deleteBrandingTemplate(
+    orgId: string,
+    templateId: string,
+    options: DocumentTemplateWriteOptions = {},
+  ): Promise<DocumentTemplateDeletion> {
+    const call = "deleteBrandingTemplate";
+    const endpoint = `${brandingTemplatesPath(orgId, call)}/${idPathSegment(templateId, call, TEMPLATE_ID_ARGUMENT)}`;
+    const idempotencyKey = idempotencyKeyOf(options, "delete the template");
+    const res = await this.requestProductAnswer("DELETE", endpoint, undefined, { idempotencyKey });
+    const deletion = this.readObjectAnswer<Record<string, unknown>>("DELETE", endpoint, res);
+    if (
+      typeof deletion.org_id !== "string" ||
+      typeof deletion.kit_id !== "string" ||
+      typeof deletion.deleted_template_id !== "string"
+    ) {
+      const what = "a template deletion without its `org_id`, `kit_id` or `deleted_template_id`";
+      throw this.unreadableAnswer("DELETE", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    return deletion as unknown as DocumentTemplateDeletion;
   }
 
   /**
@@ -5032,7 +6268,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
     await this.requestProduct("POST", "onboarding/submit", input);
   }
 
-  /** Resolve a storage URI to a presigned URL — `POST /v1/resolve-storage-url`. */
+  /**
+   * Resolve a storage URI to a presigned URL — `POST /v1/resolve-storage-url`.
+   * Only the hosted platform serves this route: a self-hosted runner, from
+   * pipelex-api 0.118.0, serves the bulk route alone and answers this one a
+   * `404`, so a self-hosted caller with one link to mint calls
+   * {@link resolveArtifacts} with a one-item list.
+   */
   async resolveStorageUrl(input: { uri: string }): Promise<ResolvedStorageUrl> {
     return this.requestProduct("POST", "resolve-storage-url", input);
   }
@@ -5044,7 +6286,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * and the request is a `200` whenever every reference got a verdict. At most
    * `BULK_RESOLVE_MAX_URIS` references per call (a longer list is a `422`) —
    * {@link resolveArtifacts} chunks a longer set. Served by the hosted platform
-   * only: a deployment without the route answers a `404` `ApiResponseError`.
+   * and, from pipelex-api 0.118.0, a self-hosted runner, which resolves the
+   * references under the caller's own scope to links on its own origin: a
+   * deployment without the route answers a `404` `ApiResponseError`.
    */
   async resolveStorageUrls(
     input: BulkResolveStorageUrlsInput,
@@ -5078,6 +6322,35 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
+   * Fetch one result artifact the platform handed back by reference — an entry of
+   * `RunResults.artifact_links` — and read it as the result fields it fills: `{ graph_spec }`,
+   * `{ main_stuff }`, …, and `{ tokens_usages, usage_assembly_error }` unpacked from the usage
+   * envelope. Read exactly (`parseExactJson`), under `fetchArtifact`'s bounds. The links inside the
+   * artifact are as stored, never re-signed. See `docs/run-results.md`, "Artifacts handed back by
+   * reference".
+   */
+  async fetchRunArtifact(
+    artifact: RunResultArtifact,
+    link: RunArtifactLink,
+    options?: FetchArtifactOptions,
+  ): Promise<Partial<RunResults>> {
+    return fetchRunArtifactImpl(this, artifact, link, options);
+  }
+
+  /**
+   * A result with the artifacts it handed back by reference fetched into their fields, every one
+   * or those `options.artifacts` names, each followed entry dropped from `artifact_links`. What the
+   * result readers do by default; for a result read with `followArtifactLinks: false`. Returns a
+   * new result, or the same one when it holds no link to follow.
+   */
+  async followArtifactLinks(
+    results: RunResults,
+    options?: FollowArtifactLinksOptions,
+  ): Promise<RunResults> {
+    return followArtifactLinksImpl(this, results, options);
+  }
+
+  /**
    * Save a run's produced files under a directory — the download twin of
    * {@link prepareInputs}, Node-only. Keyed on a `run_id` (the results are
    * re-read, so it works days after the run) or a `RunResults` in hand; walks the
@@ -5091,34 +6364,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
-   * Upload a base64 file — `POST /v1/upload`, answering the file's `uri`, the `filename` as sent
-   * and the `file_id` of its record. An answer with no non-empty string `uri` names no
-   * stored file, so it is an answer the SDK cannot read: an `ApiResponseError` whose problem is
-   * `client.response_unreadable`, which `uploadFile` wraps as an `UploadTransportError` with the
-   * reason `unexpected`.
-   */
-  async upload(input: UploadInput): Promise<UploadedFile> {
-    const res = await this.requestProductAnswer("POST", "upload", input);
-    const uploaded = this.readObjectAnswer<Partial<Record<keyof UploadedFile, unknown>>>(
-      "POST",
-      "upload",
-      res,
-    );
-    if (typeof uploaded.uri !== "string" || uploaded.uri === "") {
-      throw this.unreadableAnswer(
-        "POST",
-        `/${API_PREFIX}/upload`,
-        res,
-        "an answer with no string `uri`",
-      );
-    }
-    return uploaded as UploadedFile;
-  }
-
-  /**
    * Request a grant to upload one file straight to storage — `POST /v1/upload/grant`.
-   * `upload` for a caller that holds the bytes but not this client's credential, such
-   * as a browser page: the holder of the bytes describes the file with `describeUpload`,
+   * For a caller that holds the bytes but not this client's credential, such as a
+   * browser page: the holder of the bytes describes the file with `describeUpload`,
    * its SHA-256 included, the credential-holding side asks for the grant with that
    * description and hands the grant over, and the holder of the bytes sends them with
    * `uploadWithGrant`. Both are on the browser-safe `@pipelex/sdk/upload` entry. The
@@ -5135,22 +6383,44 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `sha256`, a new grant answers the same file record. A declared `size` over the cap
    * is a `413` `ApiResponseError` (`code` `request.too_large`), a malformed `sha256` and
    * a `size` other than the one the organization holds those bytes at are a `422`
-   * (`request.invalid`), and a deployment without the route answers a `404`. See `docs/input-preparation.md`.
+   * (`request.invalid`), and a deployment without the route answers a `404`. An answer with no
+   * non-empty string `uri` names no file, so it is an answer the SDK cannot read, an
+   * `ApiResponseError` whose problem is `client.response_unreadable`, held with its links hidden.
+   * `input.workspace_id` names the workspace the file goes to, on a platform release that takes
+   * it, and is left out of the request when not given.
+   * `uploadFile` and `prepareInputs` upload every file through this grant. See
+   * `docs/input-preparation.md`.
    */
   async requestUploadGrant(
     input: UploadGrantInput,
     options: { signal?: AbortSignal } = {},
   ): Promise<UploadGrant> {
-    return this.requestProductObject("POST", "upload/grant", input, options);
+    // The answer holds the presigned target, a bearer credential, so an error built from it
+    // holds its body with the link hidden.
+    const res = withLinks(await this.requestProductAnswer("POST", "upload/grant", input, options));
+    const grant = this.readObjectAnswer<Partial<Record<keyof UploadGrant, unknown>>>(
+      "POST",
+      "upload/grant",
+      res,
+    );
+    if (typeof grant.uri !== "string" || grant.uri === "") {
+      throw this.unreadableAnswer(
+        "POST",
+        `/${API_PREFIX}/upload/grant`,
+        res,
+        "an answer with no string `uri`",
+      );
+    }
+    return grant as UploadGrant;
   }
 
   /**
    * Upload one local asset and return its {@link UploadRecord} — the single-asset
-   * convenience over {@link upload}. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
+   * convenience over {@link requestUploadGrant} and `uploadWithGrant`. Accepts `Blob`/`File`/`ArrayBuffer`/`Uint8Array`
    * in every runtime; a path string is Node-only (it fails instructively elsewhere).
    * The record guarantees `uri`, `contentType`, `size`, and `filename`. A `kind` and its
-   * `method_id` in the options record the upload as a method's test file, checked before the
-   * asset is read. Transport failures surface as the semantic input-preparation errors
+   * `method_id` in the options record the upload as a method's test file, and a `workspace_id`
+   * says which workspace it goes to, each checked before the asset is read. Transport failures surface as the semantic input-preparation errors
    * (rejected asset, refused test file, auth, unsupported capability, transport). See
    * `docs/input-preparation.md`.
    */
@@ -5582,6 +6852,89 @@ export class PipelexApiClient implements HostedProtocolSurface {
   }
 
   /**
+   * Where a file's preview stands — `GET /v1/files/preview?uri=&format=` — naming the file by its
+   * `pipelex-storage://` address, whose extension decides what its preview is:
+   *
+   * - **An Office file's is a PDF of it**: Word, Excel and PowerPoint files and their OpenDocument
+   *   and older counterparts (`docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`, `odt`, `ods`, `odp`).
+   * - **A recording's is a copy to listen to**, for one the caller's browser refused to play (`wav`,
+   *   `flac`, `ogg`, `oga`, `opus`, `m4a`, `aac`, `aif`, `aiff`, `caf`, `weba`, `webm`, `mka`,
+   *   `wma`, `3gp`, `3g2`, `amr`). It is the copy a run kept of the recording when there is one,
+   *   nearly always Ogg Opus, else an MP3 the platform makes: read its type from the `Content-Type`
+   *   the link answers. A browser may refuse the run's copy too, as Safari before 18.4 does Ogg
+   *   Opus: ask again with `options.format` `"mp3"`, which leaves that copy out. `format` changes
+   *   nothing for an Office file.
+   *
+   * **The answer is always a `200`: branch on `state`.** The platform never waits on a conversion:
+   * the first ask queues one and answers `preparing` at once, and asking again queues nothing more,
+   * so polling is safe (the Pipelex Studio polls for up to three minutes). `ready` carries `url`, a presigned
+   * `GET` of the PDF or the copy signed fresh on each read and valid for fifteen minutes, with its
+   * `url_expires_at`; it is a bearer capability, so keep it out of logs. `failed` carries
+   * `failure`, `{ code, detail }`, which stands for a day from when it failed, asking again within
+   * it answering the same failure. `unavailable` means the file gets no preview: a type that is not
+   * converted, an MP3 included, an Office file over 50 MB, a recording over 50 MiB, or an address
+   * holding nothing. The SDK has no waiting helper, since how long to wait and how to show it is the
+   * caller's.
+   *
+   * Throws `RequestArgumentError` for a `uri` that is not a non-empty string, before any request.
+   * Throws `ApiResponseError`: `422` `pipelex.storage.uri_invalid` for a malformed address, `403`
+   * `pipelex.org.mismatch` for another organization's, `422` `request.invalid` for an address over
+   * 512 characters or any `format` but `mp3`, and `503` `runtime.unavailable`, `retry` `yes`, when
+   * the conversion could not be queued, so the same request can be sent again. An
+   * answer that is not a preview, an object with a known `state` and the members that state fills,
+   * is an answer the SDK cannot read, thrown as an `ApiResponseError` whose body hides the link.
+   */
+  async getFilePreview(uri: string, options: GetFilePreviewOptions = {}): Promise<FilePreview> {
+    const checkedUri = requireNonEmptyId(uri, "getFilePreview", STORAGE_URI_ARGUMENT);
+    const endpoint = `files/preview${productQuery({ uri: checkedUri, format: options.format })}`;
+    const res = withLinks(await this.requestProductAnswer("GET", endpoint, undefined));
+    const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
+    const unreadable = (what: string): ApiResponseError =>
+      this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, what);
+    switch (answer.state) {
+      case "ready":
+        if (typeof answer.url !== "string" || answer.url === "") {
+          throw unreadable("a ready preview whose `url` is not a non-empty string");
+        }
+        if (typeof answer.url_expires_at !== "string") {
+          throw unreadable("a ready preview whose `url_expires_at` is not a string");
+        }
+        return {
+          state: "ready",
+          url: answer.url,
+          url_expires_at: answer.url_expires_at,
+          failure: null,
+        };
+      case "failed": {
+        const failure = answer.failure;
+        if (
+          !isPlainObject(failure) ||
+          typeof failure.code !== "string" ||
+          typeof failure.detail !== "string"
+        ) {
+          throw unreadable("a failed preview whose `failure` is not a `code` and a `detail`");
+        }
+        return {
+          state: "failed",
+          url: null,
+          url_expires_at: null,
+          failure: { code: failure.code, detail: failure.detail },
+        };
+      }
+      case "preparing":
+      case "unavailable":
+        return { state: answer.state, url: null, url_expires_at: null, failure: null };
+      default:
+        throw unreadable(
+          `a preview whose \`state\` is not ${inWords(
+            FILE_PREVIEW_STATES.map((state) => `\`${state}\``),
+            "or",
+          )}`,
+        );
+    }
+  }
+
+  /**
    * Copy one of the organization's files into a method's draft —
    * `POST /v1/methods/{id}/draft/files/from-file`, "Add to method files".
    *
@@ -5666,12 +7019,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * time-ordered index, so its cost is the page size rather than the size of
    * the history; a method with 100k runs answers as fast as one with 50. To
    * read further, pass the previous response's `nextCursor` back as
-   * `query.cursor`, with the same `methodId`, until it comes back `null`. A
+   * `query.cursor`, with the same filters, until it comes back `null`. A
    * cursor is bound to the list that issued it: the cursor of one method's runs
    * is refused on the organization's, and the other way round.
    *
    * The method is one filter among the others. `methodId` lists that method's
-   * runs; omitted, the page holds the organization's runs of every method. Each
+   * runs, or those of several methods; omitted, the page holds the organization's runs of every method. Each
    * row names its method (`method_id`), the version it ran (`method_version`)
    * and who started it (`created_by_user_id`), so a list across methods can name
    * each from the catalog and the organization's members.
@@ -5690,13 +7043,22 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * conditions, so a bounded page genuinely reads less. They are INSTANTS,
    * not days — see `ListRunsQuery`.
    *
-   * `createdBy: "me"` keeps the caller's own runs and `status` the runs in any of the given
-   * statuses, sent as `created_by=me` and one repeated `status=` parameter per status. The
-   * platform may apply either after its index read, so a filtered page can hold fewer runs than
-   * `limit`, or none, and still carry a `nextCursor`: an empty page is not the end, a `null`
-   * cursor is. An empty `status` list, or a name that is no `RunStatus`, is a
-   * `RequestArgumentError` before any request, and so is a `query` that is not an object, such as
-   * the method id a call written for the former `listRuns(methodId, query)` passes first.
+   * `createdBy` keeps the runs of the members it names, by user id or `"me"` for the caller,
+   * `methodVersion` those of the given versions, numbers or `"draft"`, `status` those in any of the
+   * given statuses, and `q` those whose run id contains the text. `methodId`, `createdBy`,
+   * `methodVersion` and `status` each take one value or a list, sent as one repeated parameter per
+   * value. The platform may apply any of them after its index read, so a filtered page can hold fewer
+   * runs than `limit`, or none, and still carry a `nextCursor`: an empty page is not the end, a
+   * `null` cursor is. An empty list of any of the four, a `methodVersion` that is neither a positive
+   * integer nor `"draft"`, or a `status` that is no `RunStatus`, is a `RequestArgumentError` before
+   * any request, and so is a `query` that is not an object, such as the method id a call written for
+   * the former `listRuns(methodId, query)` passes first.
+   *
+   * `include: "facets"`, with exactly one `methodId`, adds `facets` to the page: how many runs the
+   * method has, how many the filters keep, and how many each choice of version, member, status and
+   * date would show, the date choices being the instants of `facetCreatedFrom`. See `RunListFacets`.
+   * A platform that does not serve them leaves `facets` out; facets that are not the counts declared
+   * are an answer the SDK cannot read, thrown as an `ApiResponseError`.
    *
    * `methodId` is a bare catalog id: the history files the runs of every
    * version and of the draft together under it, so `mt_…@3` names no history of
@@ -5713,16 +7075,35 @@ export class PipelexApiClient implements HostedProtocolSurface {
     // An empty date or method id is sent, not dropped: it reaches the API's parse and comes back
     // refused, where dropping it would return every run (`productQuery`).
     const search = productQuery({
-      method_id: query.methodId,
+      method_id: oneOrMoreFilter("listRuns", "methodId", query.methodId),
       created_from: query.createdFrom,
       created_to: query.createdTo,
-      created_by: query.createdBy,
+      created_by: oneOrMoreFilter("listRuns", "createdBy", query.createdBy),
       status: runStatusFilter(query.status),
+      method_version: methodVersionFilter("listRuns", query.methodVersion),
+      q: query.q,
+      include: askedValues("listRuns", "include", query.include),
+      facet_created_from: askedValues("listRuns", "facetCreatedFrom", query.facetCreatedFrom),
       limit: query.limit,
       cursor: query.cursor,
     });
-    const page = await this.requestPage<RunHistoryItem>(`runs${search}`);
-    return { items: page.items.map(withCheckedProblem), nextCursor: page.nextCursor };
+    const endpoint = `runs${search}`;
+    const { res, page, items, nextCursor } = await this.requestPageAnswer(endpoint);
+    const runs: RunPage = {
+      items: (items as RunHistoryItem[]).map(withCheckedProblem),
+      nextCursor,
+    };
+    const { facets } = page;
+    if (facets === undefined || facets === null) return runs;
+    if (!isRunListFacets(facets)) {
+      throw this.unreadableAnswer(
+        "GET",
+        `/${API_PREFIX}/${endpoint}`,
+        res,
+        "a page whose `facets` are not the counts of a run list's filters",
+      );
+    }
+    return { ...runs, facets };
   }
 
   /**
@@ -5747,24 +7128,38 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * when to stop, and only one page is ever in memory. If you truly want an
    * array, `Array.fromAsync` makes that your explicit choice.
    *
-   * It keeps going **through an empty page that carries a cursor**: under `createdBy` or
-   * `status` such a page means "nothing matched in the slice just read", not "done". It stops on
+   * It keeps going **through an empty page that carries a cursor**: under any filter but the
+   * dates such a page means "nothing matched in the slice just read", not "done". It stops on
    * a `null` cursor or on a cursor the server failed to advance, and throws
    * `PagingNotTerminatingError` past a page ceiling no real history reaches.
    *
-   * Takes the query `listRuns` takes, the cursor aside, and sends it with every page: with a
-   * `methodId`, that method's runs; without one, the organization's runs of every method. A
-   * `query` that is not an object, such as the method id a call written for the former
+   * Takes the filters `listRuns` takes and sends them with every page: with a `methodId`, that
+   * method's runs; without one, the organization's runs of every method. The query is copied at the
+   * call, its lists included, so changing it while iterating changes no page. **It never asks for the
+   * facets**, which it would have nowhere to yield: its query has no `include` and no
+   * `facetCreatedFrom`, and one that carries them all the same sends neither. Read them with
+   * `listRuns`. A `query` that is not an object, such as the method id a call written for the former
    * `iterateRuns(methodId)` passes, is a `RequestArgumentError` thrown at the call, before the
    * iterator exists.
    */
   iterateRuns(
-    query: Omit<ListRunsQuery, "cursor"> = {},
+    query: Omit<ListRunsQuery, "cursor" | "include" | "facetCreatedFrom"> = {},
   ): AsyncGenerator<RunHistoryItem, void, undefined> {
     // Checked here rather than left to `listRuns`: spread into a page's query, a string becomes
     // an object of its characters, which `listRuns` would take for a query naming no filter.
     checkRunListQuery("iterateRuns", query);
-    return followCursor("listRuns", (cursor) => this.listRuns({ ...query, cursor }));
+    // A `ListRunsQuery` held in a variable passes the type above with its `include`, and every page
+    // would then pay for the same counts, which nothing yields.
+    const filters: ListRunsQuery = {
+      ...query,
+      methodId: ownList(query.methodId),
+      createdBy: ownList(query.createdBy),
+      status: ownList(query.status),
+      methodVersion: ownList(query.methodVersion),
+      include: undefined,
+      facetCreatedFrom: undefined,
+    };
+    return followCursor("listRuns", (cursor) => this.listRuns({ ...filters, cursor }));
   }
 
   /**
@@ -5945,8 +7340,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const extensions = buildExtensions(options.extra);
     const api = buildApiRunExtensions(options);
     const hosted = buildHostedRunExtensions(options);
-    // Not a run source, so outside `api`, whose size the precondition below reads.
+    // Neither is a run source, so both stay outside the parts whose size the precondition reads.
     const webhooks = buildCallbackUrls(call, options);
+    const workspace = buildRunWorkspace(call, options);
     const forms = protocolTreeForms(call, options);
     const treeForms = treeFormsGiven(forms);
     if (
@@ -5963,16 +7359,16 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     assertMethodRefPairsWithNothing(options, treeForms);
     assertLinkageMethodIdIsBare(options, treeForms);
-    return { forms, extensions, api, hosted, webhooks };
+    return { forms, extensions, api, hosted, webhooks, workspace };
   }
 
   /**
    * Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner
    * path. Forwards every protocol field PLUS every extension surface: the
    * runner-resolved `method_ref`, the run's `callback_urls`, the hosted
-   * `method_id`, and the generic `extra` passthrough. An extension-only call (`{ extra }` with no
-   * pipe_code/bundle) or a vendor selector riding `extra` must survive this
-   * path, not just the durable one — a `method_ref` run must run the same
+   * `method_id` and `workspace_id`, and the generic `extra` passthrough. An
+   * extension-only call (`{ extra }` with no pipe_code/bundle) or a vendor
+   * selector riding `extra` must survive this path, not just the durable one — a `method_ref` run must run the same
    * fetched package here, and a hosted `method_id` must reach the server too,
    * so a runner that cannot resolve it says so (Rule 4) instead of the client
    * silently dropping it.
@@ -5982,6 +7378,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     signal: AbortSignal | undefined,
     sending: PreparedRunTree,
     loadStoredTexts: boolean | undefined,
+    caller: ExecuteCaller,
   ): Promise<RunResults> {
     const response = await this.executeRun(
       {
@@ -6001,10 +7398,12 @@ export class PipelexApiClient implements HostedProtocolSurface {
         // A runner calls the run's webhooks once the blocking run has ended, as the platform does.
         callback_urls: options.callback_urls ?? undefined,
         method_id: options.method_id ?? undefined,
+        workspace_id: options.workspace_id ?? undefined,
         extra: options.extra ?? undefined,
       },
       signal,
       sending,
+      caller,
     );
     const results = resultsFromExecute(response);
     if (loadStoredTexts === false) return results;
@@ -6013,19 +7412,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
       return await this.withStoredTextsLoaded(results, undefined, signal);
     } catch (err) {
       if (!(err instanceof StoredTextLoadError)) throw err;
-      // The answer is the only copy of a completed run, and a bare runner serves no bulk resolve
-      // route: the error carries the result.
-      throw new StoredTextLoadError(
-        err.message,
-        {
-          uri: err.uri,
-          path: err.path,
-          reason: err.reason,
-          status: err.status,
-          wireResults: results,
-        },
-        { cause: err.cause, problem: err.problem },
-      );
+      // The answer is the only copy of a completed run, and a runner older than pipelex-api 0.118.0
+      // serves no bulk resolve route: the error carries the result. It is set on the load's own
+      // error, rethrown, so its every other member, `requirement` included, stays as it was.
+      err.wireResults = results;
+      throw err;
     }
   }
 }
@@ -6110,7 +7501,7 @@ const PIPELEX_API_REQUEST_KEYS: readonly string[] = ["method_ref", "callback_url
 // rejecting it — a protocol client talking to some other vendor's server must
 // keep passing that vendor's `method_id` straight through. That per-layer
 // split is normative for the whole layered client stack.
-const HOSTED_REQUEST_KEYS: readonly string[] = ["method_id"];
+const HOSTED_REQUEST_KEYS: readonly string[] = ["method_id", "workspace_id"];
 
 // The client-only options, which are never serialized as such: the three forms of
 // the method's tree the client turns into `files` (`directory`, `contents`, `tree`)
@@ -6175,10 +7566,23 @@ const METHOD_REF_FETCH_TIMEOUT_MS = 180_000; // 3 min — covers the server's cl
 
 /**
  * Whether a crate request's `files` carry more inline than `INLINE_TREE_MAX_BYTES`, weighed as the
- * request spends them: a tree sent inline to an API keeping no blob store, whatever its weight, or
- * a `files` map given as is. A map of hash entries weighs little, and a value that is not a map
+ * request spends them: a tree or a `files` map sent inline to an API keeping no blob store,
+ * whatever its weight. A map of hash entries weighs little, and a value that is not a map
  * is not weighed.
  */
+/**
+ * What a `files` map's inline entries weigh (`inlineEntriesBytes`), or `undefined` for a map JSON
+ * cannot write, which the request writer refuses as the caller's argument or, for a `bigint`,
+ * writes as it always has.
+ */
+function inlineEntriesBytesOrUndefined(files: MethodFiles): number | undefined {
+  try {
+    return inlineEntriesBytes(files);
+  } catch {
+    return undefined;
+  }
+}
+
 function carriesLargeInlineTree(files: MethodFiles | null | undefined): boolean {
   if (files === null || files === undefined || !isPlainObject(files)) return false;
   try {
@@ -6191,7 +7595,7 @@ function carriesLargeInlineTree(files: MethodFiles | null | undefined): boolean 
 
 /**
  * A method's tree as a call gave it, ready to send: a tree to prepare (listed from a `directory`,
- * built from `contents`, or given), a `files` map sent as given (`null` emptying a draft), or
+ * built from `contents`, or given), a `files` map to prepare (`null` emptying a draft), or
  * `undefined` for a call that gives none.
  */
 type TreeToSend =
@@ -6226,6 +7630,8 @@ interface RunParts {
   readonly hosted: Record<string, unknown>;
   /** The run's `callback_urls`, when it registers any (`buildCallbackUrls`). */
   readonly webhooks: Record<string, unknown>;
+  /** The run's `workspace_id`, when it names one (`buildRunWorkspace`). */
+  readonly workspace: Record<string, unknown>;
 }
 
 /**
@@ -6255,20 +7661,9 @@ function runRequestBody(
     ...parts.api,
     ...parts.webhooks,
     ...parts.hosted,
+    ...parts.workspace,
     ...parts.extensions,
   };
-}
-
-/**
- * The error a blocking execute throws for `err`: a `PipelineExecuteTimeoutError` when the hosted
- * gateway cut the request off (see `isGatewayCutOff`), timed from `sentAt`, and `err` otherwise.
- */
-function executeCutOff(err: unknown, sentAt: number): unknown {
-  if (err instanceof RunStillRunningError) return err;
-  const elapsedMs = performance.now() - sentAt;
-  return isGatewayCutOff(err, elapsedMs)
-    ? new PipelineExecuteTimeoutError(elapsedMs, { cause: err })
-    : err;
 }
 
 /**
@@ -6411,6 +7806,26 @@ function buildCallbackUrls(
 function buildHostedRunExtensions(options: PipelexHostedRunExtensions): Record<string, unknown> {
   const methodId = nonEmptyString(options.method_id);
   return methodId === undefined ? {} : { method_id: methodId };
+}
+
+/**
+ * Copy a run's `workspace_id` onto the wire body, `call` naming the caller's method in a refusal:
+ * an absent or `null` one yields an empty object, so the key is not sent, and a value that names
+ * no workspace is refused (`workspaceIdFault`). It is kept apart from
+ * `buildHostedRunExtensions`, whose size counts as something to run, which a workspace is not.
+ */
+function buildRunWorkspace(
+  call: string,
+  options: PipelexHostedRunExtensions,
+): Record<string, unknown> {
+  const fault = workspaceIdFault(options.workspace_id);
+  if (fault !== undefined) {
+    throw new RequestArgumentError(
+      `${call}() takes workspace_id as a workspace's id, a non-empty string; got ${fault.got}.`,
+      { problem: argumentInvalidProblem("workspace_id", fault.reason) },
+    );
+  }
+  return options.workspace_id == null ? {} : { workspace_id: options.workspace_id };
 }
 
 /**
@@ -6558,7 +7973,8 @@ const VISIBLE_ASCII = /^[\x21-\x7E]+$/;
  * protection the caller asked for without a word. `request` says what the request does, as the
  * refusal's last sentence names it ("start the run", "copy the method", "store the layout",
  * "set the layouts off", "freeze the showcase", "withdraw the showcase", "rotate the secret",
- * "replay the delivery"). The message never quotes the key, which a caller may derive from
+ * "replay the delivery", "create the kit", "delete the kit", "add the template", "delete the template",
+ * "fix the input", "unfix the input"). The message never quotes the key, which a caller may derive from
  * something private. The Python SDK holds a key to the same rule, in the same words.
  */
 function idempotencyKeyOf(
@@ -6600,45 +8016,6 @@ function withValidateMarkdownRender(render: string[] | undefined): string[] {
   const formats = new Set(render ?? []);
   formats.add(VALIDATE_MARKDOWN_RENDER_FORMAT);
   return [...formats];
-}
-
-// The hosted gateway caps synchronous requests at 30s. A failure at/after this
-// threshold is the gateway's cut-off, not a transient outage — the threshold
-// guards against mislabelling a fast 503 (runner genuinely down) as a timeout.
-// The one source of the threshold in this SDK: `isGatewayCutOff` reads it.
-const GATEWAY_TIMEOUT_THRESHOLD_MS = 28_000;
-
-/**
- * Whether a request that failed `elapsedMs` after it was sent was cut off by the hosted gateway's
- * ~30-second limit on a request it waits on, rather than refused.
- *
- * It is when, after at least ~28 seconds, the failure is a `503` or `504` answer whose body is no
- * problem document, or the client's own time limit (`ApiUnreachableError` with the code
- * `ABORT_TIMEOUT`). A fast `503` is the API saying the request was not handled, a problem document
- * is the API's own answer however long it took, and any other unreachable host is never the
- * gateway's cut-off. The fetch API cannot say whether `ABORT_TIMEOUT` ran out before
- * the connection was made, so it is read as the gateway's; with Node's own dispatcher it never
- * does past the threshold, since undici gives up a connection that does not come after ten
- * seconds (`UND_ERR_CONNECT_TIMEOUT`), the TLS handshake included. The Python SDK's
- * `is_gateway_cut_off` reads the same failures, its `ABORT_TIMEOUT` being httpx's read or write
- * timeout.
- *
- * The blocking `execute` turns such a failure into a `PipelineExecuteTimeoutError`, for its
- * message. Whether a failed `start` or `execute` may have started a run needs no timing: the
- * error's problem says it, its `retry` being `outcome_unknown` for every answer from the edge
- * that is no problem document past a `5xx` but a `501`, however quickly it came back, while a
- * `503` problem document from the platform says as received whether it started one.
- */
-export function isGatewayCutOff(error: unknown, elapsedMs: number): boolean {
-  if (elapsedMs < GATEWAY_TIMEOUT_THRESHOLD_MS) return false;
-  if (error instanceof ApiResponseError) {
-    return (
-      (error.status === 503 || error.status === 504) &&
-      readProblemBody(error.responseBody) === undefined
-    );
-  }
-  if (error instanceof ApiUnreachableError) return error.networkCode === ABORT_TIMEOUT;
-  return false;
 }
 
 /**
@@ -6737,6 +8114,31 @@ function methodReadFault(method: Record<string, unknown>): string | null {
   return null;
 }
 
+/** Whether a run page's `facets` hold every count `RunListFacets` declares; what else they hold is kept. */
+function isRunListFacets(facets: unknown): facets is RunListFacets {
+  if (!isPlainObject(facets) || typeof facets.is_exact !== "boolean") return false;
+  const counts = [facets.total, facets.matched];
+  const choices = [facets.versions, facets.created_by, facets.statuses, facets.created_from];
+  return (
+    counts.every(
+      (count) =>
+        isPlainObject(count) &&
+        Number.isInteger(count.count) &&
+        typeof count.is_exact === "boolean",
+    ) &&
+    choices.every(
+      (list) =>
+        Array.isArray(list) &&
+        list.every(
+          (choice) =>
+            isPlainObject(choice) &&
+            typeof choice.value === "string" &&
+            Number.isInteger(choice.count),
+        ),
+    )
+  );
+}
+
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
@@ -6826,7 +8228,7 @@ function methodCategoriesFault(categories: unknown[]): string | null {
 
 function extractNetworkErrorCode(err: unknown): string | undefined {
   if (err instanceof DOMException && err.name === "TimeoutError") {
-    return "ABORT_TIMEOUT";
+    return ABORT_TIMEOUT;
   }
   if (err instanceof Error) {
     const cause = (err as Error & { cause?: unknown }).cause;
@@ -7028,19 +8430,67 @@ function withCheckedUse(use: unknown): unknown {
 }
 
 /**
- * A branding with its `style` and `typeface` kept only when each is a string, each read as `null`
- * otherwise, and its `white_label` read as `true` only when it is `true`: when the answer leaves a
- * member out, as a platform that predates it does, sends `null`, or sends any other type. So each
- * is what `OrganizationBranding` declares, never `undefined`, and anything but the entitlement
- * itself reads as no entitlement, which keeps Pipelex's mark. The rest is returned as it came.
+ * A branding with its `preset`, `shell` and `typeface` kept only when each is a string, its
+ * `design_system` only when it is a JSON object, each read as `null` otherwise, its dark logos read
+ * as `null` when the answer leaves them out, and its `white_label` read as `true` only when it is
+ * `true`: when the answer leaves a member out, as a platform that predates it does, sends `null`,
+ * or sends any other type. So each is what `OrganizationBranding` declares, never `undefined`, and
+ * anything but the entitlement itself reads as no entitlement, which keeps Pipelex's mark. The rest
+ * is returned as it came.
  */
 function withCheckedBrandingChoices(answer: Record<string, unknown>): OrganizationBranding {
   return {
-    ...answer,
-    style: typeof answer.style === "string" ? answer.style : null,
-    typeface: typeof answer.typeface === "string" ? answer.typeface : null,
-    white_label: answer.white_label === true,
+    ...withCheckedKitFields(answer),
+    kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
+    kit_name: typeof answer.kit_name === "string" ? answer.kit_name : null,
   } as OrganizationBranding;
+}
+
+/** A kit, read as `withCheckedBrandingChoices` reads the default kit's branding members. */
+function withCheckedKitChoices(answer: Record<string, unknown>): BrandingKit {
+  return withCheckedKitFields(answer) as unknown as BrandingKit;
+}
+
+/**
+ * The branding members every answer of a kit holds, checked as `withCheckedBrandingChoices`
+ * describes; the rest returned as it came.
+ */
+function withCheckedKitFields(answer: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...withCheckedSummaryFields(answer),
+    design_system: isPlainObject(answer.design_system) ? answer.design_system : null,
+    white_label: answer.white_label === true,
+  };
+}
+
+/** One kit of a kit list, its dark logos and its three ids read as a kit's are. */
+function withCheckedKitSummaryChoices(summary: Record<string, unknown>): BrandingKitSummary {
+  return withCheckedSummaryFields(summary) as unknown as BrandingKitSummary;
+}
+
+function withCheckedSummaryFields(answer: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...answer,
+    revision: typeof answer.revision === "string" ? answer.revision : null,
+    dark_square_logo: answer.dark_square_logo ?? null,
+    dark_wide_logo: answer.dark_wide_logo ?? null,
+    preset: typeof answer.preset === "string" ? answer.preset : null,
+    shell: typeof answer.shell === "string" ? answer.shell : null,
+    typeface: typeof answer.typeface === "string" ? answer.typeface : null,
+  };
+}
+
+/**
+ * The path of an organization's document templates, `organizations/{org_id}/branding/templates`,
+ * its id checked.
+ */
+function brandingTemplatesPath(orgId: string, call: string): string {
+  return `organizations/${idPathSegment(orgId, call, ORG_ID_ARGUMENT)}/branding/templates`;
+}
+
+/** The path of an organization's kits, `organizations/{org_id}/branding/kits`, its id checked. */
+function brandingKitsPath(orgId: string, call: string): string {
+  return `organizations/${idPathSegment(orgId, call, ORG_ID_ARGUMENT)}/branding/kits`;
 }
 
 /**

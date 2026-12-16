@@ -20,7 +20,7 @@ It is the **hosted superset**: the five normative MTHDS Protocol routes (inherit
 ## Workflow
 
 - Use Make targets: `make install`, `make agent-check`, `make agent-test`, `make check`.
-- Always run `make agent-check` and `make agent-test` before considering a change done or pushing.
+- Always run `make agent-check` before considering a change done or pushing. In this public repository the whole suite (`make agent-test`, `make test`) runs in the pull request's CI, never locally: run only the tests you are writing or debugging, with `make test TEST=<pattern>` or `.venv/bin/pytest <test file>`, push, and let the draft pull request's CI validate the change (the repository root's `CLAUDE.md`).
 - Test-first where practical. `pytest-mock` only (never `unittest.mock`). One `TestClass` per test module. No `__init__.py` in test directories.
 - **Test-only lint/type exemptions are config-scoped, not per-line.** When tests legitimately touch internals, exempt the rule **once** for the whole `tests/` tree — ruff `[tool.ruff.lint.per-file-ignores]` `"tests/**"` (e.g. `SLF001`, `PLC2701`) and pyright `[[tool.pyright.executionEnvironments]]` `root = "tests"` (e.g. `reportPrivateUsage = "none"`). Do **not** sprinkle inline `# noqa`/`# pyright: ignore` on each line. Source under `pipelex_sdk/` always stays under the full strict ruleset.
 - Document every iteration: update `docs/` and `CHANGELOG.md` alongside code.
@@ -101,8 +101,8 @@ except RunLifecycleUnavailableError as exc:
 1. Write a test first.
 2. Write the minimum code to pass it.
 3. Run linting and type checking (`make agent-check`).
-4. Validate tests (`make agent-test`).
+4. Validate the tests you wrote or touched (`make test TEST=<pattern>`), never the whole suite.
 
 ## Post-Coding Checklist
 
-After finishing any change, run `make agent-check` && `make agent-test`. Do not consider a task done until both pass.
+After finishing any change, run `make agent-check` and the focused tests of what you changed, then push and open the pull request as a draft. Do not consider a task done until `make agent-check` passes locally and the draft's CI, which runs the whole suite on every supported Python, is green.

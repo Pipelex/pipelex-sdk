@@ -152,9 +152,9 @@ describe("wireOutput", () => {
 
 describe("wireListOutput", () => {
   // The two renderings of one ListContent the runtime sends, measured live on
-  // 2026-09-05: `{ items }` from the blocking response and from a durable run
-  // whose concept class the worker could hydrate; a bare array from a durable
-  // run of a method-declared concept, which falls back to the transport dump.
+  // 2026-09-05: `{ items }` from a run whose concept class the worker could
+  // hydrate; a bare array from a run of a method-declared concept, which falls
+  // back to the transport dump.
   it("unwraps the { items: [...] } envelope and normalizes each item", () => {
     const results = {
       pipeline_run_id: "run-1",

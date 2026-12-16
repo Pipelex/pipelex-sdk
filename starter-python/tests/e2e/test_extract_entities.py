@@ -1,6 +1,6 @@
 import pytest
 
-from widget.blocking.cli import METHODS_DIR, execute_pipe
+from widget.attended.cli import METHODS_DIR, start_and_wait
 from widget.generated.extract_entities.models import ExtractedEntities
 
 BUNDLE_PATH = METHODS_DIR / "extract-entities" / "main.mthds"
@@ -14,10 +14,9 @@ SAMPLE_TEXT = (
 @pytest.mark.llm
 @pytest.mark.pipelex_api
 class TestExtractEntities:
-    async def test_blocking(self):
-        # The blocking lifecycle end to end: one `execute` call, then narrow.
-        # Extraction finishes well under the hosted ~30s cap, so the blocking mode owns this demo.
+    async def test_attended(self):
+        # The attended lifecycle end to end on text input: one `start_and_wait` call, then narrow.
         bundle = BUNDLE_PATH.read_text()
-        results = await execute_pipe(pipe_code="extract_entities.extract_entities", contents={"main.mthds": bundle}, inputs={"text": SAMPLE_TEXT})
+        results = await start_and_wait(pipe_code="extract_entities.extract_entities", contents={"main.mthds": bundle}, inputs={"text": SAMPLE_TEXT})
         entities = ExtractedEntities.model_validate(results.main_stuff)
         assert any("Curie" in person for person in entities.people)

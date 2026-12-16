@@ -10,8 +10,9 @@
 // disk changed.
 //
 // Everything the API returns is a recorded fixture (`./fixtures/`), never
-// re-fetched. The one thing read from the real repo is `src/methods.ts`: the
-// anchor test exists precisely to fail the day a template edit moves an anchor.
+// re-fetched. The one thing read from the real repo is `src/methods.ts`, emptied
+// of the methods a project has registered: the anchor test exists precisely to
+// fail the day a template edit moves an anchor, and it runs in every project.
 
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -40,6 +41,7 @@ import {
   IMPORTS_ANCHOR,
   kebabCase,
   looksLikePath,
+  checkWorkflowName,
   parseArgs,
   parseMethodArg,
   pascalCase,
@@ -420,6 +422,7 @@ describe("the name derivations", () => {
       action: "src/actions/runTextStatsPipeline.ts",
       actionTest: "src/actions/runTextStatsPipeline.test.ts",
       form: "src/components/TextStatsForm.tsx",
+      workflow: "methods/text-stats/workflow.json",
       registry: "src/methods.ts",
     });
   });
@@ -594,9 +597,65 @@ describe("fileInputsOf", () => {
   });
 });
 
+describe("an audio input", () => {
+  it("is a file position, at the top level or inside a list", () => {
+    const files = fileInputsOf({
+      fields: [
+        {
+          kind: "audio",
+          name: "recording",
+          concept_ref: "native.Audio",
+          description: null,
+          required: true,
+          presence: "plain",
+          gating: true,
+        },
+        {
+          kind: "list",
+          name: "calls",
+          concept_ref: "native.Audio",
+          description: null,
+          required: true,
+          presence: "plain",
+          gating: false,
+          item: { kind: "audio", concept_ref: "native.Audio", description: null },
+        },
+      ],
+    } as never);
+    expect(files).toEqual([
+      { path: "recording", kind: "audio" },
+      { path: "calls[]", kind: "audio" },
+    ]);
+  });
+
+  it("takes the recordings the runtime reads, each under its one type", () => {
+    expect(allowedMimesFor([{ path: "recording", kind: "audio" }])).toEqual([
+      "audio/wav",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/flac",
+      "audio/aac",
+      "audio/aiff",
+    ]);
+  });
+});
+
 describe("allowedMimesFor", () => {
   it("maps each file kind to the types the action accepts", () => {
-    expect(allowedMimesFor([{ path: "d", kind: "document" }])).toEqual(["application/pdf"]);
+    // A document takes the form kernel's whole list, images included.
+    expect(allowedMimesFor([{ path: "d", kind: "document" }])).toEqual([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.ms-powerpoint",
+      "text/csv",
+      "image/jpeg",
+      "image/png",
+    ]);
     expect(allowedMimesFor([{ path: "i", kind: "image" }])).toEqual([
       "image/png",
       "image/jpeg",
@@ -607,7 +666,19 @@ describe("allowedMimesFor", () => {
         { path: "d", kind: "document" },
         { path: "shots[]", kind: "image" },
       ]),
-    ).toEqual(["application/pdf", "image/png", "image/jpeg", "image/webp"]);
+    ).toEqual([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.ms-powerpoint",
+      "text/csv",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
   });
 });
 
@@ -657,24 +728,32 @@ describe("parseArgs", () => {
 function emptiedRegistry(source: string): string {
   const lines = source
     .split("\n")
-    .filter((line) => !/^import\s.*\sfrom\s+"@\/components\//.test(line));
+    .filter((line) => !/^import\s.*\sfrom\s+"(@\/components\/|@methods\/)/.test(line));
   const arrayAt = lines.findIndex((line) => line.startsWith("export const METHODS"));
-  // Everything between the opening bracket and the anchor's comment block is a
-  // registration, however it was formatted; the block starts at its first comment.
-  const commentAt = lines.findIndex((line, at) => at > arrayAt && line.trim().startsWith("//"));
-  return [...lines.slice(0, arrayAt + 1), ...lines.slice(commentAt)].join("\n");
+  // Everything between the opening bracket and the anchor is a registration,
+  // however it was formatted, the project's own comments included.
+  const anchorAt = lines.findIndex((line, at) => at > arrayAt && line.includes(TABS_ANCHOR));
+  if (arrayAt === -1 || anchorAt === -1)
+    throw new Error("src/methods.ts has lost METHODS or its anchor");
+  return [...lines.slice(0, arrayAt + 1), ...lines.slice(anchorAt)].join("\n");
 }
 
 describe("registerMethod", () => {
   const ENTRY = { id: "demo", label: "Demo", componentName: "DemoForm" };
 
-  /** The real file — this is the test that fails the day a template edit moves an anchor. */
-  async function realRegistry(): Promise<string> {
-    return readFile(path.join(REPO_ROOT, "src", "methods.ts"), "utf-8");
+  /**
+   * The real file emptied back to the template's: this is the test that fails the
+   * day a template edit moves an anchor, and it holds whichever method a project
+   * has registered, `demo` included, the id a method of domain `demo` takes. It
+   * is the only way these tests read the file, since a project's holds its own
+   * methods, catalog manifests included.
+   */
+  async function shippedRegistry(): Promise<string> {
+    return emptiedRegistry(await readFile(path.join(REPO_ROOT, "src", "methods.ts"), "utf-8"));
   }
 
-  it("inserts one import and one entry into the real src/methods.ts", async () => {
-    const source = await realRegistry();
+  it("inserts one import and one entry into src/methods.ts as the template ships it", async () => {
+    const source = await shippedRegistry();
     const updated = registerMethod(source, ENTRY);
 
     expect(updated).toContain('import { DemoForm } from "@/components/DemoForm";');
@@ -692,7 +771,7 @@ describe("registerMethod", () => {
   it.each([IMPORTS_ANCHOR, TABS_ANCHOR])(
     "refuses a source with %s missing, naming it",
     async (anchor) => {
-      const source = (await realRegistry())
+      const source = (await shippedRegistry())
         .split("\n")
         .filter((line) => !line.includes(anchor))
         .join("\n");
@@ -701,21 +780,85 @@ describe("registerMethod", () => {
   );
 
   it("refuses a duplicate id and a duplicate component, pointing at --name", async () => {
-    const source = registerMethod(await realRegistry(), ENTRY);
+    const source = registerMethod(await shippedRegistry(), ENTRY);
     expect(() => registerMethod(source, { ...ENTRY, componentName: "OtherForm" })).toThrow(
       /--name/,
     );
     expect(() => registerMethod(source, { ...ENTRY, id: "other" })).toThrow(/--name/);
   });
 
+  it("imports a catalog method's manifest and reads its catalog id from it", async () => {
+    const source = await shippedRegistry();
+    const updated = registerMethod(source, { ...ENTRY, catalogManifest: "demoManifest" });
+
+    expect(updated).toContain('import { DemoForm } from "@/components/DemoForm";');
+    expect(updated).toContain('import demoManifest from "@methods/demo/method.json";');
+    expect(updated).toContain(
+      '{ id: "demo", label: "Demo", Component: DemoForm, catalogId: demoManifest.method_id },',
+    );
+    expect(updated.indexOf("import demoManifest")).toBeLessThan(updated.indexOf(IMPORTS_ANCHOR));
+    expect(updated.indexOf('{ id: "demo"')).toBeGreaterThan(
+      updated.indexOf("export const METHODS"),
+    );
+    expect(updated.indexOf('{ id: "demo"')).toBeLessThan(updated.indexOf(TABS_ANCHOR));
+    expect(updated.split("\n")).toHaveLength(source.split("\n").length + 3);
+  });
+
+  it("refuses a manifest binding the registry already holds, pointing at --name", async () => {
+    const source = registerMethod(await shippedRegistry(), {
+      ...ENTRY,
+      catalogManifest: "demoManifest",
+    });
+    expect(() =>
+      registerMethod(source, {
+        id: "other",
+        label: "Other",
+        componentName: "OtherForm",
+        catalogManifest: "demoManifest",
+      }),
+    ).toThrow(/--name/);
+  });
+
   it("lands the first entry inside the empty array, above the anchor comment", async () => {
     // The empty array the template ships is where the first entry goes: the
     // entry must land inside it, above the anchor comment, and nowhere else.
-    const updated = registerMethod(emptiedRegistry(await realRegistry()), ENTRY);
+    const updated = registerMethod(await shippedRegistry(), ENTRY);
     const body = updated.slice(updated.indexOf("export const METHODS"));
     expect(body).toMatch(
       /= \[\n\s+\{ id: "demo", label: "Demo", Component: DemoForm \},\n\s+\/\/ add-method:tabs/,
     );
+  });
+
+  it("runs the same in a project that registered the fixture's own id", async () => {
+    // A project created from a catalog method of domain `demo` registers `demo`,
+    // `DemoForm` and `demoManifest`, the fixture's id, component and manifest,
+    // beside a hand-registered entry spread over lines and comments of its
+    // own: emptied, its registry is the template's again.
+    const shipped = await shippedRegistry();
+    const project = registerMethod(
+      registerMethod(shipped, { ...ENTRY, catalogManifest: "demoManifest" }),
+      {
+        id: "receipt-review",
+        label: "Receipt review",
+        componentName: "ReceiptReviewForm",
+      },
+    )
+      .replace(
+        '  { id: "receipt-review", label: "Receipt review", Component: ReceiptReviewForm },',
+        '  {\n    id: "receipt-review",\n    label: "Receipt review",\n    Component: ReceiptReviewForm,\n  },',
+      )
+      .replace(/(export const METHODS[^\n]*= \[\n)/, "$1  // The methods this project runs.\n")
+      .replace('  { id: "demo"', '  // The method the project was created from.\n  { id: "demo"');
+    expect(project).toContain('  // The method the project was created from.\n  { id: "demo"');
+    expect(project).toContain('import demoManifest from "@methods/demo/method.json";');
+    expect(project).toContain('    id: "receipt-review",');
+    expect(project).toMatch(/= \[\n {2}\/\/ The methods this project runs\.\n/);
+
+    expect(emptiedRegistry(project)).toBe(shipped);
+    expect(() => registerMethod(emptiedRegistry(project), ENTRY)).not.toThrow();
+    expect(() =>
+      registerMethod(emptiedRegistry(project), { ...ENTRY, catalogManifest: "demoManifest" }),
+    ).not.toThrow();
   });
 });
 
@@ -813,9 +956,11 @@ describe("renderAction", () => {
     expect(source).not.toContain("loadBundle");
     expect(source).not.toMatch(/^\s+contents:/m);
     expect(source).toContain("const gated = gateRunInputs(CONTRACT, data);");
-    for (const name of ["runTextStatsBlocking", "startTextStatsRun", "pollTextStatsRun"]) {
+    for (const name of ["startTextStatsRun", "pollTextStatsRun"]) {
       expect(source).toContain(`export async function ${name}`);
     }
+    // Runs start and are polled: there is no blocking action to call.
+    expect(source).not.toMatch(/Blocking|blockingRun|execute/);
   });
 
   it("adds the file gate, the grant action and prepareInputs when the method takes a file", () => {
@@ -892,11 +1037,35 @@ describe("renderAction", () => {
   });
 });
 
+describe("a method that runs as a Mistral workflow", () => {
+  it("takes the workflow's name, and refuses one that no worker registers", () => {
+    expect(parseArgs(["a.mthds", "--mistral-workflow", "returns-decision"]).mistralWorkflow).toBe(
+      "returns-decision",
+    );
+    expect(checkWorkflowName(" returns-decision ")).toBe("returns-decision");
+    expect(checkWorkflowName("  ")).toBeUndefined();
+    for (const name of ["two words", "../agents", "a/b", "?x"]) {
+      expect(() => checkWorkflowName(name)).toThrow(/not a workflow's name/);
+    }
+  });
+
+  it("gates the inputs, then starts and reads the workflow its file names", () => {
+    const action = renderAction({ ...TEXT_STATS_PLAN, workflow: "text-stats-flow" });
+    expect(action).toContain('from "@methods/text-stats/workflow.json"');
+    expect(action).toContain("gateRunInputs(CONTRACT, data)");
+    expect(action).toContain("startWorkflowRun(WORKFLOW, CONTRACT, DESCRIPTOR, gated.inputs)");
+    // The name lives in the file alone, and nothing of the Pipelex run is left.
+    expect(action).not.toContain("text-stats-flow");
+    expect(action).not.toContain("startDurableRun");
+  });
+});
+
 describe("renderUploads", () => {
   it("holds the media types the method's file inputs take, for both halves to import", () => {
     const source = renderUploads(DOCUMENTS_PLAN);
-    expect(source).toContain('export const ALLOWED_MIMES = ["application/pdf"];');
-    expect(source).toContain("`requestDocumentsUpload` refuses a grant for any");
+    expect(source).toContain('export const ALLOWED_MIMES = ["application/pdf",');
+    expect(source).toContain('"text/csv","image/jpeg","image/png"];');
+    expect(source).toContain("`requestDocumentsUpload` grants a file only in");
     // A plain module: the form, a client component, imports it too.
     expect(source).not.toContain("use server");
     expect(source).not.toContain("use client");
@@ -910,25 +1079,24 @@ describe("renderUploads", () => {
         { path: "shots[]", kind: "image" },
       ],
     });
-    expect(source).toContain(
-      'export const ALLOWED_MIMES = ["application/pdf","image/png","image/jpeg","image/webp"];',
-    );
+    expect(source).toContain('"text/csv","image/jpeg","image/png","image/webp"];');
   });
 });
 
 describe("renderActionTest", () => {
   it("pins the trust boundary for a gating pipe, and nothing it would have to invent", () => {
     const source = renderActionTest(TEXT_STATS_PLAN);
-    expect(source).toContain("refuses an empty submission before calling the SDK (blocking)");
-    expect(source).toContain("expect(execute).not.toHaveBeenCalled();");
-    expect(source).not.toContain("execute.mockResolvedValue");
+    expect(source).toContain("refuses an empty submission before calling the SDK");
+    expect(source).toContain("expect(start).not.toHaveBeenCalled();");
+    expect(source).not.toContain("start.mockResolvedValue");
+    expect(source).not.toContain("execute");
     // Nothing here reads the selector, and an unused import would fail tsc.
     expect(source).not.toContain("MANIFEST");
   });
 
   it("pins the wiring instead when the pipe gates on nothing", () => {
     const source = renderActionTest({ ...TEXT_STATS_PLAN, gating: false });
-    expect(source).toContain("expect(execute).toHaveBeenCalledWith({");
+    expect(source).toContain("expect(start).toHaveBeenCalledWith({");
     expect(source).toContain('import MANIFEST from "@methods/text-stats/method.json";');
     expect(source).toContain("method_ref: MANIFEST.method_ref,");
     expect(source).toContain('pipe_code: "text_stats.analyze_text",');
@@ -952,6 +1120,13 @@ describe("renderActionTest", () => {
 });
 
 describe("renderForm", () => {
+  it("drives the run through the start and poll actions alone", () => {
+    const source = renderForm(TEXT_STATS_PLAN);
+    expect(source).toContain("start: startTextStatsRun,");
+    expect(source).toContain("poll: pollTextStatsRun,");
+    expect(source).not.toMatch(/Blocking|EXECUTION_MODE|@\/config|mode:/);
+  });
+
   it("writes no input markup — the descriptor declares the fields", () => {
     const source = renderForm(TEXT_STATS_PLAN);
     expect(source).toContain("useRunInputs(CONTRACT, DESCRIPTOR)");
@@ -1145,6 +1320,50 @@ describe("runAddMethod", () => {
     await walkInto("");
     return found.sort();
   }
+
+  it("writes the workflow's name beside the method, and the action that starts it", async () => {
+    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps())).toBe(0);
+    expect(await written()).toContain("methods/text-stats/workflow.json");
+    expect(await readFile(path.join(root, "methods/text-stats/workflow.json"), "utf-8")).toBe(
+      '{\n  "workflow": "stats"\n}\n',
+    );
+    const action = await readFile(path.join(root, "src/actions/runTextStatsPipeline.ts"), "utf-8");
+    expect(action).toContain("startWorkflowRun");
+    expect(await readFile(path.join(root, "src/methods.ts"), "utf-8")).toContain(
+      'runsOn: "mistral-workflows"',
+    );
+    const said = (console.log as unknown as Mock).mock.calls.flat().join("\n");
+    expect(said).toContain("put WORKFLOWS_API_KEY");
+  });
+
+  it("refuses to run a method that takes files as a Mistral workflow, and writes nothing", async () => {
+    const before = await written();
+    expect(
+      await runAddMethod([RECEIPTS_DIR, "--mistral-workflow", "receipts"], deps(receiptsClient())),
+    ).toBe(1);
+    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toMatch(
+      /this method takes a file \(\w+\[\]\)[\s\S]*without --mistral-workflow/,
+    );
+    expect(await written()).toEqual(before);
+  });
+
+  it("refuses to run a method that produces a file as a Mistral workflow", async () => {
+    const report = structuredClone(await fakeClient().pipeIo({} as never)) as unknown as {
+      output_form: Record<string, { field: Record<string, unknown> }>;
+    };
+    report.output_form["text_stats.analyze_text"]!.field = {
+      kind: "object",
+      name: "output",
+      fields: [{ kind: "image", name: "chart" }],
+    };
+    const client = fakeClient({ pipeIo: vi.fn().mockResolvedValue(report) });
+    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps(client))).toBe(
+      1,
+    );
+    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toContain(
+      "output.chart",
+    );
+  });
 
   it("writes the manifest, the tree and the four app files, and edits the registry", async () => {
     expect(await runAddMethod([TEXT_STATS_REF], deps())).toBe(0);

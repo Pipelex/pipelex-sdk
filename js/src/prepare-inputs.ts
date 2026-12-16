@@ -22,7 +22,7 @@
  *
  * **The descriptor is the classifier, never the value's shape.** `input_form`
  * (the MTHDS standard's artifact) states the kind at every depth — `document` /
- * `image` mark a file position, `object` recurses through `fields`, `list`
+ * `image` / `audio` mark a file position, `object` recurses through `fields`, `list`
  * through `item`, everything else passes through. That is what makes an
  * OPTIONAL nested file field prepare like a required one, and a `text` field
  * merely *named* `url` stay untouched: both were misread while the signature
@@ -82,6 +82,7 @@ const WALKED_KINDS = {
   enum: true,
   document: true,
   image: true,
+  audio: true,
   object: true,
   list: true,
   unknown: true,
@@ -121,7 +122,8 @@ export interface PrepareInputsBase {
    * aborted, neither the pipe I/O request nor any upload starts, and `prepareInputs` throws the
    * abort. A `tree` or `contents` sent by hash counts its steps too — the version handshake, the
    * blob route, each read and upload of a missing blob — so an abort during the handshake starts
-   * none of the rest. A request already sent runs to its end. It is not sent to the server.
+   * none of the rest. A request already sent runs to its end, except a file's upload, which the abort
+   * cancels. It is not sent to the server.
    */
   signal?: AbortSignal;
   /**
@@ -134,14 +136,16 @@ export interface PrepareInputsBase {
    */
   allowUploads?: boolean;
   /**
-   * What every file this preparation uploads is recorded as, sent with each upload to
-   * `POST /v1/upload`: its `kind` and, for a test file, the `method_id` of the method it is for,
+   * What every file this preparation uploads is recorded as, sent with each grant request to
+   * `POST /v1/upload/grant`: its `kind` and, for a test file, the `method_id` of the method it is for,
    * such as `{ kind: "test", method_id: "mt_abc123" }` for the inputs a build assistant makes to
-   * try a method. Omitted, each upload is a person's file (`uploaded`). It is nested so that its
+   * try a method. Omitted, each upload is a person's file (`uploaded`). Its `workspace_id` is the
+   * workspace every file goes to, the Default one when omitted: name the workspace the run will
+   * live in, since a run reads the files of its own workspace. It is nested so that its
    * `method_id`, the method a test file is for, never reads as the request's own `method_id`
    * selector. It is checked before any request, as `uploadFile` checks it: `kind: "test"` needs a
-   * bare `method_id`, and only a test file names one. A file the upload route refuses for it is a
-   * `TestFileRefusedError`.
+   * bare `method_id`, only a test file names one, and a `workspace_id` is a non-empty string. A
+   * test file the upload route refuses for it is a `TestFileRefusedError`.
    */
   upload?: UploadKindOptions;
 }
@@ -151,8 +155,9 @@ export interface PrepareInputsBase {
  * `directory`, the method's directory on disk, listed by the `mthds` package's lister (Node only);
  * `contents`, each file's bytes or text by tree path; `tree`, a listed source such as the
  * `MethodTree` the `mthds` package's `listMethodTree` returns; or `files`, the protocol's map of
- * file entries, sent as given. The client sends a `directory`, `contents` or `tree` inline when
- * small and by hash otherwise.
+ * file entries, sent as `prepareFilesMap` prepares it: as given, or past 256 KiB, when the API
+ * keeps a blob store, with the entries it can read as bytes by hash. The client sends a
+ * `directory`, `contents` or `tree` inline when small and by hash otherwise.
  */
 export type PrepareInputsTree = MethodTreeForm;
 
@@ -200,7 +205,7 @@ export interface PreparedInputs {
 }
 
 /**
- * The client surface `prepareInputs` needs: raw `upload`, and `pipeIo` as the
+ * The client surface `prepareInputs` needs: `requestUploadGrant`, and `pipeIo` as the
  * signature source. Typed as the client's own `pipeIo` signature so
  * `PipelexApiClient` satisfies it structurally.
  */
@@ -214,7 +219,7 @@ interface PrepareContext {
   signal: AbortSignal | undefined;
   /** False under `allowUploads: false`: every upload-needing value is refused before it is read. */
   allowUploads: boolean;
-  /** The kind and method every upload of the walk is sent with, already checked. */
+  /** The kind, method and workspace every upload of the walk is sent with, already checked. */
   uploadAs: UploadKindOptions;
   uploads: UploadRecord[];
   /** Dedup by source identity: same source (string value / bytes reference) uploads once. */
@@ -234,7 +239,7 @@ function nonEmptyString(value: unknown): string | undefined {
 }
 
 /**
- * A canonical Image/Document content is a plain object carrying a `url` key.
+ * A canonical Image/Document/Audio content is a plain object carrying a `url` key.
  * A VALUE-shape helper only: it is consulted at a position the descriptor has
  * already declared a file, never as the signal that one is there.
  */
@@ -471,7 +476,7 @@ async function resolveFilePosition(
 /**
  * Descriptor-guided walk, discriminated on the node's `kind`:
  *
- * - `document` / `image` — a file position, whatever the value's shape;
+ * - `document` / `image` / `audio` — a file position, whatever the value's shape;
  * - `object` — walk the declared `fields` by name; keys the descriptor does not
  *   name are copied through untouched;
  * - `list` — walk `item` against each element;
@@ -501,6 +506,7 @@ async function resolveNode(
   switch (node.kind) {
     case "document":
     case "image":
+    case "audio":
       return resolveFilePosition(ctx, callerValue, at);
     case "object": {
       if (!isPlainObject(callerValue)) return callerValue;
@@ -517,11 +523,18 @@ async function resolveNode(
     }
     case "list": {
       if (!Array.isArray(callerValue)) return callerValue;
-      return Promise.all(
-        callerValue.map((element, index) =>
-          resolveNode(ctx, node.item, element, { name: at.name, path: `${at.path}[${index}]` }),
-        ),
-      );
+      // One element after another, as the Python SDK walks: each upload's time limit assumes the
+      // whole link, so uploads sent at once would share it and could each run out.
+      const resolved: unknown[] = [];
+      for (const [index, element] of callerValue.entries()) {
+        resolved.push(
+          await resolveNode(ctx, node.item, element, {
+            name: at.name,
+            path: `${at.path}[${index}]`,
+          }),
+        );
+      }
+      return resolved;
     }
     case "text":
     case "prose":
@@ -775,14 +788,16 @@ function resolveAllowUploads(raw: unknown): boolean {
 
 /**
  * The request's `upload`, checked once before any request as `uploadFile` checks its own: absent
- * or `null` sends neither member, and anything that is not an object of `kind` and `method_id`
- * the route would take is an `InputPreparationError` naming `upload.kind` or `upload.method_id`.
+ * or `null` sends no member, and anything that is not an object of `kind`, `method_id` and
+ * `workspace_id` the route would take is an `InputPreparationError` naming the member, such as
+ * `upload.kind`.
  */
 function resolveUploadAs(raw: unknown): UploadKindOptions {
   if (raw === undefined || raw === null) return {};
   if (!isPlainObject(raw)) {
     throw new InputPreparationError(
-      "Cannot prepare inputs: `upload` must be an object of `kind` and `method_id`, got " +
+      "Cannot prepare inputs: `upload` must be an object of `kind`, `method_id` and " +
+        "`workspace_id`, got " +
         `${describeNonMap(raw)}.`,
       { problem: argumentInvalidProblem("upload", "not_upload_kind_options") },
     );

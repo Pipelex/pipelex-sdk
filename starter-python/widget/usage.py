@@ -13,9 +13,9 @@ a run nothing is known about. Re-deriving any of that here would be a second imp
 in step with the first, so the three-way `state` and the totals are read off the summary and nothing
 is folded by hand.
 
-Every mode holds a `RunResults`: the durable ones because that is what the lifecycle returns, and
-the blocking one because `pipelex_sdk.execute_result.results_from_execute` lifts the blocking
-response onto it. So one function serves all three.
+Every result-producing path holds a `RunResults`: a durable run because that is what the lifecycle
+returns, and the one-request run `start_and_wait` makes on a self-hosted runner because the SDK lifts
+that response onto the same object. So one function serves both modes.
 
 `print_cost_report` renders a per-call table plus the run's total, always to *stderr*, so stdout
 stays the clean, pipeable result. The per-call rows are the one thing the summary does not carry —

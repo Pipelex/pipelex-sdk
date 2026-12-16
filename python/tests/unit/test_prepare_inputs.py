@@ -2,7 +2,7 @@
 
 Cases derive from the behavior this SDK shares with `@pipelex/sdk` (`docs/input-preparation.md`) and port
 `pipelex-sdk-js/tests/prepare-inputs.test.ts`: file-bearing positions come from the DESCRIPTOR's
-declared kind (`document` / `image`), assets are uploaded and rewritten to `pipelex-storage://`
+declared kind (`document` / `image` / `audio`), assets are uploaded and rewritten to `pipelex-storage://`
 in `url`, http(s)/storage references pass through, dedup keys on source identity, and the call
 is copy-on-write.
 
@@ -13,6 +13,7 @@ the typed selection refusal it must parse off the wire.
 
 import asyncio
 import base64
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -31,6 +32,8 @@ from mthds.method_tree.file_entry import Base64FileEntry, FileEntry
 from mthds.method_tree.models import MethodTree
 from mthds.method_tree.vocabulary import TreeLimitKind, TreeRefusalCode
 from mthds.protocol.input_form import (
+    AudioField,
+    AudioItem,
     DocumentField,
     DocumentItem,
     ImageField,
@@ -48,7 +51,7 @@ from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.crate_models import CrateInvalidReport, PipeIORequest, PipeIOResponse, PipeIOValidReport
 from pipelex_sdk.errors import ApiResponseError, InputPreparationError, InvalidInputValueError, MethodLoadError, RejectedAssetError
 from pipelex_sdk.prepare_inputs import prepare_inputs
-from pipelex_sdk.product_models import UploadedFile, UploadInput
+from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 from tests.unit.conftest import problem_document, refused_argument
 from tests.unit.test_data import PipeIOBodies
 
@@ -95,7 +98,9 @@ def _api_error(status: int, body: dict[str, Any]) -> ApiResponseError:
 
 
 class _FakePrepareClient:
-    """Fake client: `pipe_io` returns the given answer (or raises) and records the request; `upload` counts calls."""
+    """Fake client: `pipe_io` returns the given answer (or raises) and records the request; each grant request is
+    recorded and answered as already stored, under a new address.
+    """
 
     def __init__(
         self,
@@ -108,7 +113,7 @@ class _FakePrepareClient:
         self._result = result
         self._pipe_io_error = pipe_io_error
         self._upload_error = upload_error
-        self.upload_calls: list[UploadInput] = []
+        self.upload_calls: list[UploadGrantInput] = []
         self.pipe_io_calls: list[PipeIORequest] = []
         self._counter = 0
 
@@ -119,12 +124,12 @@ class _FakePrepareClient:
         assert self._result is not None
         return self._result
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
         if self._upload_error is not None:
             raise self._upload_error
         self._counter += 1
-        self.upload_calls.append(upload_input)
-        return UploadedFile(uri=f"pipelex-storage://user/assets/{self._counter}.bin", filename=upload_input.filename)
+        self.upload_calls.append(grant_input)
+        return UploadGrant(uri=f"pipelex-storage://user/assets/{self._counter}.bin", stored=True)
 
 
 def _image_client(name: str = "photo", **upload_error: Any) -> _FakePrepareClient:
@@ -527,7 +532,8 @@ class TestPrepareInputs:
 
         assert prepared.inputs == {"photo": {"url": "pipelex-storage://user/assets/1.bin"}}
         assert client.upload_calls[0].content_type == "image/png"
-        assert client.upload_calls[0].data == "AQIDBA=="
+        assert client.upload_calls[0].size == 4
+        assert client.upload_calls[0].sha256 == hashlib.sha256(base64.b64decode("AQIDBA==")).hexdigest()
 
     @pytest.mark.parametrize(
         ("data_url", "reason"),
@@ -554,7 +560,7 @@ class TestPrepareInputs:
 
         asyncio.run(prepare_inputs(client, files=_FILES, inputs={"photo": "data:application/octet-stream,%00%ff%01"}))
 
-        assert base64.b64decode(client.upload_calls[0].data) == bytes([0x00, 0xFF, 0x01])
+        assert client.upload_calls[0].sha256 == hashlib.sha256(bytes([0x00, 0xFF, 0x01])).hexdigest()
 
     def test_uploads_each_element_of_a_declared_list(self) -> None:
         client = _FakePrepareClient(_report(_form(ListField(name="exhibits", item=DocumentItem(required=True), **_required()))))
@@ -634,6 +640,68 @@ class TestPrepareInputs:
 
         assert prepared.inputs == {"photo": {"url": "pipelex-storage://user/assets/1.bin"}}
         assert client.upload_calls[0].content_type == "image/png"
+
+    @pytest.mark.parametrize(
+        ("filename", "content_type"),
+        [
+            ("call.m4a", "audio/mp4"),
+            ("call.mp3", "audio/mpeg"),
+            ("call.wav", "audio/wav"),
+            ("call.ogg", "audio/ogg"),
+        ],
+    )
+    def test_uploads_a_local_recording_at_an_audio_input(self, tmp_path: Path, filename: str, content_type: str) -> None:
+        client = _FakePrepareClient(_report(_form(AudioField(name="recording", **_required()))))
+        path = tmp_path / filename
+        path.write_bytes(bytes([1, 2, 3, 4]))
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"recording": str(path)}))
+
+        assert prepared.inputs == {"recording": {"url": "pipelex-storage://user/assets/1.bin"}}
+        assert len(client.upload_calls) == 1
+        assert client.upload_calls[0].filename == filename
+        assert client.upload_calls[0].content_type == content_type
+        assert prepared.uploads[0].content_type == content_type
+
+    def test_uploads_a_data_url_recording_under_the_type_it_declares(self) -> None:
+        client = _FakePrepareClient(_report(_form(AudioField(name="recording", **_required()))))
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"recording": "data:audio/ogg;base64,AQIDBA=="}))
+
+        assert prepared.inputs == {"recording": {"url": "pipelex-storage://user/assets/1.bin"}}
+        assert client.upload_calls[0].content_type == "audio/ogg"
+
+    def test_passes_an_https_recording_through_keeping_its_other_keys(self) -> None:
+        client = _FakePrepareClient(_report(_form(AudioField(name="recording", **_required()))))
+        recording = {"url": "https://example.com/call.mp3", "title": "Monday call"}
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"recording": recording}))
+
+        assert prepared.inputs == {"recording": recording}
+        assert client.upload_calls == []
+
+    def test_uploads_each_recording_of_a_list_and_one_nested_in_a_structured_input(self) -> None:
+        calls = ListField(name="calls", item=AudioItem(required=True), **_required())
+        meeting = ObjectField(
+            name="meeting",
+            fields=[AudioField(name="recording", required=False), TextField(name="title", required=True)],
+            **_required(),
+        )
+        client = _FakePrepareClient(_report(_form(calls, meeting)))
+
+        prepared = asyncio.run(
+            prepare_inputs(
+                client,
+                files=_FILES,
+                inputs={"calls": [bytes([1]), bytes([2])], "meeting": {"recording": bytes([3]), "title": "Weekly"}},
+            )
+        )
+
+        assert prepared.inputs == {
+            "calls": [{"url": "pipelex-storage://user/assets/1.bin"}, {"url": "pipelex-storage://user/assets/2.bin"}],
+            "meeting": {"recording": {"url": "pipelex-storage://user/assets/3.bin"}, "title": "Weekly"},
+        }
+        assert len(client.upload_calls) == 3
 
     def test_a_shape_mismatch_passes_through_for_the_run_to_reject(self) -> None:
         # A scalar where the descriptor declares an object: preparation never second-guesses
@@ -772,7 +840,9 @@ class TestPrepareInputs:
         assert client.upload_calls == []
 
     def test_surfaces_rejected_asset_before_returning(self) -> None:
-        error = ApiResponseError("HTTP 413", api_url=f"{_BASE_URL}/v1/upload", status=413, status_text="Payload Too Large", response_body="too big")
+        error = ApiResponseError(
+            "HTTP 413", api_url=f"{_BASE_URL}/v1/upload/grant", status=413, status_text="Payload Too Large", response_body="too big"
+        )
         client = _image_client(upload_error=error)
 
         with pytest.raises(RejectedAssetError):
@@ -782,7 +852,7 @@ class TestPrepareInputs:
 
     def test_wires_through_the_real_client(self, mocker: MockerFixture) -> None:
         client = PipelexAPIClient(api_key="test-token", base_url=_BASE_URL)
-        upload_body = {"uri": "pipelex-storage://user/assets/1.bin", "filename": "upload.bin"}
+        upload_body = {"uri": "pipelex-storage://user/assets/1.bin", "stored": True, "url": None, "headers": None}
         request = httpx.Request("POST", f"{_BASE_URL}/x")
         send = mocker.patch.object(
             client,

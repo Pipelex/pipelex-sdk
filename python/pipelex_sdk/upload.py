@@ -1,25 +1,27 @@
-"""`upload_file` — the single-asset upload convenience over the raw `upload()` wire
-call. Accepts `str`/`pathlib.Path` filesystem paths and raw `bytes`, and returns an
-`UploadRecord` assembled client-side. Python counterpart of `pipelex-sdk-js`'s
-`uploadFile`. See `docs/input-preparation.md`.
+"""`upload_file` — the single-asset upload convenience over an upload grant. Accepts
+`str`/`pathlib.Path` filesystem paths and raw `bytes`, describes the file by its name, size and
+SHA-256, asks `POST /v1/upload/grant` for a grant, and sends the raw bytes straight to storage
+with `upload_with_grant` unless the organization already holds them. Returns an `UploadRecord`
+assembled client-side. Python counterpart of `pipelex-sdk-js`'s `uploadFile`. See
+`docs/input-preparation.md`.
 
 The MIME type and size are known client-side at upload time, so the record is built
-without extending the `/v1/upload` response.
+from the grant's `uri` and what the client knows.
 
-What an upload is recorded as travels with it: its `kind` and, for a test file, the method it is for
-(`UploadKindOptions`), checked here before any file is read, as the upload route checks them
+What an upload is recorded as and where travels with it: its `kind`, for a test file the method it is for, and
+the workspace it goes to (`UploadKindOptions`), checked here before any file is read, as the upload route checks them
 (`checked_upload_kind`). See `docs/files.md`, "Uploading a test file".
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import errno
+import hashlib
 import json
 import mimetypes
-from pathlib import Path
-from typing import Protocol
+from pathlib import Path, PurePath
+from typing import Final, Protocol, cast
 
 from mthds.protocol.problem.answers import read_problem_document
 from pydantic import BaseModel, ConfigDict
@@ -43,7 +45,8 @@ from pipelex_sdk.errors import (
     argument_invalid_problem,
 )
 from pipelex_sdk.method_selector import parse_method_selector
-from pipelex_sdk.product_models import UploadedFile, UploadInput, UploadKind
+from pipelex_sdk.product_models import UploadGrant, UploadGrantInput, UploadKind
+from pipelex_sdk.upload_grant import upload_with_grant
 
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 DEFAULT_FILENAME = "upload.bin"
@@ -67,13 +70,14 @@ class UploadRecord(BaseModel):
 
 
 class UploadKindOptions(BaseModel):
-    """What an upload is recorded as, sent with it to `POST /v1/upload`: its `kind` and, for a test file,
-    the method it is for. `prepare_inputs` takes it as its `upload` argument, for every file it uploads;
-    `upload_file` takes the same pair as its `kind` and `method_id` arguments.
+    """What an upload is recorded as and where, sent with its grant request to `POST /v1/upload/grant`: its `kind`,
+    for a test file the method it is for, and the workspace it goes to. `prepare_inputs` takes it as its `upload`
+    argument, for every file it uploads; `upload_file` takes the same members as its `kind`, `method_id` and
+    `workspace_id` arguments.
 
-    It holds the pair and checks only each member's type, as pydantic does when it is built: a `kind` that
-    names no `UploadKind` is refused there. The rules the upload route holds the pair to are checked by
-    `checked_upload_kind`, before any file is read, so `prepare_inputs` refuses a pair the route would
+    It holds the members and checks only each member's type, as pydantic does when it is built: a `kind` that
+    names no `UploadKind` is refused there. The rules the upload route holds them to are checked by
+    `checked_upload_kind`, before any file is read, so `prepare_inputs` refuses what the route would
     refuse with the `InputPreparationError` `upload_file` raises. The twin of `@pipelex/sdk`'s
     `UploadKindOptions`.
     """
@@ -85,6 +89,10 @@ class UploadKindOptions(BaseModel):
     method_id: str | None = None
     """The bare catalog id of the method a `test` file is for, required with `kind="test"` and refused
     without it."""
+    workspace_id: str | None = None
+    """The id of the workspace the file is uploaded to (`ws_…`), the organization's Default workspace when `None`. A
+    run reads the files of its own workspace, so name the workspace of the run the file is for. It needs a release of
+    the hosted platform that takes it; see `UploadGrantInput.workspace_id`."""
 
 
 def _described_argument(value: object) -> str:
@@ -103,7 +111,7 @@ def _checked_kind(kind: object, *, refusal: str, field: str) -> UploadKind | Non
             return UploadKind(kind)
         except ValueError:
             pass
-    msg = f'{refusal}: `{field}kind` is "uploaded" or "test", got {_described_argument(kind)}.'
+    msg = f'{refusal}: `{field}kind` is "uploaded", "attachment" or "test", got {_described_argument(kind)}.'
     raise InputPreparationError(msg, problem=argument_invalid_problem(argument=f"{field}kind", reason="unknown_value"))
 
 
@@ -129,23 +137,52 @@ def _checked_method_id(method_id: object, *, refusal: str, field: str) -> str | 
     return method_id
 
 
-def checked_upload_kind(*, kind: object, method_id: object, refusal: str, field: str = "") -> UploadKindOptions:
-    """The `kind` and `method_id` an upload is sent with, checked as the upload route checks them.
+def workspace_id_fault(value: object) -> tuple[str, str] | None:
+    """Why a `workspace_id` cannot be sent, as what was given in its place and the reason its problem carries.
+
+    `None` for one that can, and for an absent one. An empty string is refused rather than read as absent: a file or a
+    run sent without the workspace its caller meant would land in the Default one without a word. Whether the id names
+    a workspace the caller is in is the platform's to say. The twin of `@pipelex/sdk`'s `workspaceIdFault`.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return type(value).__name__, "not_a_string"
+    if not value:
+        return '""', "empty"
+    return None
+
+
+def _checked_workspace_id(workspace_id: object, *, refusal: str, field: str) -> str | None:
+    """The upload's `workspace_id`, `None` when absent, refused unless it is a non-empty string."""
+    fault = workspace_id_fault(workspace_id)
+    if fault is not None:
+        given, reason = fault
+        argument = f"{field}workspace_id"
+        msg = f"{refusal}: `{argument}` is a workspace's id, a non-empty string; got {given}."
+        raise InputPreparationError(msg, problem=argument_invalid_problem(argument=argument, reason=reason))
+    return cast("str | None", workspace_id)
+
+
+def checked_upload_kind(*, kind: object, method_id: object, workspace_id: object, refusal: str, field: str = "") -> UploadKindOptions:
+    """The `kind`, `method_id` and `workspace_id` an upload is sent with, checked as the upload route checks them.
 
     A request the route would refuse with a `422` is refused here, before any file is read: a `kind` is
-    `uploaded` or `test` (a `str` naming one is read as the `UploadKind` it names), a `method_id` is a
-    bare catalog id, `kind="test"` needs one and only a test file names one. `None` reads as absent, and
+    `uploaded`, `attachment` or `test` (a `str` naming one is read as the `UploadKind` it names), a `method_id` is a
+    bare catalog id, `kind="test"` needs one and only a test file names one, and a `workspace_id` is a non-empty
+    string. `None` reads as absent, and
     an absent member is not sent. The twin of `@pipelex/sdk`'s `uploadKindFields`.
 
     Args:
         kind: The upload's kind, as the caller gave it.
         method_id: The method a test file is for, as the caller gave it.
+        workspace_id: The workspace the file goes to, as the caller gave it.
         refusal: What the refusal's message opens with, such as `Cannot upload`.
         field: What each member's name is prefixed with in a refusal, such as `upload.` for
-            `prepare_inputs`, which names `upload.kind` and `upload.method_id`.
+            `prepare_inputs`, which names `upload.kind`, `upload.method_id` and `upload.workspace_id`.
 
     Returns:
-        The checked pair, each member `None` when it is not to be sent.
+        The checked members, each member `None` when it is not to be sent.
 
     Raises:
         InputPreparationError: A member the upload route would refuse, its `problem`
@@ -157,7 +194,7 @@ def checked_upload_kind(*, kind: object, method_id: object, refusal: str, field:
     match checked_kind:
         case UploadKind.TEST:
             is_test_file = True
-        case UploadKind.UPLOADED | None:
+        case UploadKind.UPLOADED | UploadKind.ATTACHMENT | None:
             is_test_file = False
     if is_test_file and checked_method_id is None:
         msg = f'{refusal}: a test file names the method it is for; give `{field}method_id` with `{field}kind="test"`.'
@@ -165,17 +202,50 @@ def checked_upload_kind(*, kind: object, method_id: object, refusal: str, field:
     if not is_test_file and checked_method_id is not None:
         msg = f'{refusal}: only a test file names a method; give `{field}method_id` with `{field}kind="test"` alone.'
         raise InputPreparationError(msg, problem=argument_invalid_problem(argument=f"{field}method_id", reason="without_test_kind"))
-    return UploadKindOptions(kind=checked_kind, method_id=checked_method_id)
+    checked_workspace_id = _checked_workspace_id(workspace_id, refusal=refusal, field=field)
+    return UploadKindOptions(kind=checked_kind, method_id=checked_method_id, workspace_id=checked_workspace_id)
 
 
 class _UploadClient(Protocol):
-    """The client surface `upload_file` needs — the raw base64 `upload` wire call."""
+    """The client surface `upload_file` needs — the grant request, `POST /v1/upload/grant`."""
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile: ...
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant: ...
+
+
+#: Each audio format under the one name the runtime gives it, by extension. The standard library's table names
+#: several by another (`.m4a` as `audio/mp4a-latm`, `.wav` as `audio/x-wav`, `.webm` as `video/webm`), lacks others
+#: (`.caf`, `.wma`) and depends on the system's own MIME files, so these are stated rather than guessed: an M4A is
+#: `audio/mp4`, and an Opus file is the Ogg container it travels in. The form kernel offers the first seven formats;
+#: the runtime also reads CAF, WebM, Matroska, WMA and AMR recordings. `@pipelex/sdk`'s `guessContentType` holds the
+#: same table.
+_AUDIO_CONTENT_TYPES: Final[dict[str, str]] = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".aif": "audio/aiff",
+    ".aiff": "audio/aiff",
+    ".caf": "audio/x-caf",
+    ".webm": "audio/webm",
+    ".weba": "audio/webm",
+    ".mka": "audio/x-matroska",
+    ".wma": "audio/x-ms-wma",
+    ".amr": "audio/amr",
+}
 
 
 def _guess_content_type(filename: str) -> str:
-    """MIME guess from a filename extension; `application/octet-stream` when unknown."""
+    """MIME guess from a filename extension; `application/octet-stream` when unknown.
+
+    An audio extension reads the SDK's own table, `_AUDIO_CONTENT_TYPES`; any other, the standard library's.
+    """
+    audio_type = _AUDIO_CONTENT_TYPES.get(PurePath(filename).suffix.lower())
+    if audio_type is not None:
+        return audio_type
     guessed, _ = mimetypes.guess_type(filename)
     return guessed or DEFAULT_CONTENT_TYPE
 
@@ -226,14 +296,32 @@ def _test_file_refusal_of(error: ApiResponseError, method_id: str | None) -> Tes
             return None
 
 
-def _test_file_refusal_message(reason: TestFileRefusalReason, error: ApiResponseError, filename: str, method_id: str | None) -> str:
-    """The message of a test file's refusal, naming the file, the method and what to do."""
-    refused = f'Upload of "{filename}" as a test file was refused ({error.status})'
-    method = "the method it names" if method_id is None else f'the method "{method_id}"'
+def _refuses_workspace(error: ApiResponseError, workspace_id: str | None) -> bool:
+    """Whether an upload's error refuses the workspace it named, read off the problem's code and only for an upload that
+    named one.
+
+    `pipelex.org.not_found` is a workspace the caller is not in, or that does not exist, and `auth.forbidden` one they
+    may not upload to. Read by its status alone, the first would pass for a deployment without the upload route and
+    the second for a refused credential. A test file's `auth.forbidden` is read before this one, as a refusal of its
+    kind. `@pipelex/sdk`'s `refusesWorkspace` reads the same codes.
+    """
+    return workspace_id is not None and error.problem.code in {"pipelex.org.not_found", "auth.forbidden"}
+
+
+def _test_file_refusal_message(reason: TestFileRefusalReason, error: ApiResponseError, filename: str, *, claimed: UploadKindOptions) -> str:
+    """The message of a test file's refusal, naming the file, the method, the workspace when it named one and what to do."""
+    where = "" if claimed.workspace_id is None else f' to the workspace "{claimed.workspace_id}"'
+    refused = f'Upload of "{filename}" as a test file{where} was refused ({error.status})'
+    method = "the method it names" if claimed.method_id is None else f'the method "{claimed.method_id}"'
     match reason:
         case TestFileRefusalReason.ROLE_NOT_PERMITTED:
             detail = _without_final_period(error.problem.detail)
-            return f'{refused}: {detail}. Upload it as "uploaded", or with the credential of a member who may change methods.'
+            if claimed.workspace_id is None:
+                return f'{refused}: {detail}. Upload it as "uploaded", or with the credential of a member who may change methods.'
+            return (
+                f"{refused}: {detail}. Upload it with the credential of a member who may change methods in that workspace, "
+                'or as "uploaded" if you may upload there.'
+            )
         case TestFileRefusalReason.METHOD_NOT_FOUND:
             return f"{refused}: {method} is not one of the organization's methods."
         case TestFileRefusalReason.METHOD_BEING_DELETED:
@@ -252,19 +340,31 @@ def _without_final_period(text: str) -> str:
     return text.removesuffix(".")
 
 
-def _map_upload_error(error: ApiResponseError | ApiUnreachableError, filename: str, *, method_id: str | None) -> InputPreparationError:
-    """Translate a raw `upload()` transport error into the matching preparation error, as `@pipelex/sdk`'s
+def _upload_timeout_message(filename: str, timeout_seconds: float | None) -> str:
+    """The message of an upload whose time limit ran out, naming the limit when the error gives it, as `@pipelex/sdk` words it."""
+    after = f" after {timeout_seconds:g} s," if timeout_seconds is not None else ""
+    return f'Upload of "{filename}" timed out{after} before the Pipelex API answered ({ABORT_TIMEOUT_CODE}).'
+
+
+def _map_upload_error(error: ApiResponseError | ApiUnreachableError, filename: str, *, claimed: UploadKindOptions) -> InputPreparationError:
+    """Translate a `request_upload_grant` failure into the matching preparation error, as `@pipelex/sdk`'s
     `mapUploadError` does.
 
     The wrapped error is passed as the new error's `cause`, whose problem it carries: the refusal as the API or
-    its edge answered it, and a bare `401` or `403` reads by its status. `method_id` is the method a test file
-    named, which a refusal must name to be read as one of a test file.
+    its edge answered it, and a bare `401` or `403` reads by its status. `claimed` holds the checked members the
+    upload was sent with: a refusal is read as one of a test file only when the upload named a method, and as one of
+    its workspace only when it named one.
     """
+    method_id = claimed.method_id
     if isinstance(error, ApiUnreachableError):
+        # The client's own request timeout surfaces as an unreachable host with this code; the API was reached,
+        # so the message says the upload ran out of time rather than that the API could not be reached.
+        if error.network_code == ABORT_TIMEOUT_CODE:
+            return UploadTransportError(
+                _upload_timeout_message(filename, error.timeout_seconds), filename=filename, reason=UploadTransportReason.TIMEOUT, cause=error
+            )
         msg = f'Upload of "{filename}" could not reach the Pipelex API ({error.network_code or "unreachable"}).'
-        # The client's own request timeout surfaces as an unreachable host with this code.
-        reason = UploadTransportReason.TIMEOUT if error.network_code == ABORT_TIMEOUT_CODE else UploadTransportReason.UNREACHABLE
-        return UploadTransportError(msg, filename=filename, reason=reason, cause=error)
+        return UploadTransportError(msg, filename=filename, reason=UploadTransportReason.UNREACHABLE, cause=error)
     if 200 <= error.status < 300:
         # A 2xx the client could not read: storage may hold the file, but under no reference the SDK
         # can return.
@@ -278,11 +378,19 @@ def _map_upload_error(error: ApiResponseError | ApiUnreachableError, filename: s
     refusal = _test_file_refusal_of(error, method_id)
     if refusal is not None:
         return TestFileRefusedError(
-            _test_file_refusal_message(refusal, error, filename, method_id),
+            _test_file_refusal_message(refusal, error, filename, claimed=claimed),
             status=error.status,
             reason=refusal,
             filename=filename,
             method_id=method_id,
+            cause=error,
+        )
+    if _refuses_workspace(error, claimed.workspace_id):
+        detail = _without_final_period(error.problem.detail)
+        return UploadAuthenticationError(
+            f'Upload of "{filename}" to the workspace "{claimed.workspace_id}" was refused ({error.status}): {detail}.',
+            status=error.status,
+            filename=filename,
             cause=error,
         )
     match error.status:
@@ -304,7 +412,7 @@ def _map_upload_error(error: ApiResponseError | ApiUnreachableError, filename: s
             )
         case 404:
             return UnsupportedUploadCapabilityError(
-                "The configured Pipelex deployment does not support file upload (no /v1/upload route). Upload is a hosted Pipelex capability.",
+                "The configured Pipelex deployment does not support file upload (no /v1/upload/grant route). Upload is a hosted Pipelex capability.",
                 filename=filename,
             )
         case _:
@@ -323,39 +431,60 @@ async def upload_file(
     content_type: str | None = None,
     kind: UploadKind | None = None,
     method_id: str | None = None,
+    workspace_id: str | None = None,
 ) -> UploadRecord:
     """Upload one local asset and return its `UploadRecord`.
 
     `source` is a filesystem path (`str`/`Path`) or raw `bytes`. `kind` and `method_id` say what the
     upload is recorded as, `uploaded` when no kind is given, and a `test` file names the method it is
-    for by its bare catalog id; they are checked before the asset is read (`checked_upload_kind`) and
-    sent only when given. Maps the raw `upload()` transport errors onto the semantic input-preparation
-    errors: a `413` is a rejected asset, a test file refused for its role or its method a
-    `TestFileRefusedError`, any other `401`/`403` an auth failure, any other `404` an unsupported upload
-    capability, an unreachable host a transport failure, and a `2xx` answer the client could not read an
-    `unexpected` transport failure, since whether and where the file was stored is unknown.
-    The auth failure's problem is `auth.missing_credential` when the client holds no API key, so
-    sent none, and `auth.invalid_credential` when it sent one.
+    for by its bare catalog id; `workspace_id` says which workspace it goes to, the organization's Default one
+    when `None`, on a platform release that takes it (`UploadGrantInput.workspace_id`). They are checked before the
+    asset is read (`checked_upload_kind`) and sent only when given.
+
+    The file is described by its name, its size and the SHA-256 of its bytes, and `POST /v1/upload/grant`
+    answers either that the organization already holds those bytes, and nothing is sent, or a presigned,
+    create-only `PUT`, which `upload_with_grant` sends the raw bytes in, straight to storage, under a time
+    limit that grows with the file (`upload_timeout_seconds`). Neither the API nor its gateway carries the bytes.
+
+    The grant request's failures map onto the semantic input-preparation errors: a `413` is a rejected asset,
+    a test file refused for its role or its method a `TestFileRefusedError`, a workspace the caller may not upload to
+    an auth failure naming it, any other `401`/`403` an auth
+    failure, any other `404` an unsupported upload capability, an unreachable host or the client's own time
+    limit a transport failure, and a `2xx` answer the client could not read an `unexpected` transport failure.
+    The auth failure's problem is `auth.missing_credential` when the client holds no API key, so sent none, and
+    `auth.invalid_credential` when it sent one. Storage's refusals and failures are `upload_with_grant`'s, whose
+    messages name storage, never the API.
 
     Raises:
-        InputPreparationError: A `kind` or `method_id` the upload route would refuse, before the asset
-            is read; or one of the subclasses above.
+        InputPreparationError: A `kind`, `method_id` or `workspace_id` the upload route would refuse, before the
+            asset is read; or one of the subclasses above.
     """
-    claimed = checked_upload_kind(kind=kind, method_id=method_id, refusal="Cannot upload")
-    # Offload the (possibly large) synchronous file read off the event loop — `read_bytes`
-    # releases the GIL during the underlying os.read, so other coroutines run during disk I/O.
-    # base64 stays inline on purpose: CPython's binascii holds the GIL, so threading it would
-    # not free the loop (and this matches the JS SDK, which also reads off-loop but encodes inline).
+    claimed = checked_upload_kind(kind=kind, method_id=method_id, workspace_id=workspace_id, refusal="Cannot upload")
+    # Offload the (possibly large) synchronous file read and its hash off the event loop: `read_bytes` and
+    # `hashlib` both release the GIL on a large buffer, so other coroutines run meanwhile.
     data, resolved_name, resolved_type = await asyncio.to_thread(_to_asset_bytes, source, filename, content_type)
-    encoded = base64.b64encode(data).decode("ascii")
-    # A cancellation that landed once the bytes were read, while they were encoded, stops here, before
-    # the upload request, rather than at the request's own first wait: nothing is uploaded once the
-    # caller has stopped.
+    sha256 = await asyncio.to_thread(_sha256_hex, data)
+    # A cancellation that landed once the bytes were read, while they were hashed, stops here, before the grant
+    # request, rather than at the request's own first wait: nothing is uploaded once the caller has stopped.
     await asyncio.sleep(0)
+    grant_input = UploadGrantInput(
+        filename=resolved_name,
+        size=len(data),
+        sha256=sha256,
+        content_type=resolved_type,
+        kind=claimed.kind,
+        method_id=claimed.method_id,
+        workspace_id=claimed.workspace_id,
+    )
     try:
-        uploaded = await client.upload(
-            UploadInput(filename=resolved_name, data=encoded, content_type=resolved_type, kind=claimed.kind, method_id=claimed.method_id)
-        )
+        grant = await client.request_upload_grant(grant_input)
     except (ApiResponseError, ApiUnreachableError) as exc:
-        raise _map_upload_error(exc, resolved_name, method_id=claimed.method_id) from exc
-    return UploadRecord(uri=uploaded.uri, filename=uploaded.filename, content_type=resolved_type, size=len(data))
+        raise _map_upload_error(exc, resolved_name, claimed=claimed) from exc
+    # Storage's own refusals and failures are raised by the sender, naming storage rather than the API.
+    granted = await upload_with_grant(grant, data, label=resolved_name)
+    return UploadRecord(uri=granted.uri, filename=resolved_name, content_type=resolved_type, size=len(data))
+
+
+def _sha256_hex(data: bytes) -> str:
+    """The SHA-256 of `data` in lowercase hexadecimal, as the grant route takes it."""
+    return hashlib.sha256(data).hexdigest()

@@ -8,4 +8,4 @@ import process from "node:process";
 
 import { runGenerate } from "./lib/generate.mts";
 
-process.exit(await runGenerate());
+process.exit(await runGenerate(process.argv.slice(2)));

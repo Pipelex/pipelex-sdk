@@ -15,7 +15,7 @@ class TestGenerateImage:
     async def test_detached(self):
         # The detached lifecycle end to end, and with it the whole run-id story:
         # start, get an id back, then pick the run up again through that id alone.
-        # Image generation outlives the ~30s blocking cap, so it is the demo detached mode owns.
+        # Image generation outlives the gateway's ~30s cap on a single request, so it is the demo detached mode owns.
         bundle = BUNDLE_PATH.read_text()
         run_id = await start_pipe(pipe_code="generate_image.generate_image", contents={"main.mthds": bundle}, inputs={"image_prompt": SAMPLE_PROMPT})
         assert run_id

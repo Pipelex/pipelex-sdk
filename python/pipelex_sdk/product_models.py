@@ -3,7 +3,7 @@
 These mirror `pipelex-sdk-js/src/product-models.ts`. They are the management surface
 the hosted product (`/v1/me`, `/v1/methods` and its examples, `/v1/method-templates`, `/v1/organizations`, `/v1/branding`, `/v1/billing/*`,
 `/v1/pipelex-api-keys`, `/v1/onboarding/submit`,
-`/v1/resolve-storage-url`, `/v1/upload`, `/v1/files`, `/v1/runs`) drives.
+`/v1/resolve-storage-url`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) drives.
 
 The wire is snake_case. Each model holds only the fields the product actually
 consumes — not a speculative mirror of every server field. Response models are
@@ -44,6 +44,7 @@ from pydantic import (
     TypeAdapter,
     ValidationInfo,
     WrapValidator,
+    field_validator,
     model_validator,
 )
 
@@ -154,7 +155,7 @@ class MethodVersionSummary(BaseModel):
 
     What `list_method_versions` lists, what a method read carries as `latest_published`, and
     what a publish answers as `version`. Read from another organization's public method, it carries
-    no `published_by`: the publisher's user id does not cross organizations.
+    no `published_by`, since the publisher's user id does not cross organizations, and no `note`.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -196,14 +197,19 @@ class MethodVersionSummary(BaseModel):
     migration wrote for a method saved before versions existed. `None` when another organization reads
     a public method."""
 
+    note: str | None = None
+    """Where the version came from when the platform published it itself, such as "Copied from the
+    template Invoices" on version 1 of a copy made from a template. `None` on a version a person
+    published, when another organization reads a public method, and from a platform that predates it."""
+
 
 class MethodVersion(MethodVersionSummary):
     """One published version with its files — `get_method_version`.
 
     It carries no `name`, which belongs to the method and changes without a publish, and no
     `input_data`, which is the editor's form state and not part of what a caller runs. Read from
-    another organization's public method, it carries no `published_by`, and its files are linked in
-    the organization that holds it.
+    another organization's public method, it carries no `published_by` and no `note`, and its files are
+    linked in the organization that holds it.
     """
 
     method_id: str
@@ -340,7 +346,7 @@ class PublicMethodDetail(BaseModel):
     `PipelexAPIClient.write_method_tree` writes as it writes any listing. It carries nothing of the
     draft and nothing of the owner's people: no `updated_at` (the draft's token), `draft_digest`,
     `input_data`, `pipe_output`, `created_by_user_id`, `copied_from` or `deletion_state`, and its
-    `latest_published` no `published_by`. Every write of it is the owner's alone: from another
+    `latest_published` no `published_by` or `note`. Every write of it is the owner's alone: from another
     organization a write answers `404` `pipelex.catalog.not_found`, while `copy_method` copies it and the
     run routes run it by its bare id or `mt_…@<n>`, never `@draft`.
     """
@@ -411,7 +417,8 @@ class MethodWriteInput(BaseModel):
     The tree is given in one of three forms, or in none for an empty draft, and the client refuses two
     together before anything is sent:
 
-    - `files`, the MTHDS standard's map of file entries, the same `files` a run takes, sent as given;
+    - `files`, the MTHDS standard's map of file entries, the same `files` a run takes, sent as given,
+      its inline entries by hash once they pass 256 KiB;
     - `tree`, a tree listed from a directory (`PipelexAPIClient.list_method_tree`), or the `Path` of
       a directory or of a `.mthds` file, which the client lists the same way, or
     - `contents`, each file's bytes or text by tree path,
@@ -442,7 +449,8 @@ class MethodDraftInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     files: dict[str, FileEntry] | None = None
-    """The draft's tree as a map of file entries, sent as given. Set to `None`, the draft is emptied."""
+    """The draft's tree as a map of file entries, sent as given, its inline entries by hash once they pass 256 KiB.
+    Set to `None`, the draft is emptied."""
 
     tree: MethodTree | Path | None = None
     """The draft's tree, listed from a directory, or the `Path` of a directory or of a `.mthds` file, which the client lists."""
@@ -765,9 +773,8 @@ class MethodCopyRefusalReason(StrEnum):
 
     BUNDLE_NAMES_OTHER_STORAGE = "bundle_names_other_storage"
     """A `.mthds` file of the draft holds a `pipelex-storage://` reference the copy cannot rely on: one the
-    destination cannot read, which every run there would refuse, or, in a duplicate, one under the original
-    method's own run files (`pipelex-storage://<org_id>/<method_id>/…`), which erasing the original would remove,
-    failing every run of the duplicate."""
+    destination cannot read, which every run there would refuse, or, in a duplicate, one of the original method's
+    own run files, which erasing the original would remove, failing every run of the duplicate."""
 
 
 class BundleStorageReference(BaseModel):
@@ -1083,13 +1090,17 @@ class MembershipsResponse(BaseModel):
     active_org_feature_flags: list[str]
 
 
-# ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`) ──
+# ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`, `/v1/methods/{id}/branding/kit`) ──
 #
-# An organization may set up to two logos, two colour sets of three colours, an app style and a
-# typeface, which its shared method apps and the apps scaffolded from the method-app template wear.
-# Every member and every API key reads it with `get_branding`; a caller with the `admin` or the
-# `member` role, never a `runner`, writes it with `update_organization_branding`. Both answer the same `OrganizationBranding`, which also says whether
-# the organization holds the white-label entitlement. See `docs/organization-branding.md`.
+# An organization may keep several branding kits, one of them the default: each a name, a square and a wide
+# logo, each with an optional dark-mode variant, two colour sets of three colours, a preset, a page shell, a
+# typeface and a design system, which its shared method apps and the apps scaffolded from the method-app
+# template wear. Its apps wear the default unless an app is given another kit. Every member and every API key
+# reads the default with `get_branding` and the kits with `list_branding_kits` and `get_branding_kit`; a caller
+# with the `admin` or the `member` role, never a `runner`, writes the default with `update_organization_branding`
+# and the kits with `create_branding_kit`, `update_branding_kit`, `set_default_branding_kit` and
+# `delete_branding_kit`; `get_method_branding_kit` answers the kit a method's app wears. Every answer also says
+# whether the organization holds the white-label entitlement. See `docs/organization-branding.md`.
 
 
 class BrandingColors(BaseModel):
@@ -1124,10 +1135,10 @@ class LogoDescriptor(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     uri: str
-    """The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never the upload
-    URI the write sent: the platform copies a logo it accepts, under a fresh uuid each time, so the same bytes
-    attached again get a new URI. Sending it back unchanged in its slot keeps the logo. `resolve_storage_url`
-    turns it into a short-lived link to its bytes."""
+    """The `pipelex-storage://` address of the platform's own copy of the logo, never the upload URI the write
+    sent: the platform copies a logo it accepts, under a new address each time, so the same bytes attached again
+    get a new URI. The address is opaque: pass it on as it is, and read nothing from its path. Sending it back
+    unchanged in its slot keeps the logo. `resolve_storage_url` turns it into a short-lived link to its bytes."""
 
     sha256: str
     """The SHA-256 of the logo's bytes, 64 lower-case hexadecimal digits: a cache key for them."""
@@ -1137,18 +1148,32 @@ class LogoDescriptor(BaseModel):
     height: float
 
 
-class OrganizationBranding(BaseModel):
-    """An organization's branding — what `get_branding` and `update_organization_branding` answer.
+BrandingDesignSystem: TypeAlias = dict[str, Any]
+"""An organization's design system: a DTCG token document (the Design Tokens Community Group format).
+
+It holds the palette in both themes, typography, shape, depth, spacing, motion and the component treatments.
+The application that writes it owns its format; the platform stores it as it was written and checks only its
+shape: a JSON object of at most 64 KiB of compact JSON, nested at most 32 objects deep, in which every member
+whose name does not start with `$` is a token or a group, so an object; an object holding `$value` is a token
+and holds no token or group of its own; a name holds no `{`, `}` or `.`; and `$type` and `$description` are
+strings and `$extensions` an object wherever they appear.
+"""
+
+
+class BrandingFields(BaseModel):
+    """What every branding answer holds, the default kit's (`OrganizationBranding`) and each kit's (`BrandingKit`) alike.
 
     `colors` is the light set and `dark_colors` the dark one, used in dark mode only: a dark colour that
     is `None` falls back to the light colour of the same role, and a light one that is `None` to
-    Pipelex's own palette. A logo is `None` when its slot is empty. A personal workspace, or a team that
-    set nothing, answers every colour and logo `None`, no style and no typeface.
+    Pipelex's own palette. A logo is `None` when its slot is empty, and a dark logo that is `None` falls
+    back to the light logo of its slot. A personal workspace, or a team that set nothing, answers every
+    colour and logo `None`, no preset, shell or typeface, and no design system.
 
-    `style` and `typeface` are ids the platform holds to a shape and never to a list, so a client reads an
-    id it does not know as unset. Read as `@pipelex/sdk` reads them: both read as `None`, and `white_label`
-    as `False`, when the answer leaves them out, as a platform that predates them does, or sends a value of
-    another type, and the branding still validates.
+    `preset`, `shell` and `typeface` are ids the platform holds to a shape and never to a list, so a client
+    reads an id it does not know as unset. Read as `@pipelex/sdk` reads them: the three ids and
+    `design_system` read as `None`, and `white_label` as `False`, when the answer leaves them out, as a
+    platform that predates them does, or sends a value of another type, and the dark logos read as `None`
+    when the answer leaves them out, and the branding still validates.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -1156,6 +1181,12 @@ class OrganizationBranding(BaseModel):
     org_id: str
     org_name: str
     """The organization's display name, the wordmark a client shows when it has no logo."""
+
+    revision: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit's revision, fresh on every write of it, which a write sends back as `expected_revision` so it lands
+    only over the kit as it was read (`OrganizationBrandingUpdate`, `BrandingKitUpdate`). `None` for an organization
+    with no kit, and read as `None` when the answer leaves it out or sends a value that is not a string, as a
+    platform that predates write preconditions does."""
 
     colors: BrandingColors
     dark_colors: BrandingColors
@@ -1165,27 +1196,190 @@ class OrganizationBranding(BaseModel):
     wide_logo: LogoDescriptor | None
     """The wide logo, at least one and a half times as wide as it is tall, for an app's header."""
 
-    style: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
-    """The id of the app style the team chose for its method apps, such as `editorial`: how their headings,
-    panels, corners and spacing look. `None` when not set. Both themes share it, and a client applies it
-    whenever one is set; it does not count towards whether an app is branded."""
+    dark_square_logo: LogoDescriptor | None = None
+    """The square logo for dark mode; `None` falls back to `square_logo`."""
+
+    dark_wide_logo: LogoDescriptor | None = None
+    """The wide logo for dark mode; `None` falls back to `wide_logo`."""
+
+    preset: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The id of the preset the team started its design system from, such as `corporate`; `None` when not set.
+    Both themes share it, and it does not count towards whether an app is branded."""
+
+    shell: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The id of the page shell the team's method apps wear, such as `masthead`; `None` when not set. Both themes
+    share it, and it does not count towards whether an app is branded."""
 
     typeface: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
     """The id of the typeface the team sets its apps' text in, such as `manrope`; `None` when not set."""
 
+    design_system: Annotated[BrandingDesignSystem | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The team's design system, a DTCG token document (`BrandingDesignSystem`); `None` when there is none."""
+
     white_label: Annotated[StrictBool, WrapValidator(false_when_it_does_not_fit)] = False
     """Whether the organization holds the white-label entitlement: its method apps show no Pipelex mark anywhere
-    a runner looks, branded or not. `False` for every other organization, a personal workspace included.
-    Pipelex staff grant it; no branding write changes it, and `OrganizationBrandingUpdate` has no such field."""
+    a runner looks, branded or not. `False` for every other organization, a personal workspace included. It
+    belongs to the organization, never to a kit, so every kit answers the same. Pipelex staff grant it; no
+    branding write changes it, and `OrganizationBrandingUpdate` has no such field."""
+
+
+class OrganizationBranding(BrandingFields):
+    """An organization's branding — what `get_branding` and `update_organization_branding` answer.
+
+    It is the organization's default kit, which its apps wear unless an app is given another
+    (`get_method_branding_kit`). `kit_id` and `kit_name` name the kit answered, both `None` for an
+    organization with no kit yet, which answers as no branding at all; either reads as `None` when the answer
+    leaves it out, as a platform that predates several kits does, or sends a value that is not a string.
+    """
+
+    kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The default kit's id, `kit_<uuid4>`, or `None` when the organization has no kit."""
+
+    kit_name: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The default kit's name, or `None` when the organization has no kit."""
+
+
+class BrandingKit(BrandingFields):
+    """One of an organization's branding kits, with its design system.
+
+    What `get_branding_kit`, `create_branding_kit`, `update_branding_kit` and `set_default_branding_kit`
+    answer, and the `kit` of a `MethodBrandingKit`. Its branding fields are read as `OrganizationBranding`'s are.
+    """
+
+    kit_id: str
+    """The kit's id, `kit_<uuid4>`."""
+
+    kit_name: str
+    """The kit's name, one to 60 characters, unique among its owner's kits without case or width."""
+
+    is_default: bool
+    """Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit never is).
+
+    A project's list can hold two such kits; the default of what was read is the list's `default_kit_id`.
+    """
+
+    created_at: str
+    """When the kit was created, ISO 8601 UTC."""
+
+    updated_at: str
+    """When the kit was last written, ISO 8601 UTC."""
+
+
+class BrandingKitSummary(BaseModel):
+    """One kit in a `BrandingKitList`: everything but its design system, which `get_branding_kit` answers.
+
+    It carries none of the organization's fields, which the list carries once, and names its kit `name`, where a
+    `BrandingKit` says `kit_name`, as the platform sends it. Its dark logos, preset, shell and typeface are read
+    as `OrganizationBranding`'s are.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    kit_id: str
+    """The kit's id, `kit_<uuid4>`."""
+
+    name: str
+    """The kit's name."""
+
+    revision: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit's revision, read as `BrandingFields.revision` is."""
+
+    is_default: bool
+    """Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit never is).
+
+    A project's list can hold two such kits; the default of what was read is the list's `default_kit_id`.
+    """
+
+    colors: BrandingColors
+    dark_colors: BrandingColors
+    square_logo: LogoDescriptor | None
+    wide_logo: LogoDescriptor | None
+    dark_square_logo: LogoDescriptor | None = None
+    dark_wide_logo: LogoDescriptor | None = None
+    preset: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    shell: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    typeface: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    created_at: str
+    """When the kit was created, ISO 8601 UTC."""
+
+    updated_at: str
+    """When the kit was last written, ISO 8601 UTC."""
+
+
+class BrandingKitList(BaseModel):
+    """The kits read for the organization, a workspace or a project — what `list_branding_kits` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the kits belong to."""
+
+    default_kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The default of what was read, `None` when there is no such default.
+
+    The organization's when no owner is named, the workspace's own with a workspace, or with a project the kit its app wears
+    when it was given none (its workspace's default, else the organization's). There is none for an organization or a
+    workspace with no kit, or for a project whose workspace and organization have none.
+    """
+
+    kits: list[BrandingKitSummary]
+    """Every kit read, oldest first within each owner (the organization's, a workspace's, then a project's).
+
+    Empty when there is none, for an organization or a workspace with no kit, or a project with none of its own whose workspace
+    and organization have none.
+    """
+
+
+class BrandingKitDeletion(BaseModel):
+    """What `delete_branding_kit` answers: the kit deleted, and the methods moved to the default."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the kit belonged to."""
+
+    deleted_kit_id: str
+    """The id of the kit deleted."""
+
+    default_kit_id: str | None
+    """The organization's default kit, which the moved methods' apps now wear."""
+
+    moved_method_ids: list[str]
+    """The methods whose app wore the kit and now wears the default, by id. A move that a failure interrupted lists
+    the methods moved before it; a method still naming the deleted kit wears the default all the same."""
+
+
+class MethodBrandingKit(BaseModel):
+    """The kit a method's app wears — what `get_method_branding_kit` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    method_id: str
+    """The method."""
+
+    kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit a method's own branding still names, or `None` when it names none or one deleted since.
+
+    The platform retires it with per-method branding: do not rely on it, and read the kit the app wears from
+    `kit.kit_id`.
+    """
+
+    kit: BrandingKit | None
+    """The kit the method's surfaces wear.
+
+    The kit its app was given through its design draft, else the kit the method's own branding still names
+    (`kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists. The step
+    through the method's own branding goes away when the platform retires per-method branding.
+    """
 
 
 class BrandingColorsUpdate(BaseModel):
-    """Changes to one colour set — part of an `OrganizationBrandingUpdate`.
+    """Changes to one colour set — part of a branding write (`BrandingFieldsUpdate`).
 
     A field set to a colour sets it, a field set to `None` clears it, and a field left unset keeps its value.
     A colour is `#rrggbb` in either case, stored in lower case; the platform refuses anything else with
     a `422` `request.invalid` naming the field, such as `colors.action`, in `location.field` (see
-    `OrganizationBrandingUpdate`).
+    `BrandingFieldsUpdate`).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1195,31 +1389,35 @@ class BrandingColorsUpdate(BaseModel):
     header: str | None = None
 
 
-class OrganizationBrandingUpdate(BaseModel):
-    """The write of `update_organization_branding` — `PATCH /v1/organizations/{org_id}/branding`.
+class BrandingFieldsUpdate(BaseModel):
+    """The branding fields of every branding write: `OrganizationBrandingUpdate`, `BrandingKitCreate` and `BrandingKitUpdate`.
 
     Every field is optional, and only the fields set are sent: a value sets it, an explicit `None`
-    clears it, and a field left unset keeps its value, so `OrganizationBrandingUpdate()` writes nothing
+    clears it, and a field left unset keeps its value, so an update that sets nothing writes nothing
     and answers the branding as it stands.
 
     - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `None` to clear all three colours of
       that set.
-    - `square_logo` and `wide_logo` take the `pipelex-storage://` URI of a file the organization
-      uploaded on its own (`upload`) to set a new logo, the `uri` the branding answers for that slot to
-      keep it, or `None` to remove it. Any other URI, a run's or a method's file, a stale `branding/` copy
-      or the other slot's logo, is refused as `logo_not_an_upload`, so a logo cannot move between slots by
-      its URI. The platform reads and measures an upload before it accepts it, keeps its own copy under
-      `branding/`, whose URI it answers, and erases the copy a write replaces or clears; the upload is left
-      as it is.
-    - `style` and `typeface` take an id of one to 32 lower-case letters, digits and hyphens
-      (`^[a-z0-9-]{1,32}$`), stored as it is whether or not such a style or typeface exists, or `None` to
-      clear it. Writing one leaves the colours, the logos and the other as they are.
+    - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the `pipelex-storage://` URI
+      of a file the organization uploaded on its own (`upload_file`) or of a logo of one of its kits, such as the
+      other slot's or another kit's, to set a new logo, the `uri` the branding answers for that slot to keep
+      it, or `None` to remove it; a dark logo is held to its slot's rules, as the light one is. Any other URI,
+      a run's or a method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any
+      more as `logo_not_found`. The platform reads and measures a new logo before it accepts it, keeps its own
+      copy under `branding/`, whose URI it answers, and erases the copy a write replaces or clears; the file
+      copied from is left as it is.
+    - `preset`, `shell` and `typeface` take an id of one to 32 lower-case letters, digits and hyphens
+      (`^[a-z0-9-]{1,32}$`), stored as it is whether or not such a preset, shell or typeface exists, or
+      `None` to clear it. Writing one leaves the colours, the logos and the others as they are.
+    - `design_system` takes a DTCG token document (`BrandingDesignSystem`), which replaces the stored one
+      whole, or `None` to remove it. One the platform refuses for its shape writes nothing at all.
 
     A field the platform refuses is named in `location.field`: a colour by its dotted key, such as
-    `colors.action`, a style or a typeface by its name. When it refuses one field alone, the problem itself
-    names it, in `params.field` too; when it refuses several, each item of its `errors` names one. There is
-    no `white_label` field: the entitlement is Pipelex staff's to grant, so the model refuses it at
-    construction, as the platform refuses a body naming it.
+    `colors.action`, a preset, a shell, a typeface or the design system by its name. When it refuses one
+    field alone, the problem itself names it, in `params.field` too; when it refuses several, each item of
+    its `errors` names one. There is no `white_label` field: the entitlement is Pipelex staff's to grant, so
+    the model refuses it at construction, as the platform refuses a body naming it, and so it refuses
+    `style`, the retired app style.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1228,8 +1426,237 @@ class OrganizationBrandingUpdate(BaseModel):
     dark_colors: BrandingColorsUpdate | None = None
     square_logo: str | None = None
     wide_logo: str | None = None
-    style: str | None = None
+    dark_square_logo: str | None = None
+    dark_wide_logo: str | None = None
+    preset: str | None = None
+    shell: str | None = None
     typeface: str | None = None
+    design_system: BrandingDesignSystem | None = None
+
+
+class OrganizationBrandingUpdate(BrandingFieldsUpdate):
+    """The write of `update_organization_branding` — `PATCH /v1/organizations/{org_id}/branding`.
+
+    The branding fields (`BrandingFieldsUpdate`) plus an optional `expected_revision`, the write's precondition, so
+    `OrganizationBrandingUpdate()` writes nothing and answers the branding as it stands.
+
+    `expected_revision` is the `revision` of the default kit the caller read (`get_branding`), at most 64
+    characters. Set, the write lands only while the kit still holds that revision, and a kit written since is refused
+    `409` `pipelex.org.not_manageable` with the reason `branding_kit_changed` (`BrandingKitRefusalReason`) and
+    `expected_revision` in `location.field`, nothing written: read the branding again and send the change anew. An
+    explicit `None` says the caller read no kit, the `revision` an organization with no kit answers: the write then
+    lands only on the first kit it creates, or on a default kit still empty and never written since, and is the
+    `409` when the organization's kit has been written. A revision sent to an organization with no kit is the `409`
+    too, and creates no kit. Left unset, the write lands over whatever the kit holds. The field is part of the body,
+    so an idempotency key's fingerprint covers it.
+    """
+
+    expected_revision: str | None = None
+
+
+class BrandingKitCreate(BrandingFieldsUpdate):
+    """The write of `create_branding_kit` — `POST /v1/organizations/{org_id}/branding/kits`.
+
+    The branding fields (`BrandingFieldsUpdate`) plus the kit's required `name`; a branding field left unset starts
+    unset. It has no `expected_revision`, since a creation reads no kit, so the model refuses one at construction, as
+    the platform refuses a body naming it.
+    `name` is one to 60 characters once its surrounding blanks are trimmed, none of them a control or invisible
+    formatting character, or the platform refuses it `422` `request.invalid` naming `name`. Another kit of the
+    organization carrying the same name, compared without case or width, is refused `409`
+    `pipelex.org.not_manageable` with the reason `branding_kit_name_taken`.
+
+    A logo field also takes the `uri` of a logo of another of the organization's kits, which the platform copies
+    into an object of the new kit's own: a kit is duplicated by creating one with another kit's values, and
+    deleting either never takes the other's logo.
+    """
+
+    name: str
+
+
+class BrandingKitUpdate(BrandingFieldsUpdate):
+    """The write of `update_branding_kit` — `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}`.
+
+    The branding fields (`BrandingFieldsUpdate`) plus an optional `name`, held to `BrandingKitCreate.name`'s rules,
+    and an optional `expected_revision`; a rename is an update setting `name` alone. A kit always has a name, so an
+    explicit `None` is refused at construction: leave `name` unset to keep it.
+
+    `expected_revision` is the `revision` of the kit the caller read (`get_branding_kit`, `list_branding_kits`), and
+    the write lands only while the kit still holds it, as `OrganizationBrandingUpdate.expected_revision` describes, a
+    kit written since being the `409` `branding_kit_changed`. The kit is named, so an explicit `None` is refused at
+    construction, as the platform refuses it `422` `request.invalid`: leave it unset for a write that lands over
+    whatever the kit holds.
+    """
+
+    name: str | None = None
+    expected_revision: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _refuse_a_null_name(cls, value: str | None) -> str | None:
+        if value is None:
+            msg = "A kit always has a name: set a new one, or leave `name` unset to keep it."
+            raise ValueError(msg)
+        return value
+
+    @field_validator("expected_revision")
+    @classmethod
+    def _refuse_a_null_revision(cls, value: str | None) -> str | None:
+        if value is None:
+            msg = "A kit's write names its kit, so it expects a revision: set the one read, or leave `expected_revision` unset."
+            raise ValueError(msg)
+        return value
+
+
+# ── A kit's document templates (`/v1/branding/templates`, `/v1/organizations/{id}/branding/templates`) ──
+#
+# A kit holds the team's document templates beside its logos: Word documents, Excel workbooks, PowerPoint
+# presentations and HTML templates, the formats a `PipeDocGen` step takes a template in, each under a role. Every
+# member and every API key lists a kit's templates with `list_branding_templates`; the `admin` or the `member`
+# role, never a `runner`, adds, replaces and deletes them with `add_branding_template`, `update_branding_template`
+# and `delete_branding_template`. See `docs/organization-branding.md`, "A kit's document templates".
+
+
+class DocumentTemplateFormat(StrEnum):
+    """A document template's format, which the platform reads from the file's bytes — `DocumentTemplate.format`.
+
+    Read open, as `DocumentTemplate.format` types it: a format a later platform adds arrives as its raw string, so
+    a `match` over a template's format needs a branch for a string this enum does not name.
+    """
+
+    DOCX = "docx"
+    XLSX = "xlsx"
+    PPTX = "pptx"
+    HTML = "html"
+
+
+class DocumentTemplateRole(StrEnum):
+    """The roles the platform knows by name, which it stores in lower case whatever case they were typed in.
+
+    Any other role of one to 40 characters once trimmed, with no control or invisible formatting character, is
+    stored as the team wrote it, so `DocumentTemplate.role` is read open.
+    """
+
+    LETTERHEAD = "letterhead"
+    REPORT = "report"
+    INVOICE = "invoice"
+
+
+class DocumentTemplate(BaseModel):
+    """One document template of a kit.
+
+    What `add_branding_template` and `update_branding_template` answer, and each entry of a `DocumentTemplateList`.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    template_id: str
+    """The template's id, `doctpl_<uuid4>`."""
+
+    kit_id: str
+    """The kit it belongs to."""
+
+    role: Annotated[DocumentTemplateRole | str, Field(union_mode="left_to_right")]
+    """Its role: the `DocumentTemplateRole` member when this SDK knows it, the name the team gave otherwise. A role
+    is unique within its kit for each format, compared without case or width."""
+
+    format: Annotated[DocumentTemplateFormat | str, Field(union_mode="left_to_right")]
+    """Its format, read from its bytes: the `DocumentTemplateFormat` member when this SDK knows it, its raw string
+    otherwise."""
+
+    filename: str
+    """The name shown for it, `<role>.<format>` when none was given."""
+
+    uri: str
+    """The `pipelex-storage://` URI of its file, an object the branding owns, which `resolve_storage_url` turns into
+    a short-lived link to its bytes."""
+
+    sha256: str
+    """Its file's SHA-256, in hex."""
+
+    content_type: str
+    """The media type its file is stored under."""
+
+    size: int
+    """Its file's size in bytes."""
+
+    created_at: str
+    """When it was added, ISO 8601 UTC."""
+
+    updated_at: str
+    """When it was last written, ISO 8601 UTC."""
+
+
+class DocumentTemplateList(BaseModel):
+    """The templates of one kit — what `list_branding_templates` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the kit belongs to."""
+
+    kit_id: Annotated[StrictStr | None, WrapValidator(none_when_it_does_not_fit)] = None
+    """The kit listed: the one `kit_id` named, else the default of what was read; `None` when there is no such default, and so no template.
+
+    There is none for an organization or a workspace with no kit, or for a project whose workspace and organization have none.
+    """
+
+    templates: list[DocumentTemplate]
+    """Its templates, oldest first."""
+
+
+class DocumentTemplateDeletion(BaseModel):
+    """What `delete_branding_template` answers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    org_id: str
+    """The organization the template belonged to."""
+
+    kit_id: str
+    """The kit it belonged to."""
+
+    deleted_template_id: str
+    """The id of the template deleted."""
+
+
+class DocumentTemplateCreate(BaseModel):
+    """The write of `add_branding_template` — `POST /v1/organizations/{org_id}/branding/templates`.
+
+    `file` is the `pipelex-storage://` URI of an upload of the organization, or of a template of one of its kits,
+    which copies that template into another kit. The platform reads its bytes: a Word document, an Excel workbook,
+    a PowerPoint presentation or an HTML template, at most 10 MiB (an HTML template at most 2 MiB), with no
+    macros. It copies an accepted file into an object the branding owns, which the answer's `uri` names, and
+    leaves the upload as it is.
+
+    `role` is a `DocumentTemplateRole` or a name of one to 40 characters once trimmed. `filename` is the name shown
+    for it, display only: its directories are dropped, it is held to 120 characters, and one made of dots alone is
+    refused; `<role>.<format>` when left unset. `kit_id` names the kit it goes on, the organization's default kit
+    when left unset. A field left unset, or set to `None`, is not sent.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str
+    role: str
+    filename: str | None = None
+    kit_id: str | None = None
+
+
+class DocumentTemplateUpdate(BaseModel):
+    """The write of `update_branding_template` — `PATCH /v1/organizations/{org_id}/branding/templates/{template_id}`.
+
+    A new file, role or name, each held to `DocumentTemplateCreate`'s rules. A field left unset, or set to `None`,
+    is not sent and keeps its value, since a template always has a file, a role and a name, so
+    `DocumentTemplateUpdate()` writes nothing and answers the template as it stands. A new file of another format,
+    sent without a `filename`, keeps the name it had under the new format's extension, and the previous file is
+    erased once the template names the new one.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str | None = None
+    role: str | None = None
+    filename: str | None = None
 
 
 # ── Billing (`/v1/billing/*`) ────────────────────────────────────────────
@@ -1279,7 +1706,7 @@ class InvoiceView(BaseModel):
 
 
 class InferenceCharges(BaseModel):
-    """A run's model calls, as the inference ledger charged them."""
+    """A run's model calls, as the inference ledger charged them; zeros for a run of one of Pipelex's own methods, charged in usage credits."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1292,7 +1719,7 @@ class InferenceCharges(BaseModel):
 
 
 class UsageCharges(BaseModel):
-    """A run's operator pipes, as the usage ledger charged them."""
+    """A run's operator pipes, and a Pipelex method's model calls, as the usage ledger charged them."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1300,6 +1727,11 @@ class UsageCharges(BaseModel):
     amount: float
     #: How many pipe charges the run has.
     pipes: int
+    #: How many model-call charges it has: the model calls of a run of one of Pipelex's own methods, converted into usage
+    #: credits; zero on any other run, whose calls are on the inference ledger.
+    calls: int
+    #: How many of those calls no price applied to, each charged nothing, so `amount` is then a lower bound; zero on any other run.
+    unpriced_calls: int
     #: `amount` in US dollars, at the environment's usage credits per US dollar, unrounded.
     amount_usd: float
 
@@ -1312,7 +1744,7 @@ class RunCharges(BaseModel):
     pipeline_run_id: str
     #: Its model calls, on the inference ledger (inference credits count US dollars).
     inference: InferenceCharges
-    #: Its operator pipes, on the usage ledger (usage credits).
+    #: Its operator pipes, and a Pipelex method's model calls, on the usage ledger (usage credits).
     usage: UsageCharges
     #: `inference.amount` plus `usage.amount_usd`, in US dollars, unrounded.
     total_usd: float
@@ -1325,7 +1757,7 @@ class RunCharges(BaseModel):
 
 
 class RunChargesResponse(BaseModel):
-    """One item per run found, in the request's order — `POST /v1/billing/run-charges`."""
+    """One item per run found, in the request's order; a run id with no item is unknown, erased, another organization's or out of reach — `POST /v1/billing/run-charges`."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1457,7 +1889,7 @@ class OnboardingSubmission(BaseModel):
     heard_from: OnboardingHeardFrom
 
 
-# ── Storage (`/v1/resolve-storage-url`, `/v1/upload`) ────────────────────
+# ── Storage (`/v1/resolve-storage-url`, `/v1/upload/grant`) ──────────────
 
 
 class ResolvedStorageUrl(BaseModel):
@@ -1471,7 +1903,7 @@ class ResolvedStorageUrl(BaseModel):
 
 
 class UploadKind(StrEnum):
-    """What an upload is recorded as, sent with it to `POST /v1/upload` — the kinds a caller may claim.
+    """What an upload is recorded as, sent with it to `POST /v1/upload/grant` — the kinds a caller may claim.
 
     A subset of `FileKind`: no caller may claim to have generated a file, which only a run does, so
     `generated` is not a kind an upload carries.
@@ -1480,43 +1912,82 @@ class UploadKind(StrEnum):
     UPLOADED = "uploaded"
     """A person's file, what an upload is recorded as when it names no kind."""
 
+    ATTACHMENT = "attachment"
+    """A file attached to a conversation, such as a build assistant's chat. The platform records it as
+    `uploaded` once a run or a method's example uses it as an input."""
+
     TEST = "test"
     """A test input made for one method, such as the inputs a build assistant makes to try it, which
     names that method in `method_id`."""
 
 
-class UploadInput(BaseModel):
-    """Upload payload — base64 `data` (the multipart hop is browser→BFF only).
+class UploadGrantInput(BaseModel):
+    """A grant request — `POST /v1/upload/grant`: the file described by its name, its exact size and the SHA-256
+    of its bytes, and what it is recorded as.
 
-    `kind` and `method_id` say what the upload is recorded as and are sent only when given. `upload`
-    sends them as they are and the upload route checks them, refusing with a `422` a `kind="test"`
-    without a `method_id`, a `method_id` without `kind="test"`, and a `method_id` that is not a bare
-    catalog id; `upload_file` and `prepare_inputs` check them first, before any file is read.
+    With `sha256` the object is named after the bytes, so a file the organization already holds is answered
+    `stored: true` and never sent again, and storage refuses a body whose bytes differ. Without it, the grant always
+    names a new object and asks for the bytes. `kind` and `method_id` say what the upload is recorded as and are sent
+    only when given: the route refuses with a `422` a `kind="test"` without a `method_id`, a `method_id` without
+    `kind="test"`, and a `method_id` that is not a bare catalog id, and `upload_file` and `prepare_inputs` check them
+    first, before any file is read. `content_type` is the type the file is declared as; the platform types the stored object by
+    the name's extension and uses the declared type only for a name with none. `workspace_id` says where the file
+    goes, and is sent only when given too.
     """
 
     filename: str
-    data: str
-    content_type: str
+    size: int = Field(ge=0)
+    sha256: str | None = None
+    content_type: str | None = None
     kind: UploadKind | None = None
     """What the upload is recorded as; the platform records `uploaded` when it is `None`."""
     method_id: str | None = None
     """The bare catalog id of the method a `test` file is for, required with `kind="test"` and refused
     without it."""
+    workspace_id: str | None = None
+    """The id of the workspace the file is uploaded to (`ws_…`), which is the one whose runs can read it; the
+    organization's Default workspace when it is `None`. A workspace the caller is not in is refused. It needs a
+    release of the hosted platform that takes it: an earlier one refuses the request as carrying an unknown field (a
+    `422` `request.invalid`), so leave it out unless the platform you call takes it."""
 
 
-class UploadedFile(BaseModel):
-    """An uploaded file's storage handle — `POST /v1/upload`: its reference, the name as sent and
-    the `file_id` of the record the platform wrote for it.
+class UploadGrant(BaseModel):
+    """The answer to a grant request: the file's record and `pipelex-storage://` URI, and either the news that the
+    organization already holds the bytes (`stored: true`) or a presigned, create-only `PUT` to send them with.
 
-    An answer with no non-empty `uri` names no stored file, so it does not validate, and `upload`
-    raises the `ApiResponseError` of an answer the SDK cannot read, as `@pipelex/sdk` does.
-    `file_id` is `None` only from a deployment that predates file records, which answers none.
+    **Branch on `stored`, never on whether `url` is present.** A grant with a target is a bearer capability until
+    `expires_at`: whoever holds it can write that one object, so it is never logged, and `repr` leaves `url` and
+    `headers` out. `upload_with_grant` is the sender, and sends nothing for a stored grant. `stored` is `False` from
+    a deployment that predates hashed uploads, whose grant is always a target; `file_id` is `None` from one that
+    predates file records.
     """
 
     model_config = ConfigDict(extra="allow")
 
     uri: str = Field(min_length=1)
-    filename: str
+    stored: StrictBool = False
+    """Whether the organization already holds the bytes. Strict, so an answer that is no JSON boolean is refused
+    rather than read as stored, which would skip the upload."""
+    url: str | None = Field(default=None, repr=False)
+    """Where to `PUT` the file as the raw request body; `None` when `stored`."""
+    headers: dict[str, str] | None = Field(default=None, repr=False)
+    """The signed headers to send unchanged; `None` when `stored`. `Content-Length` is signed too but is not
+    listed: the body sets it, so the body must be exactly the declared size."""
+    expires_at: str | None = None
+    """The UTC instant after which storage refuses the `PUT`; `None` when `stored`."""
+    max_bytes: int | None = None
+    """The largest file any grant allows, in bytes."""
+    file_id: str | None = None
+
+
+class GrantedUpload(BaseModel):
+    """What a successful `upload_with_grant` leaves in storage: the grant's `uri`, which now names the stored file,
+    and the file's record, `None` when the grant carried none.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    uri: str
     file_id: str | None = None
 
 
@@ -1537,6 +2008,10 @@ class FileKind(StrEnum):
 
     UPLOADED = "uploaded"
     """A person's upload, or a run's inline input."""
+
+    ATTACHMENT = "attachment"
+    """A file attached to a conversation and not yet used as an input; it becomes `uploaded` once a run
+    or a method's example uses it."""
 
     GENERATED = "generated"
     """A file a run made whose result reaches it."""
@@ -1594,7 +2069,10 @@ class FileSummary(BaseModel):
     """The MIME type the object is stored under."""
 
     format: str
-    """The format key the list's `formats` filter matches: `pdf`, `docx`, `image`, `html` and the rest of the runtime's table."""
+    """The format key the list's `formats` filter matches: `pdf`, `docx`, `image`, `html` and the rest of the runtime's table.
+
+    Every image is the one key `image`, while each audio format keeps its own (`wav`, `mp3`, `m4a`, `ogg`, `flac`, …).
+    """
 
     size: int
     """The byte size."""
@@ -2228,14 +2706,81 @@ class RunDetail(PipelineRun):
     `list_run_webhook_deliveries`."""
 
 
+class RunListInclude(StrEnum):
+    """What the run list adds to its page on request — the `include` of `list_runs`."""
+
+    FACETS = "facets"
+    """The page's `facets`, the counts of the filters (`RunListFacets`)."""
+
+
+class RunCount(BaseModel):
+    """How many runs a count found, and whether it read them all: when `is_exact` is `False`, at least `count`."""
+
+    model_config = ConfigDict(extra="allow")
+
+    count: StrictInt
+    is_exact: StrictBool
+
+
+class RunChoiceCount(BaseModel):
+    """How many runs one choice of a filter would show."""
+
+    model_config = ConfigDict(extra="allow")
+
+    value: str
+    """The choice, as its filter's query parameter takes it: a version's number or `draft`, a member's
+    user id, a status, or a date choice's instant exactly as it was sent."""
+
+    count: StrictInt
+    """The runs ticking it alone would list, over every page; `0` for a choice the other filters empty."""
+
+
+class RunListFacets(BaseModel):
+    """What a filter bar shows beside one method's run list — `RunPage.facets`, when
+    `include=RunListInclude.FACETS` asked for it.
+
+    **Each choice is counted with the search and every other filter, never its own**, so its count is
+    what ticking that choice alone would show. The period is the date filter: the `created_from`
+    counts ignore the list's `created_from` and `created_to`, and every other count applies them but
+    `total`, which applies no filter at all. The counts are of the whole list, whatever the page's
+    `limit` and `cursor`, and only of the runs the caller may see.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    total: RunCount
+    """The method's runs, with no search and no filter."""
+
+    matched: RunCount
+    """The runs the search and every filter keep."""
+
+    versions: list[RunChoiceCount]
+    """Every version the method's runs used, newest first and `draft` last, the ones at `0` included."""
+
+    created_by: list[RunChoiceCount]
+    """Every member who started one of the method's runs, largest count first, the ones at `0` included."""
+
+    statuses: list[RunChoiceCount]
+    """Every run status, in the platform's order, the ones at `0` included."""
+
+    created_from: list[RunChoiceCount]
+    """One count per `facet_created_from` sent, in the order sent; empty when none was."""
+
+    is_exact: StrictBool
+    """Whether the platform read every run of the method. When `False`, it read the newest ones alone:
+    every count is a lower bound, and a version or a member found only in older runs is missing from
+    `versions` or `created_by`, even while its own filter is set. Keep showing a choice that is ticked,
+    with no number when the facets hold none."""
+
+
 class RunPage(BaseModel):
-    """One page of the run list — `{items, next_cursor}`.
+    """One page of the run list — `{items, next_cursor}`, and `facets` when asked for.
 
     Same opaque-cursor contract as `MethodPage`: pass `next_cursor` straight back, with the same
-    `method_id`, since the cursor of one list is refused on another, and a `None` means the last
+    filters, since the cursor of one list is refused on another, and a `None` means the last
     page.
 
-    Under `created_by` or `status` a page can hold fewer rows than `limit`, or none, and still
+    Under any filter but the dates a page can hold fewer rows than `limit`, or none, and still
     carry a `next_cursor`: the platform may apply them after its index read, so an empty page is
     not the end of the history, and only a `None` cursor is. `iterate_runs` keeps following the
     cursor through such a page.
@@ -2245,6 +2790,10 @@ class RunPage(BaseModel):
 
     items: list[RunHistoryItem]
     next_cursor: str | None
+
+    facets: RunListFacets | None = None
+    """The counts of the filters, when `include=RunListInclude.FACETS` asked for them; `None` otherwise,
+    and from a platform that does not serve them."""
 
 
 class UpdateRunInput(BaseModel):

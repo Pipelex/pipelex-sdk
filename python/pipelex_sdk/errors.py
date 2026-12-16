@@ -20,8 +20,9 @@ The errors raised over a request derive from `PipelexRequestError`, itself the p
 - `ApiResponseError` — an answer that came back and is a failure: a non-2xx, a body that could not be decoded,
   or a 2xx the SDK cannot read. It also subclasses `mthds`'s own `ApiResponseError`, so every route — protocol,
   lifecycle and product alike — raises this one class.
-- `PipelineExecuteTimeoutError` — a blocking `execute()` killed by the hosted gateway's ~30s synchronous-request
-  ceiling; points the caller at the durable start+poll path.
+- `ExecuteUnsupportedError` — a blocking `execute()` the deployment does not serve: refused before sending against
+  anything but a bare `pipelex-api` runner, the Pipelex Hosted API first, or answered `501` `runtime.unsupported`;
+  points the caller at `start_and_wait`.
 - `PagingNotTerminatingError` — a paged-list iterator hit its runaway backstop, meaning the server never stopped
   handing out cursors.
 
@@ -289,6 +290,7 @@ class ApiUnreachableError(PipelexRequestError, _MthdsApiTransportError):
             request_url=request_url or api_url,
         )
         self.network_code = network_code
+        self.timeout_seconds = timeout_seconds
 
 
 def _transport_problem(
@@ -303,24 +305,6 @@ def _transport_problem(
         if network_code == ABORT_TIMEOUT_CODE:
             return make_client_problem(CoreCode.CLIENT_TIMEOUT, params={"seconds": timeout_seconds})
     return make_client_problem(CoreCode.CLIENT_UNREACHABLE, params={"base_url": api_url})
-
-
-class PipelineExecuteTimeoutError(PipelexRequestError):
-    """Raised when a blocking `execute()` (`POST /v1/execute`) is killed by the hosted gateway's ~30s
-    synchronous-request ceiling.
-
-    The blocking path cannot run methods longer than ~30s behind the hosted gateway — use the durable run
-    lifecycle (`start` + `wait_for_result`, or `start_and_wait`) instead, which survives long runs and client
-    disconnects. `elapsed_seconds` is how long the request ran before the gateway cut it off.
-
-    Its `problem` is `client.outcome_unknown`: the gateway gave up on the request, and the run it carried may go
-    on without its id reaching the caller, so it is looked up in the run history rather than sent again, and the
-    next one is started and polled.
-    """
-
-    def __init__(self, message: str, elapsed_seconds: float) -> None:
-        super().__init__(message, problem=outcome_unknown_problem())
-        self.elapsed_seconds = elapsed_seconds
 
 
 # ── Refusals the API answered ─────────────────────────────────────────
@@ -379,20 +363,25 @@ class IdempotencyErrorCode(StrEnum):
 
 
 class LogoRefusalCode(StrEnum):
-    """The reason the platform gives a refused logo when `update_organization_branding` refuses one.
+    """The reason the platform gives a refused logo when a branding write refuses one.
 
-    The refusal is one problem naming both slots' failures at once, one item of its `errors` per broken rule,
-    and writes nothing. Being a `StrEnum` each member equals its string (`match item.code:` with
-    `case LogoRefusalCode.TOO_SMALL:`).
+    The writes are `update_organization_branding`, `create_branding_kit` and `update_branding_kit`.
+
+    It is carried in `params.reason`. The refusal is one `422` `request.unsupported` problem for every logo of
+    the body, which writes nothing: the problem names the first broken rule in its `params.field`, the slot's
+    key, and its `params.reason`, and when several rules are broken its `errors` hold one item per rule, each
+    with its own `params.field` and `params.reason`. An item's `code` is `request.unsupported`, never one of
+    these. Being a `StrEnum` each member equals its string (`LogoRefusalCode(reason)` reads a reason, then
+    `match` on it).
     """
 
     NOT_AN_UPLOAD = "logo_not_an_upload"
-    """The URI is neither a new upload of the organization nor the `uri` the slot already holds: a run's or a
-    method's file, a stale `branding/` copy, or the other slot's logo, since a logo cannot move between slots by
-    its URI."""
+    """The URI is neither an upload of the organization, a logo of one of its kits, nor the `uri` the slot already
+    holds: a run's or a method's file, for one."""
 
     NOT_FOUND = "logo_not_found"
-    """No such upload in the organization."""
+    """No such upload in the organization, or a `branding/` object no kit names any more, which may be erased
+    already."""
 
     TOO_LARGE = "logo_too_large"
     """The file is over 1 MiB."""
@@ -443,6 +432,93 @@ def _answer_request_id(problem: Problem, headers: Mapping[str, str]) -> str | No
     if isinstance(member, str) and member:
         return member
     return _header(headers, REQUEST_ID_HEADER)
+
+
+class BrandingKitRefusalReason(StrEnum):
+    """The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409` `pipelex.org.not_manageable`.
+
+    A kit the organization does not have, another organization's included, is no `409` but a `422`
+    `request.invalid` naming `kit_id` in `location.field`. Being a `StrEnum` each member equals its string
+    (`BrandingKitRefusalReason(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
+    """
+
+    KIT_CHANGED = "branding_kit_changed"
+    """`update_organization_branding` or `update_branding_kit` set an `expected_revision` the kit no longer holds,
+    since another write landed after the caller read it, or `None` for an organization whose kit has been written;
+    the problem names `expected_revision` in `location.field`, and nothing was written. Read the kit again and send
+    the change anew."""
+
+    DEFAULT_KIT = "default_branding_kit"
+    """`delete_branding_kit` named the default kit, which is never deleted; make another kit the default first
+    (`set_default_branding_kit`)."""
+
+    NAME_TAKEN = "branding_kit_name_taken"
+    """`create_branding_kit` or `update_branding_kit` named the kit after another kit of the organization, the two
+    names compared without case or width."""
+
+    LIMIT = "branding_kit_limit"
+    """`create_branding_kit` would give the organization more kits than it may keep."""
+
+    PERSONAL_ORGANIZATION = "personal_organization"
+    """The organization is a personal workspace, which never has a kit, so every kit write is refused there, as
+    `update_organization_branding` is."""
+
+
+class DocumentTemplateRefusalCode(StrEnum):
+    """The reason the platform gives a refused document template file when a template write refuses one.
+
+    The writes are `add_branding_template` and `update_branding_template`. The reason is carried in `params.reason`
+    of a `422` `request.unsupported` problem whose `params.field` is `file`; a refused file writes nothing, and a
+    refused addition creates no first kit. The URI itself is checked before any byte is read, as a logo's is: `422`
+    `pipelex.storage.uri_invalid` for one that is not a storage URI and `403` `pipelex.org.mismatch` for another
+    organization's file, both naming `file` in `location.field`. Being a `StrEnum` each member equals its string
+    (`DocumentTemplateRefusalCode(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
+    """
+
+    NOT_AN_UPLOAD = "template_not_an_upload"
+    """The URI is neither an upload of the organization nor a template of one of its kits: a run's or a method's
+    file, for one."""
+
+    NOT_FOUND = "template_not_found"
+    """No such file in the organization's uploads; upload it again."""
+
+    TOO_LARGE = "template_too_large"
+    """The file is over 10 MiB, or an HTML template over 2 MiB."""
+
+    TYPE_NOT_ACCEPTED = "template_type_not_accepted"
+    """Its bytes are not a Word document, an Excel workbook, a PowerPoint presentation or an HTML template, whatever
+    type and name the upload declared: an Office template (`.dotx`, `.xltx`, `.potx`), a slide show, an older binary
+    Office format, an SVG or an XML document among them."""
+
+    MACRO_ENABLED = "template_macro_enabled"
+    """An Office file carrying macros, whether a macro-enabled main part (`.docm`, `.xlsm`, `.pptm` and their kin), a
+    `vbaProject.bin` anywhere in the package, or a content type declaring a macro project."""
+
+    UNREADABLE = "template_unreadable"
+    """A package that cannot be opened cheaply or safely: its main part missing, two parts of one name, more parts or
+    more uncompressed bytes than the platform reads, or a compression Office never writes."""
+
+
+class DocumentTemplateRefusalReason(StrEnum):
+    """The reason the platform gives, in `params.reason`, when it refuses a document template's write as `409` `pipelex.org.not_manageable`.
+
+    A template the organization does not have is no `409` but a `422` `request.invalid` naming `template_id`, and a
+    kit it does not have one naming `kit_id`. Being a `StrEnum` each member equals its string
+    (`DocumentTemplateRefusalReason(reason)` reads a reason, then `match` on it, inside a `try`, since it raises
+    `ValueError` for a reason the platform adds later).
+    """
+
+    ROLE_TAKEN = "branding_template_role_taken"
+    """`add_branding_template` or `update_branding_template` would give the kit a second template of one role in one
+    format, the roles compared without case or width; the same role in another format is accepted."""
+
+    LIMIT = "branding_template_limit"
+    """`add_branding_template` would give the kit more templates than it may hold."""
+
+    PERSONAL_ORGANIZATION = "personal_organization"
+    """The organization is a personal workspace, which never has a kit."""
 
 
 class ApiResponseError(PipelexRequestError, _MthdsApiResponseError):
@@ -613,8 +689,9 @@ class RunStillRunningError(PipelexRequestError, _MthdsRunStillRunningError):
     `execute()` raises it when the server answers `202` instead of a final result: the MTHDS Protocol permits an
     implementation to degrade a synchronous `/execute` into an accepted-async response when it cannot hold the
     connection open. `download_artifacts` raises it for a run read by id that has not completed yet. Either way the
-    run keeps executing server-side — resume by `run_id` (the durable run lifecycle on a hosted deployment, or the
-    `location` status resource when provided); `retry_after_seconds` is the server's hint, when it gave one.
+    run keeps executing server-side — resume by `run_id` (the durable run lifecycle for a run read by id, or the
+    `location` status resource a degrading runner gives); `retry_after_seconds` is the server's hint, when it gave
+    one.
 
     It also subclasses `mthds`'s class of the same name, which the protocol `execute()` raises, so a handler
     written against the standard's client catches it too.
@@ -667,6 +744,30 @@ class RunLifecycleUnavailableError(PipelexRequestError):
 
     def __init__(self, message: str, api_url: str) -> None:
         super().__init__(message, problem=make_client_problem(CoreCode.RUNTIME_UNSUPPORTED, params={"capability": "the durable run lifecycle"}))
+        self.api_url = api_url
+
+
+class ExecuteUnsupportedError(PipelexRequestError):
+    """Raised when the configured deployment does not serve the blocking `execute` (`POST /v1/execute`): the
+    Pipelex Hosted API, whose gateway cuts off every request it waits on at about 30 seconds, runs a method only
+    through the durable run lifecycle.
+
+    `execute()` raises it before sending the run when the `/v1/version` handshake names the Pipelex Hosted API
+    (`implementation` `pipelex-hosted`), the handshake `start_and_wait` reads too, so nothing is uploaded and no run is
+    started. It also turns a `501` `runtime.unsupported` answer from `/v1/execute` naming `synchronous execution` into
+    this error, that answer's `ApiResponseError` as its `__cause__`, so a deployment that declines the route is caught
+    the same way whichever side refused. `api_url` is the base URL the client was configured with.
+
+    Its `problem` is `runtime.unsupported`: the server's own when it answered one, and otherwise one naming
+    `synchronous execution`, the capability the hosted API names, as the one it lacks. Its `retry` is `no`, and no run exists. Run the method
+    with `start_and_wait`, which starts it with `POST /v1/start` and waits for its result, or with `start` then
+    `wait_for_result`.
+    """
+
+    def __init__(self, message: str, api_url: str, problem: Problem | None = None) -> None:
+        super().__init__(
+            message, problem=problem or make_client_problem(CoreCode.RUNTIME_UNSUPPORTED, params={"capability": "synchronous execution"})
+        )
         self.api_url = api_url
 
 
@@ -839,7 +940,7 @@ class RejectedAssetError(InputPreparationError):
 
 
 class UnsupportedUploadCapabilityError(InputPreparationError):
-    """The configured deployment does not support upload (no `/v1/upload` route, seen as a `404` other than a test
+    """The configured deployment does not support upload (no `/v1/upload/grant` route, seen as a `404` other than a test
     file's unknown method, which is a `TestFileRefusedError`). Upload is a hosted Pipelex-product capability even
     though the SDK can be pointed at other base URLs. `filename` is the file whose upload met it, as `upload_file`
     sent it; the route's `ApiResponseError` is its `__cause__`. Its `problem` is `runtime.unsupported`, naming file
@@ -903,7 +1004,7 @@ class TestFileRefusedError(InputPreparationError):
     `@pipelex/sdk`'s class of the same name, whose `methodId` is `method_id` here.
 
     Its `problem` is the wrapped error's when `cause` carries one, the server's own: `upload_file` passes the error
-    the client's `upload()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise it is
+    the client's `request_upload_grant()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise it is
     `auth.forbidden` for `role_not_permitted`, naming a role that may change methods as the requirement, and
     `client.argument_invalid` naming `method_id` for the other two, the reason as the reason.
     """
@@ -981,7 +1082,7 @@ class UploadTransportError(InputPreparationError):
     `ApiUnreachableError` the client raised is its `__cause__`.
 
     Its `problem` is `problem` when given, else the wrapped error's when `cause` carries one: `upload_file` passes
-    the error the client's `upload()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise
+    the error the client's `request_upload_grant()` raised. Pass the same error as `cause` and raise this one `from` it. Otherwise
     `reason` decides (`upload_transport_problem`).
     """
 
@@ -1249,23 +1350,40 @@ class ArtifactFetchError(ArtifactOperationError):
     """One reference could not be turned into a bounded stream by `fetch_artifact`.
 
     `reason` says why, in a closed vocabulary the download verdict shares for its per-item errors: the resolve
-    route's own per-reference codes (`pipelex.storage.uri_invalid`, `pipelex.org.mismatch`), then the fetch boundary's —
+    route's own per-reference codes (`pipelex.storage.uri_invalid`, `pipelex.org.mismatch`, and a self-hosted runner's
+    `auth.forbidden` for a reference outside the caller's scope), then the fetch boundary's —
     `unsupported_url`, `plain_http_refused`, `redirect_refused`, `store_refused` (a 401/403 from the object store),
-    `not_found` (404/410), `store_error` (any other non-2xx), `too_large`, `timeout`, `network`, and `unknown` for a
-    failure the SDK cannot place. `status` is the store's HTTP status when one was received. `download_artifacts`
-    never lets this escape: it becomes the item's `error`.
+    `not_found` (404/410), `store_error` (any other non-2xx), `too_large`, `timeout`, `network`, `unreadable` for a
+    result artifact handed back by reference whose file is not the artifact's JSON (`RUN_ARTIFACT_UNREADABLE`, its
+    `uri` then `artifact_links.<name>`), and `unknown` for a failure the SDK cannot place. `status` is the store's
+    HTTP status when one was received, and `requirement` the `requirement` the resolve route's refusal of the
+    reference names in its `params`, when it names one: it is what tells a self-hosted runner's scope refusal
+    (`read_scope_under_caller`) from any other `auth.forbidden`, whose problem keeps no `requirement`.
+    `download_artifacts` lets it escape only for an artifact of the results handed back by reference that it could not
+    fetch; a reference it walks becomes the item's `error`.
 
-    Its `problem` is `problem` when given, else follows `reason` and `status` (`artifact_fetch_problem`). The SDK gives
+    Its `problem` is `problem` when given, else follows `reason`, `status` and `requirement`, the `requirement` the
+    route's refusal names in its `params` (`artifact_fetch_problem`). The SDK gives
     `client.download_limit_exceeded` naming the cap for `too_large`, `client.timeout` naming the budget for
     `timeout`, and `client.unreachable` naming the store's origin for a `network` failure that is one of a
     transport.
     """
 
-    def __init__(self, message: str, uri: str, reason: str, status: int | None = None, *, problem: Problem | None = None) -> None:
-        super().__init__(message, problem=problem or artifact_fetch_problem(reason=reason, uri=uri, status=status))
+    def __init__(
+        self,
+        message: str,
+        uri: str,
+        reason: str,
+        status: int | None = None,
+        *,
+        problem: Problem | None = None,
+        requirement: str | None = None,
+    ) -> None:
+        super().__init__(message, problem=problem or artifact_fetch_problem(reason=reason, uri=uri, status=status, requirement=requirement))
         self.uri = uri
         self.reason = reason
         self.status = status
+        self.requirement = requirement
 
 
 class StoredTextLoadError(ArtifactOperationError):
@@ -1276,14 +1394,22 @@ class StoredTextLoadError(ArtifactOperationError):
     route's per-reference code, then the fetch boundary's reasons) plus the loader's own: `unsupported_url` for a
     stored text whose `url` is neither a `pipelex-storage://` reference nor a `data:` URL, which is never fetched;
     `resolve_failed` when the bulk resolve route failed as a whole, naming the first text it was asked for, the
-    route's error being the cause and its problem kept; `not_utf8` for bytes that are no UTF-8 text; and
+    route's error being the cause and its problem kept; `too_large` for a text over the load's `max_bytes`;
+    `total_limit_exceeded` for a text that takes the load's texts together over its `max_total_bytes`;
+    `concepts_missing` for a result that does not say which of its values are stored texts (no working memory naming
+    the main stuff, or a concept of the method's own that no form describes) while something in `main_stuff` is shaped
+    like a stored text's reference, naming the first such value; `not_utf8` for bytes that are no UTF-8 text; and
     `not_json_object` for a stored JSON value that is no JSON object. `status` is the HTTP status received, the
-    store's or the resolve route's, when one was.
+    store's or the resolve route's, when one was, and `requirement` the `requirement` the route's refusal of the
+    reference names in its `params`, when it names one: it is what tells a self-hosted runner's scope refusal
+    (`read_scope_under_caller`) from any other `auth.forbidden`, whose problem keeps no `requirement`.
 
     Its `problem` is the fetch failure's own when the bytes could not be read (`artifact_fetch_problem`), the resolve
-    route's own for `resolve_failed`, and `client.response_unreadable` naming the run when the bytes were read but are
-    not the value. A caller who wants the result anyway reads it again with the loading turned off
-    (`load_stored_texts=False`) and gets every stored text as its reference.
+    route's own for `resolve_failed`, `client.download_limit_exceeded` naming the cap for `too_large` and
+    `total_limit_exceeded`, and `client.response_unreadable` naming the run when the bytes were read but are not the
+    value, or when the result does not say which values are texts (`concepts_missing`). A caller who wants the result
+    anyway reads it again with the loading turned off (`load_stored_texts=False`) and gets every stored text as its
+    reference.
 
     `wire_results` is that result, as it was answered, every stored text still its reference, when nothing else holds
     it: it is set only by `start_and_wait`'s blocking fallback, a bare runner's `POST /v1/execute`, where there is no
@@ -1298,38 +1424,49 @@ class StoredTextLoadError(ArtifactOperationError):
         path: str,
         reason: str,
         status: int | None = None,
+        requirement: str | None = None,
         problem: Problem | None = None,
         wire_results: RunResults | None = None,
     ) -> None:
-        super().__init__(message, problem=problem or artifact_fetch_problem(reason=reason, uri=uri, status=status))
+        super().__init__(message, problem=problem or artifact_fetch_problem(reason=reason, uri=uri, status=status, requirement=requirement))
         self.uri = uri
         self.path = path
         self.reason = reason
         self.status = status
+        self.requirement = requirement
         self.wire_results = wire_results
 
 
-def artifact_fetch_problem(*, reason: str, uri: str, status: int | None = None) -> Problem:
+# The `requirement` a self-hosted runner's resolve route names when it refuses a reference outside the caller's scope
+# with `auth.forbidden`: the runner's equivalent of the platform's `pipelex.org.mismatch`.
+READ_SCOPE_UNDER_CALLER_REQUIREMENT = "read_scope_under_caller"
+
+
+def artifact_fetch_problem(*, reason: str, uri: str, status: int | None = None, requirement: str | None = None) -> Problem:
     """The problem of one reference's fetch failure that its raise site states none for.
 
     Args:
         reason: Why the fetch failed, in the download verdict's vocabulary.
         uri: The reference.
         status: The store's HTTP status, when one was received.
+        requirement: The `requirement` the resolve route's refusal names in its `params`, when it names one.
 
     Returns:
         `input.reference_not_found` naming the reference for the resolve route's `pipelex.storage.uri_invalid` and
-        `pipelex.org.mismatch` and for `not_found`;
+        `pipelex.org.mismatch`, for a self-hosted runner's `auth.forbidden` whose `requirement` is
+        `read_scope_under_caller` (a reference outside the caller's scope), and for `not_found`;
         `client.link_refused` for `unsupported_url`, `plain_http_refused` and `redirect_refused`; for `store_error`
-        and `store_refused`, the object store failing or refusing a link the platform has just signed,
+        and `store_refused`, the store failing or refusing a link the server has just signed,
         `storage_status_problem`'s reading of the store's status (`runtime.unavailable` for a `408`, a `429` or a
         `5xx` other than `501`, `runtime.unsupported` for a `501`, and `client.response_unreadable` naming any other
         status, a `401` or a `403` included), and `runtime.unavailable` when no status is known;
-        `runtime.unavailable` for `timeout` and `network`; and `runtime.unexpected` otherwise, `unknown` and a reason
-        this version does not know included.
+        `runtime.unavailable` for `timeout` and `network`; and `runtime.unexpected` otherwise, `unknown`, an
+        `auth.forbidden` naming any other requirement or none, and a reason this version does not know included.
     """
     match reason:
         case "pipelex.storage.uri_invalid" | "pipelex.org.mismatch" | "not_found":
+            return make_client_problem(CoreCode.INPUT_REFERENCE_NOT_FOUND, params={"input": uri})
+        case CoreCode.AUTH_FORBIDDEN if requirement == READ_SCOPE_UNDER_CALLER_REQUIREMENT:
             return make_client_problem(CoreCode.INPUT_REFERENCE_NOT_FOUND, params={"input": uri})
         case "unsupported_url":
             return make_client_problem(CoreCode.CLIENT_LINK_REFUSED, params={"reason": "unsupported_scheme"})

@@ -26,7 +26,7 @@ def load_bootstrap() -> Any:
 
 def write_template(root: Path, *, extra_pyproject: str = "") -> None:
     (root / "widget").mkdir()
-    (root / "widget" / "blocking").mkdir()
+    (root / "widget" / "attended").mkdir()
     (root / "tests").mkdir()
     (root / "tests" / "unit").mkdir()
     (root / "pyproject.toml").write_text(
@@ -43,7 +43,7 @@ widget = "widget.cli:app"
 # widget/methods/*, this packages/package-data block, and the Makefile codegen targets.
 packages = [
   "widget",
-  "widget.blocking",
+  "widget.attended",
   "widget.generated",
   "widget.generated.extract_entities",
 ]
@@ -83,7 +83,7 @@ include = ["widget", "tests"]
     (root / "LICENSE").write_text("MIT License\n\nCopyright (c) 2025 Example\n", encoding="utf-8")
     (root / "widget" / "cli.py").write_text('"""The widget CLI."""\n', encoding="utf-8")
     # A mode sub-package: nested dir, and an import of a sibling module to rewrite.
-    (root / "widget" / "blocking" / "cli.py").write_text("from widget.inputs import read_text_input\n", encoding="utf-8")
+    (root / "widget" / "attended" / "cli.py").write_text("from widget.inputs import read_text_input\n", encoding="utf-8")
     (root / "tests" / "test_cli.py").write_text("from widget.cli import app\n", encoding="utf-8")
     # A bare `import <package>`: the token stands alone, with none of the `.`, `_` or `/`
     # the package rule keys on, which is what makes it the one import position that can

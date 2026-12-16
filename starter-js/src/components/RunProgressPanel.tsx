@@ -8,9 +8,9 @@ import { RunTimelineView } from "./RunTimelineView";
 
 /**
  * The run to follow, given the form's run state and the run followed so far:
- * one seen running with an id, which is a durable run once `start` answered,
- * kept through the end of that same run. A blocking run has no id until it
- * has ended, so it is never followed, and a new submit starts afresh.
+ * one seen running with an id, which it has once `start` answered, kept
+ * through the end of that same run. A run whose start never answered has no id,
+ * so it is never followed, and a new submit starts afresh.
  */
 function runToFollow(state: RunState<unknown>, followed: string | null): string | null {
   switch (state.phase) {

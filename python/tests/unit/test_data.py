@@ -334,7 +334,7 @@ class MethodLayoutBodies:
         "producer": "pipelex-method",
         "model": "claude-4.8-opus",
         "seed": "a quiet ledger",
-        "style": "editorial",
+        "shell": "spotlight",
         "repair_rounds": 1,
     }
 
@@ -380,11 +380,11 @@ class MethodLayoutBodies:
     #: The key a write of the switch sends.
     OFF_KEY: ClassVar[str] = "off-1"
 
-    #: An older layout of the same content, written under another prompt and no style.
+    #: An older layout of the same content, written under another prompt and no shell.
     OLDER: ClassVar[dict[str, Any]] = {
         **STORED,
         "prompt_hash": "0f0e0d0c0b0a",
-        "provenance": {**PROVENANCE, "seed": None, "style": None, "repair_rounds": 0},
+        "provenance": {**PROVENANCE, "seed": None, "shell": None, "repair_rounds": 0},
         "stored_at": "2026-11-07T09:00:00+00:00",
     }
 
@@ -1148,9 +1148,14 @@ class BrandingBodies:
     #: What the answer names: the platform's own copy of an accepted logo, under `branding/`.
     SQUARE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/3f9a1c2e-5b7d-4e8f-9a0b-1c2d3e4f5a6b.png"
     WIDE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/8c7b6a5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d.svg"
+    DARK_SQUARE_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716.png"
 
-    #: A branding copy that no slot of the organization holds, which a write may not attach.
+    #: A branding copy that no kit of the organization names any more, which may be erased already, so a write that
+    #: attaches it is refused as `logo_not_found`.
     STRAY_BRANDING_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.svg"
+
+    #: A run's file, which is neither an upload nor a kit's logo, so a write may not attach it as a logo.
+    RUN_FILE_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/runs/run_7d1f/outputs/logo.png"
 
     SQUARE_LOGO: ClassVar[dict[str, Any]] = {
         "uri": SQUARE_LOGO_URI,
@@ -1158,6 +1163,21 @@ class BrandingBodies:
         "content_type": "image/png",
         "width": 512.0,
         "height": 512.0,
+    }
+
+    #: The square logo's dark-mode variant.
+    DARK_SQUARE_LOGO: ClassVar[dict[str, Any]] = {
+        "uri": DARK_SQUARE_LOGO_URI,
+        "sha256": "4e5f60718293a4b5c6d7e8f90a1b2c3d4e9b2f6d0c1e4a7b3c5d8e9f0a1b2c3d",
+        "content_type": "image/png",
+        "width": 512.0,
+        "height": 512.0,
+    }
+
+    #: A design system, a DTCG token document, cut down to a colour and the preset it started from.
+    DESIGN_SYSTEM: ClassVar[dict[str, Any]] = {
+        "color": {"$type": "color", "primary": {"$value": {"colorSpace": "srgb", "components": [0.08, 0.13, 0.24]}}},
+        "$extensions": {"com.pipelex.preset": {"id": "corporate"}},
     }
 
     #: An SVG's size is its viewBox's, which may be fractional.
@@ -1169,134 +1189,89 @@ class BrandingBodies:
         "height": 64.25,
     }
 
-    #: A branded team: one logo, a partial light set, a partial dark set, a style and a typeface.
+    #: A branded team: a square logo with its dark variant, a partial light set, a partial dark set, a preset,
+    #: a shell, a typeface and a design system.
     BRANDED: ClassVar[dict[str, Any]] = {
         "org_id": ORG_ID,
+        "kit_id": "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "kit_name": "Acme Corp",
+        "revision": "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e",
         "org_name": "Acme Corp",
         "colors": {"action": "#14213d", "accent": "#fca311", "header": None},
         "dark_colors": {"action": None, "accent": None, "header": "#e5e5e5"},
         "square_logo": SQUARE_LOGO,
         "wide_logo": None,
-        "style": "editorial",
+        "dark_square_logo": DARK_SQUARE_LOGO,
+        "dark_wide_logo": None,
+        "preset": "corporate",
+        "shell": "masthead",
         "typeface": "source-sans-3",
+        "design_system": DESIGN_SYSTEM,
         "white_label": False,
     }
 
-    #: A personal workspace, or a team that set nothing, a branding written before the style and the typeface
-    #: existed included: every colour, logo and choice `None`.
+    #: A personal workspace, or a team that set nothing, a branding written before the kit's newer fields
+    #: existed included: every colour, logo and choice `None`, and no design system.
     UNBRANDED: ClassVar[dict[str, Any]] = {
         "org_id": ORG_ID,
+        "kit_id": None,
+        "kit_name": None,
+        "revision": None,
         "org_name": "Ada's workspace",
         "colors": {"action": None, "accent": None, "header": None},
         "dark_colors": {"action": None, "accent": None, "header": None},
         "square_logo": None,
         "wide_logo": None,
-        "style": None,
+        "dark_square_logo": None,
+        "dark_wide_logo": None,
+        "preset": None,
+        "shell": None,
         "typeface": None,
+        "design_system": None,
         "white_label": False,
     }
 
-    #: `UNBRANDED` as a platform that predates the style, the typeface and the entitlement answers it.
-    BEFORE_CHOICES: ClassVar[dict[str, Any]] = {key: value for key, value in UNBRANDED.items() if key not in {"style", "typeface", "white_label"}}
+    #: `UNBRANDED` as a platform that predates several kits, the dark logos, the choices, the design system and the
+    #: entitlement answers it.
+    BEFORE_CHOICES: ClassVar[dict[str, Any]] = {
+        key: value
+        for key, value in UNBRANDED.items()
+        if key
+        not in {"kit_id", "kit_name", "revision", "dark_square_logo", "dark_wide_logo", "preset", "shell", "typeface", "design_system", "white_label"}
+    }
 
-    SQUARE_TOO_SMALL: ClassVar[str] = "The square logo is 100 × 100 px; a square logo must be at least 128 px on each side."
-    WIDE_TOO_SHORT: ClassVar[str] = "The wide logo is 240 × 48 px; a wide logo must be at least 64 px tall."
-
-    #: Both slots refused at once: one problem item per broken rule, naming its slot, the problem's `detail` their
-    #: sentences joined.
+    #: Logos refused for several broken rules, across both slots: one `422 request.unsupported` naming the first
+    #: rule's slot and reason, with one item per broken rule. Every `detail` is the code's sentence: the measured
+    #: sentences go to the platform's logs, never to the caller.
     LOGOS_REFUSED: ClassVar[dict[str, Any]] = {
-        "type": "https://mthds.ai/errors/request.invalid",
-        "title": "The request is invalid",
+        "type": "https://mthds.ai/errors/request.unsupported",
+        "title": "The request uses a form this runtime does not accept",
         "status": 422,
-        "code": "request.invalid",
-        "detail": f"{SQUARE_TOO_SMALL} {WIDE_TOO_SHORT}",
+        "code": "request.unsupported",
+        "detail": "This runtime does not accept the form the request's field 'square_logo' uses (reason: logo_too_small).",
         "domain": "input",
         "retry": "no",
         "next_step": {"kind": "change_input", "detail": "Change the branding and send it again."},
         "request_id": "a9a249b93c024bf08ac9a5fd0704ea92",
+        "params": {"field": "square_logo", "reason": "logo_too_small"},
+        "location": {"field": "square_logo"},
         "errors": [
-            {"code": "request.invalid", "detail": SQUARE_TOO_SMALL, "location": {"field": "square_logo"}},
-            {"code": "request.invalid", "detail": WIDE_TOO_SHORT, "location": {"field": "wide_logo"}},
+            {
+                "code": "request.unsupported",
+                "detail": "This runtime does not accept the form the request's field 'square_logo' uses (reason: logo_too_small).",
+                "params": {"field": "square_logo", "reason": "logo_too_small"},
+                "location": {"field": "square_logo"},
+            },
+            {
+                "code": "request.unsupported",
+                "detail": "This runtime does not accept the form the request's field 'dark_wide_logo' uses (reason: logo_too_short).",
+                "params": {"field": "dark_wide_logo", "reason": "logo_too_short"},
+                "location": {"field": "dark_wide_logo"},
+            },
         ],
     }
 
-    #: The platform's own sentences, from `services/logo_inspection.py`.
-    ACTIVE_CONTENT: ClassVar[str] = "The wide logo is an SVG that carries active content, which a logo may not: a <script> element."
-    NOT_AN_UPLOAD: ClassVar[str] = (
-        "The wide logo must be a newly uploaded file (pipelex-storage://<organization>/assets/<file>) or the URI the wide logo already has."
-    )
-    PIXEL_CAP: ClassVar[str] = (
-        "The square logo looks like a PNG image but cannot be read: "
-        "at 5,000 × 5,000 px it has more than the 16,777,216 pixels (4096 × 4096) a logo may have."
-    )
-    CUT_SHORT: ClassVar[str] = "The square logo looks like a JPEG image but cannot be read: the file is damaged or incomplete."
-    ANIMATED_WEBP: ClassVar[str] = "The square logo is an animated WebP; a logo must be a still image."
-    ANIMATED_PNG: ClassVar[str] = "The wide logo is an animated PNG; a logo must be a still image."
-    SVG_SIDE_OUT_OF_RANGE: ClassVar[str] = (
-        "The square logo is an SVG that cannot be read: its width or height lies outside the 0.001 to 1,000,000 px a logo's side may measure."
-    )
-    SVG_VIEWBOX_OUT_OF_RANGE: ClassVar[str] = (
-        "The wide logo is an SVG that cannot be read: "
-        "its viewBox's width or height lies outside the 0.001 to 1,000,000 units a logo's side may measure."
-    )
-    #: The style an SVG logo may not carry, by kind: a style sheet's processing instruction and the CSS a browser
-    #: reads. Each is the slot, the upload sent for it, and the platform's sentence.
-    STYLE_ACTIVE_CONTENT: ClassVar[dict[str, tuple[str, str, str]]] = {
-        "xml-stylesheet": (
-            "square_logo",
-            SQUARE_UPLOAD_URI,
-            (
-                "The square logo is an SVG that carries active content, which a logo may not: "
-                "an xml-stylesheet processing instruction, which loads a style sheet."
-            ),
-        ),
-        "css-import": (
-            "square_logo",
-            SQUARE_UPLOAD_URI,
-            ("The square logo is an SVG that carries active content, which a logo may not: a CSS @import, which loads a style sheet."),
-        ),
-        "css-url": (
-            "wide_logo",
-            WIDE_UPLOAD_URI,
-            (
-                "The wide logo is an SVG that carries active content, which a logo may not: "
-                "a CSS url() that links to something outside the file, "
-                "where only a reference inside it or an embedded PNG, JPEG, GIF or WebP image is allowed."
-            ),
-        ),
-        "css-src": (
-            "square_logo",
-            SQUARE_UPLOAD_URI,
-            (
-                "The square logo is an SVG that carries active content, which a logo may not: "
-                "a CSS src() that links to something outside the file, "
-                "where only a reference inside it or an embedded PNG, JPEG, GIF or WebP image is allowed."
-            ),
-        ),
-        "css-image-set": (
-            "square_logo",
-            SQUARE_UPLOAD_URI,
-            (
-                "The square logo is an SVG that carries active content, which a logo may not: "
-                "a CSS image-set() function, which can load an image from outside the file."
-            ),
-        ),
-        "css-image": (
-            "wide_logo",
-            WIDE_UPLOAD_URI,
-            (
-                "The wide logo is an SVG that carries active content, which a logo may not: "
-                "a CSS image() function, which can load an image from outside the file."
-            ),
-        ),
-        "css-escape": (
-            "square_logo",
-            SQUARE_UPLOAD_URI,
-            ("The square logo is an SVG that carries active content, which a logo may not: a CSS escape (a backslash), which can disguise a link."),
-        ),
-    }
-
-    #: A colour that is not `#rrggbb` and a style of the wrong shape, refused by the body's validation: the problem
+    #: A colour that is not `#rrggbb` and a preset of the wrong shape, refused by the body's validation: the problem
     #: names the first field, and each refused field has its item in `errors`, a colour named by its dotted key.
     FIELDS_REFUSED: ClassVar[dict[str, Any]] = {
         "type": "https://mthds.ai/errors/request.invalid",
@@ -1311,7 +1286,7 @@ class BrandingBodies:
         "location": {"field": "dark_colors.header"},
         "errors": [
             {"code": "request.invalid", "detail": "String should match pattern '^#[0-9a-fA-F]{6}$'", "location": {"field": "dark_colors.header"}},
-            {"code": "request.invalid", "detail": "String should match pattern '^[a-z0-9-]{1,32}$'", "location": {"field": "style"}},
+            {"code": "request.invalid", "detail": "String should match pattern '^[a-z0-9-]{1,32}$'", "location": {"field": "preset"}},
         ],
     }
 
@@ -1379,3 +1354,163 @@ class WebhookData:
         ("a list holding a number", ["https://hooks.example.com/pipelex", 42], "not_a_string"),
         ("a list holding None", [None], "not_a_string"),
     ]
+
+
+class BrandingKitBodies:
+    """An organization's branding kits, as the platform serializes them.
+
+    `DEFAULT_KIT` and `EVENT_KIT` are its `BrandingKitResponse`, which every kit route answers; `summary_of` turns
+    one into the entry `BrandingKitListResponse` lists, the kit without its design system and the organization's
+    fields; `DELETION` is its `DeleteBrandingKitResponse`.
+    """
+
+    ORG_ID: ClassVar[str] = BrandingBodies.ORG_ID
+    METHOD_ID: ClassVar[str] = "mt_3f2c9a"
+    DEFAULT_KIT_ID: ClassVar[str] = "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    EVENT_KIT_ID: ClassVar[str] = "kit_9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+    #: A workspace and a project whose kits a read may name.
+    WORKSPACE_ID: ClassVar[str] = "ws_3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+    PROJECT_ID: ClassVar[str] = "prj_5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
+    #: The new kit's own copy of a logo it was created with from another kit.
+    COPIED_LOGO_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/branding/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"
+
+    DEFAULT_KIT: ClassVar[dict[str, Any]] = {
+        "org_id": ORG_ID,
+        "org_name": "Acme Corp",
+        "kit_id": DEFAULT_KIT_ID,
+        "kit_name": "Acme Corp",
+        "revision": "5d0c9a7e-3b1f-4c2a-9e8d-7f6a5b4c3d2e",
+        "is_default": True,
+        "colors": {"action": "#14213d", "accent": "#fca311", "header": None},
+        "dark_colors": {"action": None, "accent": None, "header": "#e5e5e5"},
+        "square_logo": BrandingBodies.SQUARE_LOGO,
+        "wide_logo": None,
+        "dark_square_logo": None,
+        "dark_wide_logo": None,
+        "preset": "corporate",
+        "shell": "masthead",
+        "typeface": None,
+        "design_system": {"color": {"$type": "color"}},
+        "white_label": False,
+        "created_at": "2026-11-29T09:12:03.000000+00:00",
+        "updated_at": "2026-11-29T09:40:11.000000+00:00",
+    }
+
+    #: A second kit, not the default, with nothing set but its name.
+    EVENT_KIT: ClassVar[dict[str, Any]] = {
+        **DEFAULT_KIT,
+        "kit_id": EVENT_KIT_ID,
+        "kit_name": "Summit 2027",
+        "revision": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        "is_default": False,
+        "colors": {"action": None, "accent": None, "header": None},
+        "dark_colors": {"action": None, "accent": None, "header": None},
+        "square_logo": None,
+        "preset": None,
+        "shell": None,
+        "design_system": None,
+        "created_at": "2026-11-29T10:02:44.000000+00:00",
+        "updated_at": "2026-11-29T10:02:44.000000+00:00",
+    }
+
+    @staticmethod
+    def summary_of(kit: dict[str, Any]) -> dict[str, Any]:
+        """`kit` as the list answers it: no design system, none of the organization's fields, and `name` for its name."""
+        summary = {key: value for key, value in kit.items() if key not in {"org_id", "org_name", "kit_name", "design_system", "white_label"}}
+        summary["name"] = kit["kit_name"]
+        return summary
+
+    DELETION: ClassVar[dict[str, Any]] = {
+        "org_id": ORG_ID,
+        "deleted_kit_id": EVENT_KIT_ID,
+        "default_kit_id": DEFAULT_KIT_ID,
+        "moved_method_ids": [METHOD_ID],
+    }
+
+
+class DocumentTemplateBodies:
+    """A branding kit's document templates, as the platform serializes them.
+
+    `LETTERHEAD` and `REPORT` are its `DocumentTemplateResponse`, which every template route answers about one
+    template; `LIST` is its `DocumentTemplateListResponse` and `DELETION` its `DeleteDocumentTemplateResponse`.
+    """
+
+    ORG_ID: ClassVar[str] = BrandingBodies.ORG_ID
+    DEFAULT_KIT_ID: ClassVar[str] = BrandingKitBodies.DEFAULT_KIT_ID
+    EVENT_KIT_ID: ClassVar[str] = BrandingKitBodies.EVENT_KIT_ID
+    #: A workspace and a project whose kits the list may be read among.
+    WORKSPACE_ID: ClassVar[str] = BrandingKitBodies.WORKSPACE_ID
+    PROJECT_ID: ClassVar[str] = BrandingKitBodies.PROJECT_ID
+    LETTERHEAD_ID: ClassVar[str] = "doctpl_1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+    REPORT_ID: ClassVar[str] = "doctpl_7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d"
+    #: An upload of the organization, which an addition names as its file.
+    UPLOAD_URI: ClassVar[str] = f"pipelex-storage://{ORG_ID}/assets/5d6e7f80-letterhead.docx"
+
+    #: A Word letterhead on the default kit.
+    LETTERHEAD: ClassVar[dict[str, Any]] = {
+        "template_id": LETTERHEAD_ID,
+        "kit_id": DEFAULT_KIT_ID,
+        "role": "letterhead",
+        "format": "docx",
+        "filename": "Acme letterhead.docx",
+        "uri": f"pipelex-storage://{ORG_ID}/branding/2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d.docx",
+        "sha256": "4e5f60718293a4b5c6d7e8f90a1b2c3d4e9b2f6d0c1e4a7b3c5d8e9f0a1b2c3d",
+        "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 48213,
+        "created_at": "2026-11-29T09:12:03.000000+00:00",
+        "updated_at": "2026-11-29T09:12:03.000000+00:00",
+    }
+
+    #: An HTML report on the same kit, named after its role since no name was given.
+    REPORT: ClassVar[dict[str, Any]] = {
+        **LETTERHEAD,
+        "template_id": REPORT_ID,
+        "role": "report",
+        "format": "html",
+        "filename": "report.html",
+        "uri": f"pipelex-storage://{ORG_ID}/branding/8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f.html",
+        "content_type": "text/html",
+        "size": 3120,
+        "created_at": "2026-11-29T09:40:11.000000+00:00",
+        "updated_at": "2026-11-29T09:40:11.000000+00:00",
+    }
+
+    LIST: ClassVar[dict[str, Any]] = {"org_id": ORG_ID, "kit_id": DEFAULT_KIT_ID, "templates": [LETTERHEAD, REPORT]}
+
+    DELETION: ClassVar[dict[str, Any]] = {"org_id": ORG_ID, "kit_id": DEFAULT_KIT_ID, "deleted_template_id": REPORT_ID}
+
+
+class MethodFixedInputBodies:
+    """An app's fixed inputs, as the platform serializes them (`MethodFixedInputs`, every fixed-inputs route's answer).
+
+    `@pipelex/sdk`'s `tests/method-fixed-inputs.test.ts` answers its client with the same documents.
+    """
+
+    METHOD_ID: ClassVar[str] = "mt_contracts01"
+
+    #: A stored file fixed as a reference input.
+    PLAYBOOK: ClassVar[dict[str, Any]] = {
+        "value": {
+            "concept": "legal.NegotiationPlaybook",
+            "content": {"url": "pipelex-storage://org_1/assets/3f9a.pdf", "filename": "Acme playbook.pdf"},
+        },
+        "fixed_by_user_id": "user_1",
+        "fixed_at": "2026-11-29T10:00:00.000000Z",
+    }
+
+    #: A text fixed as a setting input.
+    LANGUAGE: ClassVar[dict[str, Any]] = {
+        "value": {"concept": "Text", "content": "fr"},
+        "fixed_by_user_id": "user_1",
+        "fixed_at": "2026-11-29T10:02:11.000000Z",
+    }
+
+    #: The map with both inputs fixed.
+    MAP: ClassVar[dict[str, Any]] = {
+        "method_id": METHOD_ID,
+        "fixed": {"playbook": PLAYBOOK, "language": LANGUAGE},
+        "updated_at": "2026-11-29T10:02:11.000000Z",
+    }
+
+    #: The map of a method nobody ever fixed anything on.
+    EMPTY_MAP: ClassVar[dict[str, Any]] = {"method_id": METHOD_ID, "fixed": {}, "updated_at": None}

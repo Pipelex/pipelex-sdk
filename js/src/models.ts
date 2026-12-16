@@ -375,7 +375,7 @@ export interface PipelexValidationReport {
    * `null` is the server's verdict that there is none, and a consumer stops there
    * rather than deriving one of its own; an ABSENT field means the server predates
    * the field, and only then does a blueprint-derived default stand. That is the rule
-   * `pipelex-mcp` states in its `SPEC.md`. It is NOT `/v1/pipe-io`'s field of the same
+   * `pipelex-code-mcp` states in its `SPEC.md`. It is NOT `/v1/pipe-io`'s field of the same
    * name ({@link PipeIOValidReport.default_pipe_ref}), which refuses to choose among
    * several declaring domains where this one names the first.
    */
@@ -523,7 +523,7 @@ export interface FormatResponse {
  * - `tree`, a `MethodTreeSource`, such as the `MethodTree` the `mthds` package's
  *   `listMethodTree` returns;
  * - `files`, the map itself, each value the file's text, `{ base64 }` or `{ sha256, size }` for
- *   bytes the runner already holds, sent as given.
+ *   bytes the runner already holds, its inline entries sent by hash past 256 KiB.
  *
  * The client sends a `directory`, `contents` or `tree` inline when its inline map weighs 256 KiB
  * or less and no more than the inline limit the API announces, or whatever its weight when the
@@ -570,7 +570,7 @@ export interface CrateRequestBase {
   contents?: Readonly<Record<string, Uint8Array | string>> | null;
   /** The method's tree as a listed source, sent inline when small and by hash otherwise. */
   tree?: MethodTreeSource | null;
-  /** The method's tree as the protocol's map of file entries, sent as given. */
+  /** The method's tree as the protocol's map of file entries, its inline entries by hash past 256 KiB. */
   files?: MethodFiles | null;
   /** The method packages the tree calls by address, each a map of file entries keyed by its address. */
   dependencies?: Record<string, MethodFiles>;
@@ -841,7 +841,15 @@ export type PipeIOResponse = PipeIOValidReport | CrateInvalidReport;
  * runner of a later version may add a category, so a consumer that switches on one has to
  * say what an unknown value does.
  */
-export type ModelCheckCategory = "llm" | "extract" | "img_gen" | "search" | "judgment" | "doc_gen";
+export type ModelCheckCategory =
+  | "llm"
+  | "extract"
+  | "img_gen"
+  | "search"
+  | "judgment"
+  | "transcription"
+  | "speech_gen"
+  | "doc_gen";
 
 /**
  * What a reference names, from its parsing: a sigil (`$` preset, `@` alias, `~` waterfall),

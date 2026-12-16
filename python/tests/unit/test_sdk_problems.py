@@ -20,6 +20,7 @@ from pipelex_sdk.errors import (
     ApiUnreachableError,
     ArtifactFetchError,
     ArtifactOperationError,
+    ExecuteUnsupportedError,
     InputPreparationError,
     InvalidInputValueError,
     InvalidLocalSourceError,
@@ -27,12 +28,12 @@ from pipelex_sdk.errors import (
     MethodLoadError,
     MissingMainStuffError,
     PagingNotTerminatingError,
-    PipelineExecuteTimeoutError,
     RequestArgumentError,
     RunLifecycleUnavailableError,
     RunStillRunningError,
     RunTimeoutError,
     ScopeUnavailableError,
+    StoredTextLoadError,
     UnsupportedUploadCapabilityError,
     UploadAuthenticationError,
     UploadNotAllowedError,
@@ -65,11 +66,11 @@ _BUILDERS: dict[str, Callable[[], PipelineRequestError]] = {
     "MethodLoadError": lambda: MethodLoadError("does not load", errors=[]),
     "UnsupportedUploadCapabilityError": lambda: UnsupportedUploadCapabilityError("no upload"),
     "UploadAuthenticationError": lambda: UploadAuthenticationError("refused", status=401),
-    "PipelineExecuteTimeoutError": lambda: PipelineExecuteTimeoutError("cut off", elapsed_seconds=31.0),
     "MissingMainStuffError": lambda: MissingMainStuffError("no main stuff", run_id="run-1"),
     "RunTimeoutError": lambda: RunTimeoutError("timed out", run_id="run-1", timeout_seconds=1.0),
     "RunStillRunningError": lambda: RunStillRunningError("still running", run_id="run-1"),
     "RunLifecycleUnavailableError": lambda: RunLifecycleUnavailableError("no lifecycle", api_url=_API_URL),
+    "ExecuteUnsupportedError": lambda: ExecuteUnsupportedError("no blocking execute", api_url=_API_URL),
     "PagingNotTerminatingError": lambda: PagingNotTerminatingError("never ends", page_limit=1000),
     "ArtifactOperationError": lambda: ArtifactOperationError("failed"),
     "ScopeUnavailableError": lambda: ScopeUnavailableError(ArtifactScope.MAIN_STUFF, run_id="run-1"),
@@ -132,11 +133,19 @@ class TestSdkProblems:
     def test_gives_an_upload_transport_failure_its_problem(self, reason: str | None, status: int | None, code: str) -> None:
         assert upload_transport_problem(reason=UploadTransportReason(reason) if reason is not None else None, status=status).code == code
 
-    @pytest.mark.parametrize(("reason", "status", "code"), [(entry["reason"], entry["status"], entry["code"]) for entry in _CASES["artifact_fetch"]])
-    def test_gives_an_artifact_fetch_failure_its_problem(self, reason: str, status: int | None, code: str) -> None:
+    @pytest.mark.parametrize(
+        ("reason", "status", "requirement", "code"),
+        [(entry["reason"], entry["status"], entry.get("requirement"), entry["code"]) for entry in _CASES["artifact_fetch"]],
+    )
+    def test_gives_an_artifact_fetch_failure_its_problem(self, reason: str, status: int | None, requirement: str | None, code: str) -> None:
         uri = "pipelex-storage://org/file.pdf"
-        assert artifact_fetch_problem(reason=reason, uri=uri, status=status).code == code
-        assert ArtifactFetchError("failed", uri=uri, reason=reason, status=status).problem.code == code
+        assert artifact_fetch_problem(reason=reason, uri=uri, status=status, requirement=requirement).code == code
+        fetch_error = ArtifactFetchError("failed", uri=uri, reason=reason, status=status, requirement=requirement)
+        assert fetch_error.problem.code == code
+        assert fetch_error.requirement == requirement
+        load_error = StoredTextLoadError("failed", uri=uri, path="$", reason=reason, status=status, requirement=requirement)
+        assert load_error.problem.code == code
+        assert load_error.requirement == requirement
 
     @pytest.mark.parametrize(
         ("reason", "status", "code"), [(entry["reason"], entry["status"], entry["code"]) for entry in _CASES["method_file_transfer"]]

@@ -29,7 +29,7 @@ from pipelex_method_cli_python.lib.inputs import (
     read_inputs_file,
     read_option,
 )
-from tests.support import wire_contracts
+from tests.support import greet_contracts, wire_contracts
 
 
 class TestReadInputsFile:
@@ -349,6 +349,79 @@ class TestTemplateAndFiles:
         template = json.loads(inputs_template(BARE))
         assert set(template) == {"level", "levels", "day", "moment"}
 
+    def test_a_json_input_the_template_cannot_render_is_refused_with_the_regeneration_hint(self):
+        # The recorded form describes its `JSON` input as an `unknown` node, as an engine that predates the
+        # `json_obj` object wrote it; `mthds` renders only the object, so the command asks for a fresh tree.
+        with pytest.raises(InputOptionsError) as caught:
+            inputs_template(contracts_for_pipe(wire_contracts("every-kind"), "every_kind.take_json"))
+        assert "every_kind.take_json" in caught.value.message
+        assert caught.value.hint is not None and "make codegen" in caught.value.hint
+
     def test_a_form_declaring_a_file_at_any_depth_is_prepared(self):
         assert declares_files(EVERYTHING.input_form)
         assert not declares_files(BARE.input_form)
+
+
+#: An `Audio` input's content as its contract states it: a `url`, the one field a recording requires.
+_AUDIO_SCHEMA: dict[str, Any] = {
+    "title": "native.Audio",
+    "type": "object",
+    "properties": {
+        "url": {"type": "string", "title": "Url"},
+        "filename": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+    },
+    "required": ["url"],
+}
+
+
+def _audio_contracts() -> PipeContracts:
+    """A pipe taking one recording and a list of them."""
+    audio_node = {"kind": "audio", "concept_ref": "native.Audio", "description": "A recording", "required": True}
+    return greet_contracts(
+        inputs={
+            "recording": {
+                "concept_ref": "native.Audio",
+                "presence": "plain",
+                "multiplicity": "single",
+                "item_count": None,
+                "json_schema": _AUDIO_SCHEMA,
+            },
+            "calls": {
+                "concept_ref": "native.Audio",
+                "presence": "plain",
+                "multiplicity": "variable",
+                "item_count": None,
+                "json_schema": {"type": "array", "items": _AUDIO_SCHEMA},
+            },
+        },
+        fields=[
+            {**audio_node, "name": "recording", "presence": "plain", "gating": True},
+            {
+                "kind": "list",
+                "name": "calls",
+                "concept_ref": "native.Audio",
+                "required": True,
+                "presence": "plain",
+                "gating": False,
+                "item": audio_node,
+            },
+        ],
+    )
+
+
+class TestAudioInputs:
+    def test_a_recording_is_a_file_option_and_a_list_of_them_repeats(self):
+        options = {option.name: option for option in derive_options(_audio_contracts(), reserved=frozenset({"--help"}))}
+        assert (options["recording"].style, options["recording"].repeatable) == (OptionStyle.FILE, False)
+        assert (options["calls"].style, options["calls"].repeatable) == (OptionStyle.FILE, True)
+
+    def test_a_form_declaring_a_recording_is_prepared(self):
+        assert declares_files(_audio_contracts().input_form)
+
+    def test_a_local_recording_carries_its_name(self, tmp_path: Path):
+        (tmp_path / "call.m4a").write_bytes(b"m4a")
+        options = {option.name: option for option in derive_options(_audio_contracts(), reserved=frozenset({"--help"}))}
+        assert read_option(options["recording"], str(tmp_path / "call.m4a"), ValueReader()) == {
+            "url": str(tmp_path / "call.m4a"),
+            "filename": "call.m4a",
+        }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ProblemError } from "mthds/protocol";
 import { PipelexApiClient } from "../src/client.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 import { problemDocument } from "./helpers/problems.js";
 import {
   ApiResponseError,
@@ -255,10 +256,11 @@ describe("PipelexApiClient.startAndWaitForResult (hosted — durable start+poll 
     ],
     ["JSON that is no version", () => jsonResponse(200, ["not", "a", "version"])],
   ])(
-    "assumes hosted when the handshake's answer is no usable version: %s",
+    "tries the durable start when the handshake's answer is no usable version: %s",
     async (_name, answer) => {
       // A body that arrived and cannot be decoded is an answer: the server is there, so the start is
-      // sent and surfaces whatever is wrong.
+      // sent and surfaces whatever is wrong. The target is not confirmed hosted, so a declined start
+      // would fall back to the blocking execute, and the handshake is asked again on the next call.
       const client = makeClient();
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
@@ -1036,7 +1038,7 @@ describe("PipelexApiClient answers it cannot read", () => {
     [
       "execute",
       (client: PipelexApiClient) =>
-        client.execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
+        asBareRunner(client).execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
       "POST /v1/execute",
       200,
       true,
@@ -1099,7 +1101,7 @@ describe("PipelexApiClient answers it cannot read", () => {
     [
       "execute",
       (client: PipelexApiClient) =>
-        client.execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
+        asBareRunner(client).execute({ pipe_code: "p", files: { "main.mthds": "x" } }),
       "POST /v1/execute",
     ],
     [
@@ -1123,12 +1125,6 @@ describe("PipelexApiClient answers it cannot read", () => {
       "listRuns",
       (client: PipelexApiClient) => client.listRuns({ methodId: "m1" }),
       "GET /v1/runs?method_id=m1",
-    ],
-    [
-      "upload",
-      (client: PipelexApiClient) =>
-        client.upload({ filename: "a.txt", data: "eA==", content_type: "text/plain" }),
-      "POST /v1/upload",
     ],
     [
       "resolveStorageUrls",
@@ -1200,12 +1196,12 @@ describe("PipelexApiClient answers it cannot read", () => {
 
   const UPLOAD_WITHOUT_URI = [
     ["no uri at all", "{}"],
-    ["a null uri", '{"uri": null, "filename": "a.txt"}'],
-    ["an empty uri", '{"uri": "", "filename": "a.txt"}'],
+    ["a null uri", '{"uri":null,"stored":true}'],
+    ["an empty uri", '{"uri":"","stored":true}'],
   ];
 
   it.each(UPLOAD_WITHOUT_URI)(
-    "uploadFile refuses an upload answer with %s as an answer the SDK cannot read",
+    "uploadFile refuses a grant answer with %s as an answer the SDK cannot read",
     async (_, body) => {
       const client = makeClient();
       vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -1225,7 +1221,7 @@ describe("PipelexApiClient answers it cannot read", () => {
       expect(transport.cause).toBeInstanceOf(ApiResponseError);
       const unreadable = transport.cause as ApiResponseError;
       expect(unreadable.message).toBe(
-        "API POST /v1/upload answered 200 with an answer with no string `uri`",
+        "API POST /v1/upload/grant answered 200 with an answer with no string `uri`",
       );
       expect(unreadable.responseBody).toBe(body);
       expect(unreadable.requestId).toBe("req-9");
@@ -1235,7 +1231,7 @@ describe("PipelexApiClient answers it cannot read", () => {
   );
 
   it.each(UPLOAD_WITHOUT_URI)(
-    "prepareInputs starts nothing past an upload answer with %s",
+    "prepareInputs starts nothing past a grant answer with %s",
     async (_, body) => {
       const client = makeClient();
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
@@ -1283,15 +1279,15 @@ describe("PipelexApiClient answers it cannot read", () => {
       // No prepared input carrying no URL ever reaches a run.
       expect(fetchSpy.mock.calls.map((call) => String(call[0]))).toEqual([
         "http://localhost:8081/v1/pipe-io",
-        "http://localhost:8081/v1/upload",
+        "http://localhost:8081/v1/upload/grant",
       ]);
     },
   );
 
-  it("uploadFile keeps the filename it sent when the upload answer names none", async () => {
+  it("uploadFile records the filename it sent beside a stored grant's uri", async () => {
     const client = makeClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, { uri: "pipelex-storage://org/assets/1.txt" }),
+      jsonResponse(200, { uri: "pipelex-storage://org/assets/1.txt", stored: true }),
     );
 
     const record = await client.uploadFile(new Uint8Array([1, 2]), { filename: "a.txt" });

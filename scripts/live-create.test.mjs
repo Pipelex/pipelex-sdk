@@ -281,7 +281,8 @@ describe("the table of templates", () => {
         assert.ok(fs.existsSync(path.join(dir, own)), `${template}/${own}`);
       }
       for (const method of spec.methods.filter((m) => !m.startsWith("github.com/"))) {
-        assert.ok(fs.statSync(path.join(dir, method)).isDirectory(), `${template}/${method}`);
+        if (path.isAbsolute(method)) assert.ok(fs.statSync(method).isFile(), method);
+        else assert.ok(fs.statSync(path.join(dir, method)).isDirectory(), `${template}/${method}`);
       }
     });
   }

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { printResult } from "../src/cli/present.js";
 import { PipelexApiClient } from "../src/client.js";
 import { stringifyExactJson } from "../src/exact-json.js";
+import { asBareRunner } from "./helpers/bare-runner.js";
 
 const BASE_URL = "http://localhost:8081";
 const METHOD_ID = "mt_receipts01";
@@ -157,7 +158,7 @@ describe("execute", () => {
       ),
     );
 
-    const result = await makeClient().execute({ pipe_code: "main" });
+    const result = await asBareRunner(makeClient()).execute({ pipe_code: "main" });
 
     expect(result.main_stuff).toEqual({ number: 12345678901234567891n });
   });

@@ -475,9 +475,7 @@ describe("PipelexApiClient.getRunResult", () => {
     const client = makeClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(emptyResponse(202));
     const state = await client.getRunResult("run-1");
-    if (state.state === "running") {
-      expect(state.retry_after_seconds).toBe(5);
-    }
+    expect(state).toMatchObject({ state: "running", retry_after_seconds: 5 });
   });
 
   it("maps a route-absent 404 (bare runner) to RunLifecycleUnavailableError", async () => {

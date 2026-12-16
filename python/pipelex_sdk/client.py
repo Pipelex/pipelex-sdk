@@ -11,14 +11,15 @@ This module holds construction, the `_send` override that every route sends thro
 maps a request that got no answer to `ApiUnreachableError`, the product-route helper
 (`_request_product`), the `_parse_answer` override that reads every inherited route's answer as
 this client reads its own, the `_raise_api_response_error` override that every `/v1` route raises
-through, the `execute` override (hosted gateway-timeout translation),
+through, the `execute` override (a bare runner's blocking run, refused against the hosted API),
 the `start` override (bare-runner 404 translation), the durable run lifecycle, the
 `validate` override (markdown-render injection and the method selectors), the Pipelex product
 surface (methods, organizations, billing, API keys, onboarding, storage, an organization's files, run records),
 the model reference check, and the origin-level `health` probe.
 
 Every call taking a method takes its tree the same way, in one of three forms: `files`, the MTHDS
-standard's map of file entries, sent as given; `tree`, a tree listed from a directory or the
+standard's map of file entries, sent as given while its inline entries weigh 256 KiB or less and
+otherwise with them by hash (`prepare_files_map`); `tree`, a tree listed from a directory or the
 directory (or `.mthds` file) itself, which the client lists with `mthds`'s lister; and `contents`,
 each file's bytes or text by tree path. The last two travel as `mthds`'s `prepare_files` decides:
 inline when small or when the receiver keeps no blob store, otherwise by hash, after uploading the
@@ -28,6 +29,7 @@ blobs the receiver lacks (`_method_tree_files`).
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import math
 import os
@@ -37,18 +39,20 @@ import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from enum import StrEnum
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NoReturn, Protocol, TypeVar, cast
 from urllib.parse import quote, urlencode, urlparse, urlsplit
 
 import httpx
-from mthds.method_tree.digest import sha256_hex
+from mthds.method_tree.digest import sha256_hex, tree_files_from_contents
+from mthds.method_tree.file_entry import BASE64_KEY, SHA256_KEY, Base64FileEntry, HashFileEntry, decode_canonical_base64
 from mthds.method_tree.lister import list_method_tree
-from mthds.method_tree.models import MethodTree, TreeLimits
+from mthds.method_tree.models import MethodTree, TreeFile, TreeLimits
 from mthds.method_tree.tree_path import path_collisions, tree_path_violation
 from mthds.protocol.exceptions import PipelineRequestError
-from mthds.protocol.models import RunResultStart
+from mthds.protocol.models import BlobRef, RunResultStart
 from mthds.protocol.problem.answers import decode_json, read_problem_document
 from mthds.protocol.problem.client_problems import make_client_problem
 from mthds.protocol.problem.registry import CoreCode
@@ -62,17 +66,28 @@ from pydantic_core import InitErrorDetails, PydanticSerializationError, to_json,
 from typing_extensions import override
 
 from pipelex_sdk._answer_json import decode_json_as_written, dumps_as_javascript
+from pipelex_sdk._url_origin import DEFAULT_PORTS
 from pipelex_sdk.answer_reading import outcome_unknown_problem, read_hosted_answer, run_id_named_by
 from pipelex_sdk.artifact_models import (
+    STORED_TEXT_CONCEPTS_MISSING,
     BulkResolvedStorageUrls,
     DownloadArtifactsOptions,
     DownloadArtifactsResult,
     FetchArtifactOptions,
     ResolvedArtifact,
 )
-from pipelex_sdk.artifacts import ArtifactStream, carries_concept_artifacts, may_hold_stored_texts, with_concept_artifacts
+from pipelex_sdk.artifacts import (
+    CONCEPT_ARTIFACTS,
+    ArtifactStream,
+    carries_concept_artifacts,
+    holds_artifact_links,
+    may_hold_stored_texts,
+    with_concept_artifacts,
+)
 from pipelex_sdk.artifacts import download_artifacts as _download_artifacts_impl
 from pipelex_sdk.artifacts import fetch_artifact as _fetch_artifact_impl
+from pipelex_sdk.artifacts import fetch_run_artifact as _fetch_run_artifact_impl
+from pipelex_sdk.artifacts import follow_artifact_links as _follow_artifact_links_impl
 from pipelex_sdk.artifacts import load_stored_texts as _load_stored_texts_impl
 from pipelex_sdk.artifacts import resolve_artifacts as _resolve_artifacts_impl
 from pipelex_sdk.crate_models import (
@@ -91,13 +106,13 @@ from pipelex_sdk.errors import (
     ABORT_TIMEOUT_CODE,
     ApiResponseError,
     ApiUnreachableError,
+    ExecuteUnsupportedError,
     MethodFileTransferError,
     MethodFileTransferOperation,
     MethodFileTransferReason,
     MissingMainStuffError,
     PagingNotTerminatingError,
     PipelexRequestError,
-    PipelineExecuteTimeoutError,
     RequestArgumentError,
     RunFailedError,
     RunLifecycleUnavailableError,
@@ -110,6 +125,7 @@ from pipelex_sdk.errors import (
     response_unreadable_problem,
 )
 from pipelex_sdk.execute_result import PipelexExecuteResult, results_from_execute
+from pipelex_sdk.method_fixed_input_models import FixedInputValue, MethodFixedInputs
 from pipelex_sdk.method_layout_models import MethodLayout, MethodLayoutList
 from pipelex_sdk.method_showcase_models import (
     MethodShowcaseDetail,
@@ -122,8 +138,14 @@ from pipelex_sdk.prepare_inputs import PreparedInputs
 from pipelex_sdk.prepare_inputs import prepare_inputs as _prepare_inputs_impl
 from pipelex_sdk.product_models import (
     BillingPortalResponse,
+    BrandingKit,
+    BrandingKitDeletion,
+    BrandingKitList,
     ChangePlanResponse,
     CheckoutResponse,
+    DocumentTemplate,
+    DocumentTemplateDeletion,
+    DocumentTemplateList,
     DraftFileFromFileResult,
     FileArchive,
     FileDetail,
@@ -136,6 +158,7 @@ from pipelex_sdk.product_models import (
     InvoiceView,
     Membership,
     MembershipsResponse,
+    MethodBrandingKit,
     MethodCategoryList,
     MethodCopyResultAdapter,
     MethodData,
@@ -163,17 +186,21 @@ from pipelex_sdk.product_models import (
     RunDetail,
     RunFilesPage,
     RunHistoryItem,
+    RunListInclude,
     RunPage,
     SavedMethodFile,
     SubscriptionResponse,
-    UploadedFile,
+    UploadGrant,
+    UploadGrantInput,
     UserProfile,
     read_method,
 )
 from pipelex_sdk.runs import (
+    MAX_CONCEPTS_MISSING_POLLS,
     PipelexRunResultStart,
     PollInfo,
     RunArtifact,
+    RunArtifactLink,
     RunProgress,
     RunRead,
     RunResultCompleted,
@@ -184,7 +211,7 @@ from pipelex_sdk.runs import (
     WaitForResultOptions,
     is_fresher_run_progress,
 )
-from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource
+from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource, workspace_id_fault
 from pipelex_sdk.upload import upload_file as _upload_file_impl
 from pipelex_sdk.user_agent import AppInfo, build_user_agent
 from pipelex_sdk.validation_models import PipelexValidationResultAdapter
@@ -204,6 +231,10 @@ if TYPE_CHECKING:
 
     from pipelex_sdk.method_layout_models import MethodLayoutInput
     from pipelex_sdk.product_models import (
+        BrandingKitCreate,
+        BrandingKitUpdate,
+        DocumentTemplateCreate,
+        DocumentTemplateUpdate,
         FileKind,
         MethodCopyResult,
         MethodDraftInput,
@@ -214,7 +245,6 @@ if TYPE_CHECKING:
         OnboardingSubmission,
         OrganizationBrandingUpdate,
         UpdateRunInput,
-        UploadInput,
         UploadKind,
     )
     from pipelex_sdk.runs import RunResultState
@@ -243,12 +273,8 @@ _DEFAULT_DEGRADED_RETRY_SECONDS = 5  # matches the platform's `_DEGRADE_RETRY_AF
 # How much of a body that is no problem document an error's message quotes; `response_body` keeps it
 # whole. The same limit as the `mthds` base, so a refusal reads the same from either client.
 _REASON_BODY_LIMIT = 500
-
-# The hosted gateway caps synchronous requests at ~30s. A failure at/after this elapsed threshold
-# is the gateway's cut-off, not a transient outage — the threshold guards against mislabeling a fast
-# 503 (runner genuinely down) as a timeout. The one source of the threshold in this SDK:
-# `is_gateway_cut_off` reads it.
-_GATEWAY_TIMEOUT_THRESHOLD_SECONDS = 28.0
+#: What the stored-text load reads: the main stuff, and the artifacts telling its texts by concept.
+_LOAD_ARTIFACTS: tuple[RunArtifact, ...] = (RunArtifact.MAIN_STUFF, *CONCEPT_ARTIFACTS)
 
 # The time limit of the one request an inherited route sends, when this client's override of that route
 # gives it another than the base's blocking-execute ceiling (`version`, `start`). The base builds and
@@ -265,21 +291,23 @@ _REQUEST_TIMEOUT_OVERRIDE: ContextVar[float | None] = ContextVar("_REQUEST_TIMEO
 _MAY_START_RUN: ContextVar[bool] = ContextVar("_MAY_START_RUN", default=False)
 
 # The idempotency key of the `start`, the `copy_method`, the `store_method_layout`, the `set_method_layouts_off`, the
-# `freeze_method_showcase`, the `withdraw_method_showcase`, the `rotate_webhook_secret` or the `replay_run_webhook_delivery` in flight, which
+# `freeze_method_showcase`, the `withdraw_method_showcase`, the `rotate_webhook_secret`, the
+# `replay_run_webhook_delivery`, the `create_branding_kit`, the `delete_branding_kit`, the `add_branding_template`, the
+# `delete_branding_template`, the `fix_method_input` or the `unfix_method_input` in flight, which
 # `_send` sends as the `Idempotency-Key` header. The base builds the
 # start's request deep inside its own `start`, so the key travels as a context variable, kept to the task that set it
 # as the time limit above is, and set only around the one request each of those methods sends.
 _IDEMPOTENCY_KEY: ContextVar[str | None] = ContextVar("_IDEMPOTENCY_KEY", default=None)
 
-# The `callback_urls` of the `execute` or `start` in flight, which the `_request` override adds to the run's body.
-# They do not ride `extra`, which the base counts towards its "something to run" precondition, webhooks naming no
-# run: a run naming them and nothing to run is refused by that precondition as one naming nothing, as
-# `@pipelex/sdk` refuses it. The base builds the run's body deep inside its own route, so the URLs travel as a
-# context variable, kept to the task that set it and set only around the one request the route sends, as the key
-# above is.
-_RUN_WEBHOOKS: ContextVar[list[str] | None] = ContextVar("_RUN_WEBHOOKS", default=None)
+# The named arguments of the `execute` or `start` in flight that are no run source, its `callback_urls` and its
+# `workspace_id`, each only when given, which the `_request` override adds to the run's body. They do not ride
+# `extra`, which the base counts towards its "something to run" precondition, neither naming a run: a run naming
+# them and nothing to run is refused by that precondition as one naming nothing, as `@pipelex/sdk` refuses it. The
+# base builds the run's body deep inside its own route, so they travel as a context variable, kept to the task that
+# set it and set only around the one request the route sends, as the key above is.
+_RUN_BODY_MEMBERS: ContextVar[dict[str, Any] | None] = ContextVar("_RUN_BODY_MEMBERS", default=None)
 
-# The inherited routes whose body carries a run's `callback_urls`.
+# The inherited routes whose body carries those members.
 _RUN_ROUTES: frozenset[str] = frozenset({"execute", "start"})
 
 # The request header the hosted API reads a request's idempotency key from.
@@ -307,13 +335,23 @@ def _creating_run() -> Generator[None, None, None]:
 
 
 @contextmanager
-def _sending_webhooks(callback_urls: list[str] | None) -> Generator[None, None, None]:
-    """Have the run route sent in this block carry `callback_urls` in its body (`_RUN_WEBHOOKS`)."""
-    token = _RUN_WEBHOOKS.set(callback_urls)
+def _sending_members(body_members: dict[str, Any]) -> Generator[None, None, None]:
+    """Have the run route sent in this block carry `body_members` in its body (`_RUN_BODY_MEMBERS`)."""
+    token = _RUN_BODY_MEMBERS.set(body_members)
     try:
         yield
     finally:
-        _RUN_WEBHOOKS.reset(token)
+        _RUN_BODY_MEMBERS.reset(token)
+
+
+@contextmanager
+def _files_map_prepared() -> Generator[None, None, None]:
+    """Have the run route sent in this block send its `files` map as it stands (`_FILES_MAP_PREPARED`)."""
+    token = _FILES_MAP_PREPARED.set(True)
+    try:
+        yield
+    finally:
+        _FILES_MAP_PREPARED.reset(token)
 
 
 class _ExecuteAcceptance(RunResultStart):
@@ -353,6 +391,10 @@ _TREE_READ_SCOPE: ContextVar[str | None] = ContextVar("_TREE_READ_SCOPE", defaul
 # answers the base's own handshake with while the base prepares that tree, so a tree past the inline threshold
 # costs one handshake, not two. A context variable, as above, because the base asks `version()` itself.
 _TREE_HANDSHAKE: ContextVar[VersionInfo | None] = ContextVar("_TREE_HANDSHAKE", default=None)
+
+# Set while `start_and_wait` hands the `files` map it prepared to `start` or `execute`, so that map is sent as
+# it stands rather than weighed and prepared again: no second handshake goes out once `on_starting` has fired.
+_FILES_MAP_PREPARED: ContextVar[bool] = ContextVar("_FILES_MAP_PREPARED", default=False)
 
 # What a failed upload of a tree's file prevented, as its error says it: a save's, a run's, and a crate
 # request's or a validation's.
@@ -472,11 +514,43 @@ def _with_links_redacted(value: object) -> object:
 _PIPELEX_API_KEY_ENV = "PIPELEX_API_KEY"
 _PIPELEX_BASE_URL_ENV = "PIPELEX_BASE_URL"
 
-# `VersionInfo.implementation` of the bare open-source runner (no run store). Anything
-# else — the hosted implementation first — is assumed to serve the durable run-lifecycle
-# extension; a wrong guess still fails with a clear `RunLifecycleUnavailableError` on the
-# first poll (or self-heals through `start_and_wait`'s blocking-execute fallback).
+# `VersionInfo.implementation` of the bare open-source runner, which runs a method through the blocking `execute`:
+# `start_and_wait` sends it there without trying the durable start.
 _BARE_RUNNER_IMPLEMENTATION = "pipelex-api"
+
+# `VersionInfo.implementation` of the Pipelex Hosted API, which runs a method only through the durable run lifecycle.
+# Only a handshake naming it confirms a hosted target: `execute` refuses there, and `start_and_wait` never falls back to
+# the blocking execute there.
+_HOSTED_IMPLEMENTATION = "pipelex-hosted"
+
+# The capability the hosted API names when it declines the blocking `POST /v1/execute` with a `501`.
+_SYNCHRONOUS_EXECUTION_CAPABILITY = "synchronous execution"
+
+# The capability an open-source runner names when it declines `POST /v1/start` with a `501`: its orchestration runs a
+# method only while the caller waits, through the blocking execute.
+_ASYNCHRONOUS_EXECUTION_CAPABILITY = "asynchronous execution"
+
+
+class _RunTarget(StrEnum):
+    """What a readable `/v1/version` handshake says the target is: the Pipelex Hosted API, a bare `pipelex-api`
+    runner, or another runner, one naming another implementation or none, which `start_and_wait` tries the durable
+    start on first.
+    """
+
+    HOSTED = "hosted"
+    BARE_RUNNER = "bare_runner"
+    OTHER = "other"
+
+
+class _ExecuteCaller(StrEnum):
+    """Who sends the blocking execute, which decides what its refusal tells the caller (`_execute_refusal_message`):
+    `execute`, `start_and_wait` after the durable start was declined, or `start_and_wait` on a bare runner.
+    """
+
+    EXECUTE = "execute"
+    FALLBACK = "fallback"
+    BARE_RUNNER = "bare_runner"
+
 
 # `validate` always asks the Pipelex API for the Markdown view so both a valid result and a
 # produced validation-error verdict carry `rendered_markdown`; callers may add more tokens.
@@ -487,7 +561,7 @@ _VALIDATE_MARKDOWN_RENDER_FORMAT = "markdown"
 # which is no run source. Named parameters here. `method_ref` travels to the base client through its
 # generic `extra` passthrough exactly like the hosted args below; `callback_urls` does not, since the
 # base counts every key of `extra` as something to run, and is added to the run's body by the
-# `_request` override instead (`_RUN_WEBHOOKS`). Both are reserved on `extra` for the same reason:
+# `_request` override instead (`_RUN_BODY_MEMBERS`). Both are reserved on `extra` for the same reason:
 # a smuggled copy would arrive by a second path with different validation, bypassing the
 # selector-exclusivity checks, or counting webhooks as a run source. `mthds_contents`, the inline bundles the protocol carried before it
 # sent a method as its `files` tree, is no longer named: a caller that still needs it while the
@@ -497,14 +571,15 @@ _PIPELEX_API_RUN_ARGS: frozenset[str] = frozenset({"method_ref", "callback_urls"
 # The HOSTED API's own run args — the layer-3 extensions this client names itself, on top of
 # the MTHDS Protocol's basic run args. They are named parameters here and travel to the base
 # client through its generic `extra` passthrough, which is exactly the layering: the protocol
-# client merges them into the body without knowing what they mean.
+# client merges them into the body without knowing what they mean. `workspace_id`, which is no run
+# source, is the exception, and is added to the run's body as `callback_urls` is.
 #
 # Reserved on `extra` for the same reason the protocol args are: one argument must not arrive
 # by two paths with different validation. The guard is deliberately PER LAYER — it lives here
 # and must never be pushed down into `mthds`, because a protocol client talking to another
 # vendor's server has no business rejecting that vendor's arguments. This is the layered
 # extension policy: a hosted client types its own platform's arguments and guards them per layer.
-_HOSTED_RUN_ARGS: frozenset[str] = frozenset({"method_id"})
+_HOSTED_RUN_ARGS: frozenset[str] = frozenset({"method_id", "workspace_id"})
 
 # Every request arg this client names itself and therefore guards on `extra` — the union of
 # the layer-2 and layer-3 sets above.
@@ -637,8 +712,15 @@ class PipelexAPIClient(MthdsAPIClient):
         #: construction, not on the first call.
         self.user_agent: str = build_user_agent(app_info)
         self.client: httpx.AsyncClient | None = None
-        #: Cached `/v1/version` handshake outcome — whether the durable lifecycle is served.
-        self._lifecycle_available: bool | None = None
+        #: What the last readable `/v1/version` handshake said the target is, kept for the client's lifetime. A
+        #: handshake that got no answer, or an answer that is no usable version, is not kept, so the next call asks
+        #: again.
+        self._run_target: _RunTarget | None = None
+        #: Set once a target not confirmed hosted answered the durable start with a missing-route `404`: `start_and_wait`
+        #: then goes straight to the blocking execute. A `501` naming `asynchronous execution` does not set it, since
+        #: an open runner resolves its orchestration per request. It is kept apart from `_run_target`, so it never
+        #: opens `execute`'s guard.
+        self._durable_start_declined: bool = False
 
     @override
     def start_client(self) -> PipelexAPIClient:
@@ -682,7 +764,9 @@ class PipelexAPIClient(MthdsAPIClient):
         parses, so that an answer that route cannot read is reported as every other route reports it. Inside
         `_creating_run`, the error says whether the run the request may create may have started. While `start`,
         `copy_method`, `store_method_layout`, `set_method_layouts_off`, `freeze_method_showcase`,
-        `withdraw_method_showcase`, `rotate_webhook_secret` or `replay_run_webhook_delivery` holds an idempotency key
+        `withdraw_method_showcase`, `rotate_webhook_secret`, `replay_run_webhook_delivery`, `create_branding_kit`,
+        `delete_branding_kit`, `add_branding_template`, `delete_branding_template`, `fix_method_input` or
+        `unfix_method_input` holds an idempotency key
         (`_IDEMPOTENCY_KEY`), the request carries it as the `Idempotency-Key` header.
         """
         timeout = _REQUEST_TIMEOUT_OVERRIDE.get()
@@ -730,7 +814,9 @@ class PipelexAPIClient(MthdsAPIClient):
         answer it is (`_undecodable_answer`), with its status and its headers. The headers are the base's
         (`Accept`, `User-Agent`, and `Content-Type` beside a body), plus the key the requests that carry one send,
         `start`'s, `copy_method`'s, `store_method_layout`'s, `set_method_layouts_off`'s, `freeze_method_showcase`'s,
-        `withdraw_method_showcase`'s, `rotate_webhook_secret`'s and `replay_run_webhook_delivery`'s:
+        `withdraw_method_showcase`'s, `rotate_webhook_secret`'s, `replay_run_webhook_delivery`'s,
+        `create_branding_kit`'s, `delete_branding_kit`'s, `add_branding_template`'s, `delete_branding_template`'s,
+        `fix_method_input`'s and `unfix_method_input`'s:
         a unit test holds
         them to the ones the base's `_send` sends, so a header the base adds later fails that test rather than going
         missing here.
@@ -1126,7 +1212,30 @@ class PipelexAPIClient(MthdsAPIClient):
             )
             raise RunLifecycleUnavailableError(msg, api_url=self.base_url)
 
-    # ── Protocol surface: `execute` override (gateway-timeout translation) ──
+    async def _raise_if_lifecycle_unavailable_off_hosted(self, *, status: int, body: str, url: str) -> None:
+        """`_raise_if_lifecycle_unavailable`, except on a target whose handshake names the Pipelex Hosted API, where a
+        missing-route 404 is not a bare runner's and is left for normal handling as the `ApiResponseError` it is.
+
+        When no handshake has been read yet, it is read now, so the answer does not depend on which call came first;
+        a handshake that got no answer confirms nothing, and the 404 is then read as a bare runner's.
+        """
+        if status != 404 or not _is_missing_route_404(body):
+            return
+        if await self._is_confirmed_hosted():
+            return
+        self._raise_if_lifecycle_unavailable(status=status, body=body, url=url)
+
+    async def _is_confirmed_hosted(self) -> bool:
+        """Whether the handshake names the Pipelex Hosted API, read now when it was never read."""
+        if self._run_target is not None:
+            return self._run_target is _RunTarget.HOSTED
+        try:
+            return await self._read_run_target() is _RunTarget.HOSTED
+        except ApiUnreachableError:
+            # No answer to the handshake confirms nothing.
+            return False
+
+    # ── Protocol surface: `execute` override (a bare runner's blocking run, refused elsewhere) ──
 
     @override
     async def execute(
@@ -1144,8 +1253,10 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
     ) -> PipelexExecuteResult:
-        """Execute a method synchronously and wait for its completion — `POST /v1/execute`.
+        """Execute a method synchronously and wait for its completion — `POST /v1/execute`, on a bare
+        `pipelex-api` runner.
 
         Returns a `PipelexExecuteResult` — the protocol's raw execute response enriched with a
         resolved `.main_stuff` accessor, so a blocking result reads its output the same way as a
@@ -1153,15 +1264,26 @@ class PipelexAPIClient(MthdsAPIClient):
         `method_ref` run's result additionally carries `method_provenance` — the address, the
         tag, and the commit SHA that was actually fetched.
 
-        Identical to the inherited protocol `execute`, except for four things. First, the
+        **The Pipelex Hosted API does not serve it.** Its gateway cuts off every request it waits on at
+        about 30 seconds, so a hosted run goes through the durable lifecycle: use `start_and_wait`, which
+        starts the run with `POST /v1/start` and waits for its result on a hosted deployment, and runs this
+        same blocking execute on a bare runner. Before sending the run, this method asks the `/v1/version`
+        handshake, as `start_and_wait` does, and raises `ExecuteUnsupportedError` only when the handshake names
+        the Pipelex Hosted API (`implementation` `pipelex-hosted`): nothing is uploaded and no run is started.
+        Any other runner gets the request, one naming another implementation or none and one whose handshake
+        answered no usable version alike, and a deployment that answers `/v1/execute` with a `501`
+        `runtime.unsupported` naming `synchronous execution` raises the same error, the answer's `ApiResponseError`
+        as its `__cause__`. Only a readable handshake is kept, so one that failed is asked again on the next call.
+        A run naming nothing to run, a tree given in two forms, a `method_ref` paired with another source, a
+        suffixed `method_id` beside a tree and a malformed `callback_urls` or `workspace_id` are refused with a `RequestArgumentError`
+        before the handshake, whatever the target, sending nothing, and a handshake that got no answer raises its
+        `ApiUnreachableError`.
+
+        Identical to the inherited protocol `execute` on a bare runner, except for three things. First, the
         method's tree may be given as `tree` or `contents` beside the protocol's `files`, and is
         then sent inline or by hash (see below). Second, `method_ref` — the Pipelex API's own run
         source, resolved by the RUNNER. Third, `method_id` — the hosted platform's own run arg.
-        Fourth, a failure
-        consistent with the hosted gateway's ~30s synchronous ceiling — a gateway `503`/`504`,
-        or a client-side request timeout, after at least ~28s have elapsed — is translated into
-        a clear `PipelineExecuteTimeoutError` pointing at the durable start+poll path, matching
-        the JS SDK. The protocol's optional 202 async-degrade raises this SDK's
+        The protocol's optional 202 async-degrade raises this SDK's
         `RunStillRunningError`, a subclass of the one the inherited `execute` raises, and every other
         non-2xx raises `ApiResponseError`, whose message and members carry the server's reason, the
         next step it advises and, for a method it refuses to run, the diagnostics naming the failing
@@ -1179,14 +1301,15 @@ class PipelexAPIClient(MthdsAPIClient):
             pipe_code: The code identifying the pipe to execute. Beside a `method_ref` it
                 overrides the fetched manifest's `main_pipe`.
             files: The method to load as its whole tree, the protocol's own run source: a map
-                from tree path to file entry, holding at least one file, sent as given.
+                from tree path to file entry, holding at least one file, sent as given, its inline
+                entries by hash once they pass 256 KiB (`prepare_files_map`).
             inputs: Inputs passed to the method.
             output_name: Name of the output slot to write to.
             output_multiplicity: Output multiplicity setting.
             dynamic_output_concept_ref: Override for the dynamic output concept ref.
             extra: Server-specific extension args this client does not know about, merged into
                 the request body as top-level properties. Protocol args and this client's own
-                named args (`method_ref`, `method_id`) must be passed as named parameters, not
+                named args, such as `method_ref` and `method_id`, must be passed as named parameters, not
                 through `extra` (raises `RequestArgumentError`).
             tree: The method's tree: a `MethodTree` listed by `list_method_tree`, or the path
                 of a directory or of a `.mthds` file, a `Path` or a `str`, which the client lists the same way, with
@@ -1231,17 +1354,32 @@ class PipelexAPIClient(MthdsAPIClient):
                 `pipelex.webhook.secret_not_configured`. No run source: the run still needs something to run.
                 A value that is no sequence of strings, or is text or bytes, is refused before anything is
                 sent, and an empty one is treated as absent.
+            workspace_id: The id of the workspace a run that names no saved method lives in (`ws_…`): a run of
+                the method's tree, or of a published address (`method_ref`). The organization's Default
+                workspace when `None`. The run reads that workspace's files and no other's, so upload its
+                inputs there too (`UploadKindOptions.workspace_id`). The platform refuses a workspace the
+                caller may not build in, and one other than its method's for a run naming a saved method
+                (`method_id`), which already lives in that method's workspace. It needs a release of the
+                hosted platform that takes it: an earlier one refuses the run as carrying an unknown field (a
+                `422` `request.invalid`), so leave it out unless the platform you call takes it. No run
+                source: the run still needs something to run. A value that is not a string, and an empty
+                one, are refused before anything is sent.
 
         Raises:
-            PipelineExecuteTimeoutError: The blocking request hit the hosted gateway's ~30s
-                synchronous ceiling — use `start_and_wait` (or `start` + `wait_for_result`).
+            ExecuteUnsupportedError: The `/v1/version` handshake names the Pipelex Hosted API
+                (`implementation` `pipelex-hosted`), or the deployment answered `/v1/execute` with a `501`
+                `runtime.unsupported` naming `synchronous execution`; nothing ran — use `start_and_wait` (or
+                `start` + `wait_for_result`). Any other runner gets the request, one naming another
+                implementation or none and one whose handshake answered no usable version alike, and any other
+                `501` is the `ApiResponseError` it is. Only a readable handshake is kept, so one that failed is
+                asked again on the next call.
             RequestArgumentError: Nothing to run was named, the tree is given in two forms,
                 `files` is not a map, `tree` neither a `MethodTree` nor a path, `contents` not a map
                 of bytes or text, a `MethodTree` or `contents` holds no file, `contents` holds a lone
                 surrogate, `extra` carries a protocol arg or a reserved named arg, a selector is
                 present and is not a string, `method_ref` is combined with the tree or with
-                `method_id`, a suffixed `method_id` is combined with the tree, or `callback_urls` is no
-                sequence of strings.
+                `method_id`, a suffixed `method_id` is combined with the tree, `callback_urls` is no
+                sequence of strings, or `workspace_id` is present and is not a non-empty string.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the run was not started.
             TreeSourceError: A file of `tree` cannot be read, or changed since it was listed
@@ -1251,8 +1389,77 @@ class PipelexAPIClient(MthdsAPIClient):
                 degrade) — the run continues server-side; resume by `pipeline_run_id`.
             ApiResponseError: Any other non-2xx answer — a refusal to run an invalid method (a
                 `422`, its faults as the problem's `errors`), a failed run, auth, a server fault.
-            ApiUnreachableError: No answer came back (DNS / connect / TLS), or a client-side
-                timeout came before the ~28s the gateway translation waits for.
+            ApiUnreachableError: No answer came back (DNS / connect / TLS / timeout), from the run's
+                request or from the handshake before it.
+        """
+        # The sources and webhooks first, a run naming nothing to run among them: a refusal of them is the caller's to
+        # fix, whatever the target, so it sends nothing, the handshake included.
+        run_arguments = _checked_run_extensions(
+            call="execute",
+            files_given=files is not None,
+            tree=tree,
+            contents=contents,
+            extra=extra,
+            method_ref=method_ref,
+            method_id=method_id,
+            callback_urls=callback_urls,
+            workspace_id=workspace_id,
+        )
+        _refuse_nothing_to_run(
+            route="execute",
+            pipe_code=pipe_code,
+            carries_tree=files is not None or tree is not None or contents is not None,
+            extra=run_arguments.extra,
+        )
+        if await self._read_run_target() is _RunTarget.HOSTED:
+            msg = (
+                f"execute() runs a method with the blocking POST /v1/execute, which {self.base_url} does not serve: it is "
+                "the Pipelex Hosted API, which runs a method only through the durable run lifecycle. Nothing was sent. "
+                "Use start_and_wait(), which starts the run with POST /v1/start and waits for its result."
+            )
+            raise ExecuteUnsupportedError(msg, api_url=self.base_url)
+        return await self._execute_run(
+            pipe_code=pipe_code,
+            files=files,
+            inputs=inputs,
+            output_name=output_name,
+            output_multiplicity=output_multiplicity,
+            dynamic_output_concept_ref=dynamic_output_concept_ref,
+            extra=extra,
+            tree=tree,
+            contents=contents,
+            method_ref=method_ref,
+            method_id=method_id,
+            callback_urls=callback_urls,
+            workspace_id=workspace_id,
+        )
+
+    async def _execute_run(
+        self,
+        *,
+        pipe_code: str | None,
+        files: MethodFiles | None,
+        inputs: PipelineInputs | WorkingMemoryAbstract[StuffType] | None,
+        output_name: str | None,
+        output_multiplicity: VariableMultiplicity | None,
+        dynamic_output_concept_ref: str | None,
+        extra: dict[str, Any] | None,
+        tree: MethodTree | Path | None = None,
+        contents: Mapping[str, bytes | str] | None = None,
+        method_ref: str | None = None,
+        method_id: str | None = None,
+        callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
+        caller: _ExecuteCaller = _ExecuteCaller.EXECUTE,
+    ) -> PipelexExecuteResult:
+        """`execute`'s blocking `POST /v1/execute`, sent with no handshake: `execute` and `start_and_wait` have each
+        decided the target may serve it before calling it.
+
+        A `501` `runtime.unsupported` answer naming `synchronous execution`, a deployment declining the route, raises
+        `ExecuteUnsupportedError` carrying the server's problem, the answer's `ApiResponseError` as its `__cause__`;
+        any other `501`, such as a runner missing the orchestration a run needs, stays the `ApiResponseError` it is.
+        `@pipelex/sdk`'s `executeRun` reads the same answers the same way. `caller` says who sends it, so the refusal
+        never points the caller to the method it is in. Every other failure raises as `execute` documents.
         """
         run_arguments = _checked_run_extensions(
             call="execute",
@@ -1263,12 +1470,12 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         method_files = await self._method_tree_files(
             call="execute", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
-        started_at = monotonic()
-        with _creating_run(), _sending_webhooks(run_arguments.callback_urls), self._reading_inherited_answer(method="POST", endpoint="execute"):
+        with _creating_run(), _sending_members(run_arguments.body_members), self._reading_inherited_answer(method="POST", endpoint="execute"):
             try:
                 result = await super().execute(
                     pipe_code=pipe_code,
@@ -1279,12 +1486,10 @@ class PipelexAPIClient(MthdsAPIClient):
                     dynamic_output_concept_ref=dynamic_output_concept_ref,
                     extra=run_arguments.extra,
                 )
-            except (ApiResponseError, ApiUnreachableError) as exc:
-                # A client-side read or write timeout arrives as the `ApiUnreachableError` the `_send` override maps it to,
-                # with the `code` `ABORT_TIMEOUT` that `is_gateway_cut_off` reads.
-                elapsed_seconds = monotonic() - started_at
-                if is_gateway_cut_off(exc, elapsed_seconds):
-                    raise PipelineExecuteTimeoutError(_execute_timeout_message(elapsed_seconds), elapsed_seconds=elapsed_seconds) from exc
+            except ApiResponseError as exc:
+                if _declines_capability(exc, _SYNCHRONOUS_EXECUTION_CAPABILITY):
+                    msg = _execute_refusal_message(self.base_url, caller)
+                    raise ExecuteUnsupportedError(msg, api_url=self.base_url, problem=exc.problem) from exc
                 raise
             except PipelineRequestError as exc:
                 refined = _as_sdk_error(exc)
@@ -1314,6 +1519,7 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> PipelexRunResultStart:
         """Start a method asynchronously — `POST /v1/start` (202: `pipeline_run_id` only).
@@ -1343,6 +1549,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_id: A stored method's hosted catalog id, as on `execute`.
             callback_urls: Webhook URLs to call once the run has ended, as on `execute`. The 202 lists them
                 redacted, as its `callback_urls`, so the caller sees at once that they were taken.
+            workspace_id: The workspace a run that names no saved method lives in, as on `execute`.
             idempotency_key: The start's idempotency key, sent as the `Idempotency-Key` header, and not
                 sent at all when `None`. Generate one per run the caller means to start (a
                 `str(uuid.uuid4())` is a good key), and keep it, with every other argument unchanged,
@@ -1370,7 +1577,8 @@ class PipelexAPIClient(MthdsAPIClient):
                 one of the wrong type, as on `execute`, a `MethodTree` or `contents` holds no file,
                 `extra` carries a protocol arg or a reserved named arg, a selector is present and is
                 not a string, `method_ref` is combined with the tree or with `method_id`, a suffixed
-                `method_id` is combined with the tree, or `idempotency_key` is not 1 to 255 visible
+                `method_id` is combined with the tree, `callback_urls` is no sequence of strings,
+                `workspace_id` is present and is not a non-empty string, or `idempotency_key` is not 1 to 255 visible
                 ASCII characters.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the run was not started.
@@ -1392,6 +1600,7 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         # Prepared before the start's own time limit and idempotency key are set: the blob routes and
         # the uploads are requests of their own, which create no run.
@@ -1402,8 +1611,11 @@ class PipelexAPIClient(MthdsAPIClient):
             _start_request_timeout_seconds(self.request_timeout_seconds, run_arguments.extra, carries_tree=method_files is not None)
         )
         key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        # A missing-route 404, held until the start's own context is left: whether it is a bare runner's depends on the
+        # handshake, which may have to be read, and that request creates no run.
+        missing_route: ApiResponseError | None = None
         try:
-            with _creating_run(), _sending_webhooks(run_arguments.callback_urls), self._reading_inherited_answer(method="POST", endpoint="start"):
+            with _creating_run(), _sending_members(run_arguments.body_members), self._reading_inherited_answer(method="POST", endpoint="start"):
                 try:
                     result = await super().start(
                         pipe_code=pipe_code,
@@ -1417,20 +1629,31 @@ class PipelexAPIClient(MthdsAPIClient):
                 except ApiResponseError as exc:
                     # The inherited route raised through `_raise_api_response_error`; the error keeps the
                     # status, the body and the URL, which is all the missing-route test reads.
-                    self._raise_if_lifecycle_unavailable(status=exc.status, body=exc.response_body, url=exc.request_url or self._url("start"))
-                    raise
+                    if exc.status != 404 or not _is_missing_route_404(exc.response_body):
+                        raise
+                    missing_route = exc
                 except PipelineRequestError as exc:
                     refined = _as_sdk_error(exc)
                     if refined is exc:
                         raise
                     raise refined from exc
-                # Re-validate the base ack into the Pipelex-branded subtype (types `method_provenance`;
-                # any other implementation extra keeps riding `model_extra`). Inside the block, so an
-                # answer the subtype cannot read is reported as one the base cannot.
-                return PipelexRunResultStart.model_validate(result.model_dump())
+                else:
+                    # Re-validate the base ack into the Pipelex-branded subtype (types `method_provenance`;
+                    # any other implementation extra keeps riding `model_extra`). Inside the block, so an
+                    # answer the subtype cannot read is reported as one the base cannot.
+                    return PipelexRunResultStart.model_validate(result.model_dump())
         finally:
             _IDEMPOTENCY_KEY.reset(key_token)
             _REQUEST_TIMEOUT_OVERRIDE.reset(token)
+        # On a target whose handshake names the Pipelex Hosted API, the 404 is not a bare runner's: it is the error it is.
+        # Raised and caught again so a `RunLifecycleUnavailableError` keeps the typed error as its `__context__`.
+        try:
+            raise missing_route
+        except ApiResponseError:
+            await self._raise_if_lifecycle_unavailable_off_hosted(
+                status=missing_route.status, body=missing_route.response_body, url=missing_route.request_url or self._url("start")
+            )
+            raise
 
     @override
     async def validate(  # type: ignore[override]
@@ -1480,7 +1703,8 @@ class PipelexAPIClient(MthdsAPIClient):
 
         Args:
             files: The method's tree as the protocol's `files` map, from tree path to file
-                entry, holding at least one file, sent as given.
+                entry, holding at least one file, sent as given, its inline entries by hash once
+                they pass 256 KiB (`prepare_files_map`).
             allow_signatures: Tolerate unimplemented pipe signatures (strict by default).
             tree: The method's tree, a `MethodTree` or the `Path` of a directory or a `.mthds`
                 file, as on `execute`.
@@ -1597,7 +1821,7 @@ class PipelexAPIClient(MthdsAPIClient):
         endpoint = f"{_RUNS}/{_id_path_segment(run_id, call='get_run_status', what=_RUN_ID_ARGUMENT)}/status"
         url = self._url(endpoint)
         response = await self._send("GET", url, content=None, request_timeout=_POLL_REQUEST_TIMEOUT_SECONDS)
-        self._raise_if_lifecycle_unavailable(status=response.status_code, body=response.text, url=url)
+        await self._raise_if_lifecycle_unavailable_off_hosted(status=response.status_code, body=response.text, url=url)
         if not response.is_success:
             self._raise_v1_refusal(method="GET", endpoint=endpoint, response=response)
         run = self._read_v1_answer(RunRead.model_validate, method="GET", endpoint=endpoint, response=response)
@@ -1649,6 +1873,7 @@ class PipelexAPIClient(MthdsAPIClient):
         *,
         artifacts: Sequence[RunArtifact] | None = None,
         load_stored_texts: bool = True,
+        follow_artifact_links: bool = True,
     ) -> RunResultState:
         """Single-shot result lookup — `GET /v1/runs/{run_id}/results`.
 
@@ -1680,11 +1905,20 @@ class PipelexAPIClient(MthdsAPIClient):
                 and a `data:` URL are loaded; a stored text under any other URL raises `StoredTextLoadError`
                 (`unsupported_url`) without being fetched. `False` returns the wire shape, which
                 `pipelex_sdk.artifacts.load_stored_texts` loads later (`docs/run-results.md`, "Stored texts").
+            follow_artifact_links: Whether the artifacts the platform handed back by reference are fetched into
+                their fields, `True` by default. When inline they would take the body past the API Gateway's limit,
+                the platform answers the largest artifacts as `None` beside a signed link in `artifact_links`; followed,
+                they read as their content, before the main-stuff check and the stored-text load. `False` hands the
+                links back untouched, for a caller that passes the link on rather than pull the file through itself,
+                and the main-stuff check then raises only for a `None` main stuff with no link
+                (`docs/run-results.md`, "Artifacts handed back by reference").
 
         Raises:
             RequestArgumentError: If `artifacts` is an empty selection, which names nothing to read,
                 or names an artifact that is no `RunArtifact`.
-            MissingMainStuffError: If a completed run asked for its main stuff delivers none.
+            MissingMainStuffError: If a completed run asked for its main stuff delivers none, neither inline nor by
+                reference.
+            ArtifactFetchError: If an artifact handed back by reference could not be fetched or read.
             StoredTextLoadError: If a stored text of the run could not be loaded.
             RunLifecycleUnavailableError: If the lifecycle routes are absent (a bare runner).
             ApiUnreachableError: If the host cannot be reached (DNS / connect / TLS / timeout).
@@ -1711,23 +1945,21 @@ class PipelexAPIClient(MthdsAPIClient):
                 return conflict
             self._raise_v1_refusal(method="GET", endpoint=endpoint, response=response)
 
-        self._raise_if_lifecycle_unavailable(status=response.status_code, body=response.text, url=url)
+        await self._raise_if_lifecycle_unavailable_off_hosted(status=response.status_code, body=response.text, url=url)
         if not response.is_success:
             self._raise_v1_refusal(method="GET", endpoint=endpoint, response=response)
         wants_main_stuff = selection is None or RunArtifact.MAIN_STUFF in selection
 
-        def read_results(payload: Any) -> RunResults:
-            # A completed run asked for its main stuff must deliver one. `.get(...) is None` covers both the
-            # missing-key and explicit-null cases for the same un-deliverable-output condition (a
-            # present-but-falsy main stuff — `[]`, `0` — stays). A selection that left `main_stuff` out
-            # asked for none, so its absence there is the answer, not a fault. A payload that is no
-            # object is no results at all, which `RunResults` refuses.
-            if wants_main_stuff and isinstance(payload, dict) and cast("dict[str, Any]", payload).get("main_stuff") is None:
-                msg = f"Completed run '{run_id}' returned no main stuff — a completed run always delivers a main stuff."
-                raise MissingMainStuffError(msg, run_id=run_id)
-            return RunResults.model_validate(payload)
-
-        result = self._read_v1_answer(read_results, method="GET", endpoint=endpoint, response=response)
+        result = self._read_v1_answer(RunResults.model_validate, method="GET", endpoint=endpoint, response=response)
+        if follow_artifact_links:
+            result = await _follow_artifact_links_impl(self, result)
+        # A completed run asked for its main stuff must deliver one, inline or by reference: a main stuff handed back
+        # by reference is there, at the end of its link. `is None` covers both the missing-key and explicit-null cases
+        # (a present-but-falsy main stuff — `[]`, `0` — stays). A selection that left `main_stuff` out asked for
+        # none, so its absence there is the answer, not a fault.
+        if wants_main_stuff and result.main_stuff is None and result.artifact_link(RunArtifact.MAIN_STUFF) is None:
+            msg = f"Completed run '{run_id}' returned no main stuff — a completed run always delivers a main stuff."
+            raise MissingMainStuffError(msg, run_id=run_id)
         if load_stored_texts and wants_main_stuff:
             result = await self._with_stored_texts_loaded(result, selection=selection)
         return RunResultCompleted(pipeline_run_id=run_id, result=result)
@@ -1742,11 +1974,15 @@ class PipelexAPIClient(MthdsAPIClient):
         """
         if result.main_stuff is None:
             return result
-        if not carries_concept_artifacts(selection) and not may_hold_stored_texts(result.main_stuff):
+        # A concept artifact handed back by reference, from a read that did not follow its links, says nothing until
+        # fetched: it is read like one the selection left out, only when worth it.
+        linked_concepts = holds_artifact_links(result, CONCEPT_ARTIFACTS)
+        if (not carries_concept_artifacts(selection) or linked_concepts) and not may_hold_stored_texts(result.main_stuff):
             return result
+        # The loader fetches a linked concept artifact for the load alone: the result handed back keeps its links.
         source = await with_concept_artifacts(self, result, selection=selection)
         loaded = await _load_stored_texts_impl(self, source)
-        if loaded is source:
+        if loaded.main_stuff is source.main_stuff:
             return result
         return result.model_copy(update={"main_stuff": loaded.main_stuff})
 
@@ -1757,6 +1993,7 @@ class PipelexAPIClient(MthdsAPIClient):
         *,
         artifacts: Sequence[RunArtifact] | None = None,
         load_stored_texts: bool = True,
+        follow_artifact_links: bool = True,
     ) -> RunResults:
         """Poll a run to a terminal state and return its result.
 
@@ -1771,7 +2008,12 @@ class PipelexAPIClient(MthdsAPIClient):
         result's stored texts, exactly as on `get_run_result`. `timeout_seconds` bounds the whole wait, the load of the
         stored texts included: a run that completed but whose texts did not load in the time left raises
         `RunTimeoutError` saying so, and `get_run_result` reads it again, `load_stored_texts=False` returning the wire
-        shape at once.
+        shape at once. A completed result that does not yet say which of its values are stored texts (its
+        `output_form`, which the runtime writes after `main_stuff`, not yet there) is polled again, at most
+        `MAX_CONCEPTS_MISSING_POLLS` times, before the wait raises `StoredTextLoadError` (`concepts_missing`).
+        `follow_artifact_links` (on by default) fetches the artifacts the completed result handed back by reference
+        into their fields, as on `get_run_result`, after the status read and before the stored-text load, under the same
+        deadline, so a referenced `working_memory` tells the load which values are texts; `False` returns the links.
 
         With `options.on_progress`, each poll that finds the run still running also reads
         `get_run_progress` and hands the callback every snapshot fresher than the last it delivered
@@ -1789,12 +2031,20 @@ class PipelexAPIClient(MthdsAPIClient):
         # answered that it serves no progress route.
         on_progress = opts.on_progress
         delivered: RunProgress | None = None
+        concepts_missing_polls = 0
+
+        def timeout_message() -> str:
+            # A wait that saw the run complete, its result still lacking the concepts that tell its texts apart,
+            # ends on its texts, never on a run still going.
+            if concepts_missing_polls:
+                return _loading_timeout_message(run_id, opts.timeout_seconds)
+            return _timeout_message(run_id, opts.timeout_seconds)
 
         while True:
             elapsed = monotonic() - started_at
             remaining = opts.timeout_seconds - elapsed
             if remaining <= 0:
-                raise RunTimeoutError(_timeout_message(run_id, opts.timeout_seconds), run_id=run_id, timeout_seconds=opts.timeout_seconds)
+                raise RunTimeoutError(timeout_message(), run_id=run_id, timeout_seconds=opts.timeout_seconds)
 
             # `asyncio.timeout`, never `asyncio.wait_for`: on Python 3.11, `wait_for` returns a poll that
             # finished in the same loop step as a cancellation of the awaiting task, swallowing it.
@@ -1802,31 +2052,44 @@ class PipelexAPIClient(MthdsAPIClient):
             # truthfully whether the run had completed.
             try:
                 async with asyncio.timeout(remaining):
-                    state = await self.get_run_result(run_id, artifacts=artifacts, load_stored_texts=False)
+                    state = await self.get_run_result(run_id, artifacts=artifacts, load_stored_texts=False, follow_artifact_links=False)
             except TimeoutError as exc:
-                raise RunTimeoutError(_timeout_message(run_id, opts.timeout_seconds), run_id=run_id, timeout_seconds=opts.timeout_seconds) from exc
+                raise RunTimeoutError(timeout_message(), run_id=run_id, timeout_seconds=opts.timeout_seconds) from exc
 
             if isinstance(state, RunResultCompleted):
-                if not load_stored_texts:
+                if not load_stored_texts and not follow_artifact_links:
                     return state.result
-                return await self._load_within_wait(state.result, artifacts=artifacts, opts=opts, started_at=started_at)
+                try:
+                    return await self._load_within_wait(
+                        state.result,
+                        artifacts=artifacts,
+                        opts=opts,
+                        started_at=started_at,
+                        follow_artifact_links=follow_artifact_links,
+                        load_stored_texts=load_stored_texts,
+                    )
+                except StoredTextLoadError as exc:
+                    # A result read between the runtime's writes of `main_stuff` and `output_form`: poll again, a few
+                    # times, before saying the result does not tell its texts apart.
+                    if exc.reason != STORED_TEXT_CONCEPTS_MISSING or concepts_missing_polls >= MAX_CONCEPTS_MISSING_POLLS:
+                        raise
+                    concepts_missing_polls += 1
             if isinstance(state, RunResultFailed):
                 msg = state.message
                 raise RunFailedError(msg, run_id=run_id, status=state.status, problem=state.problem)
 
-            # state is RunResultRunning — report its progress when asked, then decide whether to keep waiting.
-            if on_progress is not None:
+            # The run is still running, or its completed result does not yet say which values are texts — report the
+            # progress of a running run when asked, then decide whether to keep waiting.
+            if on_progress is not None and isinstance(state, RunResultRunning):
                 # The deadline is checked again before the progress read and bounds it, and the elapsed time
                 # below is taken after it, so a slow progress read never holds the wait past its timeout.
                 remaining = opts.timeout_seconds - (monotonic() - started_at)
                 if remaining <= 0:
-                    raise RunTimeoutError(_timeout_message(run_id, opts.timeout_seconds), run_id=run_id, timeout_seconds=opts.timeout_seconds)
+                    raise RunTimeoutError(timeout_message(), run_id=run_id, timeout_seconds=opts.timeout_seconds)
                 try:
                     progress = await self._read_progress_while_waiting(run_id, time_left_seconds=remaining)
                 except TimeoutError as exc:
-                    raise RunTimeoutError(
-                        _timeout_message(run_id, opts.timeout_seconds), run_id=run_id, timeout_seconds=opts.timeout_seconds
-                    ) from exc
+                    raise RunTimeoutError(timeout_message(), run_id=run_id, timeout_seconds=opts.timeout_seconds) from exc
                 except RunLifecycleUnavailableError:
                     # A server without the route answers every read with the same 404: stop asking.
                     on_progress = None
@@ -1838,11 +2101,11 @@ class PipelexAPIClient(MthdsAPIClient):
             attempt += 1
             elapsed = monotonic() - started_at
             if elapsed >= opts.timeout_seconds:
-                raise RunTimeoutError(_timeout_message(run_id, opts.timeout_seconds), run_id=run_id, timeout_seconds=opts.timeout_seconds)
+                raise RunTimeoutError(timeout_message(), run_id=run_id, timeout_seconds=opts.timeout_seconds)
             if opts.on_poll is not None:
                 opts.on_poll(PollInfo(attempt=attempt, elapsed_seconds=elapsed))
 
-            retry_seconds = state.retry_after_seconds if state.retry_after_seconds is not None else 0
+            retry_seconds = state.retry_after_seconds if isinstance(state, RunResultRunning) and state.retry_after_seconds is not None else 0
             wait_seconds = min(max(opts.interval_seconds, retry_seconds), opts.timeout_seconds - elapsed)
             await asyncio.sleep(wait_seconds)
 
@@ -1853,16 +2116,29 @@ class PipelexAPIClient(MthdsAPIClient):
         artifacts: Sequence[RunArtifact] | None,
         opts: WaitForResultOptions,
         started_at: float,
+        follow_artifact_links: bool,
+        load_stored_texts: bool,
     ) -> RunResults:
-        """A completed result of `wait_for_result` with its stored texts loaded within the time the wait has left.
+        """A completed result of `wait_for_result` with its links followed and its stored texts loaded within the time
+        the wait has left.
 
-        A result with nothing to load returns without waiting on anything, so even a wait whose time is spent hands
-        it back; one whose load outlasts the wait raises `RunTimeoutError` saying the run completed.
+        The links the load reads come first, `main_stuff` and the concept artifacts, so a referenced `working_memory`
+        tells the load which values are texts, and only those: a load that finds the concepts missing polls again, so
+        nothing else is fetched before it has passed. The other links are followed last. A result with nothing to fetch
+        or load returns without waiting on anything, so even a wait whose time is spent hands it back; one whose load
+        outlasts the wait raises `RunTimeoutError` saying the run completed.
         """
         remaining = max(opts.timeout_seconds - (monotonic() - started_at), 0)
         try:
             async with asyncio.timeout(remaining):
-                return await self._with_stored_texts_loaded(result, selection=artifacts)
+                current = result
+                if follow_artifact_links and load_stored_texts:
+                    current = await _follow_artifact_links_impl(self, current, artifacts=_LOAD_ARTIFACTS)
+                if load_stored_texts:
+                    current = await self._with_stored_texts_loaded(current, selection=artifacts)
+                if follow_artifact_links:
+                    current = await _follow_artifact_links_impl(self, current)
+                return current
         except TimeoutError as exc:
             msg = _loading_timeout_message(result.pipeline_run_id, opts.timeout_seconds)
             raise RunTimeoutError(msg, run_id=result.pipeline_run_id, timeout_seconds=opts.timeout_seconds) from exc
@@ -1922,7 +2198,7 @@ class PipelexAPIClient(MthdsAPIClient):
         every route's does (`_reading_inherited_answer`).
 
         Args:
-            category: Optional filter (`llm`, `extract`, `img_gen`, `search`, `judgment`).
+            category: Optional filter (`llm`, `extract`, `img_gen`, `search`, `judgment`, `transcription`, `speech_gen`).
 
         Raises:
             ApiResponseError: If the server answers non-2xx, or a 2xx that is not a model deck.
@@ -1932,35 +2208,36 @@ class PipelexAPIClient(MthdsAPIClient):
         with self._reading_inherited_answer(method="GET", endpoint=endpoint):
             return await super().models(category)
 
-    async def _supports_run_lifecycle(self) -> bool:
-        """Whether the configured server serves the durable run lifecycle, decided via the
-        `GET /v1/version` handshake and cached for the client's lifetime. A bare `pipelex-api`
-        runner has no run store; anything else is assumed hosted.
+    async def _read_run_target(self) -> _RunTarget:
+        """What the configured server is, read from the `GET /v1/version` handshake: the Pipelex Hosted API
+        (`implementation` `pipelex-hosted`), a bare `pipelex-api` runner, or another runner.
 
-        The rule, the one `@pipelex/sdk` follows: an answer that is not a usable version means assume
-        hosted (the SDK default), and let the start surface the real error; no answer at all propagates,
-        uncached. An answer is anything the server sent back: a non-2xx status, a body that is not JSON,
-        not UTF-8 or no version, and a body that arrived but could not be decoded, such as a broken gzip
-        stream, which `_send_and_read` reports as an `ApiResponseError` (`_undecodable_answer`).
+        The rule, the one `@pipelex/sdk` follows: only a readable handshake is kept, for the client's lifetime. An
+        answer that is no usable version — a non-2xx status, a body that is not JSON, not UTF-8 or no version, or one
+        that arrived and could not be decoded, such as a broken gzip stream, which `_send_and_read` reports as an
+        `ApiResponseError` (`_undecodable_answer`) — reads as `OTHER` for this call alone, not confirmed hosted, and
+        the next call asks again.
 
         Raises:
-            ApiUnreachableError: The handshake got no answer. Nothing is cached, so the next call asks
-                again, and no start is sent to a host that did not answer: sending it would wait a
-                second time for the same silence.
+            ApiUnreachableError: The handshake got no answer. Nothing is kept, so the next call asks again, and no run
+                is sent to a host that did not answer: sending it would wait a second time for the same silence.
         """
-        if self._lifecycle_available is None:
-            try:
-                info = await self.version()
-            # The server answered with something that is no version: a non-2xx status, a body that is not
-            # JSON or not UTF-8, JSON that does not validate as one, or a body that arrived and could not be
-            # decoded, each an `ApiResponseError`. Assume hosted. An `ApiUnreachableError` got no answer at
-            # all: it propagates, uncached.
-            except ApiResponseError:
-                self._lifecycle_available = True
-            else:
-                implementation = (info.model_extra or {}).get("implementation")
-                self._lifecycle_available = not (isinstance(implementation, str) and implementation == _BARE_RUNNER_IMPLEMENTATION)
-        return self._lifecycle_available
+        if self._run_target is not None:
+            return self._run_target
+        try:
+            info = await self.version()
+        # The server answered with something that is no version, each an `ApiResponseError`: not confirmed hosted,
+        # and not kept. An `ApiUnreachableError` got no answer at all: it propagates, and nothing is kept.
+        except ApiResponseError:
+            return _RunTarget.OTHER
+        implementation = (info.model_extra or {}).get("implementation")
+        if implementation == _HOSTED_IMPLEMENTATION:
+            self._run_target = _RunTarget.HOSTED
+        elif implementation == _BARE_RUNNER_IMPLEMENTATION:
+            self._run_target = _RunTarget.BARE_RUNNER
+        else:
+            self._run_target = _RunTarget.OTHER
+        return self._run_target
 
     async def start_and_wait(
         self,
@@ -1978,8 +2255,10 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         artifacts: Sequence[RunArtifact] | None = None,
         load_stored_texts: bool = True,
+        follow_artifact_links: bool = True,
         on_started: Callable[[PipelexRunResultStart], None] | None = None,
         on_starting: Callable[[], None] | None = None,
         idempotency_key: str | None = None,
@@ -1987,15 +2266,18 @@ class PipelexAPIClient(MthdsAPIClient):
         """Start a run and wait for its result — the whole lifecycle in one call, self-healing
         across hosted and bare runners.
 
-        - **Hosted** (per the `/v1/version` handshake): durable `start` + poll, the path that
-          survives the gateway's ~30s synchronous ceiling and client disconnects.
-        - **Bare runner** (no run store): the blocking `POST /v1/execute`, which has no gateway
+        - **Hosted** (the `/v1/version` handshake names `pipelex-hosted`): durable `start` + poll, the
+          path that survives the gateway's ~30s synchronous ceiling and client disconnects, and never
+          the blocking execute: a start the hosted API refuses, a `404` included, raises as it is.
+        - **Bare runner** (`pipelex-api`): the blocking `POST /v1/execute`, which has no gateway
           cap off-platform and returns the native `pipe_output`.
-
-        A runner can look hosted yet lack the durable routes (`implementation` is an extension
-        field a compliant bare runner may omit). Such a runner raises `RunLifecycleUnavailableError`
-        from `start`, BEFORE any run is created, so the blocking fallback cannot double-run; the
-        negative is cached so later calls skip the durable attempt.
+        - **Any other target**, a runner naming another implementation or none, or a handshake that
+          answered no usable version: the durable start first, and the blocking execute when the start
+          is declined BEFORE any run is created, with a missing-route `404` (`RunLifecycleUnavailableError`)
+          or a `501` `runtime.unsupported` naming `asynchronous execution`, so the fallback cannot
+          double-run. A missing route is remembered, so later calls skip the durable attempt; the `501`
+          is not, since an open runner resolves its orchestration per request, so each later call tries
+          the start again.
 
         Every argument but `pipe_code` is keyword-only, the run sources (`files`, `tree`,
         `contents`, `method_ref`, `method_id`) among them, so no positional call reads one source as
@@ -2004,7 +2286,7 @@ class PipelexAPIClient(MthdsAPIClient):
         The method's tree, given as `files`, `tree` or `contents` as on `execute`, is prepared once,
         before the version handshake, its missing blobs uploaded then, and the `files` map it makes
         is what both paths send. That map, the method selectors — `method_ref` and `method_id`,
-        documented on `execute` — and the run's `callback_urls` are forwarded on BOTH paths: a `method_ref` run must run
+        documented on `execute` — and the run's `callback_urls` and `workspace_id` are forwarded on BOTH paths: a `method_ref` run must run
         the same fetched package on the blocking fallback, dropping `method_id` there would turn a server-side 422 that
         names the key into a silently different run, and a runner calls the webhooks once its blocking run has ended
         as the platform does.
@@ -2016,6 +2298,8 @@ class PipelexAPIClient(MthdsAPIClient):
         never calls. `load_stored_texts` (on by default) loads the result's stored texts on both paths, as on
         `get_run_result`; `False` returns the wire shape. On the blocking path a text that cannot be loaded raises
         `StoredTextLoadError` carrying the completed result as its `wire_results`, since there is no run to read again.
+        `follow_artifact_links` (on by default) fetches the artifacts the hosted read handed back by reference into their
+        fields, as on `get_run_result`; the blocking path's answer carries every artifact inline, so it has none.
 
         `on_started` is called once with the start acknowledgement as soon as the durable run
         exists and before the first poll, so a caller that waits through this method holds the
@@ -2046,8 +2330,9 @@ class PipelexAPIClient(MthdsAPIClient):
         `idempotency_key` rides the durable start, as on `start`, so a call that failed while its start may
         have created a run can be made again with the same arguments and the same key: the hosted API
         answers the start with the run the first call started, and the wait follows it. The blocking execute
-        of a bare runner carries no key, a bare runner having no idempotency to honour it. A malformed key is
-        refused before the version handshake.
+        carries no key, on a bare runner and on the fallback after a declined start alike: a runner serving it
+        has no idempotency to honour it, so a call that failed there may have run the method, and calling again
+        runs it again. A malformed key is refused before the version handshake.
 
         Raises:
             RequestArgumentError: The arguments are refused, as on `start` and `execute`, before
@@ -2074,68 +2359,78 @@ class PipelexAPIClient(MthdsAPIClient):
             method_ref=method_ref,
             method_id=method_id,
             callback_urls=callback_urls,
+            workspace_id=workspace_id,
         )
         method_files = await self._method_tree_files(
             call="start_and_wait", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
-        if await self._supports_run_lifecycle():
-            # A cancellation that landed while the handshake's answer was read stops here, before
-            # the start is sent, rather than at the start's own first wait.
-            await asyncio.sleep(0)
-            try:
-                if on_starting is not None:
-                    on_starting()
-                started = await self.start(
-                    pipe_code=pipe_code,
-                    files=method_files,
-                    inputs=inputs,
-                    output_name=output_name,
-                    output_multiplicity=output_multiplicity,
-                    dynamic_output_concept_ref=dynamic_output_concept_ref,
-                    extra=extra,
-                    method_ref=method_ref,
-                    method_id=method_id,
-                    callback_urls=callback_urls,
-                    idempotency_key=idempotency_key,
-                )
-            except RunLifecycleUnavailableError:
-                self._lifecycle_available = False
+        # The map is prepared: the start, or the execute it falls back to, sends it as it stands.
+        with _files_map_prepared():
+            target = await self._read_run_target()
+            durable = target is _RunTarget.HOSTED or (target is _RunTarget.OTHER and not self._durable_start_declined)
+            blocking = functools.partial(
+                self._execute_blocking,
+                pipe_code=pipe_code,
+                files=method_files,
+                inputs=inputs,
+                output_name=output_name,
+                output_multiplicity=output_multiplicity,
+                dynamic_output_concept_ref=dynamic_output_concept_ref,
+                extra=extra,
+                method_ref=method_ref,
+                method_id=method_id,
+                callback_urls=callback_urls,
+                workspace_id=workspace_id,
+                load_stored_texts=load_stored_texts,
+            )
+            if durable:
+                # A cancellation that landed while the handshake's answer was read stops here, before
+                # the start is sent, rather than at the start's own first wait.
                 await asyncio.sleep(0)
-                if on_starting is not None:
-                    on_starting()
-                return await self._execute_blocking(
-                    pipe_code=pipe_code,
-                    files=method_files,
-                    inputs=inputs,
-                    output_name=output_name,
-                    output_multiplicity=output_multiplicity,
-                    dynamic_output_concept_ref=dynamic_output_concept_ref,
-                    extra=extra,
-                    method_ref=method_ref,
-                    method_id=method_id,
-                    callback_urls=callback_urls,
+                try:
+                    if on_starting is not None:
+                        on_starting()
+                    started = await self.start(
+                        pipe_code=pipe_code,
+                        files=method_files,
+                        inputs=inputs,
+                        output_name=output_name,
+                        output_multiplicity=output_multiplicity,
+                        dynamic_output_concept_ref=dynamic_output_concept_ref,
+                        extra=extra,
+                        method_ref=method_ref,
+                        method_id=method_id,
+                        callback_urls=callback_urls,
+                        workspace_id=workspace_id,
+                        idempotency_key=idempotency_key,
+                    )
+                except (RunLifecycleUnavailableError, ApiResponseError) as exc:
+                    # A confirmed hosted target never falls back: its refusal raises as it is. Elsewhere, a start
+                    # declined before any run exists falls back to the blocking execute. Only a missing route is kept:
+                    # an open runner resolves its orchestration per request, so a 501 declining asynchronous
+                    # execution can refuse this start and take the next.
+                    if target is _RunTarget.HOSTED or not _declines_durable_start(exc):
+                        raise
+                    if isinstance(exc, RunLifecycleUnavailableError):
+                        self._durable_start_declined = True
+                    await asyncio.sleep(0)
+                    if on_starting is not None:
+                        on_starting()
+                    return await blocking(caller=_ExecuteCaller.FALLBACK)
+                if on_started is not None:
+                    on_started(started)
+                return await self.wait_for_result(
+                    started.pipeline_run_id,
+                    options=wait_options,
+                    artifacts=artifacts,
                     load_stored_texts=load_stored_texts,
+                    follow_artifact_links=follow_artifact_links,
                 )
-            if on_started is not None:
-                on_started(started)
-            return await self.wait_for_result(started.pipeline_run_id, options=wait_options, artifacts=artifacts, load_stored_texts=load_stored_texts)
 
-        await asyncio.sleep(0)
-        if on_starting is not None:
-            on_starting()
-        return await self._execute_blocking(
-            pipe_code=pipe_code,
-            files=method_files,
-            inputs=inputs,
-            output_name=output_name,
-            output_multiplicity=output_multiplicity,
-            dynamic_output_concept_ref=dynamic_output_concept_ref,
-            extra=extra,
-            method_ref=method_ref,
-            method_id=method_id,
-            callback_urls=callback_urls,
-            load_stored_texts=load_stored_texts,
-        )
+            await asyncio.sleep(0)
+            if on_starting is not None:
+                on_starting()
+            return await blocking(caller=_ExecuteCaller.FALLBACK if self._durable_start_declined else _ExecuteCaller.BARE_RUNNER)
 
     async def _execute_blocking(
         self,
@@ -2150,12 +2445,15 @@ class PipelexAPIClient(MthdsAPIClient):
         method_ref: str | None = None,
         method_id: str | None = None,
         callback_urls: Sequence[str] | None = None,
+        workspace_id: str | None = None,
         load_stored_texts: bool = True,
+        caller: _ExecuteCaller = _ExecuteCaller.BARE_RUNNER,
     ) -> RunResults:
-        """Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner path.
+        """Blocking `POST /v1/execute` adapted onto `RunResults` — the bare-runner path, `caller` saying which of
+        `start_and_wait`'s paths sends it.
 
         Forwards every protocol field PLUS every extension surface: the runner-resolved
-        `method_ref`, the hosted `method_id`, and the generic `extra` passthrough. An
+        `method_ref`, the hosted `method_id` and `workspace_id`, and the generic `extra` passthrough. An
         extension-only call (`{extra}` with no pipe_code) or a vendor selector riding `extra`
         must survive this path, not just the durable one — a `method_ref` run must run the
         same fetched package here, and a hosted `method_id` must reach the server too, so a
@@ -2166,10 +2464,11 @@ class PipelexAPIClient(MthdsAPIClient):
         `execute` itself cannot read (`_reading_inherited_answer`). Its stored texts are loaded unless
         `load_stored_texts` is `False`, the answer carrying every artifact the concepts are read from. A load that
         fails raises `StoredTextLoadError` with the completed result on `wire_results`: a bare runner keeps no run to
-        read again, and it serves no bulk resolve route, so any stored reference fails to load there.
+        read again, and a runner older than pipelex-api 0.118.0 serves no bulk resolve route, so any stored reference
+        fails to load there.
         """
         with _creating_run(), self._reading_inherited_answer(method="POST", endpoint="execute"):
-            result = await self.execute(
+            result = await self._execute_run(
                 pipe_code=pipe_code,
                 files=files,
                 inputs=inputs,
@@ -2180,6 +2479,8 @@ class PipelexAPIClient(MthdsAPIClient):
                 method_ref=method_ref,
                 method_id=method_id,
                 callback_urls=callback_urls,
+                workspace_id=workspace_id,
+                caller=caller,
             )
             lifted = results_from_execute(result)
         if not load_stored_texts:
@@ -2193,7 +2494,7 @@ class PipelexAPIClient(MthdsAPIClient):
 
     # ── Pipelex product surface (hosted management routes) ─────────────────
     #
-    # The hosted catalog/account routes the webapp drives. Every one rides the same
+    # The hosted catalog/account routes the Pipelex Studio drives. Every one rides the same
     # `{base}/v1/*` surface, `Authorization: Bearer`, org-from-JWT contract as the protocol
     # routes, and goes through `_request_product`, which maps a non-2xx `problem+json` to a
     # typed `ApiResponseError` — branch on `.code`, never the HTTP status.
@@ -2397,7 +2698,7 @@ class PipelexAPIClient(MthdsAPIClient):
         answers `409 pipelex.catalog.not_published` on the run and tooling routes until its first
         `publish_method`; its draft runs as `mt_…@draft` at once.
 
-        The tree is `write_input.files`, sent as given, or `tree` or `contents`, which the client
+        The tree is `write_input.files`, sent as `prepare_files_map` prepares it, or `tree` or `contents`, which the client
         sends inline when its inline map weighs 256 KiB or less, and for a `tree` no more than the
         platform's version handshake announces it takes inline, or when the platform keeps no blob
         store, and otherwise every file by hash, after asking `POST /v1/blobs/missing` which files the
@@ -2441,7 +2742,7 @@ class PipelexAPIClient(MthdsAPIClient):
 
         The draft is never validated on write, and writing it changes nothing for the callers of the
         method's bare id, who run the latest published version until the next `publish_method`.
-        The write replaces the draft's whole tree, given in exactly one form: `files`, sent as given,
+        The write replaces the draft's whole tree, given in exactly one form: `files`, sent as `prepare_files_map` prepares it,
         an explicit `files=None` emptying the draft, or `tree` or `contents`, sent inline or by hash as
         `create_method` sends them. `input_data` left unset keeps the stored form inputs, and an
         explicit `input_data=None` clears them (see `MethodDraftInput`). With `expected_updated_at`,
@@ -2503,7 +2804,8 @@ class PipelexAPIClient(MthdsAPIClient):
         `start_and_wait`), `validate`, the crate requests and the saves. Each form is checked first, so
         a wrong one is refused before any request: `files` must be a map, `tree` a `MethodTree` or a
         path, a `str` read as the `Path` it names, and `contents` a map of bytes or text. `files` is
-        then sent as it is, with no request.
+        then sent as `prepare_files_map` prepares it: as given while its inline entries weigh 256 KiB or
+        less, with no request, and otherwise with its inline entries by hash.
 
         A `tree` costs one version handshake (`GET /v1/version`), which announces both the limits a
         path's tree is listed under (`list_method_tree`'s, so the listing runs here, off the event
@@ -2541,7 +2843,9 @@ class PipelexAPIClient(MthdsAPIClient):
         given_files = _given_files(files, call=call)
         data = _contents_as_bytes(contents, call=call, remedy=empty_draft) if contents is not None else None
         if given_tree is None and data is None:
-            return given_files
+            if given_files is None or _FILES_MAP_PREPARED.get():
+                return given_files
+            return await self._files_map_to_send(given_files, unsent=unsent, read_scope=read_scope)
         listed_tree: MethodTree | None = None
         version_info: VersionInfo | None = None
         inline_max_bytes = DEFAULT_INLINE_TREE_MAX_BYTES
@@ -2564,6 +2868,81 @@ class PipelexAPIClient(MthdsAPIClient):
             )
         finally:
             _TREE_HANDSHAKE.reset(handshake_token)
+            _TREE_READ_SCOPE.reset(read_scope_token)
+
+    async def prepare_files_map(self, files: MethodFiles, *, read_scope: str | None = None) -> dict[str, FileEntry]:
+        """Make a `files` map one the platform takes inline, for a caller posting it to a route of its own.
+
+        The calls taking a `files` map prepare it this way themselves; this serves a route the client
+        does not call, such as the build assistant's `POST /v1/build-assistant/sessions/{id}/runs`. A
+        map whose inline entries (a text, a Base64 entry) weigh no more than 256 KiB
+        (`DEFAULT_INLINE_TREE_MAX_BYTES`) is answered as given, with no request, and so is a map carrying
+        no inline entry. The weight is counted as the platform counts it against its `max_inline_bytes`:
+        the map as JSON with no whitespace, in UTF-8, less each hash entry from its key to the end of its
+        value. Past 256 KiB the version handshake is asked: when the platform keeps a blob store, each
+        inline entry is hashed, `POST /v1/blobs/missing` is asked which of them the organization lacks,
+        those are uploaded, and each inline entry is answered as its hash entry; when it keeps none, the
+        map is answered as given. A hash entry given is answered as given and its file is never read or
+        downloaded, since the organization holds it already. An inline entry whose bytes the client
+        cannot read (a text holding a lone surrogate, Base64 that is not canonical, any other shape)
+        stays as given, for the platform to refuse naming its path. The answer keeps the map's order,
+        and hashing is deterministic, so a map prepared again answers the same map. The twin of
+        `@pipelex/sdk`'s `prepareFilesMap`.
+
+        Args:
+            files: The method's tree as the protocol's map of file entries, inline and hash entries mixed.
+            read_scope: The `read_scope` `POST /v1/blobs/missing` is asked under, for a request carrying one.
+
+        Returns:
+            The map to send as `files`.
+
+        Raises:
+            RequestArgumentError: `files` is not a map.
+            MethodFileTransferError: A file the organization lacks could not be uploaded.
+            ApiResponseError: The handshake or the blob route answered non-2xx.
+            ApiUnreachableError: The handshake or the blob route got no answer.
+        """
+        given_files = _given_files(files, call="prepare_files_map")
+        if given_files is None:
+            msg = "prepare_files_map() takes the method's tree as a files map, from tree path to file entry, got None."
+            raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="files", reason="not_a_map"))
+        return await self._files_map_to_send(given_files, unsent=_REQUEST_NOT_SENT, read_scope=read_scope)
+
+    async def _files_map_to_send(self, files: dict[str, FileEntry], *, unsent: str, read_scope: str | None) -> dict[str, FileEntry]:
+        """The map that sends `files`: as given, or with its inline entries by hash past 256 KiB; see `prepare_files_map`.
+
+        The blobs are asked for and uploaded through the base's own machinery (`missing_blobs`,
+        `_upload_missing`), under `read_scope` (`_TREE_READ_SCOPE`), and a failed upload is raised as
+        `_prepared_tree_files` raises one, its message ending with `unsent`.
+        """
+        if not _carries_inline_entry(files) or _inline_entries_bytes(files) <= DEFAULT_INLINE_TREE_MAX_BYTES:
+            return files
+        version_info = await self.version()
+        if not version_info.blob_store:
+            return files
+        held_bytes = _inline_entries_bytes_by_path(files)
+        if not held_bytes:
+            return files
+        tree_files = await asyncio.to_thread(tree_files_from_contents, held_bytes)
+        file_of_blob: dict[str, TreeFile] = {}
+        for tree_file in tree_files:
+            file_of_blob.setdefault(tree_file.sha256, tree_file)
+        blobs = [BlobRef(sha256=tree_file.sha256, size=tree_file.size) for tree_file in file_of_blob.values()]
+
+        async def prepare() -> dict[str, FileEntry]:
+            answer = await self.missing_blobs(blobs)
+            await self._upload_missing(answer.missing, file_of_blob=file_of_blob, read=lambda tree_file: held_bytes[tree_file.path])
+            by_path = {tree_file.path: tree_file for tree_file in tree_files}
+            sent: dict[str, FileEntry] = {}
+            for tree_path, entry in files.items():
+                tree_file = by_path.get(tree_path)
+                sent[tree_path] = entry if tree_file is None else HashFileEntry(sha256=tree_file.sha256, size=tree_file.size)
+            return sent
+
+        read_scope_token = _TREE_READ_SCOPE.set(read_scope or None)
+        try:
+            return await self._prepared_tree_files(prepare, unsent=unsent)
+        finally:
             _TREE_READ_SCOPE.reset(read_scope_token)
 
     async def _prepared_tree_files(self, prepare: Callable[[], Awaitable[dict[str, FileEntry]]], *, unsent: str) -> dict[str, FileEntry]:
@@ -2628,14 +3007,15 @@ class PipelexAPIClient(MthdsAPIClient):
         organization and ignores the query, as it ignores the request's `read_scope`. The base reads the
         answer under the endpoint it named, so an error about it names `/v1/blobs/missing`.
 
-        A run route sent while `execute` or `start` holds the run's `callback_urls` (`_RUN_WEBHOOKS`) carries them
-        in its body, added here because they cannot ride `extra` without counting as something to run.
+        A run route sent while `execute` or `start` holds the run's `callback_urls` and `workspace_id`
+        (`_RUN_BODY_MEMBERS`) carries them in its body, added here because they cannot ride `extra` without counting
+        as something to run.
         """
         if endpoint == _MISSING_BLOBS:
             endpoint = _missing_blobs_endpoint()
-        callback_urls = _RUN_WEBHOOKS.get()
-        if callback_urls is not None and endpoint in _RUN_ROUTES and content is not None:
-            content = _with_webhooks(content, callback_urls)
+        body_members = _RUN_BODY_MEMBERS.get()
+        if body_members and endpoint in _RUN_ROUTES and content is not None:
+            content = _with_members(content, body_members)
         return await super()._request(method, endpoint, content=content, creates_run=creates_run)
 
     async def method_tree_limits(self) -> TreeLimits:
@@ -2935,7 +3315,7 @@ class PipelexAPIClient(MthdsAPIClient):
             A `MethodVersionPage` of `MethodVersionSummary` rows, without their files. `next_cursor`
             is `None` on the last page; a page may be short while it is set, because the platform
             reads versions whole. A method never published answers an empty page. Another
-            organization's public method lists its versions too, each without its `published_by`.
+            organization's public method lists its versions too, each without its `published_by` and its `note`.
 
         Raises:
             ApiResponseError: `404` `pipelex.catalog.not_found` for an unknown method and for another
@@ -2952,7 +3332,7 @@ class PipelexAPIClient(MthdsAPIClient):
 
         `files` lists the version's tree in tree path order, each file with a link to its bytes valid
         for about fifteen minutes; `write_method_tree` brings the tree to disk. Another organization's
-        public method reads its versions too, without their `published_by`, the files linked in the
+        public method reads its versions too, without their `published_by` and `note`, the files linked in the
         organization that holds it.
 
         Args:
@@ -2991,18 +3371,18 @@ class PipelexAPIClient(MthdsAPIClient):
 
         `layout.tree_digest` must be the digest of the tree `version` holds, its `MethodVersionSummary.tree_digest`: a
         producer designs over the descriptor of the version it was handed. **A write of the same identity replaces the
-        layout**, the identity being `tree_digest`, `pipe_ref`, `catalog` and `prompt_hash`, and is answered the same
-        way whether it stored a new layout or replaced one. A content keeps at most 16 layouts, every pipe, catalog and
-        prompt hash together; past the bound a write removes first what newer prompts of the same pipe and catalog
-        superseded (see `docs/method-layouts.md`). `layout.sample_json` keeps a written sample with the layout, never a
+        layout**, the identity being `tree_digest`, `pipe_ref`, `catalog`, `provenance.shell` and `prompt_hash`, and is
+        answered the same way whether it stored a new layout or replaced one. A content keeps at most 16 layouts, every
+        pipe, catalog, shell and prompt hash together; past the bound a write removes first what newer prompts of the
+        same pipe, catalog and shell superseded (see `docs/method-layouts.md`). `layout.sample_json` keeps a written sample with the layout, never a
         run's output.
 
         `idempotency_key` is sent as the `Idempotency-Key` header, and nothing is sent when it is `None`. Under the same
         key the hosted API answers a retry with the first write's stored answer and runs nothing, so a write whose
         answer was lost, on a client timeout for instance, is sent again unchanged under the key it was first sent
         with. Without a key the write runs again: it stamps the layout with a new `stored_at`, which moves it ahead of
-        every layout stored since, and applies the bound again, so a newer prompt of the same pipe and catalog stored
-        meanwhile can be the layout removed. The write's `200` and its `4xx` refusals are stored under the key alike; a
+        every layout stored since, and applies the bound again, so a newer prompt of the same pipe, catalog and shell
+        stored meanwhile can be the layout removed. The write's `200` and its `4xx` refusals are stored under the key alike; a
         `5xx` and a refusal for its timing (a `408`, `425` or `429`) are not, so the same key sends the write afresh, and
         neither are the key's own `409` answers (`request.idempotency_conflict`, `request.idempotency_key_in_use`), so a
         retry after the second runs as the key's first request would.
@@ -3348,6 +3728,134 @@ class PipelexAPIClient(MthdsAPIClient):
         key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
         try:
             return await self._request_product("PUT", endpoint, body={"catalogs": catalogs}, read=MethodData.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    # ----- An app's fixed inputs (`/v1/methods/{id}/fixed-inputs`) -----------------------------------------------------
+    # A builder fixes the value of an input once, on the app, and the host shows the app's runners only the other
+    # inputs, merging the fixed values into every run it starts under the person's own. Every route answers the whole
+    # map, read entry by entry (`MethodFixedInputs`). See `docs/method-fixed-inputs.md`.
+
+    async def get_method_fixed_inputs(self, method_id: str) -> MethodFixedInputs:
+        """Every input a builder fixed on a method's app — `GET /v1/methods/{id}/fixed-inputs`.
+
+        The map is keyed by input name, in the order the inputs were first fixed; `fixed` is empty when none is. Every
+        member of the organization that holds the method reads it, the runner role included, since a runner's host
+        needs the values to send them. The platform never checks a value against the method's inputs: a host sends a
+        fixed value only for an input the version it runs declares, under the person's own inputs, and treats a value
+        whose concept differs from the one that version declares as stale.
+
+        Args:
+            method_id: The method's bare catalog id.
+
+        Returns:
+            The map; an entry that does not read as a `MethodFixedInput` is left out.
+
+        Raises:
+            RequestArgumentError: `method_id` is refused as every method route refuses it; nothing is sent.
+            ApiResponseError: `404` `pipelex.catalog.not_found` for an unknown method or another organization's, a
+                public one included; `409` `pipelex.catalog.being_deleted` while its erasure is pending, under way or
+                stopped. An answer that does not read as the map, its `method_id` not a string or its `fixed` not an
+                object, is an answer the SDK cannot read, raised as an `ApiResponseError` too.
+        """
+        endpoint = f"{_method_path(method_id, call='get_method_fixed_inputs')}/fixed-inputs"
+        return await self._request_product("GET", endpoint, read=MethodFixedInputs.model_validate)
+
+    async def fix_method_input(
+        self, method_id: str, input_name: str, value: FixedInputValue, *, idempotency_key: str | None = None
+    ) -> MethodFixedInputs:
+        """Fix one input of a method's app to `value` — `PUT /v1/methods/{id}/fixed-inputs/{input_name}` — replacing the value it held.
+
+        `value` is in the run wire's own shape, `{concept, content}`, and the client sends those two fields and nothing
+        else, the route's body being closed, so a value read back from the map (`MethodFixedInput.value`) can be passed
+        as it is. `content` is sent exactly as given, `3.0` as `3.0`. The platform holds the value to the checks a
+        run's inputs are held to, refusing it with the problem a run would answer, and copies a file a run made into
+        the organization's `assets/`, the value then naming the copy. It never checks the value against the method's
+        inputs: an input the method does not declare is stored as any other.
+
+        The write changes the app, so it takes an `admin` or a `member` of the method's organization. Either write sent
+        again without a key is safe in itself, but lands over any write made in between, so a fix whose answer was
+        lost, retried after another builder fixed the same input, puts the older value back: under the same key the
+        hosted API answers the retry with the first write's stored answer and runs nothing, by the rule
+        `store_method_layout` describes.
+
+        Args:
+            method_id: The method's bare catalog id.
+            input_name: The input's name, a snake_case identifier as the method declares it.
+            value: The value every run of the app sends for the input.
+            idempotency_key: The write's idempotency key, 1 to 255 visible ASCII characters, kept across that write's
+                retries; `None` sends none.
+
+        Returns:
+            The whole map, the input fixed.
+
+        Raises:
+            RequestArgumentError: `method_id` is refused as every method route refuses it, `input_name` is empty, `.`
+                or `..`, holds a lone surrogate, or is not a `str`, `value` is not a `FixedInputValue` or its `concept`
+                is empty, its `content` holds a number that is not finite (NaN or an infinity), or `idempotency_key` is
+                not 1 to 255 visible ASCII characters; nothing is sent. The platform judges the rest of the name's and
+                the value's shape.
+            ApiResponseError: `403` `auth.forbidden` naming the `member` requirement for a `runner`; `404`
+                `pipelex.catalog.not_found` for an unknown method or another organization's; `409`
+                `pipelex.catalog.being_deleted` during its erasure; `413` `request.too_large` for a map that would no
+                longer fit the one item that holds it; `422` `request.invalid` for an input name that is not a
+                snake_case identifier of at most 64 characters, a concept over 256 characters, a content nesting deeper
+                than 64 levels, or a stored file that is neither an upload nor a run's file; the run inputs' own
+                refusals, `403` `pipelex.org.mismatch`, `422` `pipelex.storage.uri_invalid`, `422`
+                `security.input_url_refused` and `422` `pipelex.security.reserved_key`; `422`
+                `input.reference_not_found` for a file of a deleted run and `422` `input.too_large` for one too large to
+                copy; and `503` `runtime.unavailable`, with `retry` `yes`, when the map kept changing under the write.
+                Nothing is stored on any of them.
+        """
+        call = "fix_method_input"
+        endpoint = _method_fixed_input_path(method_id, input_name, call=call)
+        # Checked as an `object`: the annotation is a promise to the type checker, not to an untyped caller.
+        candidate = cast("object", value)
+        if not isinstance(candidate, FixedInputValue):
+            raise _argument_refusal(call, _FIXED_VALUE_ARGUMENT, type(candidate).__name__, reason="not_an_object")
+        body = {"concept": _require_non_empty_id(candidate.concept, call=call, what=_FIXED_CONCEPT_ARGUMENT), "content": candidate.content}
+        non_finite = _non_finite_number_at(candidate.content, root="content")
+        if non_finite is not None:
+            msg = (
+                f"{call}() takes a content JSON can spell; got a number that is not finite (NaN or an infinity) at "
+                f"`{non_finite}`, which is no JSON, so nothing was sent."
+            )
+            raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="content", reason="not_finite"))
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="fix the input")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("PUT", endpoint, body=body, read=MethodFixedInputs.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def unfix_method_input(self, method_id: str, input_name: str, *, idempotency_key: str | None = None) -> MethodFixedInputs:
+        """Unfix one input of a method's app, so its runners give it again — `DELETE /v1/methods/{id}/fixed-inputs/{input_name}`.
+
+        An input that was not fixed answers the map unchanged, so a retry is safe. The write takes an `admin` or a
+        `member`, as `fix_method_input` does, and `idempotency_key` is sent as the `Idempotency-Key` header.
+
+        Args:
+            method_id: The method's bare catalog id.
+            input_name: The input's name, a snake_case identifier as the method declares it.
+            idempotency_key: The write's idempotency key, 1 to 255 visible ASCII characters, kept across that write's
+                retries; `None` sends none.
+
+        Returns:
+            The whole map, the input no longer in it.
+
+        Raises:
+            RequestArgumentError: `method_id` or `input_name` is one `fix_method_input` refuses, or `idempotency_key`
+                is not 1 to 255 visible ASCII characters; nothing is sent.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found`, `409`
+                `pipelex.catalog.being_deleted`, `422` `request.invalid` for an input name that is not a snake_case
+                identifier of at most 64 characters, and `503` `runtime.unavailable` when the map kept changing under
+                the write.
+        """
+        endpoint = _method_fixed_input_path(method_id, input_name, call="unfix_method_input")
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="unfix the input")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("DELETE", endpoint, read=MethodFixedInputs.model_validate)
         finally:
             _IDEMPOTENCY_KEY.reset(key_token)
 
@@ -3780,13 +4288,17 @@ class PipelexAPIClient(MthdsAPIClient):
     async def get_branding(self) -> OrganizationBranding:
         """The branding of the caller's active organization — `GET /v1/branding`.
 
-        Its name, its light and dark colour sets, its two logos, its app style and typeface, and whether it
-        holds the white-label entitlement. Any role reads it, `runner` included, by web session or API key, so
-        an app scaffolded from a method-app template reads its organization's branding with its own key. A
-        personal workspace, or a team that set nothing, answers every colour and logo `None` and no style or
-        typeface. A logo's `uri` is a `pipelex-storage://` reference, which `resolve_storage_url` turns into
-        a short-lived link to its bytes. An answer without `style`, `typeface` or `white_label`, as a platform
-        that predates them sends, reads as `None`, `None` and `False`.
+        Its default kit, named by its `kit_id` and `kit_name`, both `None` for an organization with no kit. Its
+        name, its light and dark colour sets, its square and wide logos with their dark variants, its preset,
+        shell and typeface, its design system, and whether it holds the white-label entitlement. Any role reads
+        it, `runner` included, by web session or API key, so an app scaffolded from a method-app template reads
+        its organization's branding with its own key. A personal workspace, or a team that set nothing, answers
+        every colour and logo `None`, no preset, shell or typeface and no design system. A logo's `uri` is a
+        `pipelex-storage://` reference, which `resolve_storage_url` turns into a short-lived link to its bytes.
+        An answer without one of the dark logos, the three ids or the design system, as a platform that predates
+        them sends, reads it as `None`, and one without `white_label` reads it as `False`. Its `revision`, `None` for
+        an organization with no kit, is what `update_organization_branding` sends back as `expected_revision` to land
+        only over the kit read; an answer without one reads it as `None`.
 
         Raises:
             ApiResponseError: `403` `pipelex.org.required` when the caller has no active organization, `404`
@@ -3797,17 +4309,22 @@ class PipelexAPIClient(MthdsAPIClient):
     async def update_organization_branding(self, org_id: str, update: OrganizationBrandingUpdate) -> OrganizationBranding:
         """Set or clear an organization's branding — `PATCH /v1/organizations/{org_id}/branding`.
 
-        A write to the active organization by the `admin` or the `member` role, never a `runner`. Only the
+        A write into the active organization's default kit by the `admin` or the `member` role, never a `runner`;
+        an organization with no kit gets its first, the default, named after the organization. Only the
         fields `update` sets are sent: a value sets it, an explicit `None` clears it, and a field left unset
         keeps its value (`OrganizationBrandingUpdate`), so an empty update writes nothing. A new logo is the `pipelex-storage://`
-        URI of a file the organization uploaded on its own, which the platform reads and measures, then copies
+        URI of a file the organization uploaded on its own or of a logo of one of its kits, which the platform reads
+        and measures, then copies
         under `branding/`: the answer's `uri` is that copy, and sending it back unchanged keeps the logo. The
-        logo a write replaces or clears is erased. A style or a typeface is an id of the shape
-        `^[a-z0-9-]{1,32}$`, stored whether or not it names one that exists.
+        logo a write replaces or clears is erased. A preset, a shell or a typeface is an id of the shape
+        `^[a-z0-9-]{1,32}$`, stored whether or not it names one that exists. A design system replaces the
+        stored one whole, and `None` removes it. `update.expected_revision`, the `revision` `get_branding` answered,
+        or an explicit `None` when it answered no kit, makes the write land only over the kit read
+        (`OrganizationBrandingUpdate`); left unset, the write lands over whatever the kit holds.
 
         Args:
             org_id: The active organization's `org_id`.
-            update: What to set and what to clear.
+            update: What to set and what to clear, and the revision the write expects.
 
         Returns:
             The branding as the write left it, read as `get_branding` reads it.
@@ -3819,19 +4336,381 @@ class PipelexAPIClient(MthdsAPIClient):
                 `pipelex.org.mismatch` when `org_id` is not the active organization, `403` `auth.forbidden` for a
                 runner or a caller with no recognised role, `404` `pipelex.org.not_found` for a missing
                 organization, `409` `pipelex.org.not_manageable` for a personal workspace, which has no branding,
-                and `422` `request.invalid` for a colour that is not `#rrggbb` or a style or a typeface of another
-                shape, which names the field in `location.field`: the problem's own when it refuses one field
-                alone, each item's of its `errors` when it refuses several. A logo's refusal names its slot in its
-                problem's `errors`, each item's `location.field` being `square_logo` or `wide_logo` and its
-                `detail` the sentence to show under that slot: `422` `pipelex.storage.uri_invalid` for a URI that
-                is not a storage URI, `403` `pipelex.org.mismatch` for another organization's file, and `422`
-                `request.invalid` with an item per broken rule, its code one `LogoRefusalCode` names, for a file
-                the platform refused. A `503` `runtime.unavailable` is a failure of the platform's storage or its
-                database, after which the write may have landed or not: the same update sent again is safe.
+                and `422` `request.invalid` for a colour that is not `#rrggbb`, a preset, a shell or a typeface of
+                another shape, or a design system of another shape, which names the field in `location.field`: the
+                problem's own when it refuses one field alone, each item's of its `errors` when it refuses several.
+                A logo's refusal names its slot's key, such as `square_logo` or `dark_wide_logo`, in
+                `location.field`: `422` `pipelex.storage.uri_invalid` for a URI that is not a storage URI and `403`
+                `pipelex.org.mismatch` for another organization's file, both on the problem itself, and `422`
+                `request.unsupported` for a file the platform refused, naming the first broken rule in
+                `params.field` and `params.reason`, a `LogoRefusalCode`, and, when several rules are broken, one
+                item per rule in its `errors`, each naming its own slot and reason. A `409`
+                `pipelex.org.not_manageable` whose `params.reason` is `branding_kit_changed`
+                (`BrandingKitRefusalReason`), naming `expected_revision` in `location.field`, refuses a write whose
+                kit was written since it was read, writing nothing. A `503` `runtime.unavailable` is a failure of the
+                platform's storage or its database, after which the write may have landed or not: the same update
+                sent again is safe, though one setting `expected_revision` is then refused as `branding_kit_changed`
+                when the first landed.
         """
         endpoint = f"organizations/{_id_path_segment(org_id, call='update_organization_branding', what=_ORG_ID_ARGUMENT)}/branding"
         body = update.model_dump(mode="json", exclude_unset=True)
         return await self._request_product("PATCH", endpoint, body=body, read=OrganizationBranding.model_validate)
+
+    async def list_branding_kits(self, *, workspace_id: str | None = None, project_id: str | None = None) -> BrandingKitList:
+        """Every branding kit of the caller's active organization — `GET /v1/branding/kits`.
+
+        The kits oldest first within each owner, each without its design system (`BrandingKitSummary`), and which is
+        the default. The kits read are the organization's when no owner is named, a workspace's own with `workspace_id`, and those a
+        project's app may wear with `project_id` (the organization's, its workspace's, then its own), the default
+        being that owner's, and for `project_id` the kit its app wears when it was given none (its workspace's
+        default, else the organization's), never a kit the app was given. Any role reads the organization's kits,
+        `runner` included, by web session or API key; a workspace's or a project's take a Builder or a workspace
+        admin of the workspace. An organization or a workspace with no kit, a personal workspace among them, answers
+        no kit and a `None` default, and a project a `None` default only when its workspace and organization have
+        none. Each kit's dark logos, preset, shell and typeface are read as `get_branding` reads them.
+
+        Args:
+            workspace_id: The workspace whose own kits are read, sent as the `workspace_id` query parameter. Never
+                given beside `project_id`.
+            project_id: The project whose app's kits are read, sent as the `project_id` query parameter. Never given
+                beside `workspace_id`.
+
+        Raises:
+            RequestArgumentError: Both `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `404` `pipelex.org.not_found` for a workspace the caller is not in, or a project of one,
+                as for one that does not exist, and when the organization's row is missing; `403` `auth.forbidden`
+                naming `member` for a Runner of the workspace; `403` `pipelex.org.required` when the caller has no
+                active organization; and an answer that is not the kit list.
+        """
+        owner = _branding_kit_owner_query(call="list_branding_kits", workspace_id=workspace_id, project_id=project_id)
+        endpoint = f"branding/kits{_product_query({**owner})}"
+        return await self._request_product("GET", endpoint, read=BrandingKitList.model_validate)
+
+    async def get_branding_kit(self, kit_id: str, *, workspace_id: str | None = None, project_id: str | None = None) -> BrandingKit:
+        """One branding kit of the caller's active organization, with its design system — `GET /v1/branding/kits/{kit_id}`.
+
+        The kit is read among the organization's kits when no owner is named, a workspace's own with `workspace_id`,
+        and those a project's app may wear with `project_id` (the organization's, its workspace's, then its own). Any
+        role reads the organization's kits, `runner` included, by web session or API key; a workspace's or a
+        project's take a Builder or a workspace admin of the workspace. Read as `get_branding` reads the default kit.
+
+        Args:
+            kit_id: The kit's `kit_id`.
+            workspace_id: The workspace whose own kits it is read among, sent as the `workspace_id` query parameter.
+                Never given beside `project_id`.
+            project_id: The project whose app's kits it is read among, sent as the `project_id` query parameter.
+                Never given beside `workspace_id`.
+
+        Raises:
+            RequestArgumentError: `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`, or both
+                `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit outside what was
+                named, another organization's included; `404` `pipelex.org.not_found` for a workspace the caller is
+                not in, or a project of one, as for one that does not exist; `403` `auth.forbidden` naming `member` for
+                a Runner of the workspace; `403` `pipelex.org.required` and `404` `pipelex.org.not_found` as
+                `get_branding` answers them; and an answer that is not a kit.
+        """
+        segment = _id_path_segment(kit_id, call="get_branding_kit", what=_KIT_ID_ARGUMENT)
+        owner = _branding_kit_owner_query(call="get_branding_kit", workspace_id=workspace_id, project_id=project_id)
+        endpoint = f"branding/kits/{segment}{_product_query({**owner})}"
+        return await self._request_product("GET", endpoint, read=BrandingKit.model_validate)
+
+    async def create_branding_kit(self, org_id: str, create: BrandingKitCreate, *, idempotency_key: str | None = None) -> BrandingKit:
+        """Create a branding kit — `POST /v1/organizations/{org_id}/branding/kits`, answered `201` with the kit.
+
+        A write to the active organization by the `admin` or the `member` role, never a `runner`, by web session. The
+        body is `update_organization_branding`'s branding fields (`BrandingFieldsUpdate`) plus the kit's required
+        `name` (`BrandingKitCreate`); a field left unset starts unset. The organization's first kit becomes its default; any other does not, until
+        `set_default_branding_kit` makes it so. A kit is duplicated by creating one with another kit's values: its
+        logos' URIs are copied into objects of the new kit's own.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            create: The kit's name and branding.
+            idempotency_key: The creation's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. A creation sent again without a key is refused `409` `pipelex.org.not_manageable`
+                (`branding_kit_name_taken`) when the first landed, so one whose answer was lost, as on a client
+                timeout, reads as a failure: under the same key the hosted API answers the retry with the first
+                creation's stored answer and runs nothing. A key is 1 to 255 visible ASCII characters, kept with the
+                arguments unchanged across that creation's retries, anything else refused before any request.
+
+        Returns:
+            The kit as created.
+
+        Raises:
+            RequestArgumentError: `org_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`, or
+                `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: `update_organization_branding`'s refusals, and `409` `pipelex.org.not_manageable` whose
+                `params.reason` (`BrandingKitRefusalReason`) is `branding_kit_name_taken` for a name another kit
+                carries or `branding_kit_limit` past the most kits an organization keeps, and `personal_organization`
+                for a personal workspace; a `422` `request.invalid` naming `name` for a name that is empty once
+                trimmed, too long or holds a control character.
+        """
+        endpoint = _branding_kits_path(org_id, call="create_branding_kit")
+        body = create.model_dump(mode="json", exclude_unset=True)
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="create the kit")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("POST", endpoint, body=body, read=BrandingKit.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def update_branding_kit(self, org_id: str, kit_id: str, update: BrandingKitUpdate) -> BrandingKit:
+        """Write into a branding kit, its name included — `PATCH /v1/organizations/{org_id}/branding/kits/{kit_id}`.
+
+        The body is `update_organization_branding`'s branding fields (`BrandingFieldsUpdate`) plus an optional `name`
+        and an optional `expected_revision` (`BrandingKitUpdate`), so a rename is an update setting `name` alone, and
+        every field left unset keeps its value. `update.expected_revision`, the `revision` the kit was read at, makes
+        the write land only over the kit as it was read; left unset, the write lands over whatever the kit holds. Who
+        may call it is `create_branding_kit`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            kit_id: The kit's `kit_id`.
+            update: What to set and what to clear, and the revision the write expects.
+
+        Returns:
+            The kit as the write left it.
+
+        Raises:
+            RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`;
+                nothing is sent.
+            ApiResponseError: `update_organization_branding`'s refusals, `409` `pipelex.org.not_manageable` with the
+                reason `branding_kit_name_taken` for a name another kit carries or `branding_kit_changed`, naming
+                `expected_revision` in `location.field`, for a kit written since the revision the write expected, and
+                `422` `request.invalid` naming `kit_id` for a kit the organization does not have, one deleted while the
+                write ran included, which then writes nothing.
+        """
+        call = "update_branding_kit"
+        endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}"
+        body = update.model_dump(mode="json", exclude_unset=True)
+        return await self._request_product("PATCH", endpoint, body=body, read=BrandingKit.model_validate)
+
+    async def set_default_branding_kit(self, org_id: str, kit_id: str) -> BrandingKit:
+        """Make a branding kit the organization's default — `POST /v1/organizations/{org_id}/branding/kits/{kit_id}/default`.
+
+        `get_branding` then answers it, and every method that names no kit wears it. Setting the default again
+        answers the same. Who may call it is `create_branding_kit`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            kit_id: The kit's `kit_id`.
+
+        Returns:
+            The kit, now `is_default`.
+
+        Raises:
+            RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`;
+                nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` for a kit the organization does not have, and the
+                guards' refusals `update_organization_branding` names (`403` `pipelex.org.mismatch`, `403`
+                `auth.forbidden`, `404` `pipelex.org.not_found`, `409` `pipelex.org.not_manageable` for a personal
+                workspace).
+        """
+        call = "set_default_branding_kit"
+        endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}/default"
+        return await self._request_product("POST", endpoint, read=BrandingKit.model_validate)
+
+    async def delete_branding_kit(self, org_id: str, kit_id: str, *, idempotency_key: str | None = None) -> BrandingKitDeletion:
+        """Delete a branding kit — `DELETE /v1/organizations/{org_id}/branding/kits/{kit_id}`.
+
+        Its logos and its document templates, with their files, are erased, and every method whose app wore it moves
+        to the default, each listed in the answer's `moved_method_ids` (`BrandingKitDeletion`). The default kit is
+        never deleted: make another kit the default first. Who may call it is `create_branding_kit`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            kit_id: The kit's `kit_id`.
+            idempotency_key: The deletion's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. A deletion sent again without a key is refused `422` `request.invalid` naming `kit_id`,
+                so one whose answer was lost reads as a failure: under the same key the hosted API answers the retry
+                with the first deletion's stored answer. A key is 1 to 255 visible ASCII characters, anything else
+                refused before any request.
+
+        Returns:
+            The kit deleted, the default, and the methods moved to it.
+
+        Raises:
+            RequestArgumentError: `org_id` or `kit_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`,
+                or `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: `409` `pipelex.org.not_manageable` with the reason `default_branding_kit` for the default
+                kit, `422` `request.invalid` naming `kit_id` for a kit the organization does not have, one already
+                deleted included, and the guards' refusals `set_default_branding_kit` names.
+        """
+        call = "delete_branding_kit"
+        endpoint = f"{_branding_kits_path(org_id, call=call)}/{_id_path_segment(kit_id, call=call, what=_KIT_ID_ARGUMENT)}"
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="delete the kit")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("DELETE", endpoint, read=BrandingKitDeletion.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def get_method_branding_kit(self, method_id: str) -> MethodBrandingKit:
+        """The kit a method's surfaces wear — `GET /v1/methods/{id}/branding/kit`.
+
+        The `kit` its app was given through its design draft, else the kit the method's own branding still names (the
+        top-level `kit_id`), else its workspace's default kit, else the organization's default; `None` when none exists
+        (`MethodBrandingKit`). Read its id from `kit.kit_id`. The step through the method's own branding goes away when
+        the platform retires per-method branding. The top-level `kit_id` is the kit a method's own
+        branding still names, which the platform retires with per-method branding: do not rely on it. A Builder of
+        the method's workspace reads it, by web session or API key; a `runner` is refused `403` `auth.forbidden` and
+        reads the brand an app shows through `/v1/apps`.
+
+        Args:
+            method_id: The method's bare catalog id.
+
+        Raises:
+            RequestArgumentError: `method_id` is empty, `.` or `..`, holds a lone surrogate, carries a version suffix,
+                or is not a `str`; nothing is sent.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found` for a method
+                the organization does not hold, and an answer that is not a method's kit.
+        """
+        endpoint = f"{_method_path(method_id, call='get_method_branding_kit')}/branding/kit"
+        return await self._request_product("GET", endpoint, read=MethodBrandingKit.model_validate)
+
+    async def list_branding_templates(
+        self, *, kit_id: str | None = None, workspace_id: str | None = None, project_id: str | None = None
+    ) -> DocumentTemplateList:
+        """The document templates of one branding kit of the caller's active organization — `GET /v1/branding/templates`.
+
+        The default kit's templates, or those of the kit `kit_id` names, oldest first (`DocumentTemplateList`). The kits
+        it is read among are the organization's when no owner is named, a workspace's own with `workspace_id`, and
+        those a project's app may wear with `project_id` (the organization's, its workspace's, then its own), the
+        default kit being that owner's. Any role reads the organization's kits, `runner` included, by web session or
+        API key, so a program holding only an API key, such as a method app or an agent, sees the kit's templates; a
+        workspace's or a project's take a Builder or a workspace admin of the workspace. An organization or a
+        workspace with no kit, a personal workspace among them, answers a `None` `kit_id` and no template, and so
+        does a project whose workspace and organization have none. A template's `uri` is a
+        `pipelex-storage://` reference, which `resolve_storage_url` turns into a short-lived link to its bytes.
+
+        Args:
+            kit_id: The kit whose templates to list, sent as the `kit_id` query parameter; the default kit of what was
+                named when `None`.
+            workspace_id: The workspace whose own kits are read, sent as the `workspace_id` query parameter. Never
+                given beside `project_id`.
+            project_id: The project whose app's kits are read, sent as the `project_id` query parameter. Never given
+                beside `workspace_id`.
+
+        Raises:
+            RequestArgumentError: Both `workspace_id` and `project_id` are given; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `kit_id` in `location.field` for a kit outside what was
+                named, another organization's included; `404` `pipelex.org.not_found` for a workspace the caller is not
+                in, or a project of one, as for one that does not exist, and when the organization's row is missing;
+                `403` `auth.forbidden` naming `member` for a Runner of the workspace; `403` `pipelex.org.required` when
+                the caller has no active organization; and an answer that is not the template list.
+        """
+        owner = _branding_kit_owner_query(call="list_branding_templates", workspace_id=workspace_id, project_id=project_id)
+        endpoint = f"branding/templates{_product_query({'kit_id': kit_id, **owner})}"
+        return await self._request_product("GET", endpoint, read=DocumentTemplateList.model_validate)
+
+    async def add_branding_template(self, org_id: str, create: DocumentTemplateCreate, *, idempotency_key: str | None = None) -> DocumentTemplate:
+        """Add a document template to a branding kit — `POST /v1/organizations/{org_id}/branding/templates`, answered `201`.
+
+        A write to the active organization by the `admin` or the `member` role, never a `runner`, by web session. The
+        body (`DocumentTemplateCreate`) names the file by its `pipelex-storage://` URI, its role, and optionally its
+        `filename` and the `kit_id` it goes on, the default kit when unset; an organization with no kit gets its first,
+        the default, as `update_organization_branding` gives it. A template of another kit is copied into this one by
+        sending its URI.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            create: The file, its role, and optionally its name and kit.
+            idempotency_key: The addition's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. An addition sent again without a key is refused `409` `pipelex.org.not_manageable`
+                (`branding_template_role_taken`) when the first landed, so one whose answer was lost, as on a client
+                timeout, reads as a failure: under the same key the hosted API answers the retry with the first
+                addition's stored answer and runs nothing. A key is 1 to 255 visible ASCII characters, kept with the
+                arguments unchanged across that addition's retries, anything else refused before any request.
+
+        Returns:
+            The template as added.
+
+        Raises:
+            RequestArgumentError: `org_id` is empty, `.` or `..`, holds a lone surrogate, or is not a `str`, or
+                `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: the guards of `update_organization_branding`, in its order (`403` `pipelex.org.mismatch`,
+                `403` `auth.forbidden` for a runner, `404` `pipelex.org.not_found`, and `409` `pipelex.org.not_manageable`
+                with the reason `personal_organization` for a personal workspace); the file's refusals, `422`
+                `pipelex.storage.uri_invalid` for a URI that is not a storage URI and `403` `pipelex.org.mismatch` for
+                another organization's file, both naming `file` in `location.field`, and `422` `request.unsupported`
+                with `params.field` `file` and a `params.reason` (`DocumentTemplateRefusalCode`) for a file the platform
+                read and refused; `409` `pipelex.org.not_manageable` with the reason (`DocumentTemplateRefusalReason`)
+                `branding_template_role_taken` for a role the kit already holds in the file's format or
+                `branding_template_limit` past the most templates a kit holds; `422` `request.invalid` naming `role`,
+                `filename` or `kit_id` for a value the platform does not accept, a kit deleted while the write ran
+                included; and `503` `runtime.unavailable`, a failure of the platform's storage or its database.
+        """
+        endpoint = _branding_templates_path(org_id, call="add_branding_template")
+        body = create.model_dump(mode="json", exclude_none=True)
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="add the template")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("POST", endpoint, body=body, read=DocumentTemplate.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
+
+    async def update_branding_template(self, org_id: str, template_id: str, update: DocumentTemplateUpdate) -> DocumentTemplate:
+        """Replace a document template's file, or change its role or its name — `PATCH /v1/organizations/{org_id}/branding/templates/{template_id}`.
+
+        Only the fields `update` sets to a value are sent, and every other keeps its value (`DocumentTemplateUpdate`),
+        so an empty update writes nothing and answers the template as it stands. A new file of another format, sent
+        without a `filename`, keeps the name it had under the new format's extension, and the previous file is erased
+        once the template names the new one. Who may call it is `add_branding_template`'s, and sending the same update
+        again is safe.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            template_id: The template's `template_id`.
+            update: The new file, role or name.
+
+        Returns:
+            The template as the write left it.
+
+        Raises:
+            RequestArgumentError: `org_id` or `template_id` is empty, `.` or `..`, holds a lone surrogate, or is not a
+                `str`; nothing is sent.
+            ApiResponseError: `add_branding_template`'s refusals, a role already taken counting the template's new
+                format, and `422` `request.invalid` naming `template_id` for a template the organization does not have,
+                one deleted while the write ran included.
+        """
+        call = "update_branding_template"
+        endpoint = f"{_branding_templates_path(org_id, call=call)}/{_id_path_segment(template_id, call=call, what=_TEMPLATE_ID_ARGUMENT)}"
+        body = update.model_dump(mode="json", exclude_none=True)
+        return await self._request_product("PATCH", endpoint, body=body, read=DocumentTemplate.model_validate)
+
+    async def delete_branding_template(self, org_id: str, template_id: str, *, idempotency_key: str | None = None) -> DocumentTemplateDeletion:
+        """Delete a document template, then its file — `DELETE /v1/organizations/{org_id}/branding/templates/{template_id}`.
+
+        Who may call it is `add_branding_template`'s.
+
+        Args:
+            org_id: The active organization's `org_id`.
+            template_id: The template's `template_id`.
+            idempotency_key: The deletion's idempotency key, sent as the `Idempotency-Key` header, and not sent at all
+                when `None`. A deletion sent again without a key once the first landed finds no template and is
+                refused `422` `request.invalid` naming `template_id`, so one whose answer was lost reads as a failure:
+                under the same key the hosted API answers the retry with the first deletion's stored answer. A key is
+                1 to 255 visible ASCII characters, anything else refused before any request.
+
+        Returns:
+            The organization, the kit and the template deleted.
+
+        Raises:
+            RequestArgumentError: `org_id` or `template_id` is empty, `.` or `..`, holds a lone surrogate, or is not a
+                `str`, or `idempotency_key` is malformed; nothing is sent.
+            ApiResponseError: `422` `request.invalid` naming `template_id` for a template the organization does not have,
+                one already deleted included, the guards' refusals `add_branding_template` names, and an answer that is
+                not a template deletion.
+        """
+        call = "delete_branding_template"
+        endpoint = f"{_branding_templates_path(org_id, call=call)}/{_id_path_segment(template_id, call=call, what=_TEMPLATE_ID_ARGUMENT)}"
+        checked_idempotency_key = _idempotency_key_of(idempotency_key, request="delete the template")
+        key_token = _IDEMPOTENCY_KEY.set(checked_idempotency_key)
+        try:
+            return await self._request_product("DELETE", endpoint, read=DocumentTemplateDeletion.model_validate)
+        finally:
+            _IDEMPOTENCY_KEY.reset(key_token)
 
     async def get_webhook_secret(self, org_id: str) -> WebhookSecret:
         """The organization's webhook signing secret — `GET /v1/organizations/{org_id}/webhook-secret`.
@@ -3908,8 +4787,9 @@ class PipelexAPIClient(MthdsAPIClient):
         (`summarize_usage`): the inference credits in US dollars, the usage credits with their dollar value,
         and whether they are `settled`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per request, a
         repeated id once; the items come back in the order the ids were first given. A run that is unknown,
-        erased or another organization's has no item, and never fails the call. The read is refused with
-        `403` (`ApiResponseError`) to a caller whose role may not change methods, a runner.
+        erased, another organization's or made in a workspace the caller does not build in has no item, and
+        never fails the call. The read is refused with `403` (`ApiResponseError`) to a caller who builds in no
+        workspace of the organization, a Runner everywhere.
         """
         unique_ids = list(dict.fromkeys(run_ids))
         charges: list[RunCharges] = []
@@ -3975,7 +4855,12 @@ class PipelexAPIClient(MthdsAPIClient):
         await self._request_product_without_answer("POST", "onboarding/submit", body=body)
 
     async def resolve_storage_url(self, uri: str) -> ResolvedStorageUrl:
-        """Resolve a storage URI to a presigned URL — `POST /v1/resolve-storage-url`."""
+        """Resolve a storage URI to a presigned URL — `POST /v1/resolve-storage-url`.
+
+        Only the hosted platform serves this route: a self-hosted runner, from pipelex-api 0.118.0, serves
+        the bulk route alone and answers this one a `404`, so a self-hosted caller with one link to mint
+        calls `resolve_artifacts` with a one-item list.
+        """
         return await self._request_product("POST", "resolve-storage-url", body={"uri": uri}, read=ResolvedStorageUrl.model_validate)
 
     async def resolve_storage_urls_bulk(self, uris: list[str]) -> BulkResolvedStorageUrls:
@@ -3985,7 +4870,9 @@ class PipelexAPIClient(MthdsAPIClient):
         included; a refused reference is a value on its item (`error`), and the request is a `200`
         whenever every reference got a verdict. At most `BULK_RESOLVE_MAX_URIS` references per call
         (a longer list is a `422`) — `resolve_artifacts` chunks a longer set. Served by the hosted
-        platform only: a deployment without the route answers a `404` `ApiResponseError`.
+        platform and, from pipelex-api 0.118.0, a self-hosted runner, which resolves the references under
+        the caller's own scope to links on its own origin: a deployment without the route answers a `404`
+        `ApiResponseError`.
         """
         return await self._request_product("POST", "resolve-storage-url/bulk", body={"uris": uris}, read=BulkResolvedStorageUrls.model_validate)
 
@@ -4006,6 +4893,29 @@ class PipelexAPIClient(MthdsAPIClient):
         """
         return _fetch_artifact_impl(self, uri, options)
 
+    async def fetch_run_artifact(self, artifact: RunArtifact, link: RunArtifactLink, options: FetchArtifactOptions | None = None) -> dict[str, Any]:
+        """Fetch one result artifact the platform handed back by reference — an entry of `RunResults.artifact_links` —
+        and read it as the result fields it fills: `{"graph_spec": ...}`, `{"main_stuff": ...}`, …, and
+        `{"tokens_usages": ..., "usage_assembly_error": ...}` unpacked from the usage envelope, under `fetch_artifact`'s
+        bounds. The links inside the artifact are as stored, never re-signed. See `docs/run-results.md`, "Artifacts
+        handed back by reference".
+        """
+        return await _fetch_run_artifact_impl(self, artifact, link, options)
+
+    async def follow_artifact_links(
+        self,
+        results: RunResults,
+        *,
+        artifacts: Sequence[RunArtifact] | None = None,
+        options: FetchArtifactOptions | None = None,
+    ) -> RunResults:
+        """`results` with the artifacts it handed back by reference fetched into their fields, every one or those
+        `artifacts` names, each followed entry dropped from `artifact_links`. What the result readers do by default;
+        for a result read with `follow_artifact_links=False`. Returns a new result, or the same one when it holds no
+        link to follow.
+        """
+        return await _follow_artifact_links_impl(self, results, artifacts=artifacts, options=options)
+
     async def download_artifacts(
         self,
         *,
@@ -4024,18 +4934,33 @@ class PipelexAPIClient(MthdsAPIClient):
         """
         return await _download_artifacts_impl(self, dir_path=dir_path, run_id=run_id, results=results, options=options)
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
-        """Upload a base64 file — `POST /v1/upload`.
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
+        """Request a grant to upload one file straight to storage — `POST /v1/upload/grant`.
 
-        `upload_input.kind` and `upload_input.method_id`, what the upload is recorded as, are sent only when
-        given and as given: the route refuses a pair it does not take with a `422`, and `upload_file` checks
-        the pair before reading any file. A test file the route refuses for what it claims is the
-        `ApiResponseError` the platform answered: `403` `auth.forbidden` for a role that may not change
+        What `upload_file` and `prepare_inputs` upload every file with: the file is described by its name, its exact
+        size and the SHA-256 of its bytes, and `upload_with_grant` sends the bytes to storage in a presigned `PUT`,
+        so they cross neither the API nor its gateway, whose request quota and 30-second answer cap no longer bound
+        the file. **Branch on the answer's `stored`**: with the file's `sha256`, a file the organization already
+        holds is answered `stored: true` with its `uri` and `file_id`, and nothing is to be sent; otherwise the answer
+        is a short-lived, create-only `PUT` target, a bearer capability kept out of logs and out of `repr`.
+
+        The route never replays a grant: ask again for a new one rather than retrying. A declared `size` over the
+        cap is a `413` `ApiResponseError` (`request.too_large`), a malformed `sha256`, or a `size` other than the one
+        the organization holds those bytes at, a `422` (`request.invalid`). A deployment without the route answers a
+        `404`.
+
+        `grant_input.kind` and `grant_input.method_id`, what the upload is recorded as, are sent only when given and
+        as given: the route refuses a pair it does not take with a `422`, and `upload_file` checks the pair before
+        reading any file. A test file is held to what changing its method takes, and one the route refuses for what it
+        claims is the `ApiResponseError` the platform answered: `403` `auth.forbidden` for a role that may not change
         methods, `404` `pipelex.catalog.not_found` for a method that is not the organization's, `409`
         `pipelex.catalog.being_deleted` for one being erased, which `upload_file` raises as a `TestFileRefusedError`.
+
+        `grant_input.workspace_id` names the workspace the file goes to, on a platform release that takes it, and is
+        left out of the request when `None`.
         """
-        body = upload_input.model_dump(mode="json", exclude_none=True)
-        return await self._request_product("POST", "upload", body=body, read=UploadedFile.model_validate)
+        body = grant_input.model_dump(mode="json", exclude_none=True)
+        return await self._request_product("POST", "upload/grant", body=body, read=UploadGrant.model_validate, carries_links=True)
 
     # ── An organization's files (`/v1/files`) ──────────────────────────────
     #
@@ -4359,7 +5284,7 @@ class PipelexAPIClient(MthdsAPIClient):
     ) -> DraftFileFromFileResult:
         """Copy one of the organization's files into a method's draft — `POST /v1/methods/{id}/draft/files/from-file`.
 
-        The file becomes a file of the draft at `path`, replacing a file already there: the app's "Add to method
+        The file becomes a file of the draft at `path`, replacing a file already there: the Pipelex Studio's "Add to method
         files". Its bytes are copied by the storage service itself, so they never cross the client or the API
         whatever their size, and the method file then lives apart from its source.
 
@@ -4419,7 +5344,7 @@ class PipelexAPIClient(MthdsAPIClient):
         The method arrives in exactly one of three forms — its tree, an address-form
         `method_ref` (server-resolved; the registry form a `422` `request.unsupported`), or a hosted `method_id`
         (platform-resolved) — enforced at request construction and by the server alike. The
-        tree is the protocol's `files` map: `files` is sent as given, and a `tree` or `contents`
+        tree is the protocol's `files` map: `files` is sent as `prepare_files_map` prepares it, and a `tree` or `contents`
         inline when small and by hash otherwise, after uploading the files the API lacks, as
         `create_method` sends it.
 
@@ -4537,7 +5462,7 @@ class PipelexAPIClient(MthdsAPIClient):
         A `tree` or `contents` is prepared here, inline when small and by hash otherwise, uploading the
         files the API lacks first, through the helper `create_method` and `write_draft` send a tree
         with, so the three routes and a save send one tree the same way, the blob route asked under the
-        request's `read_scope`. `files` and `dependencies` travel as given; a member left unset, or an
+        request's `read_scope`. `files` travels as `prepare_files_map` prepares it and `dependencies` as given; a member left unset, or an
         empty map, is not sent.
         """
         body = request.model_dump(
@@ -4604,16 +5529,21 @@ class PipelexAPIClient(MthdsAPIClient):
         content_type: str | None = None,
         kind: UploadKind | None = None,
         method_id: str | None = None,
+        workspace_id: str | None = None,
     ) -> UploadRecord:
         """Upload one local asset and return its `UploadRecord` — the single-asset convenience
-        over `upload`. `source` is a filesystem path (`str`/`Path`) or raw `bytes`. The record
+        over the upload grant (`request_upload_grant` and `upload_with_grant`). `source` is a
+        filesystem path (`str`/`Path`) or raw `bytes`. The record
         guarantees `uri`, `content_type`, `size`, and `filename`. `kind` and `method_id` record the
-        upload as a method's test file (`kind=UploadKind.TEST` with its bare catalog id), checked before
-        the asset is read. Transport failures surface as the semantic input-preparation errors
+        upload as a method's test file (`kind=UploadKind.TEST` with its bare catalog id), and
+        `workspace_id` says which workspace it goes to, the organization's Default one when `None`, each
+        checked before the asset is read. Transport failures surface as the semantic input-preparation errors
         (rejected asset, refused test file, auth, unsupported capability, transport). See
         `docs/input-preparation.md` and `docs/files.md`.
         """
-        return await _upload_file_impl(self, source, filename=filename, content_type=content_type, kind=kind, method_id=method_id)
+        return await _upload_file_impl(
+            self, source, filename=filename, content_type=content_type, kind=kind, method_id=method_id, workspace_id=workspace_id
+        )
 
     async def prepare_inputs(
         self,
@@ -4654,8 +5584,9 @@ class PipelexAPIClient(MthdsAPIClient):
 
         `upload` says what every file the preparation uploads is recorded as, such as
         `UploadKindOptions(kind=UploadKind.TEST, method_id="mt_abc")` for the inputs made to try a
-        method; omitted, each is a person's file. It is checked before any request, its members named
-        `upload.kind` and `upload.method_id` in a refusal, and is not sent to the pipe I/O route.
+        method, and which workspace it goes to (`workspace_id`); omitted, each is a person's file in the
+        organization's Default workspace. It is checked before any request, its members named as `upload`'s,
+        such as `upload.kind`, in a refusal, and is not sent to the pipe I/O route.
         """
         return await _prepare_inputs_impl(
             self,
@@ -4674,11 +5605,15 @@ class PipelexAPIClient(MthdsAPIClient):
     async def list_runs(
         self,
         *,
-        method_id: str | None = None,
+        method_id: str | Iterable[str] | None = None,
         created_from: str | None = None,
         created_to: str | None = None,
-        created_by: Literal["me"] | None = None,
-        status: Iterable[RunStatus] | None = None,
+        created_by: str | Iterable[str] | None = None,
+        status: RunStatus | Iterable[RunStatus] | None = None,
+        method_version: int | Literal["draft"] | Iterable[int | Literal["draft"]] | None = None,
+        q: str | None = None,
+        include: RunListInclude | Iterable[RunListInclude] | None = None,
+        facet_created_from: str | Iterable[str] | None = None,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> RunPage:
@@ -4693,56 +5628,89 @@ class PipelexAPIClient(MthdsAPIClient):
         whose `get_run_result` would answer `404 run.results_not_stored`. A platform that predates
         the field leaves it out, and the row then reads `None`, which does not mean `False`.
 
+        `method_id`, `created_by`, `status` and `method_version` each take one value or several, any
+        iterable read once, a generator included, and keep the runs that match any of them; a run is
+        listed when every filter given keeps it. Several values are sent as one repeated parameter
+        per value.
+
+        `include=RunListInclude.FACETS`, with exactly one `method_id`, adds `facets` to the page: how
+        many runs the method has, how many the filters keep, and how many each choice of version,
+        member, status and date would show (`RunListFacets`).
+
         Args:
-            method_id: Only the runs of this method, by its bare catalog id, sent as `method_id`;
+            method_id: Only the runs of this method, or of these, by bare catalog id, sent as `method_id`;
                 `None` lists the organization's runs of every method. The history files the runs of
                 every version and of the draft together under the bare id, so `mt_…@3` names no
                 history of its own and the platform refuses it as `request.invalid`; strip a suffix
-                with `parse_method_selector`, and read which version a run ran from its
-                `method_version`. An empty string is sent, and refused, rather than dropped into the
-                list of every method.
+                with `parse_method_selector`, and filter on the version with `method_version`. An empty string
+                is sent, and refused, rather than dropped into the list of every method.
             created_from: Inclusive lower bound on creation, an **instant**: ISO-8601 with a
                 UTC offset. These are index key conditions rather than filters, so a bare date
                 or a naive timestamp is refused by the platform as `request.invalid`, surfaced as
                 `ApiResponseError`.
             created_to: Inclusive upper bound, same instant-only rule.
-            created_by: `"me"` lists only the runs the caller started, resolved by the platform from
-                the authenticated identity, sent as `created_by=me`; `None` lists every member's
-                runs. It takes no other value: the list never narrows to another member.
-            status: Only runs in one of these statuses, any iterable of `RunStatus` read once, a
-                generator included, sent as one repeated `status=` parameter per status, deduplicated
-                into `RunStatus` order; `None` lists every status. The caller's
+            created_by: Only the runs this member started, or any of these, by user id, as a row's
+                `created_by_user_id` names them, or `"me"` for the caller, whom the platform resolves
+                from the authenticated identity; `None` lists every run the caller may see. Naming
+                another member never widens that: a caller who sees only their own runs lists nothing
+                under somebody else's id, and an id that names nobody matches no run.
+            status: Only runs in this status, or in one of these, sent as one repeated `status=`
+                parameter per status, deduplicated into `RunStatus` order; `None` lists every status.
+                The caller's
                 own latest unfinished run of a method is `method_id=…`, `created_by="me"`,
                 `status=[RunStatus.PENDING, RunStatus.STARTED, RunStatus.RUNNING]`, `limit=1`.
+            method_version: Only the runs of this version of their method, or of any of these: a
+                version's number, from 1, or `"draft"`, as a row's `method_version` says it. A facet's
+                `value` is the text of one, so `int(value)` unless it is `"draft"`.
+            q: Only the runs whose run id contains this text, without regard to case, applied
+                server-side; at most 200 characters. A blank one searches nothing.
+            include: What to add to the page: `RunListInclude.FACETS`, the counts of the filters. They
+                count one method's runs, so the platform refuses them without exactly one `method_id`,
+                as `request.invalid` naming `include`. They are the same on every page of a list and
+                cost a read of the method's runs, so ask for them when the filters change, not with
+                every page. An empty iterable asks for nothing.
+            facet_created_from: The date choices the facets count, each an instant as `created_from` is
+                one, at most 10: how many runs were created at or after it. Send the instants of your
+                own presets, such as today or the last 7 days, since only the caller knows whose day
+                they mean; `RunListFacets.created_from` answers one count per instant, in the order
+                given. The platform refuses it without the facets. An empty iterable asks for none.
             limit: Page size. The API supplies the default and caps the maximum.
             cursor: The `next_cursor` of the previous page, passed back opaquely with the same
-                `method_id`: a cursor is bound to the list that issued it, so the cursor of one
+                filters: a cursor is bound to the list that issued it, so the cursor of one
                 method's runs is refused on the organization's, and the other way round.
 
         Returns:
             A `RunPage` of `RunHistoryItem` rows — what a history row shows, nothing more. Open
-            one run with `get_run_detail` for the whole record. The platform may apply `created_by`
-            and `status` after its index read, so a filtered page can hold fewer runs than `limit`,
+            one run with `get_run_detail` for the whole record. The platform may apply any
+            filter but the dates after its index read, so a filtered page can hold fewer runs than `limit`,
             or none, and still carry a `next_cursor`: an empty page is not the end, a `None` cursor
             is. For the whole history, prefer `iterate_runs`.
 
         Raises:
-            TypeError: `status` is a bare `str`, which read as an iterable would name its characters.
-            RequestArgumentError: `status` is empty or names a status that is no `RunStatus`, raised
-                before any request rather than sent as a query that lists every status.
+            TypeError: `method_id`, `created_by`, `include` or `facet_created_from` is neither a `str` nor
+                an iterable of them, or `status` or `method_version` is neither one value nor an iterable.
+            RequestArgumentError: `method_id`, `created_by`, `status` or `method_version` is an empty
+                iterable, which sent as no parameter would list everything; `status` names a status that
+                is no `RunStatus`; or `method_version` holds a value that is neither a positive integer
+                nor `"draft"`, a `bool`, a `float` and a numeric `str` included. Nothing is sent.
             ApiResponseError: On any non-2xx, and on a page the SDK cannot read, a row without its
-                `method_id` or `created_by_user_id` included. Note that every `/v1/runs*` product
+                `method_id` or `created_by_user_id` and `facets` that are not the counts declared
+                included. Note that every `/v1/runs*` product
                 route sits behind the platform's surface-access gate, which for API-key auth demands
                 the `ff_api_keys` feature flag and fails closed — so a `403` here means "flag", not
                 "wrong key".
         """
         query = _product_query(
             {
-                "method_id": method_id,
+                "method_id": _one_or_more_filter(method_id, call="list_runs", name="method_id"),
                 "created_from": created_from,
                 "created_to": created_to,
-                "created_by": created_by,
+                "created_by": _one_or_more_filter(created_by, call="list_runs", name="created_by"),
                 "status": _status_filter(status),
+                "method_version": _method_version_texts(_method_version_filter(method_version, call="list_runs")),
+                "q": q,
+                "include": _asked_values(include, call="list_runs", name="include"),
+                "facet_created_from": _asked_values(facet_created_from, call="list_runs", name="facet_created_from"),
                 "limit": limit,
                 "cursor": cursor,
             }
@@ -4752,17 +5720,19 @@ class PipelexAPIClient(MthdsAPIClient):
     def iterate_runs(
         self,
         *,
-        method_id: str | None = None,
+        method_id: str | Iterable[str] | None = None,
         created_from: str | None = None,
         created_to: str | None = None,
-        created_by: Literal["me"] | None = None,
-        status: Iterable[RunStatus] | None = None,
+        created_by: str | Iterable[str] | None = None,
+        status: RunStatus | Iterable[RunStatus] | None = None,
+        method_version: int | Literal["draft"] | Iterable[int | Literal["draft"]] | None = None,
+        q: str | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[RunHistoryItem]:
         """Yield every run the filters select, following the cursors — `GET /v1/runs`.
 
         The same loop as `iterate_methods`: it keeps going **through an empty page that carries a
-        live cursor**, because `created_by` and `status` may be applied after the index read, so a
+        live cursor**, because every filter but the dates may be applied after the index read, so a
         filtered page can hold no run and still not be the end. It stops when `next_cursor` is
         `None`, and when the server hands back the cursor it was just sent — checked *before*
         yielding, so a stuck cursor never double-counts a page.
@@ -4772,29 +5742,37 @@ class PipelexAPIClient(MthdsAPIClient):
         does not see. Tracking every cursor seen would cost unbounded memory for the same
         protection.
 
-        Takes the filters `list_runs` takes, the cursor aside, and sends them with every page: with
-        a `method_id`, that method's runs; without one, the organization's runs of every method.
-        `status` is checked at the call, as `list_runs` checks it, and its checked copy is what every
-        page sends, so a one-shot iterable such as a generator filters every page rather than only
-        the first.
+        Takes the filters `list_runs` takes and sends them with every page: with a `method_id`, that
+        method's runs; without one, the organization's runs of every method. `method_id`,
+        `created_by`, `status` and `method_version` are checked at the call, as `list_runs` checks
+        them, and their checked copies are what every page sends, so a one-shot iterable such as a
+        generator filters every page rather than only the first.
+
+        **It never asks for the facets**, which it would have nowhere to yield: it takes no `include`
+        and no `facet_created_from`. Read them with `list_runs`.
 
         Raises:
-            TypeError: At the call, for a `status` that is a bare `str`.
-            RequestArgumentError: At the call, before anything is sent, for a `status` that is empty
-                or names a status that is no `RunStatus`.
+            TypeError: At the call, for a filter `list_runs` refuses with one.
+            RequestArgumentError: At the call, before anything is sent, for a filter `list_runs` refuses
+                with one.
             PagingNotTerminatingError: If the server never stops handing out cursors.
         """
         # Checked here rather than in an async generator's body, which runs only once it is iterated, and copied once,
         # so a one-shot iterable is sent whole with every page rather than exhausted by the first.
+        checked_method_ids = _one_or_more_filter(method_id, call="iterate_runs", name="method_id")
+        checked_creators = _one_or_more_filter(created_by, call="iterate_runs", name="created_by")
         checked_status = _status_filter(status)
+        checked_versions = _method_version_filter(method_version, call="iterate_runs")
         return _follow_cursor(
             "Run",
             lambda cursor: self.list_runs(
-                method_id=method_id,
+                method_id=checked_method_ids,
                 created_from=created_from,
                 created_to=created_to,
-                created_by=created_by,
+                created_by=checked_creators,
                 status=checked_status,
+                method_version=checked_versions,
+                q=q,
                 limit=limit,
                 cursor=cursor,
             ),
@@ -5028,8 +6006,8 @@ def _merge_run_extensions(extra: dict[str, Any] | None, *, method_ref: object, m
     client because it is the client that types its own stack's arguments, and each reaches the wire
     as a top-level body property through the protocol client's extension mechanism — which merges it
     without knowing what it means. See `_PIPELEX_API_RUN_ARGS` / `_HOSTED_RUN_ARGS`. The run's
-    `callback_urls`, reserved on `extra` too, are no run source and reach the body by another path
-    (`_RUN_WEBHOOKS`).
+    `callback_urls` and `workspace_id`, reserved on `extra` too, are no run source and reach the body by
+    another path (`_RUN_BODY_MEMBERS`).
 
     Both selectors go through `_normalized_selector`: a non-string is refused, an absent or
     empty value contributes nothing. `None` is returned for an empty result, leaving the base's own
@@ -5089,6 +6067,24 @@ def _normalized_callback_urls(*, call: str, value: object) -> list[str] | None:
     return urls or None
 
 
+def _checked_run_workspace(*, call: str, value: object) -> str | None:
+    """A run's `workspace_id` as it is sent, or `None` when it names none.
+
+    A value that is not a string, and an empty one, are refused (`workspace_id_fault`), where an empty method
+    selector reads as absent: a run sent without the workspace its caller meant would land in the Default one without
+    a word. `@pipelex/sdk` reads the option the same way.
+
+    Raises:
+        RequestArgumentError: `value` is present and is not a non-empty string.
+    """
+    fault = workspace_id_fault(value)
+    if fault is not None:
+        given, reason = fault
+        msg = f"{call}() takes workspace_id as a workspace's id, a non-empty string; got {given}."
+        raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="workspace_id", reason=reason))
+    return cast("str | None", value)
+
+
 def _tree_given(*, call: str, files_given: bool, tree: object, contents: object) -> bool:
     """Whether the call carries the method's tree, refusing one given in two forms.
 
@@ -5108,11 +6104,12 @@ def _tree_given(*, call: str, files_given: bool, tree: object, contents: object)
 
 class _RunArguments(NamedTuple):
     """What a run hands on once checked: the `extra` the base client merges into the run's body, and the
-    `callback_urls` this client adds to it (`_RUN_WEBHOOKS`), or `None` for none.
+    `body_members` this client adds to it (`_RUN_BODY_MEMBERS`), its `callback_urls` and its `workspace_id`,
+    each only when given.
     """
 
     extra: dict[str, Any] | None
-    callback_urls: list[str] | None
+    body_members: dict[str, Any]
 
 
 def _checked_run_extensions(
@@ -5125,34 +6122,43 @@ def _checked_run_extensions(
     method_ref: object,
     method_id: object,
     callback_urls: object,
+    workspace_id: object,
 ) -> _RunArguments:
-    """The arguments a run hands on, once the run's sources and webhooks are checked, before its tree is prepared.
+    """The arguments a run hands on, once the run's sources, webhooks and workspace are checked, before its tree is
+    prepared.
 
-    Folds the named selectors into `extra` (`_merge_run_extensions`) and reads the run's webhooks
-    (`_normalized_callback_urls`), then refuses a tree given in two forms (`_tree_given`), a `method_ref` paired
-    with anything (`_assert_method_ref_pairs_with_nothing`) and a suffixed linkage id beside the tree
-    (`_assert_linkage_method_id_is_bare`), so a refused run lists, uploads and sends nothing. A run naming nothing
-    to run, whatever webhooks it names, is the base's own precondition to refuse.
+    Folds the named selectors into `extra` (`_merge_run_extensions`), reads the run's webhooks
+    (`_normalized_callback_urls`) and its workspace (`_checked_run_workspace`), then refuses a tree given in two
+    forms (`_tree_given`), a `method_ref` paired with anything (`_assert_method_ref_pairs_with_nothing`) and a
+    suffixed linkage id beside the tree (`_assert_linkage_method_id_is_bare`), so a refused run lists, uploads and
+    sends nothing. A run naming nothing to run, whatever webhooks and workspace it names, is the base's own
+    precondition to refuse.
 
     Raises:
-        RequestArgumentError: One of those checks refuses the run's sources or webhooks.
+        RequestArgumentError: One of those checks refuses the run's sources, webhooks or workspace.
     """
     merged_extra = _merge_run_extensions(extra, method_ref=method_ref, method_id=method_id)
+    body_members: dict[str, Any] = {}
     run_webhooks = _normalized_callback_urls(call=call, value=callback_urls)
+    if run_webhooks is not None:
+        body_members["callback_urls"] = run_webhooks
+    run_workspace = _checked_run_workspace(call=call, value=workspace_id)
+    if run_workspace is not None:
+        body_members["workspace_id"] = run_workspace
     carries_tree = _tree_given(call=call, files_given=files_given, tree=tree, contents=contents)
     _assert_method_ref_pairs_with_nothing(carries_tree=carries_tree, merged_extra=merged_extra)
     _assert_linkage_method_id_is_bare(carries_tree=carries_tree, merged_extra=merged_extra)
-    return _RunArguments(extra=merged_extra, callback_urls=run_webhooks)
+    return _RunArguments(extra=merged_extra, body_members=body_members)
 
 
-def _with_webhooks(content: bytes, callback_urls: list[str]) -> bytes:
-    """A run's body with its `callback_urls` added as its last member.
+def _with_members(content: bytes, body_members: dict[str, Any]) -> bytes:
+    """A run's body with `body_members`, which holds at least one, added as its last members.
 
     The base writes the body with `to_json`: a JSON object with no space in its structure, holding at least the
-    run's source once the base's precondition passed. The member is written into it, after its last, rather than
+    run's source once the base's precondition passed. The members are written into it, after its last, rather than
     the body being read and written again, which would cost a parse of a method sent inline.
     """
-    return content.removesuffix(b"}") + b',"callback_urls":' + _json_body(callback_urls) + b"}"
+    return content.removesuffix(b"}") + b"," + _json_body(body_members).removeprefix(b"{")
 
 
 def _json_body(body: object) -> bytes:
@@ -5172,17 +6178,20 @@ def _json_body(body: object) -> bytes:
 
 
 def _idempotency_key_of(value: object, *, request: str = "start the run") -> str | None:
-    """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation or a delivery
-    replay sends, or `None` when the caller gave none.
+    """The idempotency key a start, a method copy, a layout write, a showcase write, a secret rotation, a delivery
+    replay, a kit's creation, a kit's deletion, a template's addition, a template's deletion, an input's fix or an input's
+    unfix sends, or `None` when the caller gave none.
 
     A key that is not a string of 1 to 255 visible ASCII characters is refused rather than dropped, an empty
     one included, since a request sent without the key its caller gave would lose the protection the caller
     asked for without a word. `request` says what the request does, as the refusal's last sentence names it
     ("start the run", "copy the method", "store the layout", "set the layouts off", "freeze the showcase", "withdraw the
-    showcase", "rotate the secret", "replay the delivery"). Typed `object`, as `_normalized_selector` is, because this
-    is the runtime boundary an untyped caller reaches. The characters are checked before the length, which then counts
-    ASCII characters alone, so this message and `@pipelex/sdk`'s, which counts a character outside ASCII differently,
-    read alike for every key; neither quotes the key, which a caller may derive from something private.
+    showcase", "rotate the secret", "replay the delivery", "create the kit", "delete the kit", "add the template",
+    "delete the template", "fix the input", "unfix the input"). Typed `object`, as
+    `_normalized_selector` is, because this is the runtime boundary an untyped caller reaches. The characters are
+    checked before the length, which then counts ASCII characters alone, so this message and `@pipelex/sdk`'s, which
+    counts a character outside ASCII differently, read alike for every key; neither quotes the key, which a caller may
+    derive from something private.
 
     Raises:
         RequestArgumentError: The key is present and is not 1 to 255 visible ASCII characters.
@@ -5333,11 +6342,28 @@ def _timeout_message(run_id: str, timeout_seconds: float) -> str:
 
 
 def _loading_timeout_message(run_id: str, timeout_seconds: float) -> str:
-    """The `RunTimeoutError` message of a run that completed but whose stored texts did not load within the wait."""
+    """The `RunTimeoutError` message of a run that completed but whose referenced artifacts or stored texts did not load
+    within the wait.
+    """
     return (
-        f"Run {run_id} completed, but its stored texts did not load within {timeout_seconds}s; "
-        "read it again with get_run_result, or with load_stored_texts=False for the wire shape."
+        f"Run {run_id} completed, but its artifacts handed back by reference or its stored texts did not load within "
+        f"{timeout_seconds}s; read it again with get_run_result, or with follow_artifact_links=False and "
+        "load_stored_texts=False for the wire shape."
     )
+
+
+def _branding_kit_owner_query(*, call: str, workspace_id: str | None, project_id: str | None) -> dict[str, str | None]:
+    """The query parameters naming the owner whose branding kits a read is among, `workspace_id` or `project_id`.
+
+    Each is `None`, and so left out by `_product_query`, when not given, so a read naming neither reads the
+    organization's kits. The platform reads the kits of at most one owner, a project's already including its
+    workspace's, so naming both is a `RequestArgumentError` (`client.argument_invalid`, naming `project_id` with the
+    reason `mutually_exclusive`) before any request, as the platform's own `422` names `project_id`.
+    """
+    if workspace_id is not None and project_id is not None:
+        msg = f"{call}() reads the kits of at most one owner, workspace_id or project_id; got both. A project's kits already include its workspace's."
+        raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="project_id", reason="mutually_exclusive"))
+    return {"workspace_id": workspace_id, "project_id": project_id}
 
 
 def _product_query(params: dict[str, str | int | Sequence[str] | None]) -> str:
@@ -5406,7 +6432,7 @@ async def _follow_cursor(noun: str, read_page: Callable[[str | None], Awaitable[
         cursor = page.next_cursor
 
 
-def _status_filter(status: Iterable[RunStatus] | None) -> tuple[RunStatus, ...] | None:
+def _status_filter(status: RunStatus | Iterable[RunStatus] | None) -> tuple[RunStatus, ...] | None:
     """Normalise a run-history status filter: `None` lists every status, anything else is
     deduplicated into the enum's declaration order, so the same filter always builds the same
     query, as `@pipelex/sdk` builds it. The filter is read once, so any iterable works, a one-shot
@@ -5417,20 +6443,21 @@ def _status_filter(status: Iterable[RunStatus] | None) -> tuple[RunStatus, ...] 
     caller passing plain strings can send, is one the platform refuses with a `422`. Both are
     refused here first, before any request, with `RequestArgumentError`.
 
-    A bare `str`, a single `RunStatus` member included since a `StrEnum` member is one, is no
-    filter: read as an iterable it would name its characters. It raises `TypeError`, a bug in the
-    calling code that carries no problem.
+    A `str`, a `RunStatus` member or its name, is a filter of that one status: read as an iterable it
+    would name its characters. A value that is neither a `str` nor iterable raises `TypeError`, a bug
+    in the calling code that carries no problem.
 
     Raises:
-        TypeError: `status` is a bare `str`.
+        TypeError: `status` is neither a `str` nor iterable.
         RequestArgumentError: The filter is empty or names a status that is no `RunStatus`.
     """
     if status is None:
         return None
-    if isinstance(status, str):
-        msg = f'"status" must be a list or tuple naming one or more of {", ".join(RunStatus)}.'
+    candidate = cast("object", status)
+    if not isinstance(candidate, Iterable):
+        msg = f'"status" must be a status, or a list or tuple naming one or more of {", ".join(RunStatus)}.'
         raise TypeError(msg)
-    requested = set(status)
+    requested: set[str] = {candidate} if isinstance(candidate, str) else set(cast("Iterable[RunStatus]", candidate))
     if not requested:
         msg = f'"status" must name one or more of {", ".join(RunStatus)}; pass status=None to list every status.'
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="status", reason="empty"))
@@ -5441,7 +6468,7 @@ def _status_filter(status: Iterable[RunStatus] | None) -> tuple[RunStatus, ...] 
     return tuple(run_status for run_status in RunStatus if run_status in requested)
 
 
-def _repeated_filter(values: Sequence[str] | None, *, call: str, name: str) -> list[str] | None:
+def _repeated_filter(values: Iterable[str] | None, *, call: str, name: str) -> list[str] | None:
     """A file list's repeated filter (`formats`, `media_types`), checked: `None` filters nothing, anything else is
     sent as one repeated parameter per value, as `@pipelex/sdk`'s `repeatedFilter` sends it.
 
@@ -5472,6 +6499,78 @@ def _repeated_filter(values: Sequence[str] | None, *, call: str, name: str) -> l
         msg = f'{call}() takes "{name}" as one or more values; omit it to list every one.'
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument=name, reason="empty"))
     return cast("list[str]", copied)
+
+
+def _one_or_more_filter(values: str | Iterable[str] | None, *, call: str, name: str) -> list[str] | None:
+    """One of the run list's filters given as one `str` or several, as the list sent as one repeated parameter per value.
+
+    A `str` is a list of that one, an empty one included, which the API refuses; anything else is checked and
+    copied once, as `_repeated_filter` does it.
+
+    Raises:
+        TypeError: `values` is neither a `str` nor an iterable of them.
+        RequestArgumentError: `values` is an empty iterable.
+    """
+    if isinstance(values, str):
+        return [values]
+    return _repeated_filter(values, call=call, name=name)
+
+
+def _asked_values(values: str | Iterable[str] | None, *, call: str, name: str) -> list[str] | None:
+    """What a list is asked to add or to count (`include` and `facet_created_from` of `list_runs`), one `str` or several.
+
+    Unlike a filter's, an empty iterable says what it means when it is sent as no parameter, nothing asked, so it
+    reads as `None`.
+
+    Raises:
+        TypeError: `values` is neither a `str` nor an iterable of them.
+    """
+    if isinstance(cast("object", values), Iterable) and not isinstance(values, str):
+        values = list(cast("Iterable[str]", values))
+        if not values:
+            return None
+    return _one_or_more_filter(values, call=call, name=name)
+
+
+def _method_version_filter(
+    values: int | Literal["draft"] | Iterable[int | Literal["draft"]] | None, *, call: str
+) -> list[int | Literal["draft"]] | None:
+    """The run list's `method_version` filter, one version or several, checked and copied once.
+
+    Each is a positive integer or `"draft"`, never coerced: a `bool`, a `float` or a numeric `str` is refused, as
+    `get_method_version` refuses a version that is none.
+
+    Raises:
+        TypeError: `values` is neither one version nor an iterable.
+        RequestArgumentError: `values` is an empty iterable, or holds a value that names no version.
+    """
+    if values is None:
+        return None
+    candidate = cast("object", values)
+    versions: list[object]
+    if isinstance(candidate, (str, int, float)):
+        versions = [candidate]
+    elif isinstance(candidate, Iterable):
+        versions = list(cast("Iterable[object]", candidate))
+    else:
+        msg = f'{call}() takes "method_version" as a version or a list of versions.'
+        raise TypeError(msg)
+    if not versions:
+        msg = f'{call}() takes "method_version" as one or more values; omit it to list every one.'
+        raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_version", reason="empty"))
+    for version in versions:
+        is_number = isinstance(version, int) and not isinstance(version, bool) and version >= 1
+        if not is_number and version != "draft":
+            msg = f'{call}() takes "method_version" as version numbers, positive integers, or "draft"; got {version!r}.'
+            raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_version", reason="not_a_method_version"))
+    return cast('list[int | Literal["draft"]]', versions)
+
+
+def _method_version_texts(versions: Sequence[int | Literal["draft"]] | None) -> list[str] | None:
+    """The checked versions as the query sends them."""
+    if versions is None:
+        return None
+    return [str(version) for version in versions]
 
 
 class _Argument(NamedTuple):
@@ -5509,6 +6608,8 @@ _ARCHIVE_ID_ARGUMENT = _Argument(name="archive_id", what="an archive id, the arc
 
 #: What a caller-webhook delivery's id is, as a refusal of it names it.
 _DELIVERY_ID_ARGUMENT = _Argument(name="delivery_id", what="a delivery id, the delivery's non-empty `delivery_id`")
+_KIT_ID_ARGUMENT = _Argument(name="kit_id", what="a branding kit id, the kit's non-empty `kit_id`")
+_TEMPLATE_ID_ARGUMENT = _Argument(name="template_id", what="a document template id, the template's non-empty `template_id`")
 _STORAGE_URI_ARGUMENT = _Argument(name="uri", what="a `pipelex-storage://` address, a non-empty string")
 _RENAME_NAME_ARGUMENT = _Argument(name="name", what="the file's new name, a string")
 _ARCHIVE_FILE_IDS_ARGUMENT = _Argument(name="file_ids", what="file_ids, a non-empty list of the file ids to zip")
@@ -5538,6 +6639,15 @@ _LAYOUT_LIST_VERSION_ARGUMENT = _Argument(name="version", what="a version number
 
 #: What the list of a write of the layouts switched off is, as a refusal of it names it.
 _LAYOUTS_OFF_CATALOGS_ARGUMENT = _Argument(name="catalogs", what="the ids of the catalogs to switch off as a list, the whole list, empty for none")
+
+#: What the input name of a fixed-input write is, as a refusal of it names it.
+_INPUT_NAME_ARGUMENT = _Argument(name="input_name", what="an input name, the snake_case name the method declares the input under")
+
+#: What the value a fix sends is, as a refusal of it names it.
+_FIXED_VALUE_ARGUMENT = _Argument(name="value", what="the value to fix, a FixedInputValue `(concept, content)`")
+
+#: What the concept of the value a fix sends is, as a refusal of it names it.
+_FIXED_CONCEPT_ARGUMENT = _Argument(name="concept", what="a value whose `concept` is a non-empty string, the concept the value is an instance of")
 
 #: What a showcase id is, as a refusal of it names it.
 _SHOWCASE_ID_ARGUMENT = _Argument(name="showcase_id", what="a showcase id, the showcase's non-empty `showcase_id`")
@@ -5707,6 +6817,73 @@ def _given_files(files: object, *, call: str) -> dict[str, FileEntry] | None:
     return dict(cast("Mapping[str, FileEntry]", files))
 
 
+def _is_hash_entry(entry: object) -> bool:
+    """Whether a file entry names its bytes by hash rather than carrying them, as the platform reads one.
+
+    A hash entry is one, and so is a map holding `sha256` and no `base64`; every other entry is inline.
+    """
+    if isinstance(entry, HashFileEntry):
+        return True
+    if isinstance(entry, Base64FileEntry) or not isinstance(entry, Mapping):
+        return False
+    keys = cast("Mapping[str, object]", entry)
+    return SHA256_KEY in keys and BASE64_KEY not in keys
+
+
+def _carries_inline_entry(files: Mapping[str, FileEntry]) -> bool:
+    """Whether a `files` map carries at least one inline entry."""
+    return any(not _is_hash_entry(entry) for entry in files.values())
+
+
+def _inline_entries_bytes(files: dict[str, FileEntry]) -> int:
+    """What a `files` map's inline entries take in a request, as the platform counts them against its `max_inline_bytes`.
+
+    The map as the request writes it (`_json_body`), JSON with no whitespace in UTF-8, less each hash
+    entry from its key to the end of its value; the comma beside a hash entry stays in the count, as it
+    does in pipelex-server's `inline_bytes_of`.
+    """
+    total = len(_json_body(files))
+    for tree_path, entry in files.items():
+        if _is_hash_entry(entry):
+            total -= len(_json_body(tree_path)) + 1 + len(_json_body(entry))
+    return total
+
+
+def _inline_entries_bytes_by_path(files: Mapping[str, FileEntry]) -> dict[str, bytes]:
+    """The bytes of each inline entry the client can read, by tree path: a text in UTF-8, a Base64 entry decoded.
+
+    A hash entry is never read. An entry whose bytes cannot be read, a text holding a lone surrogate,
+    Base64 that is not canonical or any other shape, is left out, to travel as given.
+    """
+    held: dict[str, bytes] = {}
+    for tree_path, entry in files.items():
+        data = _inline_entry_bytes(entry)
+        if data is not None:
+            held[tree_path] = data
+    return held
+
+
+def _inline_entry_bytes(entry: object) -> bytes | None:
+    """An inline entry's bytes, or None for an entry the client cannot read as bytes."""
+    if isinstance(entry, str):
+        try:
+            return entry.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+    if isinstance(entry, Base64FileEntry):
+        return entry.data
+    if not isinstance(entry, Mapping):
+        return None
+    members = cast("Mapping[str, object]", entry)
+    encoded = members.get(BASE64_KEY)
+    if len(members) != 1 or not isinstance(encoded, str):
+        return None
+    try:
+        return decode_canonical_base64(encoded)
+    except ValueError:
+        return None
+
+
 def _contents_as_bytes(contents: object, *, call: str, remedy: str) -> dict[str, bytes]:
     """A call's `contents` as each file's bytes, a text encoded in UTF-8.
 
@@ -5862,6 +7039,19 @@ async def _run_to_end_in_thread(func: Callable[..., None], /, *args: object) -> 
         raise
 
 
+def _branding_templates_path(org_id: str, *, call: str) -> str:
+    """The path of an organization's document templates, `organizations/{org_id}/branding/templates`.
+
+    Its id is refused as `_id_path_segment` refuses one.
+    """
+    return f"organizations/{_id_path_segment(org_id, call=call, what=_ORG_ID_ARGUMENT)}/branding/templates"
+
+
+def _branding_kits_path(org_id: str, *, call: str) -> str:
+    """The path of an organization's kits, `organizations/{org_id}/branding/kits`, its id refused as `_id_path_segment` refuses one."""
+    return f"organizations/{_id_path_segment(org_id, call=call, what=_ORG_ID_ARGUMENT)}/branding/kits"
+
+
 def _method_path(method_id: str, *, call: str) -> str:
     """The path of a method route, `methods/{id}`, for a bare catalog id, its segment refused as `_id_path_segment` refuses one.
 
@@ -5883,6 +7073,38 @@ def _method_path(method_id: str, *, call: str) -> str:
         )
         raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="method_id", reason="version_suffix"))
     return f"methods/{segment}"
+
+
+def _non_finite_number_at(value: object, *, root: str) -> str | None:
+    """Where `value` holds a float that is not finite, NaN or an infinity, as a path from `root`, or `None` when it holds none.
+
+    No JSON spells such a number, so a fixed value holding one is refused before anything is sent, as `@pipelex/sdk`
+    refuses it, rather than sent as a body the platform would refuse. Walked with a stack rather than by recursion, so
+    a value of any depth is measured.
+    """
+    pending: list[tuple[object, str]] = [(value, root)]
+    while pending:
+        current, where = pending.pop()
+        if isinstance(current, float):
+            if not math.isfinite(current):
+                return where
+        elif isinstance(current, list):
+            for index_item, item in enumerate(cast("list[object]", current)):
+                pending.append((item, f"{where}[{index_item}]"))
+        elif isinstance(current, dict):
+            for key, item in cast("dict[object, object]", current).items():
+                pending.append((item, f"{where}.{key}"))
+    return None
+
+
+def _method_fixed_input_path(method_id: str, input_name: str, *, call: str) -> str:
+    """The path of one fixed input of a method's app, `methods/{id}/fixed-inputs/{input_name}`.
+
+    The method id is refused as `_method_path` refuses one and the input name as `_id_path_segment` refuses an id: an
+    empty name would address the map rather than an input, and `..` the method itself. The platform judges the rest of
+    the name, a snake_case identifier of at most 64 characters.
+    """
+    return f"{_method_path(method_id, call=call)}/fixed-inputs/{_id_path_segment(input_name, call=call, what=_INPUT_NAME_ARGUMENT)}"
 
 
 def _method_example_path(method_id: str, example_id: str, *, call: str) -> str:
@@ -5950,41 +7172,56 @@ def _artifact_selection(artifacts: Sequence[RunArtifact] | None) -> tuple[RunArt
     return tuple(artifact for artifact in RunArtifact if artifact in requested)
 
 
-def is_gateway_cut_off(exc: BaseException, elapsed_seconds: float) -> bool:
-    """Whether a request that failed `elapsed_seconds` after it was sent was cut off by the hosted
-    gateway's ~30-second limit on a request it waits on, rather than refused.
-
-    It is when, after at least ~28 seconds, the failure is a `503` or `504` answer whose body is no problem
-    document (`ApiResponseError`), or the client's own time limit on a request that had reached the API (the
-    `ApiUnreachableError` whose `network_code` is `ABORT_TIMEOUT`, httpx's read or write timeout). A fast
-    `503` is the API saying the request was not handled, a problem document is the API's own answer however
-    long it took, and any other unreachable host, a connect or pool timeout included, never sent the
-    request, so it is never the gateway's cut-off, however long it took. Any other exception is not either.
-    `@pipelex/sdk`'s `isGatewayCutOff` reads the same failures.
-
-    The blocking `execute` turns such a failure into a `PipelineExecuteTimeoutError`, for its message.
-    Whether a failed `start` or `execute` may have started a run needs no timing: the error's problem says
-    it, its `retry` being `outcome_unknown` for every answer from the edge that is no problem document past a
-    `5xx` but a `501`, however quickly it came back, while a `503` problem document from the platform says as
-    received whether it started one.
-    """
-    if elapsed_seconds < _GATEWAY_TIMEOUT_THRESHOLD_SECONDS:
+def _declines_capability(exc: ApiResponseError, capability: str) -> bool:
+    """Whether a refusal is a `501` `runtime.unsupported` naming `capability` in its problem's params."""
+    if exc.status != 501 or exc.problem.params is None:
         return False
-    if isinstance(exc, ApiUnreachableError):
-        return exc.network_code == ABORT_TIMEOUT_CODE
-    if isinstance(exc, ApiResponseError):
-        return exc.status in {503, 504} and read_problem_document(exc.response_body, status=exc.status, headers={}) is None
-    return False
+    match exc.problem.code:
+        case CoreCode.RUNTIME_UNSUPPORTED:
+            return exc.problem.params.as_wire().get("capability") == capability
+        case _:
+            return False
 
 
-def _execute_timeout_message(elapsed_seconds: float) -> str:
-    """The `PipelineExecuteTimeoutError` message — point the caller at the durable start+poll path."""
-    seconds = round(elapsed_seconds)
-    return (
-        f"The Pipelex Hosted API times out synchronous requests after ~30s — this run took {seconds}s. "
-        "The blocking execute path can't run methods longer than 30s behind the gateway. "
-        "Start the run and poll for its result instead: `start()` then `wait_for_result(run_id)` (or `start_and_wait`)."
-    )
+def _declines_durable_start(exc: RunLifecycleUnavailableError | ApiResponseError) -> bool:
+    """Whether a refused `POST /v1/start` declined the durable run before any run existed: a missing-route `404`,
+    raised as `RunLifecycleUnavailableError`, or a `501` `runtime.unsupported` naming `asynchronous execution`, an
+    open runner's answer on direct orchestration.
+    """
+    if isinstance(exc, RunLifecycleUnavailableError):
+        return True
+    return _declines_capability(exc, _ASYNCHRONOUS_EXECUTION_CAPABILITY)
+
+
+def _execute_refusal_message(base_url: str, caller: _ExecuteCaller) -> str:
+    """The message of the `ExecuteUnsupportedError` a declined `POST /v1/execute` raises, which never points the caller
+    to the method it is in: met in `start_and_wait`'s fallback, it says the target serves neither route.
+    """
+    declined = f"{base_url} does not serve the blocking POST /v1/execute (501 runtime.unsupported). Nothing was run."
+    match caller:
+        case _ExecuteCaller.EXECUTE:
+            return f"{declined} Use start_and_wait(), which starts the run with POST /v1/start and waits for its result."
+        case _ExecuteCaller.FALLBACK:
+            return (
+                f"{base_url} serves neither the durable run (POST /v1/start) nor the blocking POST /v1/execute (501 "
+                "runtime.unsupported). Nothing was run. Point PIPELEX_BASE_URL at a deployment that serves one of them."
+            )
+        case _ExecuteCaller.BARE_RUNNER:
+            return f"{declined} Its handshake names a bare pipelex-api runner, which runs a method through it: check the deployment's configuration."
+
+
+def _refuse_nothing_to_run(*, route: str, pipe_code: str | None, carries_tree: bool, extra: dict[str, Any] | None) -> None:
+    """Refuse a run naming nothing to run, before any request, as the base's own precondition refuses it once the
+    request is built: no pipe, no method tree and no extension arg. An extension-only run passes, the runner answering
+    for what it was sent, and the run's webhooks name no run. `@pipelex/sdk`'s `execute` refuses it as early.
+
+    Raises:
+        RequestArgumentError: The run names nothing to run.
+    """
+    if pipe_code or carries_tree or extra:
+        return
+    msg = f"Either pipe_code, files or a server-specific extension arg (extra) must be provided to the API {route}."
+    raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="pipe_code", reason="nothing_to_run"))
 
 
 def _is_missing_route_404(body: str) -> bool:
@@ -6085,11 +7322,6 @@ def _is_valid_base_url(value: str) -> bool:
     return True
 
 
-# The default port of each scheme a base URL may carry, which a URL shown in a refusal leaves out,
-# as the WHATWG URL parser `@pipelex/sdk` reads the value with does.
-_DEFAULT_PORTS: dict[str, int] = {"http": 80, "https": 443}
-
-
 def _describe_refused_base_url(value: str) -> str:
     """A refused base URL as its refusal may show it: the scheme and the host, then the names of the
     parts beyond them that the URL carried, never their text.
@@ -6109,7 +7341,7 @@ def _describe_refused_base_url(value: str) -> str:
         return "(not shown: it is not an absolute URL)"
     if not parsed.scheme:
         return "(not shown: it is not an absolute URL)"
-    if parsed.scheme not in _DEFAULT_PORTS:
+    if parsed.scheme not in DEFAULT_PORTS:
         return "(not shown: it is not an http or https URL)"
     if not hostname:
         return "(not shown: it is not an absolute URL)"
@@ -6120,7 +7352,7 @@ def _describe_refused_base_url(value: str) -> str:
     except httpx.InvalidURL:
         return "(not shown: it is not an absolute URL)"
     host = f"[{hostname}]" if ":" in hostname else hostname
-    if port is not None and port != _DEFAULT_PORTS[parsed.scheme]:
+    if port is not None and port != DEFAULT_PORTS[parsed.scheme]:
         host = f"{host}:{port}"
     parts: list[str] = []
     if parsed.username or parsed.password:

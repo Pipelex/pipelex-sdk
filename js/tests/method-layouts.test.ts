@@ -82,7 +82,7 @@ const LAYOUT_INPUT: MethodLayoutInput = {
     producer: "pipelex-method",
     model: "claude-4.8-opus",
     seed: "a quiet ledger",
-    style: "editorial",
+    shell: "spotlight",
     repair_rounds: 1,
   },
 };
@@ -98,7 +98,7 @@ const STORED: MethodLayout = {
     producer: "pipelex-method",
     model: "claude-4.8-opus",
     seed: "a quiet ledger",
-    style: "editorial",
+    shell: "spotlight",
     repair_rounds: 1,
   },
   stored_at: "2026-11-08T09:00:00.123456+00:00",
@@ -122,11 +122,11 @@ const SWITCHED_METHOD = {
   layouts_off: ["composer"],
 };
 
-/** An older layout of the same content, written under another prompt and no style. */
+/** An older layout of the same content, written under another prompt and no shell. */
 const OLDER: MethodLayout = {
   ...STORED,
   prompt_hash: "0f0e0d0c0b0a",
-  provenance: { ...STORED.provenance, seed: null, style: null, repair_rounds: 0 },
+  provenance: { ...STORED.provenance, seed: null, shell: null, repair_rounds: 0 },
   stored_at: "2026-11-07T09:00:00+00:00",
 };
 
@@ -166,7 +166,7 @@ describe("the layout types", () => {
     >();
     expectTypeOf<MethodLayout["provenance"]>().toEqualTypeOf<LayoutProvenance>();
     expectTypeOf<LayoutProvenance["seed"]>().toEqualTypeOf<string | null>();
-    expectTypeOf<LayoutProvenance["style"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<LayoutProvenance["shell"]>().toEqualTypeOf<string | null>();
     expectTypeOf<PipelexValidationReport["layouts"]>().toEqualTypeOf<MethodLayout[] | undefined>();
     expectTypeOf<ValidateView>().toEqualTypeOf<"input_form" | "output_form" | "layouts">();
     // Read open: a token this SDK knows completes, and one it does not still assigns.
@@ -204,7 +204,7 @@ describe("storeMethodLayout", () => {
     spy.mockClear();
     await makeClient().storeMethodLayout(METHOD_ID, 3, {
       ...LAYOUT_INPUT,
-      provenance: { ...required, seed: null, style: null, repair_rounds: null },
+      provenance: { ...required, seed: null, shell: null, repair_rounds: null },
     });
     expect((onlyRequest(spy).body as MethodLayoutInput).provenance).toEqual(required);
   });
@@ -351,8 +351,8 @@ describe("storeMethodLayout", () => {
       "a provenance member off its shape",
       422,
       "request.invalid",
-      { params: { field: "provenance.style" }, location: { field: "provenance.style" } },
-      { field: "provenance.style" },
+      { params: { field: "provenance.shell" }, location: { field: "provenance.shell" } },
+      { field: "provenance.shell" },
     ],
     [
       "a runner",
@@ -430,7 +430,7 @@ describe("storeMethodLayout", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse(200, {
         ...STORED,
-        provenance: { ...withoutSeed, style: 7, repair_rounds: "2" },
+        provenance: { ...withoutSeed, shell: 7, repair_rounds: "2" },
       }),
     );
 
@@ -440,7 +440,7 @@ describe("storeMethodLayout", () => {
       producer: "pipelex-method",
       model: "claude-4.8-opus",
       seed: null,
-      style: null,
+      shell: null,
       repair_rounds: 0,
     });
   });
@@ -564,7 +564,7 @@ describe("listMethodLayouts", () => {
       producer: "pipelex-method",
       model: "claude-4.8-opus",
       seed: null,
-      style: null,
+      shell: null,
       repair_rounds: 0,
     });
   });
@@ -880,7 +880,7 @@ describe("validate — the layouts view", () => {
     expect(sent.views).toEqual(["input_form", "layouts"]);
     expect(report.input_form).toEqual({});
     expect(report.layouts).toEqual([STORED, OLDER]);
-    expect(report.layouts?.[0]?.provenance.style).toBe("editorial");
+    expect(report.layouts?.[0]?.provenance.shell).toBe("spotlight");
   });
 
   it("leaves out an entry that does not read as a layout, keeping the others in order", async () => {
@@ -904,7 +904,7 @@ describe("validate — the layouts view", () => {
       producer: "pipelex-method",
       model: "claude-4.8-opus",
       seed: null,
-      style: null,
+      shell: null,
       repair_rounds: 0,
     });
   });

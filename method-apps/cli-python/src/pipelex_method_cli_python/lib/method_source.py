@@ -37,7 +37,7 @@ class MethodSourceError(AppError):
 
 
 class SourceKwargs(TypedDict):
-    """The keyword arguments the SDK's `start`, `execute` and `prepare_inputs` all take to name the method."""
+    """The keyword arguments the SDK's `start` and `prepare_inputs` both take to name the method."""
 
     contents: dict[str, bytes | str] | None
     method_id: str | None
@@ -49,7 +49,7 @@ class MethodSource:
     """The one way a run names its method; exactly one field is set.
 
     The fields are the SDK's own method sources: a bundle as the method's tree, a catalog id, or a
-    published address. `kwargs` hands them to `start`, `execute` and `prepare_inputs` as their keyword
+    published address. `kwargs` hands them to `start` and `prepare_inputs` as their keyword
     arguments, the tree as `contents`, so a run and its inputs' preparation name the method the
     same way.
     """
@@ -61,7 +61,7 @@ class MethodSource:
     method_ref: str | None = None
 
     def kwargs(self) -> SourceKwargs:
-        """The source as the keyword arguments of the SDK's `start`, `execute` and `prepare_inputs`."""
+        """The source as the keyword arguments of the SDK's `start` and `prepare_inputs`."""
         tree: dict[str, bytes | str] | None = dict(self.files) if self.files is not None else None
         return SourceKwargs(contents=tree, method_id=self.method_id, method_ref=self.method_ref)
 

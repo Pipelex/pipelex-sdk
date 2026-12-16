@@ -1,6 +1,6 @@
 # An organization's files
 
-A **file** is the record the hosted platform keeps of a stored object: a member's upload, a test file made for a method, or a file a run made that reached its result. The bytes stay where they were written, and a run, a form or an example still points at them by their `pipelex-storage://` address; the record adds what the bytes lack, the name a person sees, a kind, a type, a size and where the file came from. A file belongs to the organization: every role of it reads every file of it, as every role reads every run. The client reaches them on the hosted API's `/v1/files` routes, a run's files on `GET /v1/runs/{run_id}/files` and the copy into a method's draft on `POST /v1/methods/{method_id}/draft/files/from-file`, and the types are in `src/product-models.ts`. The platform's own contract is `platform/docs/files.md` in `pipelex-server`.
+A **file** is the record the hosted platform keeps of a stored object: a member's upload, a test file made for a method, or a file a run made that reached its result. The bytes stay where they were written, and a run, a form or an example still points at them by their `pipelex-storage://` address; the record adds what the bytes lack, the name a person sees, a kind, a type, a size and where the file came from. A file belongs to the organization: every role of it reads every file of it, as every role reads every run. The client reaches them on the hosted API's `/v1/files` routes, the preview of an Office file or a recording on `GET /v1/files/preview`, a run's files on `GET /v1/runs/{run_id}/files` and the copy into a method's draft on `POST /v1/methods/{method_id}/draft/files/from-file`, and the types are in `src/product-models.ts`. The platform's own contract is `platform/docs/files.md` in `pipelex-server`.
 
 The point of the list for a program is the `uri` on every row: a run's inputs take it as they take any address, so an agent or an app can find "the invoice uploaded this morning" and run a method on it without uploading it again.
 
@@ -12,9 +12,9 @@ The point of the list for a program is the `uri` on every row: a run's inputs ta
 | `uri` | The `pipelex-storage://` address of the bytes. |
 | `name` | The name shown and used for downloads. It starts as the name the file arrived with and changes with a rename. |
 | `media_type` | The MIME type the object is stored under. |
-| `format` | The format key the list's `format` filter matches: `pdf`, `docx`, `image`, `html` and the rest of the runtime's table. |
+| `format` | The format key the list's `format` filter matches: `pdf`, `docx`, `image`, `html` and the rest of the runtime's table. Every image is the one key `image`, while each audio format keeps its own: `wav`, `mp3`, `m4a`, `ogg`, `flac`, `aac`, `aiff` and the other recordings the runtime recognises, so a list of every recording names each format it wants. |
 | `size` | The byte size. |
-| `kind` | A `FileKind`: `uploaded`, a person's upload or a run's inline input; `generated`, a file a run made whose result reaches it; `test`, a test input made for one method. |
+| `kind` | A `FileKind`: `uploaded`, a person's upload or a run's inline input; `attachment`, a file attached to a conversation, such as a build assistant's chat, and not yet used as an input, which the platform records as `uploaded` once a run or a method's example uses it; `generated`, a file a run made whose result reaches it; `test`, a test input made for one method. |
 | `origin` | A `FileOrigin`, who or what made the file, each member `null` where the kind fills no value: `surface`, the surface an upload came through as its `User-Agent` declared it (`app`, `mcp`, `cli`, `n8n`, `hook`, `sdk`, `raw_http`), which is provenance to show and never authority; `run_id`, the run that made it; `method_id`, the method whose run made it or the method a test file was made for; `method_version`, the version number or `"draft"` that ran. |
 | `created_at` | The ISO-8601 instant the record was made. |
 | `created_by` | The member the file is attributed to: the uploader, or the member who started the run that made it. |
@@ -45,6 +45,7 @@ A file read by its id or its address, renamed, or listed among a run's files is 
 | `linkFiles(files)` | `POST /v1/files/links` | A `FileLinksResult`, `{ items }`: one `FileLink` per requested file, in order, each a link or an error. |
 | `requestFileArchive(request)` | `POST /v1/files/archives` | The `FileArchive`, `queued`. |
 | `getFileArchive(archiveId)` | `GET /v1/files/archives/{archive_id}` | The `FileArchive` as it stands, with a link to the zip once it is `ready`. |
+| `getFilePreview(uri, { format? })` | `GET /v1/files/preview` | A `FilePreview`, discriminated on `state`: the PDF of an Office file or the playable copy of a recording, with a link to it once it is `ready`. |
 | `listRunFiles(runId, { limit?, cursor? })` | `GET /v1/runs/{run_id}/files` | One `RunFilesPage`: the run's inputs, outputs, intermediate files and web links, with `nextCursor`. |
 | `copyFileIntoDraft(methodId, { file_id, path, expected_updated_at? })` | `POST /v1/methods/{method_id}/draft/files/from-file` | A `DraftFileFromFileResult`, discriminated on `blob`. |
 
@@ -69,7 +70,7 @@ Every member is optional, and each is sent only when given, so an empty `q`, cur
 | `methodId` | `method_id` | The method's list, by its bare catalog id: the files its runs and examples took or made. |
 | `runId` | `run_id` | The run's own list: its final outputs and its inline inputs, **in the order of their addresses** rather than newest first. Beside `methodId`, the run's list when the method is the run's own, and an empty page otherwise. The files a run took from the organization as inputs are not in it. |
 | `createdBy` | `created_by` | One member's files by user id, or `"me"` for the caller's own: their uploads and their runs' outputs. |
-| `kind` | `kind` | `uploaded`, `generated` or `test`. |
+| `kind` | `kind` | `uploaded`, `attachment`, `generated` or `test`. |
 | `format` | `format`, repeated | Only the files of one of these format keys, one parameter per value (`format=pdf&format=image`), at most 100. |
 | `mediaType` | `media_type`, repeated | Only the files of one of these MIME types, one parameter per value, at most 100. |
 | `createdFrom`, `createdTo` | `created_from`, `created_to` | ISO-8601 **instants** with an offset, both inclusive. A bare date or a naive timestamp is a `400`, since only the caller knows which time zone's day it means. |
@@ -198,6 +199,59 @@ try {
 
 The other refusals of a request: `422` `request.invalid` for more than 1,000 ids listed or an id longer than one can be; `404` `pipelex.storage.not_found` for a file that is not the organization's, the `detail` naming up to five of them, or a run whose files hold nothing stored to zip; `404` `run.not_found` for a run that is not the organization's; `409` `run.not_finished`, `retry` `yes`, for a run whose files are not all recorded yet, which the same request clears a few seconds after the run ends, and a `409` with `retry` `no` for a selected file whose upload has not finished; and `503` `runtime.unavailable`, `retry` `yes`, when the archive could not be queued. Each is an `ApiResponseError` whose problem's `domain` and `retry` say what to do ([errors.md](./errors.md)).
 
+## The preview of an Office file or a recording
+
+A browser cannot draw a Word, Excel or PowerPoint file, so the platform keeps a PDF of it. A browser does not play every recording either, so the platform keeps a copy of one that it can play. `getFilePreview` asks where that PDF or that copy stands, naming the file by its `pipelex-storage://` address. The platform converts the Office files whose address ends in `docx`, `xlsx`, `pptx`, `doc`, `xls`, `ppt`, `odt`, `ods` or `odp`, and the recordings described in [A recording's playable copy](#a-recordings-playable-copy). Everything below holds for both unless it says otherwise.
+
+**The answer is always a `200`: branch on `state`.** The platform never waits on a conversion: the first ask queues one and answers `preparing` at once, and asking again queues nothing more, so polling is safe; the Pipelex Studio polls for up to three minutes. The SDK has no waiting helper, since how long to wait and how to show it is the caller's.
+
+```ts
+let preview = await client.getFilePreview(output.uri);
+while (preview.state === "preparing") {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  preview = await client.getFilePreview(output.uri);
+}
+if (preview.state === "ready") frame.src = preview.url;
+else if (preview.state === "failed") console.warn(preview.failure.code, preview.failure.detail);
+```
+
+A `FilePreview` carries all four members in every state, those its state does not fill `null`, and the type narrows on `state`, so a `ready` preview's `url` is a `string` and a `failed` one's `failure` is never `null`.
+
+| `state` | What it means | The other members |
+|---|---|---|
+| `ready` | The PDF, or the recording's copy, is there. | `url`, a presigned `GET` of it signed fresh on each read, valid for fifteen minutes and answered `inline` under the file's name with its extension swapped to the preview's, and `url_expires_at`, the UTC instant it lapses. |
+| `preparing` | A conversion is on its way: ask again shortly. | All `null`. |
+| `failed` | The last conversion failed. | `failure`, a `FilePreviewFailure` `{ code, detail }`, `detail` being a sentence for a person. |
+| `unavailable` | The file gets no preview: a type that is not converted, an MP3 included, an Office file over 50 MB, a recording over 50 MiB, or an address holding nothing. | All `null`. |
+
+**A failure stands for a day** from the moment it failed: asking again within that day answers the same failure and queues nothing, and after it the next ask starts a new conversion. `FilePreviewFailureCode` names the codes the platform answers today, and `code` is typed open, so a code a later platform adds still reads.
+
+| `failure.code` | Why | What happens next |
+|---|---|---|
+| `file_unreadable` | The converter could not open the file. A damaged file and one protected by a password cannot be told apart reliably, so the sentence names both. A recording is damaged, or holds no sound. | The file will fail the same way. |
+| `file_too_large` | The converter refused the file as over its input cap, or a recording's copy as over its output cap. | The file will fail the same way. |
+| `conversion_too_slow` | The conversion ran out of the converter's two minutes, or of the five a recording has, as a hostile or very large file does. | The file will almost certainly fail the same way. |
+| `file_gone` | The bytes were deleted between the request and the conversion. | Nothing to retry. |
+| `conversion_failed` | The worker's last attempt failed, or the job was not done within the hour it has; the cause is not the file's. | A later ask tries again once the failure's day has passed. |
+
+**The link is a bearer capability.** Keep it out of logs and ask again for a fresh one rather than storing it. The SDK keeps it out of its own errors: an answer it cannot read, one whose `state` it does not know, a `ready` one without a non-empty `url` and a string `url_expires_at`, or a `failed` one whose `failure` is not a `code` and a `detail`, is an `ApiResponseError` of `client.response_unreadable` whose `responseBody` replaces every `url` member and every link's query with `[redacted]`, and which carries no `cause` ([errors.md](./errors.md)). The answer it hands back holds the four members and nothing else the platform may add.
+
+A `uri` that is not a non-empty string is refused before any request with a `RequestArgumentError`. The platform answers `422` `pipelex.storage.uri_invalid` for a malformed address, `403` `pipelex.org.mismatch` for another organization's, `422` `request.invalid` for an address over 512 characters or any `format` but `mp3`, and `503` `runtime.unavailable`, `retry` `yes`, when the conversion could not be queued, so the same request can be sent again. Each is an `ApiResponseError` whose problem's `domain` and `retry` say what to do.
+
+### A recording's playable copy
+
+No browser plays an AMR voice memo, and only some play an Ogg, a WebM or a CAF. Which ones depends on the browser and on the codec inside the file, so **ask for the copy of a recording the browser refused to play**, rather than keeping a list. The platform copies the recordings whose address ends in `wav`, `flac`, `ogg`, `oga`, `opus`, `m4a`, `aac`, `aif`, `aiff`, `caf`, `weba`, `webm`, `mka`, `wma`, `3gp`, `3g2` or `amr`. An `mp3` gets no copy and reads `unavailable`.
+
+A run that gave the recording to a model unable to read its format kept a converted copy of it, nearly always Ogg Opus. Where there is one, the answer is `ready` at once and links to it. Otherwise the copy is an MP3 the platform makes on the first ask. The `Content-Type` the link answers says which it is, so never assume one.
+
+A browser may refuse the copy a run kept too: Safari plays Ogg Opus only from 18.4. Ask again with `format: "mp3"`, which leaves that copy out, so the answer is the MP3, which every browser plays, made on that ask when it was not there yet. Poll it as any other preview, with the same `format` each time. `"mp3"` is the only format there is, and it changes nothing for an Office file.
+
+```ts
+const copy = await client.getFilePreview(recording.uri);
+// The browser refused to play that copy as well:
+const mp3 = await client.getFilePreview(recording.uri, { format: "mp3" });
+```
+
 ## A run's files
 
 `listRunFiles` answers a `RunFilesPage` of what went in, what came out and what was made along the way, sorted by where each file sits in the run. Each `RunFileEntry` carries its `mark` (`input`, `final` or `intermediate`), the `input_name` of the run's input that held an input given by its address (`null` for an inline input and for every file the run made), its `uri` and the `FileRecord` a surface shows for it, `null` for an input no record holds.
@@ -225,7 +279,7 @@ for (const entry of page.outputs) console.log(entry.file?.name ?? entry.uri);
 
 ## Adding a file to a method's draft
 
-`copyFileIntoDraft` copies one of the organization's files into a method's draft at `path`, such as `assets/logo.png`, replacing a file already there: the app's "Add to method files". The bytes are copied by the storage service itself, so they never cross the client or the API whatever their size, and the method file then lives apart from its source: erasing the file's record, the run that made it or the method it came from leaves it readable.
+`copyFileIntoDraft` copies one of the organization's files into a method's draft at `path`, such as `assets/logo.png`, replacing a file already there: the Pipelex Studio's "Add to method files". The bytes are copied by the storage service itself, so they never cross the client or the API whatever their size, and the method file then lives apart from its source: erasing the file's record, the run that made it or the method it came from leaves it readable.
 
 The answer is a `DraftFileFromFileResult`, a `200` discriminated on `blob`: `copied`, or `already_held` when the organization's blob store already held the bytes and nothing was copied. Both carry the `file` as the draft's tree now names it, `{ path, sha256, size }`, and the `method` as the draft write stored it, a `MethodData` whose `updated_at` is the new draft token.
 
@@ -244,7 +298,7 @@ let draftToken = added.method.updated_at;
 
 ## Uploading a test file
 
-What an upload is recorded as travels with it to `POST /v1/upload` or `POST /v1/upload/grant`: its `kind`, `uploaded` when omitted, and for a `test` file the bare catalog id of the method it is for, `method_id`. A test file is a statement about a method, so the platform holds it to what changing that method takes. The pair is spelled the same on every surface that sends it: `UploadInput` (the raw `upload`), `UploadGrantInput` (`requestUploadGrant`, [input-preparation.md](./input-preparation.md#uploading-with-a-grant--requestuploadgrant--uploadwithgrant)), `UploadFileOptions` (`uploadFile`) and `prepareInputs`' nested `upload` member, which applies to every file the preparation uploads. `UploadKind` names the two kinds, and `UploadKindOptions` the pair.
+What an upload is recorded as travels with it to `POST /v1/upload/grant`: its `kind`, `uploaded` when omitted, `attachment` for a file attached to a conversation that is not yet an input, and for a `test` file the bare catalog id of the method it is for, `method_id`. A test file is a statement about a method, so the platform holds it to what changing that method takes. The `kind` and `method_id` are spelled the same on every surface that sends it: `UploadGrantInput` (`requestUploadGrant`, [input-preparation.md](./input-preparation.md#uploading-with-a-grant--requestuploadgrant--uploadwithgrant)), `UploadFileOptions` (`uploadFile`) and `prepareInputs`' nested `upload` member, which applies to every file the preparation uploads. `UploadKind` names the kinds, and `UploadKindOptions` holds both with the `workspace_id` an upload may name on the same surfaces ([input-preparation.md](./input-preparation.md#uploading-to-a-workspace)).
 
 ```ts
 // One file the build assistant made to try a method:
@@ -260,6 +314,6 @@ const prepared = await client.prepareInputs({
 
 `upload` is nested so that its `method_id`, the method a test file is for, never reads as the request's own `method_id` selector, which names the method whose inputs are prepared and excludes `method_ref` and the method's tree.
 
-**The pair is checked before any file is read**, as the upload route checks it, so a request the route would refuse with a `422` is an `InputPreparationError` instead: a `kind` that is neither `uploaded` nor `test`, a `method_id` that is not a catalog id or carries a version suffix, `kind: "test"` without a `method_id`, and a `method_id` without `kind: "test"`. `null` reads as absent. `prepareInputs` names the members it refuses `upload.kind` and `upload.method_id`. `requestUploadGrant` sends its description as given, so the grant route's own `422` refuses a pair it would not take, and its refusals of a test file are the `ApiResponseError` the route answered.
+**The pair is checked before any file is read**, as the upload route checks it, so a request the route would refuse with a `422` is an `InputPreparationError` instead: a `kind` that is not `uploaded`, `attachment` or `test`, a `method_id` that is not a catalog id or carries a version suffix, `kind: "test"` without a `method_id`, and a `method_id` without `kind: "test"`. `null` reads as absent. `prepareInputs` names the members it refuses `upload.kind` and `upload.method_id`. `requestUploadGrant` sends its description as given, so the grant route's own `422` refuses a pair it would not take, and its refusals of a test file are the `ApiResponseError` the route answered.
 
 **A test file the route refuses for what it claims is a `TestFileRefusedError`**, whose `reason` says why: `role_not_permitted`, the `403` `auth.forbidden` of a caller whose role may not change methods, such as a runner, which an admin of the organization must change, or which the caller avoids by uploading the file as `uploaded`; `method_not_found`, the `404` `pipelex.catalog.not_found` of a method that is not one of the organization's; and `method_being_deleted`, the `409` `pipelex.catalog.being_deleted` of a method being erased. It carries the `status`, the `filename` it was sending and the `methodId` it named, and wraps the `ApiResponseError` as `cause`, whose problem it carries. These refusals are read off the platform's code, never the status alone: a `403` of any other code is still a refused credential (`UploadAuthenticationError`), and a `404` is still a deployment without upload (`UnsupportedUploadCapabilityError`) unless the upload named a method and the platform answered `pipelex.catalog.not_found`, rather than the `404` of a route it does not serve ([input-preparation.md](./input-preparation.md#error-and-capability-behavior)).

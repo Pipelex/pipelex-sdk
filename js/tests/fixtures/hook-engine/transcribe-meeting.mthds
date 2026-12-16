@@ -1,0 +1,12 @@
+domain      = "meetings"
+description = "Transcribe a recorded meeting, telling the speakers apart"
+main_pipe   = "transcribe_meeting"
+
+[pipe.transcribe_meeting]
+type        = "PipeTranscribe"
+description = "Transcribe the meeting"
+inputs      = { recording = "Audio" }
+output      = "Transcript"
+language    = "fr"
+vocabulary  = ["Lefèvre", "Saint-Malo"]
+speakers    = true

@@ -1,7 +1,7 @@
 """Tests for the paged-list iterators — `iterate_methods` and `iterate_runs`.
 
 Both follow `next_cursor` until the server says stop, through one shared loop. Both lists can filter
-after the index read (`q`, `published` and `created_by` on methods, `created_by` and `status` on runs), so a
+after the index read (`q`, `published` and `created_by` on methods, all but the dates on runs), so a
 page can be empty with a live cursor, which is not the end. These pin that rule, the filters sent
 on every page, the stuck-cursor guard, and the runaway backstop.
 """
@@ -9,6 +9,7 @@ on every page, the stuck-cursor guard, and the runaway backstop.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, urlparse
 
@@ -215,7 +216,7 @@ class TestClientPaging:
         [
             pytest.param([], RequestArgumentError, id="empty"),
             pytest.param([cast("RunStatus", "running")], RequestArgumentError, id="unknown"),
-            pytest.param(cast("list[RunStatus]", RunStatus.RUNNING), TypeError, id="bare-string"),
+            pytest.param(cast("list[RunStatus]", 3), TypeError, id="no-iterable"),
         ],
     )
     def test_iterate_runs_refuses_a_bad_status_at_the_call(
@@ -233,6 +234,40 @@ class TestClientPaging:
             api_client.iterate_runs(status=status)
 
         send.assert_not_called()
+
+    def test_iterate_runs_sends_every_filter_whole_with_every_page(
+        self,
+        api_client: PipelexAPIClient,
+        wire_response: ResponseBuilder,
+        patch_send: SendPatcher,
+    ) -> None:
+        """Each one-shot iterable is copied once at the call, and no page asks for the facets."""
+        send = patch_send(
+            api_client,
+            wire_response(200, json_body={"items": [_run("r1")], "next_cursor": "c1"}),
+            wire_response(200, json_body={"items": [], "next_cursor": None}),
+        )
+
+        runs = asyncio.run(
+            _drain_runs(
+                api_client,
+                method_id=iter(["m1", "m2"]),
+                created_by=iter(["me", "u7"]),
+                method_version=iter([3, "draft"]),
+                q="ab",
+            )
+        )
+
+        assert [pipeline_run.pipeline_run_id for pipeline_run in runs] == ["r1"]
+        filters = {"method_id": ["m1", "m2"], "created_by": ["me", "u7"], "method_version": ["3", "draft"], "q": ["ab"]}
+        assert _queries_sent(send) == [filters, {**filters, "cursor": ["c1"]}]
+
+    def test_iterate_runs_takes_no_facets(self, api_client: PipelexAPIClient) -> None:
+        """The walk has nowhere to yield the counts, so it cannot ask every page for them."""
+        parameters = inspect.signature(api_client.iterate_runs).parameters
+
+        assert "include" not in parameters
+        assert "facet_created_from" not in parameters
 
     def test_iterate_runs_raises_past_the_page_ceiling_on_empty_pages(
         self,

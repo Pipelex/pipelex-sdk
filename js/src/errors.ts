@@ -372,7 +372,7 @@ export class RejectedAssetError extends InputPreparationError {
 }
 
 /**
- * The configured deployment does not support upload (no `/v1/upload` route, seen
+ * The configured deployment does not support upload (no `/v1/upload/grant` route, seen
  * as a `404` other than a test file's unknown method, which is a {@link TestFileRefusedError}).
  * Upload is a hosted Pipelex-product capability even though the SDK
  * can be pointed at other base URLs. Its problem is `runtime.unsupported`, naming file upload as
@@ -527,17 +527,18 @@ export type UploadTransportReason =
  * A network or server fault reaching the upload route or storage — an unreachable
  * host, a timeout, a `5xx`, a refused redirect, storage timing out on the body,
  * storage timing out or throttling the request (a `408` or a `429`), or any other
- * unexpected `upload()` failure. `reason` says which: the SDK sets it on
- * every one it raises, so it is undefined only on one a caller constructs without
- * it. `status` is the HTTP status when a response produced it, and undefined when
- * none did. From `uploadFile` the wrapped `ApiResponseError` is also reachable via
- * `cause`, and `filename` is the file it was sending; `uploadWithGrant` wraps no response,
- * because storage's error body can echo the grant's credential, and leaves `filename` undefined.
+ * unexpected failure. `reason` says which: the SDK sets it on every one it raises,
+ * so it is undefined only on one a caller constructs without it. `status` is the HTTP
+ * status when a response produced it, and undefined when none did. From `uploadFile` the
+ * wrapped `ApiResponseError` is also reachable via `cause`, and `filename` is the file it
+ * was sending; `uploadWithGrant` wraps no response, because storage's error body can echo the
+ * grant's credential, and sets `filename` to the file's label: the `File`'s own name, else the
+ * last segment of the grant's `uri`.
  *
  * Its problem is `options.problem` when given, else the wrapped error's when `cause` carries one:
- * `uploadFile` wraps the `ApiResponseError` or `ApiUnreachableError` the client's `upload()`
- * threw. Otherwise — always the case from `uploadWithGrant`, which wraps no response — `reason`
- * decides (`uploadTransportProblem`).
+ * `uploadFile` wraps the `ApiResponseError` or `ApiUnreachableError` the client's
+ * `requestUploadGrant()` threw. Otherwise — always the case from `uploadWithGrant`, which wraps
+ * no response — `reason` decides (`uploadTransportProblem`).
  */
 export class UploadTransportError extends InputPreparationError {
   public readonly status: number | undefined;
@@ -664,14 +665,21 @@ export class ScopeUnavailableError extends ArtifactOperationError {
  * One reference could not be turned into a bounded response by `fetchArtifact`.
  * `reason` says why, in a closed vocabulary the download verdict shares for its
  * per-item errors: the resolve route's own per-reference codes
- * (`pipelex.storage.uri_invalid`, `pipelex.org.mismatch`), then the fetch boundary's —
+ * (`pipelex.storage.uri_invalid`, `pipelex.org.mismatch`, and a self-hosted runner's
+ * `auth.forbidden` for a reference outside the caller's scope), then the fetch boundary's —
  * `unsupported_url`, `plain_http_refused`, `redirect_refused`, `store_refused`
  * (a 401/403 from the object store), `not_found` (404/410), `store_error`
- * (any other non-2xx), `too_large`, `timeout`, `network`, and `unknown` for a failure the SDK
- * cannot place. `status` is the store's HTTP status when one was received. `downloadArtifacts`
- * never lets this escape: it becomes the item's `error`.
+ * (any other non-2xx), `too_large`, `timeout`, `network`, `unreadable` for a result artifact
+ * handed back by reference whose file is not the artifact's JSON (`RUN_ARTIFACT_UNREADABLE`, its
+ * `uri` then `artifact_links.<name>`), and `unknown` for a failure the SDK cannot place. `status` is the store's HTTP status when one was received, and `requirement` the
+ * `requirement` the resolve route's refusal of the reference names in its `params`, when it names
+ * one: it is what tells a self-hosted runner's scope refusal (`read_scope_under_caller`) from any
+ * other `auth.forbidden`, whose problem keeps no `requirement`. `downloadArtifacts` lets it escape
+ * only for an artifact of the results handed back by reference that it could not fetch; a
+ * reference it walks becomes the item's `error`.
  *
- * Its problem is `options.problem` when given, else follows `reason` and `status`
+ * Its problem is `options.problem` when given, else follows `reason`, `status` and
+ * `options.requirement`, the `requirement` the route's refusal names in its `params`
  * (`artifactFetchProblem`). The SDK gives `client.download_limit_exceeded` naming the cap for
  * `too_large`, `client.timeout` naming the budget for `timeout`, and `client.unreachable` naming
  * the store's origin for `network`.
@@ -680,22 +688,24 @@ export class ArtifactFetchError extends ArtifactOperationError {
   public readonly uri: string;
   public readonly reason: string;
   public readonly status: number | undefined;
+  public readonly requirement: string | undefined;
 
   constructor(
     message: string,
     uri: string,
     reason: string,
     status?: number,
-    options?: { cause?: unknown; problem?: Problem },
+    options?: { cause?: unknown; problem?: Problem; requirement?: string | undefined },
   ) {
     super(message, {
       cause: options?.cause,
-      problem: options?.problem ?? artifactFetchProblem(reason, uri, status),
+      problem: options?.problem ?? artifactFetchProblem(reason, uri, status, options?.requirement),
     });
     this.name = "ArtifactFetchError";
     this.uri = uri;
     this.reason = reason;
     this.status = status;
+    this.requirement = options?.requirement;
   }
 }
 
@@ -707,27 +717,40 @@ export class ArtifactFetchError extends ArtifactOperationError {
  * boundary's reasons) plus the loader's own: `unsupported_url` for a stored text whose `url` is
  * neither a `pipelex-storage://` reference nor a `data:` URL, which is never fetched;
  * `resolve_failed` when the bulk resolve route failed as a whole, naming the first text it was
- * asked for, the route's error being the cause and its problem kept; `not_utf8` for bytes that are
- * no UTF-8 text; and `not_json_object` for a stored JSON value that is no JSON object. `status` is
- * the HTTP status received, the store's or the resolve route's, when one was.
+ * asked for, the route's error being the cause and its problem kept; `too_large` for a text over
+ * the load's `maxBytes`; `total_limit_exceeded` for a text that takes the load's texts together
+ * over its `maxTotalBytes`; `concepts_missing` for a result that does not say which of its values
+ * are stored texts (no working memory naming the main stuff, or a concept of the method's own that
+ * no form describes) while something in `main_stuff` is shaped like a stored text's reference,
+ * naming the first such value; `not_utf8` for bytes that are no UTF-8 text; and `not_json_object`
+ * for a stored JSON value that is no JSON object. `status` is the HTTP status received, the store's
+ * or the resolve route's, when one was, and `requirement` the `requirement` the route's refusal of
+ * the reference names in its `params`, when it names one: it is what tells a self-hosted runner's
+ * scope refusal (`read_scope_under_caller`) from any other `auth.forbidden`, whose problem keeps no
+ * `requirement`.
  *
  * Its problem is the fetch failure's own when the bytes could not be read
- * (`artifactFetchProblem`), the resolve route's own for `resolve_failed`, and
- * `client.response_unreadable` naming the run when the bytes were read but are not the value. A
+ * (`artifactFetchProblem`), the resolve route's own for `resolve_failed`,
+ * `client.download_limit_exceeded` naming the cap for `too_large` and `total_limit_exceeded`, and
+ * `client.response_unreadable` naming the run when the bytes were read but are not the value, or
+ * when the result does not say which values are texts (`concepts_missing`). A
  * caller who wants the result anyway reads it again with the loading turned off
  * (`loadStoredTexts: false`) and gets every stored text as its reference.
  *
  * `wireResults` is that result, as it was answered, every stored text still its reference, when
  * nothing else holds it: it is set only by `startAndWaitForResult`'s blocking fallback, a bare
- * runner's `POST /v1/execute`, where there is no run to read again. It is `undefined` everywhere
- * else.
+ * runner's `POST /v1/execute`, where there is no run to read again, which sets it on the error the
+ * load raised and rethrows that error, so every other member stays as the load gave it. It is
+ * `undefined` everywhere else.
  */
 export class StoredTextLoadError extends ArtifactOperationError {
   public readonly uri: string;
   public readonly path: string;
   public readonly reason: string;
   public readonly status: number | undefined;
-  public readonly wireResults: RunResults | undefined;
+  public readonly requirement: string | undefined;
+  /** Assignable only for `startAndWaitForResult`'s blocking fallback, which sets it once. */
+  public wireResults: RunResults | undefined;
 
   constructor(
     message: string,
@@ -736,6 +759,7 @@ export class StoredTextLoadError extends ArtifactOperationError {
       path: string;
       reason: string;
       status?: number | undefined;
+      requirement?: string | undefined;
       wireResults?: RunResults | undefined;
     },
     options?: { cause?: unknown; problem?: Problem },
@@ -743,37 +767,57 @@ export class StoredTextLoadError extends ArtifactOperationError {
     super(message, {
       cause: options?.cause,
       problem:
-        options?.problem ?? artifactFetchProblem(details.reason, details.uri, details.status),
+        options?.problem ??
+        artifactFetchProblem(details.reason, details.uri, details.status, details.requirement),
     });
     this.name = "StoredTextLoadError";
     this.uri = details.uri;
     this.path = details.path;
     this.reason = details.reason;
     this.status = details.status;
+    this.requirement = details.requirement;
     this.wireResults = details.wireResults;
   }
 }
 
 /**
- * The problem of one reference's fetch failure that its raise site states none for, by its reason
- * and the store's status: `input.reference_not_found` naming the reference for the resolve route's
- * `pipelex.storage.uri_invalid` and `pipelex.org.mismatch` and for `not_found`;
+ * The `requirement` a self-hosted runner's resolve route names when it refuses a reference outside
+ * the caller's scope with `auth.forbidden`: the runner's equivalent of the platform's
+ * `pipelex.org.mismatch`.
+ */
+export const READ_SCOPE_UNDER_CALLER_REQUIREMENT = "read_scope_under_caller";
+
+/**
+ * The problem of one reference's fetch failure that its raise site states none for, by its reason,
+ * the store's status and the `requirement` the route's refusal names: `input.reference_not_found`
+ * naming the reference for the resolve route's `pipelex.storage.uri_invalid` and
+ * `pipelex.org.mismatch`, for a self-hosted runner's `auth.forbidden` whose `requirement` is
+ * `read_scope_under_caller` (a reference outside the caller's scope), and for `not_found`;
  * `client.link_refused` for
  * `unsupported_url`, `plain_http_refused` and `redirect_refused`; for `store_error` and
- * `store_refused`, the object store failing or refusing a link the platform has just signed,
+ * `store_refused`, the store failing or refusing a link the server has just signed,
  * `storageStatusProblem`'s reading of the store's status (`runtime.unavailable` for a `408`, a
  * `429` or a `5xx` other than `501`, `runtime.unsupported` for a `501`, and
  * `client.response_unreadable` naming any other status, a `401` or a `403` included), and
  * `runtime.unavailable` when no status is known; `runtime.unavailable` for `timeout` and
- * `network`; and `runtime.unexpected` otherwise, `unknown` and a reason this version does not know
- * included.
+ * `network`; and `runtime.unexpected` otherwise, `unknown`, an `auth.forbidden` naming any other
+ * requirement or none, and a reason this version does not know included.
  */
-export function artifactFetchProblem(reason: string, uri: string, status?: number): Problem {
+export function artifactFetchProblem(
+  reason: string,
+  uri: string,
+  status?: number,
+  requirement?: string,
+): Problem {
   switch (reason) {
     case "pipelex.storage.uri_invalid":
     case "pipelex.org.mismatch":
     case "not_found":
       return buildProblem("input.reference_not_found", { input: uri });
+    case "auth.forbidden":
+      return requirement === READ_SCOPE_UNDER_CALLER_REQUIREMENT
+        ? buildProblem("input.reference_not_found", { input: uri })
+        : buildProblem("runtime.unexpected", {});
     case "unsupported_url":
       return buildProblem("client.link_refused", { reason: "unsupported_scheme" });
     case "plain_http_refused":
@@ -931,6 +975,8 @@ export function methodFileTransferProblem(
 export class ApiUnreachableError extends PipelexRequestError {
   public readonly apiUrl: string;
   public readonly networkCode: string | undefined;
+  /** The request's time limit, when the client gave it, which the problem of a timeout names. */
+  public readonly timeoutMs: number | undefined;
 
   constructor(
     message: string,
@@ -942,6 +988,7 @@ export class ApiUnreachableError extends PipelexRequestError {
     this.name = "ApiUnreachableError";
     this.apiUrl = apiUrl;
     this.networkCode = networkCode;
+    this.timeoutMs = options?.timeoutMs;
   }
 }
 
@@ -961,33 +1008,6 @@ function transportProblem(
     return buildProblem("client.timeout", { seconds: options.timeoutMs / 1000 });
   }
   return buildProblem("client.unreachable", { base_url: apiUrl });
-}
-
-/**
- * Thrown when the blocking `execute` (`POST /v1/execute`) is killed by the
- * hosted gateway's ~30s synchronous-request limit. The blocking path cannot
- * run methods longer than 30s behind the hosted gateway — use the durable run
- * lifecycle (start + poll) instead.
- *
- * Its problem is `client.outcome_unknown`: the gateway gave up on the request, and the run it
- * carried may go on without its id reaching the caller, so it is looked up in the run history
- * rather than sent again, and the next one is started and polled.
- */
-export class PipelineExecuteTimeoutError extends PipelexRequestError {
-  public readonly elapsedMs: number;
-
-  constructor(elapsedMs: number, options?: { cause?: unknown }) {
-    const seconds = Math.round(elapsedMs / 1000);
-    super(
-      `The Pipelex Hosted API times out synchronous requests after ~30s — this run took ${seconds}s. ` +
-        "The blocking execute path can't run methods longer than 30s behind the gateway. " +
-        "Start the run and poll for its result instead: `start()` then `waitForResult(runId)`.",
-      outcomeUnknownProblem(),
-      causeOption(options?.cause),
-    );
-    this.name = "PipelineExecuteTimeoutError";
-    this.elapsedMs = elapsedMs;
-  }
 }
 
 // ── The run lifecycle ────────────────────────────────────────────────
@@ -1109,8 +1129,8 @@ export class RunTimeoutError extends PipelexRequestError {
  * The MTHDS Protocol permits an implementation to degrade a synchronous
  * `/execute` into an accepted-async response (202 with a `Location` header)
  * when it cannot hold the connection open. The run keeps executing
- * server-side — resume by `runId` (`getRunResult` / `waitForResult` on a
- * hosted deployment, or the `location` status resource when provided).
+ * server-side — resume it by `runId`, through the `location` status resource
+ * when the runner gives one.
  *
  * Its problem is `client.follow_failed`, naming the run: its `retry` is `outcome_unknown`, since
  * the run exists and executing again would pay for a second one, and its step `read_run`.
@@ -1159,6 +1179,38 @@ export class RunLifecycleUnavailableError extends PipelexRequestError {
       causeOption(options?.cause),
     );
     this.name = "RunLifecycleUnavailableError";
+    this.apiUrl = apiUrl;
+  }
+}
+
+/**
+ * Thrown when the configured deployment does not serve the blocking `execute`
+ * (`POST /v1/execute`): the Pipelex Hosted API, whose gateway cuts off every request it waits on
+ * at about 30 seconds, runs a method only through the durable run lifecycle.
+ *
+ * `execute()` throws it before sending the run when the `/v1/version` handshake names the Pipelex
+ * Hosted API (`implementation` `pipelex-hosted`), the handshake that `startAndWaitForResult` reads
+ * too, so nothing is uploaded and no run is started. It also turns a `501` `runtime.unsupported`
+ * answer from `/v1/execute` naming `synchronous execution` into this error, that answer's
+ * `ApiResponseError` as its `cause`, so a deployment that declines the route is caught the same way
+ * whichever side refused.
+ *
+ * Its problem is `runtime.unsupported`: the server's own when it answered one, and otherwise one
+ * naming `synchronous execution`, the capability the hosted API names, as the one it lacks. Its `retry` is `no`, and no
+ * run exists. Run the method with `startAndWaitForResult`, which starts it with `POST /v1/start`
+ * and waits for its result, or with `start` then `waitForResult`.
+ */
+export class ExecuteUnsupportedError extends PipelexRequestError {
+  public readonly apiUrl: string;
+
+  constructor(message: string, apiUrl: string, options?: { cause?: unknown; problem?: Problem }) {
+    super(
+      message,
+      options?.problem ??
+        buildProblem("runtime.unsupported", { capability: "synchronous execution" }),
+      causeOption(options?.cause),
+    );
+    this.name = "ExecuteUnsupportedError";
     this.apiUrl = apiUrl;
   }
 }
@@ -1230,14 +1282,18 @@ export type IdempotencyErrorCode =
   "request.idempotency_key_in_use" | "request.idempotency_conflict";
 
 /**
- * The reason the platform gives a refused logo when `updateOrganizationBranding` refuses one. The
- * refusal is one problem naming both slots' failures at once, one item of its `errors` per broken
- * rule, and writes nothing:
+ * The reason the platform gives a refused logo when a branding write (`updateOrganizationBranding`,
+ * `createBrandingKit` or `updateBrandingKit`) refuses one, in
+ * `params.reason`. The refusal is one `422` `request.unsupported` problem for every logo of the
+ * body, which writes nothing: the problem names the first broken rule in its `params.field`, the
+ * slot's key, and its `params.reason`, and when several rules are broken its `errors` hold one
+ * item per rule, each with its own `params.field` and `params.reason`. The item's `code` is
+ * `request.unsupported`, never one of these:
  *
- * - `logo_not_an_upload`: the URI is neither a new upload of the organization nor the `uri` the
- *   slot already holds: a run's or a method's file, a stale `branding/` copy, or the other slot's
- *   logo, since a logo cannot move between slots by its URI.
- * - `logo_not_found`: no such upload in the organization.
+ * - `logo_not_an_upload`: the URI is neither an upload of the organization, a logo of one of its
+ *   kits, nor the `uri` the slot already holds: a run's or a method's file, for one.
+ * - `logo_not_found`: no such upload in the organization, or a `branding/` object no kit names any
+ *   more, which may be erased already.
  * - `logo_too_large`: the file is over 1 MiB.
  * - `logo_type_not_accepted`: its bytes are not a PNG, JPEG, WebP or SVG image, whatever type
  *   the upload declared, or they are an animated PNG (an APNG) or an animated WebP, since a logo
@@ -1272,6 +1328,84 @@ export type LogoRefusalCode =
   | "logo_too_small"
   | "logo_not_wide"
   | "logo_too_short";
+
+/**
+ * The reason the platform gives, in `params.reason`, when it refuses a branding kit's write as `409`
+ * `pipelex.org.not_manageable`:
+ *
+ * - `branding_kit_changed`: `updateOrganizationBranding` or `updateBrandingKit` sent an
+ *   `expected_revision` the kit no longer holds, since another write landed after the caller read
+ *   it, or `null` for an organization whose kit has been written; the problem names
+ *   `expected_revision` in `location.field`, and nothing was written. Read the kit again and send
+ *   the change anew.
+ * - `default_branding_kit`: `deleteBrandingKit` named the default kit, which is never deleted;
+ *   make another kit the default first (`setDefaultBrandingKit`).
+ * - `branding_kit_name_taken`: `createBrandingKit` or `updateBrandingKit` named the kit after
+ *   another kit of the organization, the two names compared without case or width.
+ * - `branding_kit_limit`: `createBrandingKit` would give the organization more kits than it may
+ *   keep.
+ * - `personal_organization`: the organization is a personal workspace, which never has a kit, so
+ *   every kit write is refused there, as `updateOrganizationBranding` is.
+ *
+ * A kit the organization does not have, another organization's included, is no `409` but a `422`
+ * `request.invalid` naming `kit_id` in `location.field`.
+ */
+export type BrandingKitRefusalReason =
+  | "branding_kit_changed"
+  | "default_branding_kit"
+  | "branding_kit_name_taken"
+  | "branding_kit_limit"
+  | "personal_organization";
+
+/**
+ * The reason the platform gives a refused document template file when `addBrandingTemplate` or
+ * `updateBrandingTemplate` refuses one, in `params.reason` of a `422` `request.unsupported`
+ * problem whose `params.field` is `file`. A refused file writes nothing, and a refused addition
+ * creates no first kit.
+ *
+ * - `template_not_an_upload`: the URI is neither an upload of the organization nor a template of
+ *   one of its kits: a run's or a method's file, for one.
+ * - `template_not_found`: no such file in the organization's uploads; upload it again.
+ * - `template_too_large`: the file is over 10 MiB, or an HTML template over 2 MiB.
+ * - `template_type_not_accepted`: its bytes are not a Word document, an Excel workbook, a
+ *   PowerPoint presentation or an HTML template, whatever type and name the upload declared: an
+ *   Office template (`.dotx`, `.xltx`, `.potx`), a slide show, an older binary Office format, an
+ *   SVG or an XML document among them.
+ * - `template_macro_enabled`: an Office file carrying macros, whether a macro-enabled main part
+ *   (`.docm`, `.xlsm`, `.pptm` and their kin), a `vbaProject.bin` anywhere in the package, or a
+ *   content type declaring a macro project.
+ * - `template_unreadable`: a package that cannot be opened cheaply or safely: its main part
+ *   missing, two parts of one name, more parts or more uncompressed bytes than the platform reads,
+ *   or a compression Office never writes.
+ *
+ * The URI itself is checked before any byte is read, as a logo's is: `422`
+ * `pipelex.storage.uri_invalid` for one that is not a storage URI and `403` `pipelex.org.mismatch`
+ * for another organization's file, both naming `file` in `location.field`.
+ */
+export type DocumentTemplateRefusalCode =
+  | "template_not_an_upload"
+  | "template_not_found"
+  | "template_too_large"
+  | "template_type_not_accepted"
+  | "template_macro_enabled"
+  | "template_unreadable";
+
+/**
+ * The reason the platform gives, in `params.reason`, when it refuses a document template's write
+ * as `409` `pipelex.org.not_manageable`:
+ *
+ * - `branding_template_role_taken`: `addBrandingTemplate` or `updateBrandingTemplate` would give
+ *   the kit a second template of one role in one format, the roles compared without case or width;
+ *   the same role in another format is accepted.
+ * - `branding_template_limit`: `addBrandingTemplate` would give the kit more templates than it may
+ *   hold.
+ * - `personal_organization`: the organization is a personal workspace, which never has a kit.
+ *
+ * A template the organization does not have is no `409` but a `422` `request.invalid` naming
+ * `template_id`, and a kit it does not have one naming `kit_id`.
+ */
+export type DocumentTemplateRefusalReason =
+  "branding_template_role_taken" | "branding_template_limit" | "personal_organization";
 
 /** What an `ApiResponseError` is built from beside its message and the answer's facts. */
 export interface ApiResponseErrorOptions {

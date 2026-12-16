@@ -17,13 +17,11 @@ act (its `domain`), the next step (its `next_step`), whether running it again ca
 `retry`, with `retry_after`, and `outcome_unknown` saying to look the run up by its id before
 starting another), and the line to quote to support, with the run, the code and the request id. The
 hint is the CLI's own action, chosen by the problem's `code` or its step's `kind`: the key for a
-refused credential, the base URL for an API out of reach, `--blocking` for a server with no durable
-runs. `isinstance` reads only a class's own data: an answer's status and base URL, or the time a
-blocking run took before it was cut off.
+refused credential, the base URL for an API out of reach or for a server with no durable runs.
+`isinstance` reads only a class's own data: an answer's status and base URL.
 
-The hints name the command's own flags, since the fix for a blocking run cut off at the gateway is
-the same command without `--blocking`, and the way back to a run still going is `--resume`. Which
-flag a hint names depends on the mode the failed command ran in, which the boundary passes along.
+The hints name the command's own flags where one is the way out: the way back to a run still going
+is `--resume`.
 """
 
 import math
@@ -32,19 +30,20 @@ from typing import NamedTuple
 from mthds.protocol.exceptions import PipelineRequestError
 from mthds.protocol.problem.models import Problem, ProblemItem, ProblemLocation
 from mthds.protocol.problem.registry import CoreCode, ProblemDomain, RetryVerdict, StepKind
+from pipelex_sdk.artifact_models import STORED_TEXT_CONCEPTS_MISSING
 from pipelex_sdk.errors import (
     ApiResponseError,
     ApiUnreachableError,
     ArtifactOperationError,
-    PipelineExecuteTimeoutError,
     RunLifecycleUnavailableError,
+    StoredTextLoadError,
     nested_run_error,
 )
 from pipelex_sdk.runs import RunStatus
 from rich.console import Console
 from rich.markup import escape
 
-from pipelex_method_cli_python.lib.app import AppError, RunMode, command_name
+from pipelex_method_cli_python.lib.app import AppError, command_name
 
 _API_KEY_HINT = "Set PIPELEX_API_KEY in your environment or .env file; get a key at https://app.pipelex.com."
 
@@ -88,7 +87,7 @@ def resume_command(run_id: str) -> str:
     return f"{command_name()} --resume {run_id}"
 
 
-def present_error(exc: PipelineRequestError | AppError, *, mode: RunMode | None = None) -> ErrorPresentation:
+def present_error(exc: PipelineRequestError | AppError) -> ErrorPresentation:
     """Map an error to a CLI-facing message and an actionable hint, from the problem it carries.
 
     A failed run is read from the run's own problem (`present_failed_run`); every other problem is read
@@ -97,6 +96,10 @@ def present_error(exc: PipelineRequestError | AppError, *, mode: RunMode | None 
     """
     if isinstance(exc, AppError):
         return ErrorPresentation(message=exc.message, hint=exc.hint, details=exc.details)
+    if isinstance(exc, StoredTextLoadError):
+        # Before the problem's code: the problem is the one of the read that failed, a timeout or the store's
+        # refusal, which would otherwise be told as the API out of reach, or as files that failed to save.
+        return present_stored_text_failure(exc)
     problem = exc.problem
     match problem.code:
         case CoreCode.RUN_FAILED:
@@ -107,13 +110,47 @@ def present_error(exc: PipelineRequestError | AppError, *, mode: RunMode | None 
                 platform_message=problem.detail,
             )
         case CoreCode.RUNTIME_UNSUPPORTED if _param(problem, "capability") in _DURABLE_CAPABILITIES:
-            return _present_no_durable_runs(exc, details=problem_lines(problem, request_id=_request_id(exc)), mode=mode)
+            return _present_no_durable_runs(exc, details=problem_lines(problem, request_id=_request_id(exc)))
         case _:
             return ErrorPresentation(
-                message=_message(exc, mode=mode),
-                hint=_hint(exc, mode=mode),
+                message=_message(exc),
+                hint=_hint(exc),
                 details=problem_lines(problem, request_id=_request_id(exc)),
             )
+
+
+def present_stored_text_failure(exc: StoredTextLoadError) -> ErrorPresentation:
+    """A run that finished, one of whose long texts, kept in the run's storage, could not be loaded.
+
+    Read with `isinstance` for the data the class alone carries: where the text sits in the result (`path`) and why
+    it failed (`reason`). It is never a run still going nor a cut-off: the run is over. The message is the CLI's own,
+    so that every failure to load a text reads the same way.
+
+    The problem's verdict judges loading the text, not running the method, so its retry line is left out and the
+    hint says what a second try means here. The run's result stays readable by its id, which `--resume` reads again
+    without running the method again; a failure a second try meets again, a text over the load's caps or a link
+    refused, is never sent round to another read.
+    """
+    # `concepts_missing` says the result does not yet tell which of its values are texts. A read can land between the
+    # run writing its output and its forms, so reading again in a moment can pass whatever the problem's verdict says.
+    can_pass = exc.problem.effective_retry is RetryVerdict.YES or exc.reason == STORED_TEXT_CONCEPTS_MISSING
+    if can_pass:
+        hint = (
+            "The run's result is kept, and this failure can pass on a second try: "
+            f"read it again with {command_name()} --resume <run-id>, which does not run the method again."
+        )
+    else:
+        hint = "The run's result is kept, but reading it again would meet the same failure."
+    lines = problem_lines(exc.problem, request_id=_request_id(exc))
+    return ErrorPresentation(
+        message=(f"The run finished, but its result could not be loaded: the long text at {exc.path} could not be read ({exc.reason})."),
+        hint=hint,
+        details=(
+            f"Where: {exc.path} in the result",
+            f"Why: {exc.reason}",
+            *(line for line in lines if not line.startswith("Retry:")),
+        ),
+    )
 
 
 def present_failed_run(*, run_id: str, status: RunStatus, run_error: Problem | None, platform_message: str | None) -> ErrorPresentation:
@@ -198,7 +235,7 @@ def _indented(line: str) -> str:
     return "\n".join([f"  {first}", *(f"    {part}" if part.strip() else "" for part in rest)])
 
 
-def _message(exc: PipelineRequestError, *, mode: RunMode | None) -> str:
+def _message(exc: PipelineRequestError) -> str:
     """The sentence the error opens with: the CLI's own for the codes it words, else the answer's status or the SDK's sentence."""
     problem = exc.problem
     match problem.code:
@@ -206,12 +243,6 @@ def _message(exc: PipelineRequestError, *, mode: RunMode | None) -> str:
             return f"Could not reach the Pipelex API at {_api_location(exc)}."
         case CoreCode.CLIENT_TIMEOUT:
             return f"The Pipelex API at {_api_location(exc)} did not answer in time."
-        case CoreCode.CLIENT_OUTCOME_UNKNOWN if mode is RunMode.BLOCKING:
-            elapsed = f" after {exc.elapsed_seconds:.0f}s" if isinstance(exc, PipelineExecuteTimeoutError) else ""
-            return (
-                f"The blocking run's result never came back{elapsed}, and the run may still be going on the server: "
-                "behind the hosted gateway, a synchronous request is cut off at about 30 seconds."
-            )
         case _:
             if isinstance(exc, ApiResponseError):
                 return f"The API answered {f'{exc.status} {exc.status_text}'.strip()}."
@@ -223,14 +254,12 @@ def _api_location(exc: PipelineRequestError) -> str:
     return _param(exc.problem, "base_url") or _api_url(exc) or "the configured base URL"
 
 
-def _hint(exc: PipelineRequestError, *, mode: RunMode | None) -> str | None:
+def _hint(exc: PipelineRequestError) -> str | None:
     """The CLI's own action for a problem, chosen by its code, then by its step's kind; `None` when the next step says it all."""
     problem = exc.problem
     match problem.code:
         case CoreCode.CLIENT_UNREACHABLE | CoreCode.CLIENT_TIMEOUT:
             return "Check PIPELEX_BASE_URL, and if you run your own runner, make sure it is up."
-        case CoreCode.CLIENT_OUTCOME_UNKNOWN if mode is RunMode.BLOCKING:
-            return "Run the same command without --blocking: a durable run has no such cap, and its id comes back at once."
         case CoreCode.RUNTIME_UNSUPPORTED if _param(problem, "capability") == _UPLOAD_CAPABILITY:
             return "File upload is a hosted capability: point PIPELEX_BASE_URL at https://api.pipelex.com, since a bare runner may not store files."
         case _:
@@ -300,29 +329,21 @@ def _next_step(problem: Problem) -> str | None:
             return _text(problem.next_step.detail)
 
 
-def _present_no_durable_runs(exc: PipelineRequestError, *, details: tuple[str, ...], mode: RunMode | None) -> ErrorPresentation:
+def _present_no_durable_runs(exc: PipelineRequestError, *, details: tuple[str, ...]) -> ErrorPresentation:
     """A server that runs no durable run: no run store, or an orchestration that is synchronous only.
 
-    It is never a silent downgrade to a blocking run. The fix is the person's to choose, so the hint
-    names `--blocking`, for a resumed run it says why there is nothing to resume, and for a detached
-    one it says to drop `--detach`, which a blocking run cannot take.
+    The command runs every method as a durable run and has no blocking mode to fall back on, so the hint
+    sends the person to a server that holds runs.
     """
     where = _api_url(exc)
-    message = f"The server{f' at {where}' if where else ''} does not run durable runs."
-    if mode is RunMode.RESUME:
-        return ErrorPresentation(message=message, hint="No run started there can be resumed; run the method again with --blocking.", details=details)
-    return ErrorPresentation(message=message, hint=_blocking_hint(mode, "this server serves"), details=details)
-
-
-def _blocking_hint(mode: RunMode | None, serves: str) -> str:
-    """The hint that sends a durable run a server cannot hold to `--blocking`, which `serves` it.
-
-    A blocking run cannot be detached, so for a `--detach` invocation the hint drops that flag rather
-    than send the person into the refusal of `--detach --blocking`.
-    """
-    if mode is RunMode.DETACH:
-        return f"A blocking run cannot be detached: drop --detach and run it with --blocking, which {serves}."
-    return f"Run the same command with --blocking, which {serves}."
+    return ErrorPresentation(
+        message=f"The server{f' at {where}' if where else ''} does not run durable runs.",
+        hint=(
+            "This command runs every method as a durable run: point PIPELEX_BASE_URL at https://api.pipelex.com, "
+            "or at a runner with a run store and asynchronous execution."
+        ),
+        details=details,
+    )
 
 
 def _how_the_run_ended(status: RunStatus) -> str:

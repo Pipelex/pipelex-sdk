@@ -3,7 +3,6 @@
 import { PIPE_IO_CONTRACTS } from "@/generated/generate-image/contracts";
 import { loadMethodBundles } from "@/lib/loadBundle";
 import { parseGeneratedImage, type GeneratedImage } from "@/types/generateImagePipeline";
-import { executeBlockingRun, type BlockingOutcome } from "@/lib/blockingRun";
 import {
   pollDurableRun,
   startDurableRun,
@@ -31,28 +30,14 @@ async function buildOptions(inputs: Record<string, unknown>): Promise<PipelexSta
   };
 }
 
-/**
- * BLOCKING path: generate an image synchronously (`POST /v1/execute`). Image
- * generation routinely outlives the hosted gateway's ~30s cap, so this is the
- * example that best demonstrates `execute_timeout` — flip to Durable mode to
- * actually get an image.
- */
-export async function runGenerateImageBlocking(
-  data: Record<string, unknown>,
-): Promise<BlockingOutcome<GeneratedImage>> {
-  const gated = gateRunInputs(CONTRACT, data);
-  if (!gated.ok) return gated;
-  return executeBlockingRun(() => buildOptions(gated.inputs), parseGeneratedImage);
-}
-
-/** DURABLE path — start the image run and return its id to poll. */
+/** Start the image run and return its id to poll. */
 export async function startGenerateImageRun(data: Record<string, unknown>): Promise<StartOutcome> {
   const gated = gateRunInputs(CONTRACT, data);
   if (!gated.ok) return gated;
   return startDurableRun(() => buildOptions(gated.inputs));
 }
 
-/** DURABLE path — poll one tick of a started image run by id. */
+/** Poll one tick of a started image run by id. */
 export async function pollGenerateImageRun(runId: string): Promise<PollOutcome<GeneratedImage>> {
   return pollDurableRun(runId, parseGeneratedImage);
 }

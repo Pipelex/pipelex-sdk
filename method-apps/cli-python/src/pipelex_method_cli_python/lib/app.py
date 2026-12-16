@@ -68,8 +68,6 @@ class RunMode(StrEnum):
 
     #: The default: start a durable run, print its id on stderr, and wait here for its result.
     ATTENDED = "attended"
-    #: `--blocking`: one request that returns the result, cut off at about 30 seconds behind the hosted gateway.
-    BLOCKING = "blocking"
     #: `--detach`: start a durable run, print its id alone on stdout, and exit.
     DETACH = "detach"
     #: `--resume <run-id>`: wait for a run started earlier and print its result as an attended run would.

@@ -10,12 +10,11 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from pipelex_sdk.artifact_models import ArtifactItemError, ArtifactScope, DownloadArtifactsResult, DownloadedArtifact
+from pipelex_sdk.artifact_models import ArtifactItemError, ArtifactScope, DownloadArtifactsResult, DownloadedArtifact, DownloadedKind
 from pipelex_sdk.crate_models import PipeIORequest, PipeIOValidReport
-from pipelex_sdk.execute_result import PipelexExecuteResult
 from pipelex_sdk.prepare_inputs import PreparedInputs
 from pipelex_sdk.prepare_inputs import prepare_inputs as sdk_prepare_inputs
-from pipelex_sdk.product_models import UploadedFile, UploadInput
+from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 from pipelex_sdk.runs import PipelexRunResultStart, PollInfo, RunResults, WaitForResultOptions
 from pydantic import BaseModel, ConfigDict
 from typer.testing import CliRunner, Result
@@ -180,20 +179,6 @@ def run_results(main_stuff: object, *, run_id: str = RUN_ID, **fields: Any) -> R
     return RunResults.model_validate({**body, **fields})
 
 
-def execute_result(content: object, *, run_id: str = RUN_ID) -> PipelexExecuteResult:
-    """A blocking run's response, whose `main_stuff_name` names the working-memory root holding `content`."""
-    return PipelexExecuteResult.model_validate(
-        {
-            "pipeline_run_id": run_id,
-            "main_stuff_name": "result",
-            "pipe_output": {
-                "working_memory": {"root": {"result": {"concept": "native.Text", "content": content}}, "aliases": {"main_stuff": "result"}},
-                "pipeline_run_id": run_id,
-            },
-        }
-    )
-
-
 def downloaded_artifact(
     *,
     uri: str,
@@ -202,16 +187,10 @@ def downloaded_artifact(
     content_type: str | None = None,
     size: int | None = None,
     error: ArtifactItemError | None = None,
-    kind: str = "file",
+    kind: DownloadedKind = DownloadedKind.FILE,
 ) -> DownloadedArtifact:
-    """One outcome of a download verdict, a stored file unless `kind` says `text`.
-
-    It is validated from a mapping rather than constructed, because `kind` is required from the SDK
-    release that saves stored texts as text files and unknown before it, which ignores the key: so
-    the same test reads the verdict of either.
-    """
-    fields = {"uri": uri, "found_at": found_at, "path": path, "content_type": content_type, "size": size, "error": error, "kind": kind}
-    return DownloadedArtifact.model_validate(fields)
+    """One outcome of a download verdict, a stored file unless `kind` says it is a stored text."""
+    return DownloadedArtifact(uri=uri, found_at=found_at, path=path, content_type=content_type, size=size, error=error, kind=kind)
 
 
 def download_verdict(*artifacts: DownloadedArtifact) -> DownloadArtifactsResult:
@@ -238,12 +217,12 @@ class FakeClient:
     def __init__(self) -> None:
         #: The API key the client sends, which the SDK's `prepare_inputs` reads to word a refused credential.
         self.api_key = "test-key"
+        #: The origin of the client's base URL, on which the SDK fetches a plain-http resolved link without `allow_http`.
+        self.origin_url = "https://api.pipelex.com"
         self.start_answer: StartAnswer = RUN_ID
-        self.execute_answer: PipelexExecuteResult | BaseException = execute_result({"text": "hi"})
         self.wait_answer: WaitAnswer = run_results(TEXT_OUTPUT)
         self.download_answer: DownloadAnswer = download_verdict()
         self.started: list[dict[str, Any]] = []
-        self.executed: list[dict[str, Any]] = []
         self.waited: list[str] = []
         self.downloaded_to: list[Path] = []
         self.entered = 0
@@ -271,12 +250,6 @@ class FakeClient:
         run_id = answer if isinstance(answer, str) else await answer()
         return PipelexRunResultStart(pipeline_run_id=run_id)
 
-    async def execute(self, **kwargs: Any) -> PipelexExecuteResult:
-        self.executed.append(kwargs)
-        if isinstance(self.execute_answer, BaseException):
-            raise self.execute_answer
-        return self.execute_answer
-
     async def wait_for_result(self, run_id: str, options: WaitForResultOptions | None = None) -> RunResults:
         self.waited.append(run_id)
         answer = self.wait_answer
@@ -296,13 +269,17 @@ class FakeClient:
             raise AssertionError(msg)
         return self.pipe_io_answer.model_copy(update={"pipe_ref": request.pipe_ref})
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile:
-        self.uploaded.append(upload_input.filename)
-        uri = self.upload_uris.get(upload_input.filename, f"pipelex-storage://uploads/{upload_input.filename}")
-        return UploadedFile(uri=uri, filename=upload_input.filename)
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant:
+        """The grant route, which the SDK's `prepare_inputs` uploads every local file through: each file is answered
+        as stored already, so nothing goes to storage.
+        """
+        filename = grant_input.filename
+        self.uploaded.append(filename)
+        uri = self.upload_uris.get(filename, f"pipelex-storage://uploads/{filename}")
+        return UploadGrant(uri=uri, stored=True, file_id=f"fl_{len(self.uploaded)}")
 
     async def prepare_inputs(self, **kwargs: Any) -> PreparedInputs:
-        """The SDK's own preparation, over this fake's `pipe_io` and `upload`."""
+        """The SDK's own preparation, over this fake's `pipe_io` and its upload routes."""
         self.prepared.append(kwargs)
         return await sdk_prepare_inputs(self, **kwargs)
 

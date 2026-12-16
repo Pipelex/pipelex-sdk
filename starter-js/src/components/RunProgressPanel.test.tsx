@@ -31,7 +31,6 @@ const USAGE: UsageReport = {
 function running(runId: string | null): RunState<unknown> {
   return {
     phase: "running",
-    mode: runId === null ? "blocking" : "durable",
     status: runId === null ? null : "RUNNING",
     elapsedMs: 0,
     health: null,
@@ -67,7 +66,7 @@ describe("RunProgressPanel", () => {
     expect(read).toHaveBeenCalledWith("run-1", expect.any(AbortSignal));
   });
 
-  it("never follows a blocking run, which has no id until it has ended", async () => {
+  it("never follows a run seen with no id, even once it ends with one", async () => {
     const { rerender } = render(<RunProgressPanel state={running(null)} />);
     rerender(<RunProgressPanel state={done("run-b")} />);
     rerender(<RunProgressPanel state={failed("run-b")} />);

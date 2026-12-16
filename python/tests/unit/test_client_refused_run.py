@@ -18,6 +18,7 @@ from mthds.runners.api.exceptions import ApiResponseError as MthdsApiResponseErr
 
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.errors import ApiResponseError
+from tests.unit.conftest import as_bare_runner
 from tests.unit.test_data import RefusedRunBodies
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ def _start(client: PipelexAPIClient) -> Coroutine[Any, Any, object]:
 
 
 def _execute(client: PipelexAPIClient) -> Coroutine[Any, Any, object]:
-    return client.execute(pipe_code="pitch_product", files={"main.mthds": 'domain = "sales_copy"'})
+    return as_bare_runner(client).execute(pipe_code="pitch_product", files={"main.mthds": 'domain = "sales_copy"'})
 
 
 # Each run route, called with arguments that name something to run: (route, call).

@@ -4,9 +4,12 @@ import { readClassifyEnv } from "@/lib/serverEnv";
 import { buildUsageReport, type UsageReport } from "@/lib/usageReport";
 // `PipelexStartOptions` rather than the pure protocol `StartOptions`: it adds
 // the run extensions (`method_ref`, `method_id`) a scaffolded action sends in
-// place of an inline bundle. See the note in `blockingRun.ts`.
+// place of an inline bundle. Every extension is optional, so an action that
+// sends its bundle as the method's tree, `contents`, satisfies it unchanged.
 import {
   RunFailedError,
+  STORED_TEXT_CONCEPTS_MISSING,
+  StoredTextLoadError,
   isTerminalRunStatus,
   type PipelexStartOptions,
   type RunResults,
@@ -49,12 +52,25 @@ function isTransientPollError(error: PipelineError): boolean {
 }
 
 /**
+ * The other mid-write race, after `main_stuff` and before `output_form`: the
+ * SDK loads a completed result's stored texts as it reads it, and refuses one
+ * that does not yet say which of its values are texts (`StoredTextLoadError`,
+ * `concepts_missing`) rather than hand a reference on where a text was
+ * promised. Its problem says a second read meets it again, which is true only
+ * once the run is done writing, so the tick is transient: the client reads
+ * again within its bounded transient budget, as the SDK's own wait does.
+ */
+function isConceptsMissing(err: unknown): boolean {
+  return err instanceof StoredTextLoadError && err.reason === STORED_TEXT_CONCEPTS_MISSING;
+}
+
+/**
  * Start a pipeline the **durable** way — `POST /v1/start` (202) — and return
  * the run id to poll. Server-only.
  *
  * When the configured URL doesn't serve the run lifecycle, the SDK throws an
- * error whose problem is `runtime.unsupported` (raw `start()` does NOT
- * auto-fall-back to blocking); it is classified into a `lifecycle_unavailable`
+ * error whose problem is `runtime.unsupported` (raw `start()` does NOT fall
+ * back to the blocking execute); it is classified into a `lifecycle_unavailable`
  * error that steers the user to check PIPELEX_BASE_URL. A start that failed
  * after it left is `client.outcome_unknown`, classified as `outcome_unknown`:
  * the run may have started, so it is looked up before another is started.
@@ -95,6 +111,9 @@ export async function startDurableRun(
  *    - `running`   → mid-write race (status flipped terminal but `main_stuff` /
  *                    `graph_spec` aren't written yet) → report `running` so the
  *                    client polls once more.
+ *    A completed result whose `output_form` is not written yet throws
+ *    `StoredTextLoadError` (`concepts_missing`), a transient failure (see
+ *    `isConceptsMissing`).
  * A thrown error — an SDK error carrying its problem, or a narrower throwing
  * `BadPipelineOutputError` / `BadImageOutputError` — is classified, and
  * the failure carries a `transient` flag (see `isTransientPollError`) so the
@@ -164,7 +183,7 @@ export async function pollDurableRun<T>(
     };
   } catch (err) {
     const error = classifyPipelineError(err, readClassifyEnv());
-    const transient = isTransientPollError(error);
+    const transient = isTransientPollError(error) || isConceptsMissing(err);
     const retryAfterSeconds = error.retry?.afterSeconds ?? null;
     delete error.retry;
     return transient

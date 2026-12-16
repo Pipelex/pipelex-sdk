@@ -1,5 +1,39 @@
 # Changelog
 
+## [v0.83.0] - 2026-12-10
+
+### Changed
+
+- **`widget attended` runs through the SDK's `start_and_wait`, and runs against a self-hosted runner**: its lifecycle helper calls `client.start_and_wait`, printing the run id from `on_started` before the first poll, where it called `client.start` then `client.wait_for_result` itself. On the hosted API nothing changes: the run is durable, its id is printed first and a Ctrl-C still names `widget detached wait <id>`. Against a self-hosted open-source runner whose `/v1/version` answer names `pipelex-api`, as the open-source `pipelex-api` does, the pinned `pipelex-sdk` sends the method in one request and hands back the same result, so `widget attended` works there where it was refused, and there is no run id to print. A runner that names no implementation or another one, and declines the durable start with a `501` naming `asynchronous execution` rather than a missing route, is not yet sent the method in one request: that fallback arrives with a later `pipelex-sdk`. `widget detached` against such a runner now hints at `widget attended` where it hinted at `widget blocking`, and a server's refusal reaching `widget attended` now hints at `PIPELEX_BASE_URL` instead of sending you back to `widget attended`; `widget.errors.present_error` takes the failing group as `command`. A long text of a one-request result that fails to load says the result was kept nowhere and, only when a second try can pass, that trying again runs the method again.
+
+### Removed
+
+- **`widget blocking` is gone (Breaking)**: the hosted API refuses the blocking execute, since its gateway cuts a single request off at about 30 seconds, so the group, its `widget/blocking/` package, its `execute_pipe` helper and `MODE=blocking` in `make add-method` are removed, with the `blocking` flag of `widget.errors.present_error` and the error presentation that only served a blocking run cut off at the gateway. The CLI has two execution modes, `widget attended` and `widget detached`, and every demo runs in both. A command of your own under `widget blocking` moves to `widget attended`, which hands back the same `RunResults`.
+
+## [v0.81.0] - 2026-12-07
+
+### Changed
+
+- **The starter runs on `pipelex-sdk` 0.80.0, with `mthds` 0.30.1**: moved from 0.69.5 and `mthds` 0.28.0. `summarize-pdf` uploads its document through an upload grant, describing the file by its size and SHA-256 so nothing is sent when the organization already holds those bytes and otherwise sending them straight to storage under a time limit that grows with the file, where it sent them base64 through `POST /v1/upload`, a route the platform retires, so a run on a local file keeps working once that route is gone. `mthds` 0.30.1 follows MTHDS standard 10.0.0, so a manifest whose `mthds_version` reads an exact `9.2.0` or `^9.0.0` no longer passes while `>=10.0.0` does. A run's result too large to come back inline, which the platform hands back by link, is fetched by `widget attended`'s and `widget detached`'s reads of the result and arrives as its content. `make add-method` refuses an `audio` input, the kind `mthds` 0.30.1 adds, as it refuses an `image` one, naming the input, where it would have ended in a `KeyError`. The SDK's other changes in between, branding kits and fixed inputs among them, reach nothing the starter calls.
+
+## [v0.71.0] - 2026-11-26
+
+### Fixed
+
+- **`make agent-check` and `make agent-test` sync `.venv` again when `uv.lock` moved**: their guard, now `install-if-needed` where it was `install-if-missing`, runs `make install` when `uv.lock` is newer than the last sync of `.venv`, which `make install` and `make update` record in `.venv/.uv-lock-synced`, so a project that pulled or merged a new lock no longer checks and tests against the packages it held before. A `.venv` synced before this change is synced once more.
+- **`make update` upgrades `uv.lock`**: it runs `uv lock --upgrade` and syncs `.venv` with the result, where it compiled a `requirements.lock` nothing read and left `uv.lock`, what `make install` and the CI install from, as it was. `make cleanlock`, which only deleted that file, is gone, and `make reinstall` is `cleanenv` then `install`.
+- **A blocking run's long text arrives as its text, and a text that fails to load reads as such**: `widget blocking` loads the stored texts of the result with `pipelex_sdk.artifacts.load_stored_texts` after lifting the answer, so a `Text`, `Markdown`, `Html` or `JSON` output the runtime kept apart reaches the generated model as its value, where it arrived as its `{url, size, mime_type, preview}` reference and the model refused it. A stored text that cannot be loaded, in any mode, now opens with "The run finished, but its result could not be loaded", with `Where:` and `Why:` lines, where it read as the API out of reach or as files that failed to save; the read's verdict is folded into the hint rather than printed as a retry line: in blocking mode the result is kept nowhere but in its answer, and only a failure that can pass on a second try is sent round to running the method again, while in the durable modes such a failure is read again with `widget detached wait`.
+
+## [v0.70.0] - 2026-11-25
+
+### Changed
+
+- **The starter runs on `pipelex-sdk` 0.69.5, with `mthds` 0.28.0**: moved from 0.53.0 and `mthds` 0.25.0. An attended run, and a detached run's `wait` and `result`, hand back a `Text`, `Markdown`, `Html` or `JSON` output the runtime stored apart as its text, never as its `{url, size, mime_type, preview}` reference, and a text that cannot be loaded is presented from its problem like any other failure; a blocking run's output is lifted as before, without that load. A failure's title and next step read in the core error registry's new wording, written for someone following a run of a method they did not write, so `pipe.output_invalid` reads "A step's result does not have the structure the method declares", while every code stays the same. `mthds` 0.28.0 follows MTHDS standard 9.0.0, so a manifest whose `mthds_version` reads `^8.0.0` no longer passes. The SDK's other changes in between, the run history across methods, the template catalog, layouts, showcases and webhooks among them, reach nothing the starter calls.
+
+### Fixed
+
+- **A blocking run cut off at the hosted ~30s cap reads as the cap again**: the hosted platform now answers that cut-off with a `502` problem coded `run.outcome_unknown` naming the run, which the starter printed as "The API answered 502" with no next step; a blocking run now says the platform lost the run's answer, that the run may still be going and that the ~30s cut-off is the usual cause, and hints to switch to a durable run, as it does for the SDK's own `client.outcome_unknown`.
+
 ## [v0.69.0] - 2026-11-16
 
 ### Fixed

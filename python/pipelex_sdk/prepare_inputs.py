@@ -8,8 +8,8 @@ The signature comes from ONE `POST /v1/pipe-io`, which selects the pipe server-s
 its input-form descriptor with no dry run, and the walk is discriminated on each descriptor
 node's declared `kind` — never on the shape of a value. That is the whole point: the previous
 source, the explicit inputs template, marked a file position by rendering a `{"url": …}` dict,
-which is a side effect of a field being NAMED `url` rather than of its concept being an Image or
-a Document. Two positions were misread as a result — an OPTIONAL nested file field, which the
+which is a side effect of a field being NAMED `url` rather than of its concept being an Image,
+a Document or an Audio. Two positions were misread as a result — an OPTIONAL nested file field, which the
 required-only template never rendered, was left un-uploaded and its local path travelled to the
 runner as a literal string; and a text field merely named `url` was read from disk and uploaded. The descriptor states the resolved
 kind at every depth and includes optional fields, so both are gone.
@@ -32,6 +32,7 @@ from urllib.parse import unquote_to_bytes
 from mthds.method_tree.exceptions import EmptyMethodTreeError, MethodTreeError, MethodTreeRefusedError, TreeLimitError, TreeSourceError
 from mthds.method_tree.models import MethodTree
 from mthds.protocol.input_form import (
+    AudioItem,
     BooleanItem,
     DateItem,
     DocumentItem,
@@ -66,7 +67,7 @@ if TYPE_CHECKING:
     from mthds.method_tree.file_entry import FileEntry
 
     from pipelex_sdk.crate_models import PipeIOResponse
-    from pipelex_sdk.product_models import UploadedFile, UploadInput
+    from pipelex_sdk.product_models import UploadGrant, UploadGrantInput
 
 PIPELEX_STORAGE_SCHEME = "pipelex-storage://"
 _HTTP_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
@@ -91,7 +92,7 @@ class PreparedInputs(BaseModel):
 
 
 class _PrepareClient(Protocol):
-    """The client surface `prepare_inputs` needs: raw `upload` plus `pipe_io` as the
+    """The client surface `prepare_inputs` needs: the upload grant request plus `pipe_io` as the
     signature source, and the API key the client sends, which `upload_file` reads for the problem
     of a refused credential. Typed as `PipelexAPIClient`'s own signatures so the client satisfies it
     structurally.
@@ -100,7 +101,7 @@ class _PrepareClient(Protocol):
     @property
     def api_key(self) -> str: ...
 
-    async def upload(self, upload_input: UploadInput) -> UploadedFile: ...
+    async def request_upload_grant(self, grant_input: UploadGrantInput) -> UploadGrant: ...
 
     async def pipe_io(self, request: PipeIORequest) -> PipeIOResponse: ...
 
@@ -112,7 +113,7 @@ class _PrepareContext:
         self.client = client
         # False under `allow_uploads=False`: every upload-needing value is refused before it is read.
         self.allow_uploads = allow_uploads
-        # The kind and method every upload of the walk is sent with, already checked.
+        # The kind, method and workspace every upload of the walk is sent with, already checked.
         self.upload_as = upload_as
         self.uploads: list[UploadRecord] = []
         # Dedup by source identity: same source (str/bytes/Path value) uploads once.
@@ -211,7 +212,7 @@ def _caller_tree(value: object) -> MethodTree | Path | None:
 
 
 def _is_file_content(node: Any) -> bool:
-    """A canonical Image/Document content is a dict carrying a `url` key.
+    """A canonical Image/Document/Audio content is a dict carrying a `url` key.
 
     A value-shape helper only, consulted at a position the DESCRIPTOR already declared a
     file. It is no longer a classifier: reading it as one is the defect this module removed.
@@ -318,9 +319,18 @@ async def _do_resolve_source(ctx: _PrepareContext, source: Any, kind: _Resolvabl
             return cast("str", source)  # already prepared, or a reachable URL — pass through
         case UploadNotAllowedKind.DATA_URL:
             data, content_type = _decode_data_url(source, at)
-            record = await upload_file(ctx.client, data, content_type=content_type, kind=ctx.upload_as.kind, method_id=ctx.upload_as.method_id)
+            record = await upload_file(
+                ctx.client,
+                data,
+                content_type=content_type,
+                kind=ctx.upload_as.kind,
+                method_id=ctx.upload_as.method_id,
+                workspace_id=ctx.upload_as.workspace_id,
+            )
         case UploadNotAllowedKind.LOCAL_PATH | UploadNotAllowedKind.BYTES:
-            record = await upload_file(ctx.client, source, kind=ctx.upload_as.kind, method_id=ctx.upload_as.method_id)
+            record = await upload_file(
+                ctx.client, source, kind=ctx.upload_as.kind, method_id=ctx.upload_as.method_id, workspace_id=ctx.upload_as.workspace_id
+            )
         case _:
             assert_never(kind)
     ctx.uploads.append(record)
@@ -396,7 +406,7 @@ async def _resolve_file_position(ctx: _PrepareContext, caller_value: Any, at: _I
 async def _resolve_node(ctx: _PrepareContext, node: InputFormItem, caller_value: Any, at: _InputPosition) -> Any:
     """Descriptor-guided walk, discriminated on the node's declared kind.
 
-    - `document` / `image` — a file position, whatever the value's shape;
+    - `document` / `image` / `audio` — a file position, whatever the value's shape;
     - `object` — walk the declared `fields` by name; keys the descriptor does not name are
       copied through untouched. An OPTIONAL field is walked when present, which is what
       makes an optional nested file reachable at all;
@@ -415,7 +425,7 @@ async def _resolve_node(ctx: _PrepareContext, node: InputFormItem, caller_value:
     node for the type checker where matching on `node.kind` would not.
     """
     match node:
-        case DocumentItem() | ImageItem():
+        case DocumentItem() | ImageItem() | AudioItem():
             return await _resolve_file_position(ctx, caller_value, at)
         case ObjectItem():
             if not isinstance(caller_value, dict):
@@ -577,18 +587,20 @@ def _checked_allow_uploads(allow_uploads: object) -> bool:
 
 
 def _checked_upload_as(upload: object) -> UploadKindOptions:
-    """The caller's `upload`, checked once before any request as `upload_file` checks its own pair.
+    """The caller's `upload`, checked once before any request as `upload_file` checks its own arguments.
 
-    `None` sends neither member. An `UploadKindOptions` is held to the rules the upload route holds the
-    pair to (`checked_upload_kind`), each member named `upload.kind` or `upload.method_id` in a refusal,
+    `None` sends no member. An `UploadKindOptions` is held to the rules the upload route holds its members
+    to (`checked_upload_kind`), each named as a member of `upload` in a refusal, such as `upload.kind`,
     and anything else is refused as not being one.
     """
     if upload is None:
         return UploadKindOptions()
     if not isinstance(upload, UploadKindOptions):
-        msg = f"Cannot prepare inputs: `upload` must be an UploadKindOptions of `kind` and `method_id`, got {type(upload).__name__}."
+        msg = f"Cannot prepare inputs: `upload` must be an UploadKindOptions of `kind`, `method_id` and `workspace_id`, got {type(upload).__name__}."
         raise InputPreparationError(msg, problem=argument_invalid_problem(argument="upload", reason="not_upload_kind_options"))
-    return checked_upload_kind(kind=upload.kind, method_id=upload.method_id, refusal="Cannot prepare inputs", field="upload.")
+    return checked_upload_kind(
+        kind=upload.kind, method_id=upload.method_id, workspace_id=upload.workspace_id, refusal="Cannot prepare inputs", field="upload."
+    )
 
 
 def _is_pipe_selection_refusal(exc: ApiResponseError) -> bool:
@@ -682,7 +694,8 @@ async def prepare_inputs(
 
     Args:
         client: The client supplying `upload` and `pipe_io`.
-        files: The method's tree as the protocol's map of file entries, sent as given. The tree
+        files: The method's tree as the protocol's map of file entries, sent as given, its inline
+            entries by hash once they pass 256 KiB. The tree
             is given in at most one of `files`, `tree` and `contents`, and is exactly one of the
             three selectors with `method_ref` and `method_id`.
         tree: The method's tree, listed from a directory (`PipelexAPIClient.list_method_tree`), or
@@ -710,14 +723,16 @@ async def prepare_inputs(
             to the upload route; `http(s)` URLs and `pipelex-storage://` references pass through
             as always. It is for a server preparing inputs on a caller's behalf, which must never
             read a file of its own because the caller named it. It is not sent to the server.
-        upload: What every file this preparation uploads is recorded as, sent with each upload to
-            `POST /v1/upload`: its `kind` and, for a test file, the `method_id` of the method it is
+        upload: What every file this preparation uploads is recorded as, sent with each grant request to
+            `POST /v1/upload/grant`: its `kind` and, for a test file, the `method_id` of the method it is
             for, such as `UploadKindOptions(kind=UploadKind.TEST, method_id="mt_abc123")` for the inputs
             a build assistant makes to try a method. Omitted, each upload is a person's file
-            (`uploaded`). It is an argument of its own so that its `method_id`, the method a test file
-            is for, never reads as the request's own `method_id` selector. It is checked before any
-            request, as `upload_file` checks its pair, and is not sent to the pipe I/O route; under
-            `allow_uploads=False` it records nothing, since nothing is uploaded.
+            (`uploaded`). Its `workspace_id` is the workspace every file goes to, the Default one when `None`:
+            name the workspace the run will live in, since a run reads the files of its own workspace. It is an
+            argument of its own so that its `method_id`, the method a test file is for, never reads as the
+            request's own `method_id` selector. It is checked before any request, as `upload_file` checks its
+            arguments, and is not sent to the pipe I/O route; under `allow_uploads=False` it records nothing,
+            since nothing is uploaded.
 
     Returns:
         `PreparedInputs` — a copy of `inputs` with each file-bearing value rewritten to
@@ -745,7 +760,7 @@ async def prepare_inputs(
             `UploadNotAllowedError` under `allow_uploads=False` for a value that would need an
             upload; an `allow_uploads` that is not a `bool` is refused before any request, and so is an
             `upload` that is not an `UploadKindOptions` or holds a pair the upload route would refuse,
-            naming `upload.kind` or `upload.method_id`; `TestFileRefusedError` for a test file the
+            naming `upload.kind`, `upload.method_id` or `upload.workspace_id`; `TestFileRefusedError` for a test file the
             upload route refused for its role or its method. HTTP(S) URLs and existing
             `pipelex-storage://` URIs pass through unchanged, and every failure is raised
             BEFORE any run is created.

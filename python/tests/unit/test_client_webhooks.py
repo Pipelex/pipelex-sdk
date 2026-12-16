@@ -18,7 +18,7 @@ import pytest
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.errors import ApiResponseError, RequestArgumentError
 from pipelex_sdk.webhooks import WebhookAttemptFailure, WebhookDeliveryState
-from tests.unit.conftest import BASE_URL, problem_document
+from tests.unit.conftest import BASE_URL, as_bare_runner, problem_document
 from tests.unit.test_data import IdempotencyKeyData, WebhookData
 
 _HEADER = "idempotency-key"
@@ -59,7 +59,7 @@ class TestClientWebhooks:
     def test_callback_urls_ride_executes_body_given_as_a_tuple(self) -> None:
         server = _RecordingServer({"/v1/execute": [httpx.Response(200, json=WebhookData.EXECUTE_BODY)]})
 
-        asyncio.run(server.client().execute(pipe_code="summarize", callback_urls=tuple(WebhookData.URLS)))
+        asyncio.run(as_bare_runner(server.client()).execute(pipe_code="summarize", callback_urls=tuple(WebhookData.URLS)))
 
         [request] = server.requests
         assert _sent_body(request) == {"pipe_code": "summarize", "callback_urls": WebhookData.URLS}

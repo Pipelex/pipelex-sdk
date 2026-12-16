@@ -1,25 +1,25 @@
-# `make add-method`: adding a method to the app
+# `npm run add-method`: adding a method to the app
 
-This app ships no method. `make add-method` is how one arrives: it fetches the method's projection from the Pipelex API and writes everything the app needs around it — the method's directory, the generated tree, the typed narrower, the Server Action trio, a test, the form and the registry entry — so no app file is written by hand.
+This app ships no method. `npm run add-method` is how one arrives, on every system, Windows included, and `make add-method` runs the same gesture with make's variables: it fetches the method's projection from the Pipelex API and writes everything the app needs around it — the method's directory, the generated tree, the typed narrower, the Server Action trio, a test, the form and the registry entry — so no app file is written by hand.
 
 ```bash
-make add-method METHOD=path/to/cv_screening/                        # a bundle
-make add-method METHOD=github.com/Pipelex/methods/text_stats@v0.2.0  # a published method
-make add-method METHOD=mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df       # a method in your catalog
+npm run add-method -- path/to/cv_screening/                        # a bundle
+npm run add-method -- github.com/Pipelex/methods/text_stats@v0.2.0  # a published method
+npm run add-method -- mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df       # a method in your catalog
 ```
 
 ## The gesture
 
-|            |                                                                                                                                                                               |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Make       | `make add-method METHOD=<method> [PIPE=…] [NAME=…] [LABEL=…] [DRY_RUN=1]`                                                                                                     |
-| npm        | `npm run add-method -- <method> [--pipe …] [--name …] [--label …] [--dry-run]`                                                                                                |
-| Needs      | `PIPELEX_API_KEY`, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` and, for a selector, advertises its kind (see [The handshake](#the-handshake-and-the-base-url)) |
-| Exit codes | `0` written (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                      |
+|            |                                                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Make       | `make add-method METHOD=<method>\|SNAPSHOT=<link or file> [PIPE=…] [NAME=…] [LABEL=…] [MISTRAL_WORKFLOW=…] [DRY_RUN=1]`                                                                                                              |
+| npm        | `npm run add-method -- <method>\|--snapshot <link or file> [--pipe …] [--name …] [--label …] [--mistral-workflow …] [--dry-run]`                                                                                                     |
+| Needs      | `PIPELEX_API_KEY`, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` and, for a selector, advertises its kind (see [The handshake](#the-handshake-and-the-base-url)). Neither, from [a method snapshot](#a-method-snapshot) |
+| Exit codes | `0` written (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                             |
 
 It is out of `make all` for the same reason `codegen` and `test-e2e` are: it needs a key and a network.
 
-`METHOD` is the one required argument, and it is one of three forms:
+The method, `npm run add-method`'s first argument and `METHOD` to make, is the one required argument, unless `--snapshot` takes its place, and it is one of three forms:
 
 - **A bundle** — a path to a `.mthds` file, or to a directory holding several (at any depth). The files are copied into `methods/<name>/`, keeping their paths relative to what you named, and the action sends them as the method's tree, `contents`, each under its path in `methods/<name>/`. A path inside `methods/<name>/` — the directory or any file in it — scaffolds that directory **in place**, all of its `.mthds` files, since that is what `npm run codegen` reads. A relative path is read from the directory the command was typed in (for `make`, the app's root), and `~/` is your home directory.
 - **A catalog id** — `mt_…`, a method saved under your key's organization on [app.pipelex.com](https://app.pipelex.com). Sent as `method_id`. A bare id runs the method's latest published version, `mt_…@3` its version 3 for good and `mt_…@draft` its draft; the suffix stays in `method.json`, so the app keeps running the version it was scaffolded against, and the slug and the label come from the method's catalog name, read by the bare id. Any other suffix (`@0`, `@03`, `@Draft`, two of them) is refused before anything is sent.
@@ -31,14 +31,26 @@ A bundle is refused when the path does not exist, when a file is not a `.mthds` 
 
 The optional arguments:
 
-| Argument                  | What it does                                                                                     | Default                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| `PIPE` / `--pipe`         | Which pipe of the method to wire, bare (`analyze_text`) or qualified (`text_stats.analyze_text`) | The pipe rule below                       |
-| `NAME` / `--name`         | The kebab-case slug every derived name is built from                                             | Derived from the method                   |
-| `LABEL` / `--label`       | The method's label: its tab when the app runs several, and its Run button                        | The catalog name, else the humanized slug |
-| `DRY_RUN=1` / `--dry-run` | Fetch, derive and print the whole plan; write nothing                                            | off                                       |
+| Argument                                  | What it does                                                                                                                                 | Default                                   |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `PIPE` / `--pipe`                         | Which pipe of the method to wire, bare (`analyze_text`) or qualified (`text_stats.analyze_text`)                                             | The pipe rule below                       |
+| `NAME` / `--name`                         | The kebab-case slug every derived name is built from                                                                                         | Derived from the method                   |
+| `LABEL` / `--label`                       | The method's label: its tab when the app runs several, and its Run button                                                                    | The catalog name, else the humanized slug |
+| `MISTRAL_WORKFLOW` / `--mistral-workflow` | The workflow that runs the method on Mistral instead of the Pipelex API: see [A method that runs on Mistral Workflows](mistral-workflows.md) | The method runs on the Pipelex API        |
+| `DRY_RUN=1` / `--dry-run`                 | Fetch, derive and print the whole plan; write nothing                                                                                        | off                                       |
 
 A flag whose value is missing — or is itself another flag, which is what `--label --dry-run` looks like when the real label was dropped — is refused rather than swallowed. Through `make`, only a variable given on the command line counts (a `NAME` your shell exports is ignored), and each value is passed to the script exactly as typed.
+
+### A method snapshot
+
+`--snapshot <link or file>` (`SNAPSHOT=` to make) stands in for a catalog id **and for the API key**. A method snapshot is one JSON file holding what the API answers about a saved method at one version: its name, its typed artifacts, its contracts and its `.mthds` files. The gesture reads the answers from it and then does everything it does on the API's own, every refusal included. `method.json` gets the snapshot's selector, always with its version (`mt_…@3`) or `@draft`, so the app keeps running the version it was made from. Running the method still needs a key, one of the organization that holds it.
+
+- **A link** is followed only to a hosted Pipelex API, to the `https:` API `PIPELEX_BASE_URL` names, or to the local machine, because a snapshot is code this project then runs. The project's API is the one its dev server runs on: your shell's, else an env file's, else the login's. No redirect is followed and no key is sent. npm prints the command it runs, link included, so treat the output as you would the link until it expires.
+- **A link expires**, within the hour. Once it has, the refusal says to ask for a new snapshot where you got this one.
+- **A link from another API than the project's** is a warning naming the `PIPELEX_BASE_URL` to set, since the method would not be found where the project runs its methods.
+- **A snapshot of another format, or for another language**, is refused, and so is one that does not name a version.
+
+The format is described at the top of `scripts/lib/snapshot.mts`.
 
 ## What it writes
 
@@ -48,11 +60,13 @@ For `METHOD=github.com/Pipelex/methods/text_stats@v0.2.0`, with no other argumen
 methods/text-stats/method.json          # { "method_ref": "github.com/Pipelex/methods/text_stats@v0.2.0" }
 src/generated/text-stats/               # types.ts, binder.ts, contracts.ts, codegen.lock, sources.json
 src/types/textStatsPipeline.ts          # the narrower over the generated binder
-src/actions/runTextStatsPipeline.ts     # the blocking + start + poll trio
+src/actions/runTextStatsPipeline.ts     # the start + poll pair
 src/actions/runTextStatsPipeline.test.ts
 src/components/TextStatsForm.tsx        # useRunInputs + RunInputsForm + useRun + RunResult
-src/methods.ts                          # one import line, one registry entry
+src/methods.ts                          # one import line (two for a catalog id), one registry entry
 ```
+
+With `--mistral-workflow`, `methods/<name>/workflow.json` is written too, whatever form the method takes, and the action starts that workflow instead of a run on the Pipelex API.
 
 For a bundle, `methods/<name>/` holds the copied `.mthds` files instead of a manifest — or nothing new at all, for a bundle already there — and the rest is the same file set.
 
@@ -86,7 +100,7 @@ A method whose pipe takes a file hands `prepareInputs` the same tree the run sen
 
 It sits under `methods/` rather than beside the generated tree, and that placement is why the codegen scripts treat it like a bundle. `methods/` stays the source of truth and `src/generated/` stays purely derived, so every rule the [trust chain](codegen.md#the-trust-chain) rests on holds by construction: `sources.json` hashes the manifest the way it hashes a bundle, orphan detection still reads "a generated tree with no `methods/<name>/`", and `npm run codegen` regenerates selector-sourced trees beside file-sourced ones. A method directory holds either `.mthds` files or a `method.json`, never both — the two would disagree about where the tree came from, and the check refuses that naming both.
 
-**To move to another version of a published method, edit the tag and run `npm run codegen`.** That is the whole upgrade: the manifest's hash changes, `make check` fails with the usual "run `npm run codegen`" remedy until you do, and the regenerated diff shows what the new tag changed. The run follows without an edit, because the scaffolded action does not carry a copy of the selector: it imports the manifest (`import MANIFEST from "@methods/<name>/method.json"`, the `@methods/*` alias being declared in `tsconfig.json` and `vitest.config.mts`) and sends `MANIFEST.method_ref` or `MANIFEST.method_id`. Switching a manifest from one selector kind to the other is the one edit that also needs the action changed, and `tsc` says so. See [Two source kinds](codegen.md#two-source-kinds) for the mechanics.
+**To move to another version of a published method, edit the tag and run `npm run codegen`.** That is the whole upgrade: the manifest's hash changes, `make check` fails with the usual "run `npm run codegen`" remedy until you do, and the regenerated diff shows what the new tag changed. The run follows without an edit, because the scaffolded action does not carry a copy of the selector: it imports the manifest (`import MANIFEST from "@methods/<name>/method.json"`, the `@methods/*` alias being declared in `tsconfig.json` and `vitest.config.mts`) and sends `MANIFEST.method_ref` or `MANIFEST.method_id`. Switching a manifest from one selector kind to the other is the one edit that also needs the action changed, and `tsc` says so. See [Two source kinds](codegen.md#two-source-kinds) for the mechanics. Without a key, a catalog method is moved the same way: edit the version in `method.json`, then run `npm run codegen -- --snapshot <link or file>` with a snapshot of that version ([Regenerating from a snapshot](codegen.md#regenerating-from-a-method-snapshot)).
 
 ## One-shot, on purpose
 
@@ -119,15 +133,15 @@ The chosen ref is split at its last dot: the domain and the code are what `requi
 
 **The narrower is typed.** The ts-zod projection emits a schema and a binder for every concept the crate materializes, natives included, so `src/types/<camel>Pipeline.ts` re-exports the concept type under the slice's own name and hands `wireOutput(results)` to `parse<Code>` inside the `try/catch` that rethrows a `BadPipelineOutputError`. The concept code is the segment after the last dot of the pipe's `output.concept_ref`, and the scaffold **confirms those exports exist** in the artifacts it just fetched before writing anything — so an emitter naming change is a refusal with nothing written, not a type error in a file you did not write.
 
-A **plural** output (a `multiplicity` other than `single`) is typed as a list of the concept — `export type <Pascal>Output = <Code>[]` — and parsed with `z.array(<Code>Schema)` over `wireListOutput(results)` rather than `wireOutput`. The runtime renders one `ListContent` two ways, and which one you get depends on the execution path, not on the method (measured live on 2026-09-05): the blocking `execute` response carries a `{ items: [ … ] }` envelope, and so does a durable run's `main_stuff.json` when the worker can hydrate the concept's class (a native concept such as `native.Page`); a durable run of a concept the method declares itself falls back to a bare array. `wireListOutput` (`src/lib/wireOutput.ts`) accepts both and hands back the array, so the generated element schema owns the verdict and no shape is declared in the adapter. It is confined to the one function a plural narrower calls.
+A **plural** output (a `multiplicity` other than `single`) is typed as a list of the concept — `export type <Pascal>Output = <Code>[]` — and parsed with `z.array(<Code>Schema)` over `wireListOutput(results)` rather than `wireOutput`. The runtime renders one `ListContent` two ways, and which one you get depends on the concept (measured live on 2026-09-05): a run's `main_stuff.json` carries a `{ items: [ … ] }` envelope when the worker can hydrate the concept's class (a native concept such as `native.Page`), and a run of a concept the method declares itself falls back to a bare array. `wireListOutput` (`src/lib/wireOutput.ts`) accepts both and hands back the array, so the generated element schema owns the verdict and no shape is declared in the adapter. It is confined to the one function a plural narrower calls.
 
 **The result view is projected too.** `codegen` commits `OUTPUT_FORM` beside `INPUT_FORM`, the scaffold writes a module-level `RESULT_FIELD = requireResultField(OUTPUT_FORM, CONTRACT, …)` and one `<RunResult field={RESULT_FIELD} value={state.output} name="<slug_in_snake_case>" />`, and the result renders from what the method declares — a structured concept as a labelled record, a plural one as a table, a `native.Text` as its typeset markdown, an image as the picture, streamed through the app's own `/api/assets/…` route ([`docs/input-form.md`](input-form.md) says how). A bespoke view is a choice you make for a specific output, not a hole the scaffold leaves behind.
 
 ## The form, and file inputs
 
-The scaffolded form is the kernel composition every method gets: `useRunInputs(CONTRACT, DESCRIPTOR)` for values, readiness and the wire shape, `<RunInputsForm>` for the controls, `useRun({ mode: EXECUTION_MODE, blocking, start, poll })` for the run in the deployment's mode, `<RunStatus>`, `<ErrorDisplay>`, and `<RunDetails>` under the result for a finished run's id and cost. **No field, label or control is written** — they come from the method's own descriptor. The full reference is [`docs/input-form.md`](input-form.md).
+The scaffolded form is the kernel composition every method gets: `useRunInputs(CONTRACT, DESCRIPTOR)` for values, readiness and the wire shape, `<RunInputsForm>` for the controls, `useRun({ start, poll })` for the run, started and then polled, `<RunStatus>`, `<ErrorDisplay>`, and `<RunDetails>` under the result for a finished run's id and cost. **No field, label or control is written** — they come from the method's own descriptor. The full reference is [`docs/input-form.md`](input-form.md).
 
-When the method's descriptor declares a `document` or `image` input **at any depth** — top-level, inside a list (`cvs: Document[]`), or nested in a structured concept — the scaffolded action gains a fourth export, `request<Pascal>Upload`, the upload grant a dropped file is stored with before any run: it refuses a media type outside a set chosen by the kinds of every file position (`application/pdf` for a document; PNG/JPEG/WebP for an image — emitted as `ALLOWED_MIMES`, a named constant with a comment saying it is yours to widen), a size past `MAX_FILE_BYTES` and a malformed SHA-256, then asks the platform for the grant, passing on the digest the browser computed so a file the organization already holds is not sent again. `ALLOWED_MIMES` is written to its own module, `src/types/<camel>Uploads.ts`, because the form reads it too: the scaffolded form passes it to `useRunInputs`, which narrows each file input to those formats, so the dropzone offers exactly what the grant action grants. The run actions gate before the run: the shape gate, then `checkFileInputs` over the gated inputs, which accepts only a stored or `https://` reference at a file position, then `prepareInputs` inside `buildOptions`, given the selector or the bundle and the qualified `pipe_ref`. The form gets the drop seam through `src/hooks/useFileInputs.ts`; the kernel's list and object controls hand a nested file to the same `onDropFile` seam at its dotted id, so the form needs nothing more for a plural file input than for a single one.
+When the method's descriptor declares a `document`, `image` or `audio` input **at any depth** — top-level, inside a list (`cvs: Document[]`), or nested in a structured concept — the scaffolded action gains a third export, `request<Pascal>Upload`, the upload grant a dropped file is stored with before any run: it refuses a media type outside a set chosen by the kinds of every file position (for a document, every format the form kernel lists for one: PDF, Word, Excel and PowerPoint files in their current and 97-2003 forms, CSV, JPG and PNG; PNG/JPEG/WebP for an image; WAV, MP3, M4A, Ogg, FLAC, AAC and AIFF for a recording, each under the one type the runtime names its format by — emitted as `ALLOWED_MIMES`, a named constant with a comment saying it is yours to change), judged by the kernel's own rule (`checkUploadRequest` in `src/lib/fileInputs.ts`), so a file the browser reported with no type, as `application/octet-stream` or as another type the kernel lists for its format, such as `application/zip` for a `.docx`, is taken by its extension, as the dropzone takes it, a size past `MAX_FILE_BYTES` and a malformed SHA-256, then asks the platform for the grant, passing on the digest the browser computed so a file the organization already holds is not sent again. `ALLOWED_MIMES` is written to its own module, `src/types/<camel>Uploads.ts`, because the form reads it too: the scaffolded form passes it to `useRunInputs`, which narrows each file input to those formats, so the dropzone offers exactly what the grant action grants. The run actions gate before the run: the shape gate, then `checkFileInputs` over the gated inputs, which accepts only a stored or `https://` reference at a file position, then `prepareInputs` inside `buildOptions`, given the selector or the bundle and the qualified `pipe_ref`. The form gets the drop seam through `src/hooks/useFileInputs.ts`; the kernel's list and object controls hand a nested file to the same `onDropFile` seam at its dotted id, so the form needs nothing more for a plural file input than for a single one.
 
 **A form with a file input holds the run while a file is uploading.** The form passes the grant action to `useFileInputs`, which unsets the field's value until storage has the file, and the form's `ready` speaks only for the inputs the gate refuses empty — so a form whose file input is optional, or a list the gate accepts empty, would otherwise run without the file just dropped. The Run button is disabled while `uploadingIds` is not empty, and the submit handler returns early on the same condition.
 
@@ -135,15 +149,15 @@ Depth is not a special case because the file gate does not read the value's shap
 
 ## The emitted test
 
-The scaffold writes one test file, `src/actions/run<Name>Pipeline.test.ts`, and it is deliberately fixture-free. A test that guessed input fixtures from a descriptor would be a liability the day it guessed wrong. What can be asserted without inventing data is the trust boundary: when the pipe has a gating input, `run<Name>Blocking({})` and `start<Name>Run({})` return a `bad_request` **without calling the SDK**; when it has none, `{}` reaches `execute` carrying the method — the selector read from the manifest, or the bundle read with `loadMethodBundles` — and the qualified `pipe_code`. A method with a file input gets one more, over its grant action: `request<Name>Upload` refuses a media type the method does not take **without calling the SDK**.
+The scaffold writes one test file, `src/actions/run<Name>Pipeline.test.ts`, and it is deliberately fixture-free. A test that guessed input fixtures from a descriptor would be a liability the day it guessed wrong. What can be asserted without inventing data is the trust boundary: when the pipe has a gating input, `start<Name>Run({})` returns a `bad_request` **without calling the SDK**; when it has none, `{}` reaches `start` carrying the method — the selector read from the manifest, or the bundle read with `loadMethodBundles` — and the qualified `pipe_code`. A method with a file input gets one more, over its grant action: `request<Name>Upload` refuses a media type the method does not take **without calling the SDK**.
 
 What the scaffold emits is itself proven inside `make test`: `scripts/lib/scaffold-tree.test.mts` scaffolds one slice of each source kind into a temporary copy of the app from recorded API responses, and runs `tsc`, ESLint, the offline codegen check and the emitted tests over the result. [`ci.md`](ci.md) describes it.
 
-Everything else the slice does is covered by the shared code's own tests (`useRun`, `RunInputsForm`, `runInputs`, `blockingRun`, `durableRun`, `MethodPage`).
+Everything else the slice does is covered by the shared code's own tests (`useRun`, `RunInputsForm`, `runInputs`, `durableRun`, `MethodPage`).
 
 ## The registry, and the two anchors
 
-`src/methods.ts` holds the one array the page is rendered from: `METHODS`, one `{ id, label, Component }` per method. `<MethodPage>` reads it and renders an empty state when it is empty, the one method as the whole page when it holds one, and a tab per method from the second. Nothing else in the app names a method, which is what makes a scaffolded method **one** insertion point.
+`src/methods.ts` holds the one array the page is rendered from: `METHODS`, one `{ id, label, Component }` per method, and for a method named by a catalog id a `catalogId` too, read from its manifest (`catalogId: textStatsManifest.method_id`, beside an `import textStatsManifest from "@methods/text-stats/method.json"`), never a copy of the id, so editing `method.json` moves it with the run. The app wears the branding kit its first method's app wears on the platform, read by that id ([branding.md](branding.md#which-kit-the-app-wears)); a bundle and a published address carry none. `<MethodPage>` reads it and renders an empty state when it is empty, the one method as the whole page when it holds one, and a tab per method from the second. Nothing else in the app names a method, which is what makes a scaffolded method **one** insertion point.
 
 The file carries two marker comments, and they are the scaffold's whole contract with it:
 
@@ -152,7 +166,7 @@ The file carries two marker comments, and they are the scaffold's whole contract
 // add-method:tabs
 ```
 
-The scaffold inserts one import line directly above the first and one array entry directly above the second, refusing if either marker is missing or if the id or the component is already registered. The match is on the **token alone**, not the full comment line, so the prose after the marker can be reworded freely — but **the tokens themselves must not move, be reworded, or be deleted.** A test in `scripts/lib/add-method.test.mts` reads the real file, so a template edit that loses an anchor fails the suite rather than the next person's scaffold run.
+The scaffold inserts its import lines directly above the first and one array entry directly above the second, refusing if either marker is missing or if the id, the component or the manifest's import name is already registered. The match is on the **token alone**, not the full comment line, so the prose after the marker can be reworded freely — but **the tokens themselves must not move, be reworded, or be deleted.** A test in `scripts/lib/add-method.test.mts` reads the real file, so a template edit that loses an anchor fails the suite rather than the next person's scaffold run.
 
 ## The handshake, and the base URL
 
@@ -172,9 +186,9 @@ In one commit, delete:
 
 1. `methods/<name>/` **and** `src/generated/<name>/` — `make check` fails on either half without the other. For a bundle, `methods/<name>/` is the method itself: keep a copy of the files if you want the method back.
 2. `src/types/<camel>Pipeline.ts`, `src/types/<camel>Uploads.ts` when the method takes a file, `src/actions/run<Name>Pipeline.ts` and its `.test.ts`, `src/components/<Name>Form.tsx` and any test or e2e spec you wrote for it.
-3. The import line and the `METHODS` entry in `src/methods.ts` — leaving both anchors in place.
+3. The method's import lines and its `METHODS` entry in `src/methods.ts` — the form's import and, for a method in the catalog, its `method.json` import — leaving both anchors in place.
 
-Then `make all`. `tsc` names any dangling reference itself. Removing the last method brings the page back to its empty state.
+Then `npm run all`, or `make all`. `tsc` names any dangling reference itself. Removing the last method brings the page back to its empty state.
 
 ## What this deliberately does not do
 

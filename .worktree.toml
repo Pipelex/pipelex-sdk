@@ -14,8 +14,9 @@ prerelease = "gh workflow run release.yml --repo Pipelex/pipelex-sdk --ref dev -
 [pins.mthds]
 site = "python/pyproject.toml"
 
-# Two templates take the form kernel: the method-app template reads its brand tokens and
-# follows each kernel change, while starter-js only renders its forms through mthds-ui, so a
-# sprint pins the kernel where the tokens are read.
+# Both JavaScript templates render their forms and results through the form kernel; starter-js
+# also takes mthds-ui for its run timeline, which depends on the kernel in turn. A sprint pins
+# the kernel in the method-app template, which takes it directly and nothing else on top, and
+# the root's /bump-mthds-form moves both templates.
 [pins."@pipelex/mthds-form"]
 site = "method-apps/webapp-js/package.json"

@@ -1,20 +1,20 @@
-"""The attended CLI — start a durable run, then wait here for its result.
+"""The attended CLI — run a method and wait here for its result.
 
-`client.start(...)` submits the run server-side (it survives anything, including
-the ~30s cap that kills `widget blocking`), and `client.wait_for_result(...)` polls
-it to completion from this terminal. The run id is printed *before* polling starts,
-so once you see it, a Ctrl-C doesn't lose the run: it keeps executing server-side and
-you resume it with `widget detached wait <id>`. (A Ctrl-C while the start request is
-still in flight is the one window with no id to resume from.)
+`client.start_and_wait(...)` is the SDK's whole lifecycle in one call. Against the hosted
+API it starts a durable run server-side (it survives the gateway's ~30s cap and anything
+that happens to this terminal) and polls it to completion from here. The run id is printed
+*before* polling starts, so once you see it, a Ctrl-C doesn't lose the run: it keeps
+executing server-side and you resume it with `widget detached wait <id>`. (A Ctrl-C while
+the start request is still in flight is the one window with no id to resume from.)
 
-The SDK also offers `start_and_wait()`, a self-healing one-liner that picks the
-right path by itself — that is the production shortcut. This starter spells the
-lifecycle out because teaching the difference is the point.
+Against a self-hosted open-source runner, which keeps no durable runs, the same call runs
+the method in one request and hands back the same result, so this group works against
+either target unchanged. There is no run id to print then, nor one to resume.
 
 Copy-paste unit: this file + `widget/inputs.py` + `widget/errors.py` + `widget/usage.py` +
 `widget/artifacts.py`. The
-three mode packages never share lifecycle code, so the demo commands below are deliberate
-mirrors of their `blocking` / `detached` twins: only `start_and_wait()` differs.
+two mode packages never share lifecycle code, so the demo commands below are deliberate
+mirrors of their `detached` twins: only `start_and_wait()` differs.
 """
 
 import asyncio
@@ -24,13 +24,13 @@ from typing import Annotated, Any, Coroutine, TypeVar
 import typer
 from mthds.protocol.exceptions import PipelineRequestError
 from pipelex_sdk.client import PipelexAPIClient
-from pipelex_sdk.runs import PollInfo, RunResults, WaitForResultOptions
+from pipelex_sdk.runs import PipelexRunResultStart, PollInfo, RunResults, WaitForResultOptions
 from rich.console import Console
 
 # add-method:imports — `make add-method` inserts a scaffolded method's generated-model import
 # into the block below, in sorted position. Keep the token; the prose after it is free.
 from widget.artifacts import DEFAULT_DOWNLOAD_DIR, download_produced_files, print_downloads
-from widget.errors import present_error, print_error
+from widget.errors import RunCommand, present_error, print_error
 from widget.generated.extract_entities.models import ExtractedEntities
 from widget.generated.generate_image.models import Image
 from widget.generated.summarize_pdf.models import DocumentSummary
@@ -41,7 +41,7 @@ ResultT = TypeVar("ResultT")
 
 METHODS_DIR = Path(__file__).parent.parent / "methods"
 
-app = typer.Typer(no_args_is_help=True, help="Run a demo as a durable run and wait here for the result.")
+app = typer.Typer(no_args_is_help=True, help="Run a demo and wait here for the result.")
 
 # Results go to stdout (pipeable); progress chatter goes to stderr.
 output_console = Console()
@@ -56,7 +56,7 @@ async def start_and_wait(
     method_id: str | None = None,
     method_ref: str | None = None,
 ) -> RunResults:
-    """The whole attended lifecycle: start a durable run, print its id, wait here for the result.
+    """The whole attended lifecycle: start the run, print its id, wait here for the result.
 
     Credentials come from `PIPELEX_API_KEY` / `PIPELEX_BASE_URL`. The method arrives as exactly
     one of three selectors, which is the SDK's own rule: `contents` (the method's tree, each
@@ -66,35 +66,42 @@ async def start_and_wait(
     below send the bundle they ship; a command written by `make add-method` sends the selector
     its `method.json` holds, and the SDK refuses a request carrying more than one.
 
-    What comes back is the run's whole `RunResults`: `.main_stuff` is the content the pipe named as
-    its result (a completed run that names none raises `MissingMainStuffError`), and beside it are
-    the usage pair the command prints as a cost report and the references to whatever files the run
-    produced. The blocking mode hands back the same object, so a command reads the same in either.
+    The SDK picks the path from the server's `/v1/version` answer: a durable run on the hosted
+    API, whose id `on_started` prints before the first poll, or one request on a self-hosted
+    runner, which has no run to name. Either way what comes back is the run's whole `RunResults`:
+    `.main_stuff` is the content the pipe named as its result (a completed run that names none
+    raises `MissingMainStuffError`), and beside it are the usage pair the command prints as a cost
+    report and the references to whatever files the run produced.
     """
+    run_id: str | None = None
     async with PipelexAPIClient() as client:
-        start_result = await client.start(
-            pipe_code=pipe_code,
-            contents=contents,
-            inputs=inputs,
-            method_id=method_id,
-            method_ref=method_ref,
-        )
-        run_id = start_result.pipeline_run_id
-        # Printed before the first poll, so Ctrl-C leaves you with a usable run id.
-        progress_console.print(f"Run started: [bold]{run_id}[/bold]")
-        short_id = run_id[:8]
-        with progress_console.status(f"Run {short_id}… in progress") as status:
+        with progress_console.status("Running…") as status:
+
+            def on_started(started: PipelexRunResultStart) -> None:
+                nonlocal run_id
+                run_id = started.pipeline_run_id
+                # Printed before the first poll, so Ctrl-C leaves you with a usable run id.
+                progress_console.print(f"Run started: [bold]{run_id}[/bold]")
+                status.update(f"Run {run_id[:8]}… in progress")
 
             def on_poll(info: PollInfo) -> None:
-                status.update(f"Run {short_id}… in progress — {info.elapsed_seconds:.0f}s, poll #{info.attempt}")
+                status.update(f"Run {(run_id or '')[:8]}… in progress — {info.elapsed_seconds:.0f}s, poll #{info.attempt}")
 
             try:
-                results = await client.wait_for_result(run_id, options=WaitForResultOptions(on_poll=on_poll))
+                return await client.start_and_wait(
+                    pipe_code=pipe_code,
+                    contents=contents,
+                    inputs=inputs,
+                    method_id=method_id,
+                    method_ref=method_ref,
+                    wait_options=WaitForResultOptions(on_poll=on_poll),
+                    on_started=on_started,
+                )
             except asyncio.CancelledError:
-                # Ctrl-C: the run keeps executing server-side — it has just become a detached run.
-                progress_console.print(f"\nInterrupted — the run is still executing. Resume with: [bold]widget detached wait {run_id}[/bold]")
+                if run_id is not None:
+                    # Ctrl-C: the run keeps executing server-side — it has just become a detached run.
+                    progress_console.print(f"\nInterrupted — the run is still executing. Resume with: [bold]widget detached wait {run_id}[/bold]")
                 raise
-    return results
 
 
 @app.command(name="extract-entities")
@@ -141,9 +148,8 @@ def generate_image(
 ) -> None:
     """Generate an image from a text prompt.
 
-    The same method `widget blocking generate-image` cannot finish: image generation
-    routinely outlives the hosted ~30s cap. Run durably, it just takes as long as it
-    takes.
+    Image generation routinely outlives the hosted gateway's ~30s cap on a single request.
+    Run durably, it just takes as long as it takes.
     """
     resolved = read_text_input(text=prompt, file=file, sample=SAMPLE_IMAGE_PROMPT)
     if resolved.is_sample:
@@ -176,10 +182,10 @@ def _run(coro: Coroutine[Any, Any, ResultT]) -> ResultT:
     try:
         return asyncio.run(coro)
     except PipelineRequestError as exc:
-        print_error(progress_console, present_error(exc))
+        print_error(progress_console, present_error(exc, command=RunCommand.ATTENDED))
         raise typer.Exit(1) from exc
     except KeyboardInterrupt as exc:
-        # The resume hint was already printed by `start_and_wait`; the run keeps executing server-side.
+        # The resume hint, when the run had an id, was already printed by `start_and_wait`.
         raise typer.Exit(130) from exc
 
 

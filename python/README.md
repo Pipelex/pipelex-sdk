@@ -97,6 +97,15 @@ report = await client.validate(method_id="mt_123")
 # `mt_…@draft` its draft; the ack says which version runs.
 ack = await client.start(method_id="mt_123@3", inputs={...})
 print(ack.method_version)  # 3
+
+# A tree or an address runs in a workspace other than your organization's Default one when the run
+# names it, its files uploaded there first. It requires a release of the hosted platform that takes
+# `workspace_id`.
+from pipelex_sdk.upload import UploadKindOptions
+
+upload = UploadKindOptions(workspace_id="ws_abc123")
+prepared = await client.prepare_inputs(tree=method_dir, inputs={"document": "./report.pdf"}, upload=upload)
+ack = await client.start(tree=method_dir, inputs=prepared.inputs, workspace_id="ws_abc123")
 ```
 
 ### Draft, publish and pin a saved method
@@ -167,7 +176,7 @@ else:
 
 ### Store a layout and read it on validate
 
-A layout is a data file a producer designed for one pipe of a published version, which the platform stores beside the method, keyed by the tree it was designed over, and carries on every validate by `method_id` that names `layouts` and resolves that tree, newest first; a write of the same tree, pipe, catalog and prompt hash replaces it, and `layouts` is `None` when none is stored, the host's signal to render the plain form ([`docs/method-layouts.md`](docs/method-layouts.md)):
+A layout is a data file a producer designed for one pipe of a published version, which the platform stores beside the method, keyed by the tree it was designed over, and carries on every validate by `method_id` that names `layouts` and resolves that tree, newest first; a write of the same tree, pipe, catalog, `provenance.shell` and prompt hash replaces it, so a design for another shell is kept beside it, and `layouts` is `None` when none is stored, the host's signal to render the plain form ([`docs/method-layouts.md`](docs/method-layouts.md)):
 
 ```python
 import uuid
@@ -183,13 +192,13 @@ layout = MethodLayoutInput(
     catalog="composer",
     prompt_hash="a1b2c3d4e5f6",
     jsonl='{"op":"add","path":"/root","value":"page"}',  # the producer model's JSON patch lines, as emitted
-    provenance=LayoutProvenanceInput(producer="pipelex-method", model="claude-4.8-opus", style="editorial"),
+    provenance=LayoutProvenanceInput(producer="pipelex-method", model="claude-4.8-opus", shell="spotlight"),
 )
 layout_key = str(uuid.uuid4())  # one key per layout, made once and sent again unchanged on each retry
 stored = await client.store_method_layout("mt_123", 3, layout, idempotency_key=layout_key)
 report = await client.validate(method_id="mt_123@3", views=[VALIDATION_VIEW_INPUT_FORM, VALIDATION_VIEW_LAYOUTS])
 if isinstance(report, PipelexValidationReport) and report.layouts is not None:
-    print([(candidate.catalog, candidate.provenance.style) for candidate in report.layouts])
+    print([(candidate.catalog, candidate.provenance.shell) for candidate in report.layouts])
 
 # A host opening the page reads the same layouts with no dry run, and a builder can switch a page's design off, per
 # catalog, without losing it; the list is written whole.
@@ -212,6 +221,18 @@ async with PipelexAPIClient() as client:
         print(verdict.reason, verdict.message)
     showcases = await client.list_method_version_showcases("mt_123", 3)
     print([showcase.name for showcase in showcases.items])
+```
+
+### Fix an app's inputs
+
+A builder fixes the value of an input once, on the method's app, and the host shows the app's runners only the other inputs, merging the fixed values into every run it starts under the person's own; every route answers the whole map ([`docs/method-fixed-inputs.md`](docs/method-fixed-inputs.md)):
+
+```python
+from pipelex_sdk.method_fixed_input_models import FixedInputValue
+
+fixed_map = await client.fix_method_input("mt_123", "language", FixedInputValue(concept="Text", content="fr"))
+print(fixed_map.fixed["language"].value.content)
+await client.unfix_method_input("mt_123", "language")
 ```
 
 ### Browse the template catalog
@@ -270,7 +291,7 @@ if isinstance(report, PipeIOValidReport) and report.pipe_ref is not None:
 
 `all_pipes=True` keys the three maps by every pipe instead, and `include_files=True` echoes the text of the method's own `.mthds` bundles as `files`, keyed by tree path. `prepare_inputs` reads its signature from this route, so it needs an API that serves `POST /v1/pipe-io`.
 
-The crate routes take a method you hold as its tree, as a save does: `files`, the protocol's map from tree path to file entry, sent as given; `tree`, a `MethodTree` listed with `list_method_tree`; or `contents`, each file's bytes or text by tree path. A `tree` or `contents` too large to send inline is uploaded by hash first. `dependencies` carries the method packages the tree calls by address:
+The crate routes take a method you hold as its tree, as a save does: `files`, the protocol's map from tree path to file entry, sent as given while its inline entries weigh 256 KiB or less in all, and past that, when the API keeps a blob store, with the entries the client can read as bytes by hash, its hash entries and any entry it cannot read left as given; `tree`, a `MethodTree` listed with `list_method_tree`; or `contents`, each file's bytes or text by tree path. A `tree` or `contents` too large to send inline is uploaded by hash first. `dependencies` carries the method packages the tree calls by address:
 
 ```python
 tree = await client.list_method_tree(Path("methods/receipts"))
@@ -336,7 +357,7 @@ A reference the runner cannot read at all (blank, a sigil alone, too long) or an
 
 ### Long runs: start + poll explicitly
 
-Behind the hosted gateway, a synchronous `execute()` is cut off at ~30s and surfaces a `PipelineExecuteTimeoutError` pointing here. For long methods, drive the durable lifecycle yourself — the run survives client disconnects and is resumable by `pipeline_run_id`:
+The hosted API does not serve the blocking `execute()`: against a target whose `/v1/version` handshake names it (`pipelex-hosted`), `execute()` raises `ExecuteUnsupportedError` before sending anything, and `start_and_wait` is the one call that runs a method there and on a bare runner alike. To hold the run's id yourself, drive the durable lifecycle — the run survives client disconnects and is resumable by `pipeline_run_id`:
 
 ```python
 ack = await client.start(pipe_code="long_pipe", inputs={...})
@@ -432,13 +453,13 @@ There is no barrel import — package `__init__.py` files stay empty. Import eac
 - **Client & construction** — `from pipelex_sdk.client import PipelexAPIClient, DEFAULT_API_BASE_URL`
 - **Run lifecycle types** — `from pipelex_sdk.runs import RunStatus, RunPublic, RunRead, RunResults, RunResultState, WaitForResultOptions, PollInfo`, and the progress snapshot `RunProgress`, `RunProgressStatus`, `ProgressInvocation`, `ProgressInvocationStatus`, `ProgressBatch`, `ProgressCondition`, `ProgressFailure`, `ProgressAttempt` with `is_fresher_run_progress`
 - **Problems** — the standard's `Problem` and `ProblemItem` from `mthds.protocol.problem.models`; `from pipelex_sdk.answer_reading import read_hosted_answer` for the SDK's reading of an answer, and `from pipelex_sdk.problem_items import read_problem_items` for problem items read member by member
-- **Product wire models** — `from pipelex_sdk.product_models import UserProfile, MethodData, MethodDetail, SavedMethodFile, MethodWriteInput, MethodDraftInput, MethodVersion, MethodVersionSummary, MethodPublished, MethodPublishUnchanged, MethodPublishRefused, Membership, MembershipsResponse, OrganizationBranding, OrganizationBrandingUpdate, BrandingColors, BrandingColorsUpdate, LogoDescriptor, SubscriptionResponse, PlanView, InvoiceView, OnboardingSubmission, UploadInput, UploadKind, UploadedFile, FileSummary, FileRecord, FileDetail, FileLinkTarget, FileLinked, FileLinkRefused, FileArchive, FileArchiveLimit, RunFilesPage, DraftFileFromFileResult, MethodExample, MethodExampleAssistantKept, MethodExampleAssistantCreated, RunHistoryItem, RunDetail, ...`; a method's tree is `mthds`'s own, `MethodTree` and `TreeLimits` from `mthds.method_tree.models` and `FileEntry` from `mthds.method_tree.file_entry`.
+- **Product wire models** — `from pipelex_sdk.product_models import UserProfile, MethodData, MethodDetail, SavedMethodFile, MethodWriteInput, MethodDraftInput, MethodVersion, MethodVersionSummary, MethodPublished, MethodPublishUnchanged, MethodPublishRefused, Membership, MembershipsResponse, OrganizationBranding, OrganizationBrandingUpdate, DocumentTemplate, DocumentTemplateList, DocumentTemplateCreate, DocumentTemplateUpdate, BrandingColors, BrandingColorsUpdate, BrandingDesignSystem, LogoDescriptor, SubscriptionResponse, PlanView, InvoiceView, OnboardingSubmission, UploadGrantInput, UploadGrant, UploadKind, FileSummary, FileRecord, FileDetail, FileLinkTarget, FileLinked, FileLinkRefused, FileArchive, FileArchiveLimit, RunFilesPage, DraftFileFromFileResult, MethodExample, MethodExampleAssistantKept, MethodExampleAssistantCreated, RunHistoryItem, RunListInclude, RunListFacets, RunDetail, ...`; a method's tree is `mthds`'s own, `MethodTree` and `TreeLimits` from `mthds.method_tree.models` and `FileEntry` from `mthds.method_tree.file_entry`.
 - **Method selectors** — `from pipelex_sdk.method_selector import parse_method_selector, ParsedMethodSelector`
 - **Validation verdict types** — `from pipelex_sdk.validation_models import PipelexValidationResult, PipelexValidationReport, PipelexInvalidReport, TreeFileRead, TreeFileUse, VALIDATION_VIEW_INPUT_FORM, ...`
 - **Crate routes** — `from pipelex_sdk.crate_models import ResolveRequest, CodegenRequest, PipeIORequest, PipeIOValidReport, CrateInvalidReport, ...`, the requests and the two 200 arms of `resolve`, `codegen` and `pipe_io`, which take the method's tree as `files`, `tree` or `contents`
 - **Model reference check** — `from pipelex_sdk.model_reference_models import ModelReferenceVerdict, PresetReferenceVerdict, AliasReferenceVerdict, WaterfallReferenceVerdict, HandleReferenceVerdict, PresetMatch, AliasMatch, WaterfallMatch, HandleMatch, ModelCheckCategory, ModelReferenceKind, ModelReferenceResolution, ...`, the verdict of `check_model_reference`, one arm per reference kind
 - **Codegen tree** — `from pipelex_sdk.codegen_writer import write_codegen_tree, CodegenTreeWriteReport` to write one, `from pipelex_sdk.codegen_check import run_codegen_check, CodegenCheckReport, CodegenDrift, DriftCategory` to verify one, with the format primitives in `pipelex_sdk.codegen_lock` (`CodegenLock`, `parse_lock`, `load_lock`, `validate_artifact_path`, ...) and `pipelex_sdk.codegen_stamp` (`STAMPABLE_SUFFIXES`, `is_stampable_artifact_path`, `compute_content_hash`, `parse_stamped`, ...)
-- **Typed errors** — `from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, PipelineExecuteTimeoutError, PagingNotTerminatingError, RunFailedError, RunTimeoutError, RunLifecycleUnavailableError, RunStillRunningError, CodegenError, CodegenLockError, MethodErrorCode, LogoRefusalCode, ...`
+- **Typed errors** — `from pipelex_sdk.errors import ApiResponseError, ApiUnreachableError, ExecuteUnsupportedError, PagingNotTerminatingError, RunFailedError, RunTimeoutError, RunLifecycleUnavailableError, RunStillRunningError, CodegenError, CodegenLockError, MethodErrorCode, LogoRefusalCode, BrandingKitRefusalReason, DocumentTemplateRefusalCode, DocumentTemplateRefusalReason, ...`
 - **Version** — `from pipelex_sdk.version import __version__`
 - **Client identification** — `from pipelex_sdk.user_agent import AppInfo, build_user_agent, is_token`
 - **Protocol surface** (the MTHDS standard's wire types) comes from the `mthds` dependency — e.g. `from mthds.protocol.exceptions import PipelineRequestError`, `from mthds.protocol.models import ValidationResult` (the neutral verdict union that `PipelexValidationResult` narrows).

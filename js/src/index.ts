@@ -17,7 +17,7 @@ export { SDK_VERSION } from "./version.js";
 export * from "mthds/protocol";
 
 // ── Pipelex product client ───────────────────────────────────────────
-export { PipelexApiClient, DEFAULT_API_BASE_URL, isGatewayCutOff } from "./client.js";
+export { PipelexApiClient, DEFAULT_API_BASE_URL } from "./client.js";
 // Client identification: the `User-Agent` the client sends, exported so a caller that
 // makes its own raw requests to the API sends the same value, and can check an `appInfo`
 // against the grammar and the length ceiling before constructing a client.
@@ -35,6 +35,13 @@ export type {
   MethodLayoutWriteOptions,
   MethodShowcaseReadOptions,
   MethodShowcaseWriteOptions,
+  MethodSnapshotOptions,
+  MethodFixedInputsReadOptions,
+  MethodFixedInputWriteOptions,
+  BrandingKitOwnerOptions,
+  BrandingKitWriteOptions,
+  DocumentTemplateWriteOptions,
+  ListBrandingTemplatesOptions,
   PipelexValidateSource,
   ValidateMethodSelector,
   ValidateOptions,
@@ -42,11 +49,17 @@ export type {
 } from "./client.js";
 
 // A method's tree: the four forms every method-taking route takes it in, the limits
-// `methodTreeLimits` reports, and the inline threshold below which a tree travels whole. The
+// `methodTreeLimits` reports, the inline threshold below which a tree travels whole, the options
+// `prepareFilesMap` takes and the signal a save takes. The
 // standard's own tree types (`MethodTreeSource`, `BlobRef`, `MissingBlobsResult` and the rest)
 // come with the `mthds/protocol` re-export above.
 export { INLINE_TREE_MAX_BYTES } from "./method-trees.js";
-export type { MethodTreeForms, MethodTreeLimits } from "./method-trees.js";
+export type {
+  MethodSaveOptions,
+  MethodTreeForms,
+  MethodTreeLimits,
+  TreeSendOptions,
+} from "./method-trees.js";
 // A method selector (`mt_…`, `mt_…@<n>`, `mt_…@draft`) → its bare id and the version it names.
 export { parseMethodSelector } from "./method-selector.js";
 export type { ParsedMethodSelector } from "./method-selector.js";
@@ -104,9 +117,21 @@ export {
   DEFAULT_DOWNLOAD_MAX_TOTAL_BYTES,
   DEFAULT_DOWNLOAD_CONCURRENCY,
   loadStoredTexts,
+  lacksStoredTextConcepts,
   DEFAULT_STORED_TEXT_MAX_BYTES,
+  DEFAULT_STORED_TEXT_MAX_TOTAL_BYTES,
   DEFAULT_STORED_TEXT_CONCURRENCY,
+  STORED_TEXT_CONCEPTS_MISSING,
 } from "./artifacts.js";
+// Result artifacts handed back by reference (`RunResults.artifact_links`): the pure parse of one
+// stored file, for a browser that fetched the link itself, and the fetches the result readers make.
+export {
+  parseRunArtifact,
+  fetchRunArtifact,
+  followArtifactLinks,
+  RUN_ARTIFACT_UNREADABLE,
+} from "./run-artifact-links.js";
+export type { FollowArtifactLinksOptions } from "./run-artifact-links.js";
 // Stored texts — which values of a run the runtime holds by reference, told by concept.
 export {
   STORED_TEXT_CONCEPT_REFS,
@@ -220,6 +245,15 @@ export type {
   MethodShowcaseUnchanged,
 } from "./method-showcases.js";
 
+// ── An app's fixed inputs (`getMethodFixedInputs`, `fixMethodInput`, `unfixMethodInput`) ──
+// The input values a builder fixed once on a method's app, in the run wire's `{concept, content}`
+// shape, which a host merges into every run it starts under the person's own inputs.
+export type {
+  FixedInputValue,
+  MethodFixedInput,
+  MethodFixedInputs,
+} from "./method-fixed-inputs.js";
+
 // ── Offline codegen drift check (pure — no filesystem, no network, no key) ──
 // The CI half of the codegen trust chain: hand it a committed tree plus its
 // `codegen.lock` and it returns the structured drift verdict. Regeneration needs
@@ -284,6 +318,7 @@ export type {
   MethodPublishResult,
   MethodPublishUnchanged,
   MethodRenameInput,
+  MethodSnapshotLink,
   MethodSummary,
   MethodTemplate,
   MethodTemplatePage,
@@ -302,7 +337,24 @@ export type {
   OrgRole,
   BrandingColors,
   BrandingColorsUpdate,
+  BrandingDesignSystem,
+  BrandingFields,
+  BrandingFieldsUpdate,
+  BrandingKit,
+  BrandingKitCreate,
+  BrandingKitDeletion,
+  BrandingKitList,
+  BrandingKitSummary,
+  BrandingKitUpdate,
+  DocumentTemplate,
+  DocumentTemplateCreate,
+  DocumentTemplateDeletion,
+  DocumentTemplateFormat,
+  DocumentTemplateList,
+  DocumentTemplateRole,
+  DocumentTemplateUpdate,
   LogoDescriptor,
+  MethodBrandingKit,
   OrganizationBranding,
   OrganizationBrandingUpdate,
   SubscriptionResponse,
@@ -338,6 +390,10 @@ export type {
   FileLinkTarget,
   FileOrigin,
   FilePage,
+  FilePreview,
+  FilePreviewFailure,
+  FilePreviewFailureCode,
+  FilePreviewState,
   FileRecord,
   FileRecordList,
   FileRenameInput,
@@ -348,6 +404,7 @@ export type {
   FileUseHolderType,
   FileUsePage,
   GetFileQuery,
+  GetFilePreviewOptions,
   GetFilesByUriOptions,
   ListFilesQuery,
   ListRunFilesQuery,
@@ -357,15 +414,17 @@ export type {
   RunFilesState,
   RunInputLink,
   ResolvedStorageUrl,
-  UploadInput,
-  UploadedFile,
   UploadGrantInput,
   UploadGrant,
   UploadKind,
   ListRunsQuery,
   PipelineRun,
+  RunChoiceCount,
+  RunCount,
   RunDetail,
   RunHistoryItem,
+  RunListFacets,
+  RunListInclude,
   RunPage,
   UpdateRunInput,
 } from "./product-models.js";
@@ -389,6 +448,8 @@ export type {
   RunDegradation,
   RunProgress,
   RunProgressStatus,
+  RunArtifactLink,
+  RunArtifactLinks,
   RunResultArtifact,
   RunStatus,
   RunPublic,
@@ -453,7 +514,7 @@ export {
   ApiUnreachableError,
   MissingMainStuffError,
   PagingNotTerminatingError,
-  PipelineExecuteTimeoutError,
+  ExecuteUnsupportedError,
   RunFailedError,
   RunTimeoutError,
   RunStillRunningError,
@@ -477,6 +538,9 @@ export {
 } from "./errors.js";
 export type {
   ApiResponseErrorOptions,
+  BrandingKitRefusalReason,
+  DocumentTemplateRefusalCode,
+  DocumentTemplateRefusalReason,
   IdempotencyErrorCode,
   LogoRefusalCode,
   MethodErrorCode,

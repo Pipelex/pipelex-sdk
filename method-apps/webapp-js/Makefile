@@ -1,4 +1,4 @@
-.PHONY: help run dev serve stop build start port-check lint format format-check typecheck codegen codegen-check codegen-verify add-method test test-watch test-e2e test-e2e-ui confirm-live-e2e agent-test agent-check install-if-missing check clean install lock all use-local use-local-form use-published use-published-form local-status ul un
+.PHONY: help run dev serve stop build start port-check lint format format-check typecheck codegen codegen-check codegen-verify add-method test test-watch test-e2e test-e2e-ui confirm-live-e2e agent-test agent-check install-if-needed install-locked check clean install lock all use-local use-local-form use-published use-published-form local-status ul un
 
 # ── Arguments ──────────────────────────────────────────────────────────────
 # The gestures take their values as make variables (`make add-method
@@ -24,6 +24,10 @@ flag = $(if $(filter-out 0,$(call given,$(1))),$(2))
 # variable's origin and value, so the value itself never reaches a shell line
 # unquoted.
 require = @$(if $(call given,$(1)),:,echo "$(2)"; exit 2)
+# The same for a gesture that takes either of two variables; the script refuses both at once.
+require_either = @$(if $(call given,$(1))$(call given,$(2)),:,echo "$(3)"; exit 2)
+# A variable passed as the gesture's bare argument, when it is given.
+arg = $(if $(call given,$(1)),$(call shq,$(value $(1))))
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -35,7 +39,8 @@ help: ## Show this help
 # Declared once here and exported, so package.json's `dev`/`start` scripts and
 # playwright.config.ts all read the same host and port. Each of them still
 # falls back to 127.0.0.1 and 4300 on its own, so `npm run dev` outside make
-# keeps working.
+# keeps working: the scripts run scripts/run-next.mts, which reads them on
+# every system, Windows included.
 #
 # APP_HOST is loopback by default because the app must not be reachable from
 # the network. Its Server Actions run methods with the PIPELEX_API_KEY in the
@@ -108,6 +113,9 @@ run: port-check ## Start the dev server on 127.0.0.1:4300 (APP_HOST=, APP_PORT= 
 
 dev: run ## Alias for run
 
+# `make serve` and `make stop` are `npm run serve -- serve` and
+# `npm run serve -- stop`, the commands every system runs, Windows included.
+#
 # `make serve` starts the same dev server in the background, detached from this
 # terminal and bound to loopback, waits for its port, checks that the listener
 # is the server it started and that it listens on this machine alone, proves
@@ -157,8 +165,8 @@ typecheck: ## Run TypeScript type checking (app + e2e specs + scripts)
 # and a base URL that serves /v1/codegen and /v1/pipe-io, which the default does
 # (see docs/add-method.md).
 # Deliberately OUT of `make all`, for the same reason test-e2e is: key + network.
-codegen: ## Regenerate the typed artifacts in src/generated/ from methods/ (needs PIPELEX_API_KEY)
-	npm run codegen
+codegen: ## Regenerate the typed artifacts in src/generated/ from methods/ (needs PIPELEX_API_KEY), or one method's from SNAPSHOT=<link or file> (no key)
+	npm run codegen$(if $(call given,SNAPSHOT), -- $(call opt,SNAPSHOT,--snapshot))
 
 # The CI half of the trust chain: pure hashing, no key, no network. Proves each
 # committed tree still agrees with its own lock, and that the .mthds sources it
@@ -182,9 +190,9 @@ codegen-verify: ## Ask the engine whether the committed crates are still current
 # out of `make all`. Wants the same base URL as `codegen`, which is also the one
 # that resolves a package address. A relative bundle path is read from the
 # directory make runs in.
-add-method: ## Scaffold a method into the app from METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> (needs PIPELEX_API_KEY)
-	$(call require,METHOD,usage: make add-method METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> [PIPE=<pipe_code>] [NAME=<dir-name>] [LABEL=<label>] [DRY_RUN=1])
-	npm run add-method -- $(call shq,$(value METHOD)) $(call opt,PIPE,--pipe) $(call opt,NAME,--name) $(call opt,LABEL,--label) $(call flag,DRY_RUN,--dry-run)
+add-method: ## Scaffold a method into the app from METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> (needs PIPELEX_API_KEY), or from SNAPSHOT=<link or file> (no key)
+	$(call require_either,METHOD,SNAPSHOT,usage: make add-method METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [PIPE=<pipe_code>] [NAME=<dir-name>] [LABEL=<label>] [MISTRAL_WORKFLOW=<name>] [DRY_RUN=1])
+	npm run add-method -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,PIPE,--pipe) $(call opt,NAME,--name) $(call opt,LABEL,--label) $(call opt,MISTRAL_WORKFLOW,--mistral-workflow) $(call flag,DRY_RUN,--dry-run)
 
 # template-only:begin — the bootstrap removes this block, with the gesture it runs.
 # Turns this template into the app for one method, in one go: scaffolds the
@@ -193,11 +201,15 @@ add-method: ## Scaffold a method into the app from METHOD=<path/to/bundle | mt_�
 # `make all`, and removes the bootstrap. One-shot, keyed and online, so it stays
 # out of `make all`; docs/create.md is the reference. A relative bundle path is
 # read from the directory make runs in.
+# The gesture re-syncs package-lock.json with the renamed project without installing, which changes
+# nothing node_modules holds, so a stamp the install left is touched again after it: the project's
+# first check then does not reinstall what is already there.
 .PHONY: create
-create: ## Turn this template into the app for METHOD=<path/to/bundle | mt_…[@<version>|@draft] | address> (one-shot; needs PIPELEX_API_KEY)
-	$(call require,METHOD,usage: make create METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> [NAME=<package>] [TITLE=<title>] [DESCRIPTION=<text>] [METHOD_NAME=<dir-name>] [PIPE=<pipe_code>] [LABEL=<label>] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=mit|proprietary|<spdx>] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1])
-	@[ -d node_modules ] || npm install
-	npm run create -- $(call shq,$(value METHOD)) $(call opt,NAME,--name) $(call opt,TITLE,--title) $(call opt,DESCRIPTION,--description) $(call opt,METHOD_NAME,--method-name) $(call opt,PIPE,--pipe) $(call opt,LABEL,--label) $(call opt,AUTHOR_NAME,--author-name) $(call opt,AUTHOR_EMAIL,--author-email) $(call opt,REPO_URL,--repo-url) $(call opt,LICENSE,--license) $(call opt,LICENSE_HOLDER,--license-holder) $(call opt,LICENSE_YEAR,--license-year) $(call flag,DRY_RUN,--dry-run)
+create: ## Turn this template into the app for METHOD=<path/to/bundle | mt_…[@<version>|@draft] | address> (needs PIPELEX_API_KEY), or for SNAPSHOT=<link or file> (no key); one-shot
+	$(call require_either,METHOD,SNAPSHOT,usage: make create METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [NAME=<package>] [TITLE=<title>] [DESCRIPTION=<text>] [METHOD_NAME=<dir-name>] [PIPE=<pipe_code>] [LABEL=<label>] [MISTRAL_WORKFLOW=<name>] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=mit|proprietary|<spdx>] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1])
+	@[ -d node_modules ] || { npm install && touch $(INSTALL_STAMP); }
+	npm run create -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,NAME,--name) $(call opt,TITLE,--title) $(call opt,DESCRIPTION,--description) $(call opt,METHOD_NAME,--method-name) $(call opt,PIPE,--pipe) $(call opt,LABEL,--label) $(call opt,MISTRAL_WORKFLOW,--mistral-workflow) $(call opt,AUTHOR_NAME,--author-name) $(call opt,AUTHOR_EMAIL,--author-email) $(call opt,REPO_URL,--repo-url) $(call opt,LICENSE,--license) $(call opt,LICENSE_HOLDER,--license-holder) $(call opt,LICENSE_YEAR,--license-year) $(call flag,DRY_RUN,--dry-run)
+	$(if $(call flag,DRY_RUN,1),@:,@[ ! -f $(INSTALL_STAMP) ] || touch $(INSTALL_STAMP))
 # template-only:end
 
 test: ## Run tests (single pass)
@@ -228,26 +240,64 @@ test-e2e: confirm-live-e2e port-check ## Run OPTIONAL Playwright e2e (LIVE API �
 test-e2e-ui: confirm-live-e2e port-check ## Same as test-e2e, with the Playwright UI runner
 	npm run test:e2e:ui
 
-agent-test: install-if-missing ## Run tests, silent on success, installing first when node_modules is missing (for agents)
+agent-test: install-if-needed ## Run tests, silent on success, installing first when node_modules is missing or older than package-lock.json (for agents)
 	@OUTPUT=$$(npm run test --silent 2>&1); STATUS=$$?; if [ $$STATUS -ne 0 ]; then echo "$$OUTPUT"; exit $$STATUS; fi
 
-check: lint format-check typecheck codegen-check ## Run lint, format check, type check, and the offline codegen check
+# `check` and `all` are npm scripts, so that a system without make, Windows
+# among them, runs the same gate with `npm run check` and `npm run all`.
+check: ## Run lint, format check, type check, and the offline codegen check
+	npm run check
 
-agent-check: install-if-missing ## Run check, installing first when node_modules is missing (for agents)
+agent-check: install-if-needed ## Run check, installing first when node_modules is missing or older than package-lock.json (for agents)
 	@$(MAKE) --no-print-directory check
 
-all: check test build ## Full validation: check + test + build (excludes e2e — see test-e2e)
+all: ## Full validation: check + test + build (excludes e2e — see test-e2e)
+	npm run all
 
 install: ## Install dependencies
 	npm install
+	@touch $(INSTALL_STAMP)
+
+install-locked: ## Install exactly what package-lock.json pins, replacing what node_modules holds (npm ci)
+	npm ci
+	@touch $(INSTALL_STAMP)
 
 # The agent targets install the project first when node_modules is missing, so a fresh
-# checkout can run them directly.
-install-if-missing:
-	@[ -d node_modules ] || $(MAKE) --no-print-directory install
+# checkout can run them directly, and again when package-lock.json moved after the last install,
+# so they never run against other versions than the lock pins. `make install` touches
+# INSTALL_STAMP once npm has installed, so a package-lock.json newer than the stamp moved after the
+# last install: a merge, a pull, a `make lock` or a bare `npm install --package-lock-only`. Where
+# `make install` never ran, as when the CI installs with `npm ci` itself, the guard reads npm's own
+# record of the last install, NPM_RECORD, instead, and when that record says the install is current
+# the guard touches the stamp, so a later lock-only install is caught from then on. npm trusts that
+# record over node_modules, and
+# `npm install --package-lock-only` rewrites it without installing anything, so a lock regenerated
+# that way reads as installed to npm itself: the guard installs again with `make install-locked`,
+# `npm ci`, which replaces node_modules with exactly what the lock pins, a local build of a locked
+# version or a git pin that moved included. A package installed over the locked one after the last
+# install, with `npm install --no-save`, stays: only a lock that moved since brings the locked
+# versions back.
+INSTALL_STAMP := node_modules/.lock-installed
+NPM_RECORD := node_modules/.package-lock.json
+install-if-needed:
+	@if [ ! -d node_modules ]; then \
+		$(MAKE) --no-print-directory install; \
+	else \
+		record=$(INSTALL_STAMP); [ -f "$$record" ] || record=$(NPM_RECORD); \
+		if [ ! -f "$$record" ] || [ package-lock.json -nt "$$record" ]; then \
+			echo "package-lock.json has moved since node_modules was last installed: running make install-locked first."; \
+			$(MAKE) --no-print-directory install-locked; \
+		elif [ "$$record" = $(NPM_RECORD) ]; then \
+			touch $(INSTALL_STAMP); \
+		fi; \
+	fi
 
-lock: ## Regenerate package-lock.json without installing
+# The lock it writes is newer than INSTALL_STAMP, so the next agent target installs from it. Where
+# `make install` never ran, the guard would read npm's record instead, which the lock-only install
+# rewrites too, so the target leaves a stamp dated long ago for the guard to read.
+lock: ## Regenerate package-lock.json without installing; the next agent target installs from it
 	npm install --package-lock-only
+	@[ ! -d node_modules ] || [ -f $(INSTALL_STAMP) ] || touch -t 200001010000 $(INSTALL_STAMP)
 
 clean: ## Remove build artifacts and caches
 	rm -rf .next node_modules/.cache
@@ -332,12 +382,13 @@ define refuse_while_sdk_local
 	fi
 endef
 
-use-local: ## Pack and install the sibling pipelex-sdk (its js/) and mthds-form checkouts into node_modules (from .., or SIBLINGS_DIR=<dir>)
+use-local: install-if-needed ## Pack and install the sibling pipelex-sdk (its js/) and mthds-form checkouts into node_modules (from .., or SIBLINGS_DIR=<dir>)
 	$(call install_local,$(SDK_DIR) $(FORM_DIR),@pipelex/sdk @pipelex/mthds-form)
 	@echo "Now using the local pipelex-sdk and mthds-form (tarball installs). Re-run after every edit. 'make use-published' to switch back."
 
 use-local-form: ## Pack and install the sibling mthds-form checkout alone into node_modules (from .., or SIBLINGS_DIR=<dir>)
 	$(call refuse_while_sdk_local,use-local)
+	@$(MAKE) --no-print-directory install-if-needed
 	$(call install_local,$(FORM_DIR),@pipelex/mthds-form)
 	@echo "Now using the local mthds-form (tarball install). Re-run after every kernel edit. 'make use-published-form' to switch back."
 

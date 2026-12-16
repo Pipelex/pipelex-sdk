@@ -67,6 +67,11 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/versions/2`,
   ],
   [
+    "createMethodSnapshot",
+    (client, id) => client.createMethodSnapshot(id),
+    (segment) => `${METHOD_URL(segment)}/snapshots`,
+  ],
+  [
     "storeMethodLayout",
     (client, id) =>
       client.storeMethodLayout(id, 2, {
@@ -88,6 +93,26 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     "setMethodLayoutsOff",
     (client, id) => client.setMethodLayoutsOff(id, []),
     (segment) => `${METHOD_URL(segment)}/layouts-off`,
+  ],
+  [
+    "getMethodBrandingKit",
+    (client, id) => client.getMethodBrandingKit(id),
+    (segment) => `${METHOD_URL(segment)}/branding/kit`,
+  ],
+  [
+    "getMethodFixedInputs",
+    (client, id) => client.getMethodFixedInputs(id),
+    (segment) => `${METHOD_URL(segment)}/fixed-inputs`,
+  ],
+  [
+    "fixMethodInput",
+    (client, id) => client.fixMethodInput(id, "language", { concept: "Text", content: "fr" }),
+    (segment) => `${METHOD_URL(segment)}/fixed-inputs/language`,
+  ],
+  [
+    "unfixMethodInput",
+    (client, id) => client.unfixMethodInput(id, "language"),
+    (segment) => `${METHOD_URL(segment)}/fixed-inputs/language`,
   ],
   [
     "listMethodDraftLayouts",
@@ -167,6 +192,18 @@ const EXAMPLE_ID_ROUTES: IdRoute[] = [
 /** The routes taking a run, an organization or an API key id. */
 const OTHER_ID_ROUTES: [what: string, ...route: IdRoute][] = [
   [
+    "an input name",
+    "fixMethodInput",
+    (client, id) => client.fixMethodInput(METHOD_ID, id, { concept: "Text", content: "fr" }),
+    (segment) => `${METHOD_URL(METHOD_ID)}/fixed-inputs/${segment}`,
+  ],
+  [
+    "an input name",
+    "unfixMethodInput",
+    (client, id) => client.unfixMethodInput(METHOD_ID, id),
+    (segment) => `${METHOD_URL(METHOD_ID)}/fixed-inputs/${segment}`,
+  ],
+  [
     "a showcase id",
     "getMethodShowcase",
     (client, id) => client.getMethodShowcase(METHOD_ID, id),
@@ -219,6 +256,85 @@ const OTHER_ID_ROUTES: [what: string, ...route: IdRoute][] = [
     "updateOrganizationBranding",
     (client, id) => client.updateOrganizationBranding(id, { colors: null }),
     (segment) => `${BASE_URL}/v1/organizations/${segment}/branding`,
+  ],
+  [
+    "an organization id",
+    "createBrandingKit",
+    (client, id) => client.createBrandingKit(id, { name: "n" }),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/kits`,
+  ],
+  [
+    "an organization id",
+    "updateBrandingKit",
+    (client, id) => client.updateBrandingKit(id, "kit_1", {}),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/kits/kit_1`,
+  ],
+  [
+    "a branding kit id",
+    "updateBrandingKit",
+    (client, id) => client.updateBrandingKit("org-1", id, {}),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/kits/${segment}`,
+  ],
+  [
+    "an organization id",
+    "setDefaultBrandingKit",
+    (client, id) => client.setDefaultBrandingKit(id, "kit_1"),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/kits/kit_1/default`,
+  ],
+  [
+    "a branding kit id",
+    "setDefaultBrandingKit",
+    (client, id) => client.setDefaultBrandingKit("org-1", id),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/kits/${segment}/default`,
+  ],
+  [
+    "an organization id",
+    "deleteBrandingKit",
+    (client, id) => client.deleteBrandingKit(id, "kit_1"),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/kits/kit_1`,
+  ],
+  [
+    "a branding kit id",
+    "deleteBrandingKit",
+    (client, id) => client.deleteBrandingKit("org-1", id),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/kits/${segment}`,
+  ],
+  [
+    "an organization id",
+    "addBrandingTemplate",
+    (client, id) =>
+      client.addBrandingTemplate(id, { file: "pipelex-storage://o/u.docx", role: "r" }),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/templates`,
+  ],
+  [
+    "an organization id",
+    "updateBrandingTemplate",
+    (client, id) => client.updateBrandingTemplate(id, "doctpl_1", {}),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/templates/doctpl_1`,
+  ],
+  [
+    "a document template id",
+    "updateBrandingTemplate",
+    (client, id) => client.updateBrandingTemplate("org-1", id, {}),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/templates/${segment}`,
+  ],
+  [
+    "an organization id",
+    "deleteBrandingTemplate",
+    (client, id) => client.deleteBrandingTemplate(id, "doctpl_1"),
+    (segment) => `${BASE_URL}/v1/organizations/${segment}/branding/templates/doctpl_1`,
+  ],
+  [
+    "a document template id",
+    "deleteBrandingTemplate",
+    (client, id) => client.deleteBrandingTemplate("org-1", id),
+    (segment) => `${BASE_URL}/v1/organizations/org-1/branding/templates/${segment}`,
+  ],
+  [
+    "a branding kit id",
+    "getBrandingKit",
+    (client, id) => client.getBrandingKit(id),
+    (segment) => `${BASE_URL}/v1/branding/kits/${segment}`,
   ],
   [
     "an organization id",

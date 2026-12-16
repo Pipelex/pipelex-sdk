@@ -17,12 +17,13 @@ const isCI = !!process.env.CI;
 // A blank value means the default, as an empty one does in the scripts and in
 // the Makefile's port-check, which guards the port this reuses.
 //
-// Deliberately NOT port 4100: the pipelex-server local stack publishes its
-// sandbox container (the MTHDS build chatbot) on 127.0.0.1:4100. With the
+// Any other service already on the port collides with this server, as the
+// pipelex-server local stack's sandbox container once did on 4100. With the
 // loopback default the collision is loud — Next fails with EADDRINUSE. With the
-// host widened it is silent: Docker holds IPv4 loopback, Next still binds the
-// wildcard and prints "Ready", and every webServer health check on 127.0.0.1
-// reaches the container's 404 instead — until `timeout` below expires with
+// host widened and a Docker container publishing on 127.0.0.1, it is silent:
+// Docker holds IPv4 loopback, Next still binds the wildcard and prints
+// "Ready", and every webServer health check on 127.0.0.1 reaches the
+// container's 404 instead — until `timeout` below expires with
 // "Timed out waiting 120000ms from config.webServer". If that ever happens, the
 // first thing to run is `lsof -nP -iTCP:4300 -sTCP:LISTEN`.
 const HOST = process.env.APP_HOST?.trim() || "127.0.0.1";

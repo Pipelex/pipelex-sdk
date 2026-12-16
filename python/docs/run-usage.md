@@ -27,12 +27,12 @@ Because the runtime emits both surfaces through one helper, the two cannot struc
 
 | field | type | meaning |
 |---|---|---|
-| `model_type` | `str \| None` | Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`. |
+| `model_type` | `str \| None` | Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`, `judgment`, `transcription`, `speech_gen`. |
 | `inference_model_name` | `str \| None` | Human model name (e.g. `gpt-4o`). |
 | `inference_model_id` | `str \| None` | Provider/platform model id (e.g. `gpt-4o-2024-11-20`). |
 | `pipe_code` | `str \| None` | The pipe that made the call — what makes per-pipe cost attribution possible. |
-| `job_category` | `str \| None` | Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `jinja2_job`, `mock_job`. |
-| `unit_job_id` | `str \| None` | Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`, `extract_pages`, `search_sourced_answer`, `search_structured`. |
+| `job_category` | `str \| None` | Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `judgment_job`, `transcription_job`, `speech_gen_job`, `jinja2_job`, `mock_job`. |
+| `unit_job_id` | `str \| None` | Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`, `extract_pages`, `search_sourced_answer`, `search_structured`, `judgment_answer`, `transcription_transcribe`, `speech_gen_speak`. |
 | `nb_tokens_by_category` | `dict[str, int] \| None` | Raw provider-reported token counts, keyed by token category (`input`, `input_cached`, `output`, `output_reasoning`, …). |
 | `cost` | `float \| None` | Computed USD cost of this call. |
 | `started_at` | `str \| None` | ISO 8601. |
@@ -152,4 +152,4 @@ One consequence worth knowing: the record shape is **invariant** with respect to
 
 ## What the platform charged
 
-`summarize_usage` folds the usage records the runtime wrote, at the model prices it knew. What the organization was actually charged for a run is read from the platform's credit ledgers with `PipelexAPIClient.read_run_charges(run_ids)` (`POST /v1/billing/run-charges`): the inference credits, in US dollars, and the usage credits the run's operator pipes cost, each with whether the figure is final. A figure read before the run's `settles_at` may still grow, since a late inference charge can land within the platform's grace. See [`architecture.md`](architecture.md), "Billing".
+`summarize_usage` folds the usage records the runtime wrote, at the model prices it knew. What the organization was actually charged for a run is read from the platform's credit ledgers with `PipelexAPIClient.read_run_charges(run_ids)` (`POST /v1/billing/run-charges`): the inference credits, in US dollars, and the usage credits its operator pipes cost, together with the model calls of a run of one of Pipelex's own methods, which are charged in usage credits rather than inference credits; each comes with whether the figure is final. A figure read before the run's `settles_at` may still grow, since a late inference charge can land within the platform's grace. See [`architecture.md`](architecture.md), "Billing".

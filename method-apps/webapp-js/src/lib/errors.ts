@@ -9,9 +9,9 @@ import {
   ApiResponseError,
   ApiUnreachableError,
   DEFAULT_API_BASE_URL,
-  PipelineExecuteTimeoutError,
   RejectedAssetError,
   RunTimeoutError,
+  StoredTextLoadError,
   UploadTransportError,
   formatItem,
   formatSuggestedFix,
@@ -45,14 +45,13 @@ export type PipelineErrorKind =
   | "bundle_load_failed"
   | "bad_response"
   | "transport_error"
-  // Dual-mode run-lifecycle kinds. `execute_timeout` / `run_still_running`
-  // come from the **blocking** path (the hosted gateway's ~30s cap); the rest
-  // from the **durable** path (start + poll). All are produced by
-  // `classifyPipelineError` from the problem's code, except `run_timeout`,
+  // Run-lifecycle kinds, from the run's start and its polls. All are produced
+  // by `classifyPipelineError` from the problem's code, except `run_timeout`,
   // which is also built inline by the client poll ceiling
   // (`buildClientTimeoutError`).
-  | "execute_timeout"
-  | "run_still_running"
+  // A run that completed but one of the stored texts of its result could not
+  // be loaded (`StoredTextLoadError`).
+  | "result_not_loaded"
   | "run_failed"
   | "run_timeout"
   | "lifecycle_unavailable"
@@ -106,6 +105,8 @@ export interface PipelineError {
    * API's text (no value in showing it twice).
    */
   apiMessage?: string;
+  /** Whose words `apiMessage` holds, when they are not the Pipelex API's. */
+  apiName?: string;
   /** The next step, chosen from the problem's `next_step.kind`. */
   hint?: ErrorHint;
   /**
@@ -158,17 +159,6 @@ export interface ClassifyEnv {
 
 export interface ClassifyOptions {
   /**
-   * Set by the blocking path (`executeBlockingRun`). Behind the hosted gateway a
-   * synchronous `execute` that overruns the ~30s cap is cut off, and the SDK
-   * reads every such ending (its own `PipelineExecuteTimeoutError`, a gateway
-   * `502`/`504` with no problem document, a connection lost after the request
-   * left) as `client.outcome_unknown`: the run may still be going. Only on the
-   * blocking path is that the cap, whose remedy is durable runs; on the durable
-   * path it is a start whose outcome is unknown, and the flag scopes the
-   * reading.
-   */
-  blocking?: boolean;
-  /**
    * Set by `grantFileUpload`, whose one request is `POST /v1/upload/grant`. A
    * `request.not_found` there means the configured API does not serve upload
    * grants, and a `request.too_large` is the platform refusing a declared size
@@ -198,6 +188,10 @@ export function classifyPipelineError(
   env: ClassifyEnv,
   opts?: ClassifyOptions,
 ): PipelineError {
+  // Before the problem's code: a load failure carries the problem of the read
+  // that failed (a timeout, a store's refusal), which would otherwise be told
+  // as the API out of reach.
+  if (err instanceof StoredTextLoadError) return classifyStoredTextLoad(err);
   if (isProblemError(err)) return classifyProblem(err, env, opts ?? {});
   if (err instanceof BadPipelineOutputError) return classifyBadOutput(err);
   if (isFsNotFound(err)) return classifyBundleMissing(err);
@@ -214,8 +208,6 @@ function classifyProblem(
     return classifyUploadUnavailable(err, env);
   }
   if (opts.uploadGrant && err.code === "request.too_large") return classifyGrantTooLarge(err);
-  if (opts.blocking && err.code === "client.outcome_unknown") return classifyBlockingCutOff(err);
-  if (opts.blocking && err.code === "client.follow_failed") return classifyRunStillRunning(err);
 
   switch (err.code) {
     case "client.unreachable":
@@ -470,7 +462,7 @@ function classifyUnreachable(err: ProblemError, env: ClassifyEnv): PipelineError
       message: `Tried to reach ${url}${codeSuffix}, but ${noAnswer}. PIPELEX_BASE_URL is set, so start there: make sure it targets a Pipelex API environment.`,
       hint: {
         summary:
-          "Verify PIPELEX_BASE_URL in .env.local targets a Pipelex API environment, or remove the override to fall back to the default:",
+          "Verify that PIPELEX_BASE_URL, wherever it is set (your shell, an env file such as .env.local, or beside the key the Pipelex login saved), targets a Pipelex API environment, or remove the override to fall back to the default:",
         code: "PIPELEX_BASE_URL=https://api.pipelex.com",
         codeLanguage: "env",
       },
@@ -521,10 +513,11 @@ function classifyCredentials(err: ProblemError, env: ClassifyEnv): PipelineError
   return {
     kind: "auth_invalid",
     title: "Pipelex API key rejected",
-    message: `${url} refused the credentials you provided. The PIPELEX_API_KEY in .env.local is not valid for this API.`,
+    message: `${url} refused the credentials you provided: the PIPELEX_API_KEY this server runs with is not valid for this API.`,
     apiMessage: apiAnsweredProblem(err) ? nonEmpty(err.problem.detail) : undefined,
     hint: {
-      summary: "Double-check the key and the API URL it's intended for.",
+      summary:
+        "Double-check the key and the API URL it's intended for. In local development the key comes from your shell, else an env file such as .env.local, else the key the Pipelex login saved, which `npm run dev` says when it starts:",
       code: "PIPELEX_API_KEY=your-key-here",
       codeLanguage: "env",
     },
@@ -578,7 +571,7 @@ function classifyConfigRefusal(err: ProblemError, env: ClassifyEnv): PipelineErr
       "The SDK refused PIPELEX_BASE_URL before sending any request: it must name only the API's host, with no path such as /v1, no query and no credentials.",
     hint: {
       summary:
-        "Set PIPELEX_BASE_URL in .env.local to the API's host alone, or remove it to use the hosted API, then restart the dev server:",
+        "Set PIPELEX_BASE_URL to the API's host alone wherever it is set (your shell, an env file such as .env.local, or beside the key the Pipelex login saved), or remove it to use the hosted API, then restart the dev server:",
       code: "PIPELEX_BASE_URL=https://api.pipelex.com",
       codeLanguage: "env",
     },
@@ -642,61 +635,7 @@ function classifyRefusedCall(err: ProblemError): PipelineError {
 }
 
 /**
- * The remedy for a run too long to await in one request. The page has no mode
- * switch: the mode is the deployment's (`EXECUTION_MODE` in `src/config.ts`), so
- * the hint is addressed to whoever runs the app and names what to change. These
- * errors only arise in blocking mode, so they only ever meet a deployment that
- * set the variable.
- */
-const USE_DURABLE_RUNS_HINT: ErrorHint = {
-  summary:
-    "This app runs in blocking mode, which waits for the whole run in one request. Whoever runs the app can switch it to durable runs, which start the run and poll for its result so long pipelines survive the cap: against an API that serves them, remove NEXT_PUBLIC_EXECUTION_MODE or set it as below, then rebuild or restart the app.",
-  code: "NEXT_PUBLIC_EXECUTION_MODE=durable",
-  codeLanguage: "env",
-};
-
-/**
- * `client.outcome_unknown` on the blocking path: the synchronous `execute`
- * ended without the run's result, cut off at the hosted gateway's ~30s cap
- * (the SDK's `PipelineExecuteTimeoutError`, or the gateway's own `502`/`504`),
- * or a connection lost once the request had left. The run may have started and
- * still be going, which the retry line says; durable runs are the remedy.
- */
-function classifyBlockingCutOff(err: ProblemError): PipelineError {
-  const seconds =
-    err instanceof PipelineExecuteTimeoutError ? Math.round(err.elapsedMs / 1000) : undefined;
-  return {
-    kind: "execute_timeout",
-    title: "Pipeline exceeded the ~30s blocking limit",
-    message:
-      seconds !== undefined
-        ? `The blocking request ran for ~${seconds}s before timing out at the hosted gateway's ~30s synchronous limit. The pipeline isn't broken — it's just too long to await synchronously behind the hosted gateway, and the run may still be going.`
-        : "The blocking request ended without the run's result, as it does when it outlasts the hosted gateway's ~30s synchronous limit. The pipeline isn't broken — it's just too long to await synchronously, and the run may still be going.",
-    hint: USE_DURABLE_RUNS_HINT,
-    ...errorParts(err),
-    details: problemDetails(err),
-  };
-}
-
-/**
- * `client.follow_failed` on the blocking path: the API accepted the
- * synchronous `execute` but answered with the run's id instead of its result
- * (the SDK's `RunStillRunningError`). The run exists and keeps going.
- */
-function classifyRunStillRunning(err: ProblemError): PipelineError {
-  const runId = runIdOf(err.problem) ?? "(unknown)";
-  return {
-    kind: "run_still_running",
-    title: "The run is still going",
-    message: `The blocking request was accepted, but the run hasn't finished — the server returned run id ${runId} instead of a result. Behind the hosted gateway, a long run can't be awaited synchronously.`,
-    hint: USE_DURABLE_RUNS_HINT,
-    ...errorParts(err),
-    details: problemDetails(err),
-  };
-}
-
-/**
- * `client.outcome_unknown` on the durable path: the start failed after it
+ * `client.outcome_unknown`: the start failed after it
  * left, so the run may have started without its id reaching this app. The
  * next step is `read_run`: look the run up before starting another, which
  * would be paid for twice.
@@ -720,7 +659,7 @@ function classifyOutcomeUnknown(err: ProblemError): PipelineError {
 }
 
 /**
- * `client.follow_failed` on the durable path: the SDK stopped waiting for a
+ * `client.follow_failed`: the SDK stopped waiting for a
  * run that keeps going server-side (`RunTimeoutError`). It was not cancelled,
  * and it is read again by its id, never started again.
  */
@@ -738,6 +677,57 @@ function classifyRunTimeout(err: ProblemError): PipelineError {
     ...errorParts(err),
     details: problemDetails(err),
   };
+}
+
+/**
+ * `StoredTextLoadError`: the run completed, and one of the long texts of its
+ * result, which the runtime keeps in the run's storage and answers with a
+ * reference to, could not be loaded. Read with `instanceof` for the data the
+ * class alone carries, where the text sits in the result (`path`) and why it
+ * failed (`reason`); the problem still says who must act and whether a second
+ * try can pass. The message is the app's own; the SDK's sentence stays in the
+ * technical details.
+ *
+ * It gets no hint: the poll reads the retry line to decide whether to read
+ * again and then drops it, as it does every poll error's, since the run's
+ * result stays readable by its id.
+ */
+function classifyStoredTextLoad(err: StoredTextLoadError): PipelineError {
+  return {
+    kind: "result_not_loaded",
+    title: "The run finished, but its result could not be loaded",
+    message: `The result holds a long text the platform keeps in the run's storage, and the text at ${err.path} could not be loaded (${err.reason}).`,
+    ...errorParts(err),
+    details: [
+      `${err.name}: ${err.message}`,
+      `path: ${err.path}`,
+      `reason: ${err.reason}`,
+      err.status !== undefined ? `status: ${err.status}` : null,
+      err.uri ? `uri: ${describeStoredTextUri(err.uri)}` : null,
+      ...problemLines(err.problem, err.requestId),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
+/**
+ * A stored text's reference as the technical details may show it, since they
+ * reach every visitor. A `pipelex-storage://` reference is the platform's own
+ * and names no secret, so it is shown whole. Any other URL is one a method put
+ * there, which may carry credentials or a signed query, so it is cut down to
+ * its scheme and host, and a `data:` URL, which can hold the whole text, to
+ * its length.
+ */
+function describeStoredTextUri(uri: string): string {
+  if (uri.startsWith("pipelex-storage://")) return uri;
+  if (uri.startsWith("data:")) return `a data: URL of ${uri.length} characters (not shown)`;
+  try {
+    const parsed = new URL(uri);
+    return `${parsed.protocol}//${parsed.host} (the rest is not shown)`;
+  } catch {
+    return "not a URL (not shown)";
+  }
 }
 
 /**
@@ -804,7 +794,7 @@ function classifyRunFailed(err: ProblemError, finishedAt?: string | null): Pipel
  * `runtime.unsupported`: the configured API lacks a capability this app
  * needs. File upload is the upload's; any other, the durable run lifecycle
  * (start + poll) a bare runner does not serve or the asynchronous execution a
- * blocking-only deployment refuses a start for, is durable runs'. The hosted
+ * deployment refuses a start for, is durable runs'. The hosted
  * Pipelex API offers both, so the URL is the suspect. When the API said it in
  * its own words, they are shown beside this app's (`apiMessage`).
  */

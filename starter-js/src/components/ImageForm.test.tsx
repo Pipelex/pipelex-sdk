@@ -1,15 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { ImageForm } from "./ImageForm";
-import {
-  pollGenerateImageRun,
-  runGenerateImageBlocking,
-  startGenerateImageRun,
-} from "@/actions/runGenerateImagePipeline";
+import { pollGenerateImageRun, startGenerateImageRun } from "@/actions/runGenerateImagePipeline";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 
 vi.mock("@/actions/runGenerateImagePipeline", () => ({
-  runGenerateImageBlocking: vi.fn(),
   startGenerateImageRun: vi.fn(),
   pollGenerateImageRun: vi.fn(),
 }));
@@ -19,13 +14,11 @@ vi.mock("@/actions/runGenerateImagePipeline", () => ({
 vi.mock("@/lib/fetchRunProgress", () => ({ fetchRunProgress: vi.fn() }));
 const readProgress = vi.mocked(fetchRunProgress);
 
-const blocking = vi.mocked(runGenerateImageBlocking);
 const start = vi.mocked(startGenerateImageRun);
 const poll = vi.mocked(pollGenerateImageRun);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  blocking.mockReset();
   start.mockReset();
   poll.mockReset();
   readProgress.mockReset().mockResolvedValue({ kind: "unavailable" });
@@ -65,7 +58,7 @@ const USAGE = {
 };
 
 describe("ImageForm", () => {
-  it("durable mode (default): renders the generated image", async () => {
+  it("renders the generated image", async () => {
     start.mockResolvedValueOnce({ ok: true, runId: "run-1" });
     poll.mockResolvedValueOnce({ ok: true, state: "completed", output: IMAGE, usage: USAGE });
 
@@ -123,33 +116,10 @@ describe("ImageForm", () => {
     expect(screen.getByRole("button", { name: /generate image/i })).toBeEnabled();
   });
 
-  it("blocking mode demonstrates the ~30s cap (execute_timeout error)", async () => {
-    blocking.mockResolvedValueOnce({
-      ok: false,
-      error: {
-        kind: "execute_timeout",
-        title: "Pipeline exceeded the ~30s blocking limit",
-        message: "The blocking request ran for ~30s before the hosted gateway cut it off.",
-        hint: { summary: "Switch this example to Durable mode." },
-        details: "PipelineExecuteTimeoutError",
-      },
-    });
+  it("surfaces a transport_error when the awaited start action rejects", async () => {
+    start.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     render(<ImageForm />);
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
-    submitForm();
-
-    await flush();
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByText(/exceeded the ~30s/i)).toBeInTheDocument();
-    expect(start).not.toHaveBeenCalled();
-  });
-
-  it("surfaces a transport_error when the awaited blocking action rejects", async () => {
-    blocking.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-
-    render(<ImageForm />);
-    fireEvent.click(screen.getByRole("radio", { name: "Blocking" }));
     submitForm();
 
     await flush();

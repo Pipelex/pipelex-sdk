@@ -32,7 +32,7 @@ The optional arguments:
 | ------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `PIPE` / `--pipe`         | Which pipe of the method to wire, bare (`analyze_text`) or qualified (`stats.analyze_text`)  | The pipe rule below                                     |
 | `NAME` / `--name`         | The kebab-case slug every derived name is built from                                         | The address's last path segment; **required** for an id |
-| `MODE` / `--mode`         | Which execution mode the command lands in — `blocking`, `attended` or `detached`             | `attended`                                              |
+| `MODE` / `--mode`         | Which execution mode the command lands in — `attended` or `detached`                         | `attended`                                              |
 | `DRY_RUN=1` / `--dry-run` | Fetch, derive and print the whole plan; write nothing                                        | off                                                     |
 
 ## What it writes
@@ -108,19 +108,19 @@ A **required** input is a positional argument (a required boolean is a required 
 
 **An input spelled like a name the command uses is refused**, naming the input: a parameter called `start_and_wait` would shadow the lifecycle helper inside the command and turn the run into `'str' object is not callable`. The names are `COMMAND_LOCALS` and `COMMAND_GLOBALS` in `scripts/add_method.py`, and `tests/unit/test_add_method.py` parses every shape of emitted command to keep that list complete. An input spelled like a Python builtin, such as `format`, `type` or `id`, is refused as well, because ruff refuses a parameter that shadows a builtin (A002) and cannot fix it, so the scaffold would fail `make agent-check`.
 
-**Four kinds are refused rather than guessed at**, each naming the input and why: `object` and `list`, because a nested value has no honest spelling as a command-line flag and inventing a JSON encoding for it would be the hand-written input shape this starter never writes; `image`, because the starter uploads documents and has no image-input envelope to copy; and `unknown`, because the method itself is reporting that it cannot say what the input is. In each case the remedy is the same: write that command by hand from the generated model, the way the three demos are written.
+**These kinds are refused rather than guessed at**, each naming the input and why: `object` and `list`, because a nested value has no honest spelling as a command-line flag and inventing a JSON encoding for it would be the hand-written input shape this starter never writes; `image` and `audio`, because the starter uploads documents and has no image- or audio-input envelope to copy; and `unknown`, because the method itself is reporting that it cannot say what the input is. In each case the remedy is the same: write that command by hand from the generated model, the way the three demos are written.
 
 ## The output is narrowed by the generated model
 
 The command narrows `main_stuff` into the generated model for the pipe's output concept — `TextStatsOutput.model_validate(main_stuff)` — and prints it as JSON on stdout with the cost report on stderr, which is what every result-producing demo does. The model is dumped with `model_dump(mode="json")`: validation turns a date, datetime or time field into a Python object, which plain `model_dump()` would hand to `print_json` unencodable, so the command would crash on a result the run had already paid for.
 
-A **plural** output (a multiplicity other than `single`) goes through `widget/outputs.py`'s `list_items` first. That function exists because one plural output arrives in two shapes depending on the execution path rather than on the method: a `{"items": [...]}` envelope on the blocking path and on a durable run whose element concept the worker can hydrate, a bare array on a durable run of a concept the method declares itself. `list_items` accepts both and hands back the elements, so the generated model still owns the verdict on every element and no shape is declared anywhere in the command. It is the Python twin of `pipelex-starter-js`'s `wireListOutput`, and like it, a workaround with an expiry.
+A **plural** output (a multiplicity other than `single`) goes through `widget/outputs.py`'s `list_items` first. That function exists because one plural output arrives in two shapes depending on the execution path rather than on the method: a `{"items": [...]}` envelope on a self-hosted runner's one-request answer and on a durable run whose element concept the worker can hydrate, a bare array on a durable run of a concept the method declares itself. `list_items` accepts both and hands back the elements, so the generated model still owns the verdict on every element and no shape is declared anywhere in the command. It is the Python twin of `pipelex-starter-js`'s `wireListOutput`, and like it, a workaround with an expiry.
 
 Before writing anything, the run confirms that the artifacts it just fetched actually declare the model the command is about to import. An emitter that named the concept differently is a refusal with nothing written, not an `ImportError` in a file you did not write.
 
-## One mode, not three
+## One mode, not two
 
-The demos exist in all three execution modes, and that symmetry is the teaching: the same method run three ways, so that diffing two mode files shows only the lifecycle. A method you did not write wants the one lifecycle that fits it, so `make add-method` writes **one** command into the mode named by `MODE=`, defaulting to `attended` — the only mode that both survives the hosted ~30s cap and hands you the result in the same command.
+The demos exist in both execution modes, and that symmetry is the teaching: the same method run two ways, so that diffing the mode files shows only the lifecycle. A method you did not write wants the one lifecycle that fits it, so `make add-method` writes **one** command into the mode named by `MODE=`, defaulting to `attended` — the mode that hands you the result in the same command, and the one that also runs against a self-hosted runner.
 
 `MODE=detached` is the exception worth knowing: like detached's own demos, the scaffolded command prints the run id and narrows nothing, because at start time there is no result to narrow. Collect it later with `widget detached wait <id>`.
 

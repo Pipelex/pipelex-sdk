@@ -15,6 +15,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,6 +37,7 @@ import {
   ApiResponseError,
 } from "../src/errors.js";
 import type { PipeIORequest, PipeIOResponse, PipeIOValidReport } from "../src/models.js";
+import type { UploadGrantInput } from "../src/product-models.js";
 
 // ── Descriptor fixtures ──────────────────────────────────────────────
 // One constructor per kind, so a fixture reads as the signature it stands for.
@@ -43,6 +45,8 @@ import type { PipeIORequest, PipeIOResponse, PipeIOValidReport } from "../src/mo
 const document = (required = true, extra: Record<string, unknown> = {}): InputFormItem =>
   ({ kind: "document", required, ...extra }) as InputFormItem;
 const image = (required = true): InputFormItem => ({ kind: "image", required });
+const audio = (required = true, extra: Record<string, unknown> = {}): InputFormItem =>
+  ({ kind: "audio", required, ...extra }) as InputFormItem;
 const text = (required = true): InputFormItem => ({ kind: "text", required });
 const prose = (required = true): InputFormItem => ({ kind: "prose", required });
 const unknownKind = (required = true): InputFormItem => ({ kind: "unknown", required });
@@ -93,8 +97,18 @@ function apiError(status: number, code: string | undefined, detail: string): Api
   );
 }
 
+/** The SHA-256 of each one-byte file a test uploads, `[1]` to `[9]`, to the byte it holds. */
+const ONE_BYTE_FILES = new Map(
+  Array.from({ length: 9 }, (_, index) => [
+    createHash("sha256")
+      .update(new Uint8Array([index + 1]))
+      .digest("hex"),
+    index + 1,
+  ]),
+);
+
 interface FakeClient extends PrepareCapableClient {
-  uploadCalls: { filename: string; data: string; content_type: string }[];
+  uploadCalls: UploadGrantInput[];
   pipeIoCalls: PipeIORequest[];
 }
 
@@ -130,7 +144,7 @@ function makeClient(
     uploadError?: unknown;
   } = {},
 ): FakeClient {
-  const uploadCalls: { filename: string; data: string; content_type: string }[] = [];
+  const uploadCalls: UploadGrantInput[] = [];
   const pipeIoCalls: PipeIORequest[] = [];
   const inputForm = Array.isArray(fields) ? form("demo.main", fields) : fields;
   const refs = Object.keys(inputForm);
@@ -170,11 +184,23 @@ function makeClient(
         default_pipe_ref: defaultPipeRef,
       });
     },
-    async upload(input) {
+    async requestUploadGrant(input) {
       if (overrides.uploadError) throw overrides.uploadError;
       counter += 1;
       uploadCalls.push(input);
-      return { uri: `pipelex-storage://user/assets/${counter}.bin`, filename: input.filename };
+      // A list's elements upload concurrently, each hashing first, so their grant requests
+      // arrive in any order: a one-byte file is named after the byte it holds, which the
+      // tests give in the order they expect, and any other file after its arrival.
+      const name =
+        (input.size === 1 ? ONE_BYTE_FILES.get(input.sha256 ?? "") : undefined) ?? counter;
+      return {
+        uri: `pipelex-storage://user/assets/${name}.bin`,
+        stored: true,
+        url: null,
+        headers: null,
+        expires_at: null,
+        max_bytes: 52_428_800,
+      };
     },
   };
 }
@@ -316,7 +342,10 @@ describe("prepareInputs", () => {
     expect(prepared.inputs).toEqual({ photo: { url: "pipelex-storage://user/assets/1.bin" } });
     expect(client.uploadCalls).toHaveLength(1);
     expect(client.uploadCalls[0]?.content_type).toBe("image/png");
-    expect(client.uploadCalls[0]?.data).toBe("AQIDBA==");
+    expect(client.uploadCalls[0]?.size).toBe(4);
+    expect(client.uploadCalls[0]?.sha256).toBe(
+      createHash("sha256").update(Buffer.from("AQIDBA==", "base64")).digest("hex"),
+    );
   });
 
   it("uploads each element of a declared-multiple Document input", async () => {
@@ -503,7 +532,7 @@ describe("prepareInputs", () => {
     const client = makeClient([topLevel("photo", image())], {
       uploadError: new ApiResponseError(
         "HTTP 413",
-        "https://api.pipelex.com/v1/upload",
+        "https://api.pipelex.com/v1/upload/grant",
         413,
         "Payload Too Large",
         "too big",
@@ -653,7 +682,7 @@ describe("prepareInputs classifies from the descriptor, not the value's shape", 
 
     const prepared = await prepareInputs(client, {
       files: FILES,
-      inputs: { dossier: { body: "the note", attachment: new Uint8Array([4]) } },
+      inputs: { dossier: { body: "the note", attachment: new Uint8Array([1]) } },
     });
 
     expect(prepared.inputs).toEqual({
@@ -745,6 +774,116 @@ describe("prepareInputs classifies from the descriptor, not the value's shape", 
 
     expect(prepared.inputs).toEqual({ data: value });
     expect(client.uploadCalls).toHaveLength(0);
+  });
+});
+
+// ── Audio ────────────────────────────────────────────────────────────
+
+describe("prepareInputs at an audio input", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it.each([
+    ["call.m4a", "audio/mp4"],
+    ["call.mp3", "audio/mpeg"],
+    ["call.wav", "audio/wav"],
+    ["call.ogg", "audio/ogg"],
+  ])(
+    "uploads a local %s as %s and rewrites the input to its storage URI",
+    async (filename, contentType) => {
+      const dir = await mkdtemp(join(tmpdir(), "plx-prepare-"));
+      tempDirs.push(dir);
+      const path = join(dir, filename);
+      await writeFile(path, new Uint8Array([1, 2, 3, 4]));
+      const client = makeClient([topLevel("recording", audio())]);
+
+      const prepared = await prepareInputs(client, {
+        files: FILES,
+        inputs: { recording: path },
+      });
+
+      expect(prepared.inputs).toEqual({
+        recording: { url: "pipelex-storage://user/assets/1.bin" },
+      });
+      expect(client.uploadCalls).toHaveLength(1);
+      expect(client.uploadCalls[0]?.filename).toBe(filename);
+      expect(client.uploadCalls[0]?.content_type).toBe(contentType);
+      expect(prepared.uploads[0]?.contentType).toBe(contentType);
+    },
+  );
+
+  it("uploads a data: URL recording under the type it declares", async () => {
+    const client = makeClient([topLevel("recording", audio())]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { recording: "data:audio/ogg;base64,AQIDBA==" },
+    });
+
+    expect(prepared.inputs).toEqual({ recording: { url: "pipelex-storage://user/assets/1.bin" } });
+    expect(client.uploadCalls[0]?.content_type).toBe("audio/ogg");
+  });
+
+  it("passes an https recording through and keeps the content's other keys", async () => {
+    const client = makeClient([topLevel("recording", audio())]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { recording: { url: "https://example.com/call.mp3", title: "Monday call" } },
+    });
+
+    expect(prepared.inputs).toEqual({
+      recording: { url: "https://example.com/call.mp3", title: "Monday call" },
+    });
+    expect(client.uploadCalls).toHaveLength(0);
+  });
+
+  it("uploads each recording of a list, and one nested in a structured input", async () => {
+    const client = makeClient([
+      topLevel("calls", list(audio())),
+      topLevel("meeting", object([named("recording", audio(false)), named("title", text())])),
+    ]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: {
+        calls: [new Uint8Array([1]), new Uint8Array([2])],
+        meeting: { recording: new Uint8Array([3]), title: "Weekly" },
+      },
+    });
+
+    expect(prepared.inputs).toEqual({
+      calls: [
+        { url: "pipelex-storage://user/assets/1.bin" },
+        { url: "pipelex-storage://user/assets/2.bin" },
+      ],
+      meeting: { recording: { url: "pipelex-storage://user/assets/3.bin" }, title: "Weekly" },
+    });
+    expect(client.uploadCalls).toHaveLength(3);
+  });
+
+  it("treats a concept refining native.Audio as the recording it refines", async () => {
+    const client = makeClient([
+      topLevel(
+        "voicemail",
+        audio(true, { concept_ref: "support.Voicemail", refines: ["native.Audio"] }),
+      ),
+    ]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { voicemail: { concept: "support.Voicemail", content: new Uint8Array([1]) } },
+    });
+
+    expect(prepared.inputs).toEqual({
+      voicemail: {
+        concept: "support.Voicemail",
+        content: { url: "pipelex-storage://user/assets/1.bin" },
+      },
+    });
   });
 });
 
@@ -858,6 +997,36 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
       },
     });
     expect(prepared.uploads).toHaveLength(2);
+  });
+
+  it("uploads a list's elements one after another, so no upload shares the link with another", async () => {
+    const client = makeClient([topLevel("exhibits", list(document()))]);
+    const upload = client.requestUploadGrant.bind(client);
+    let inFlight = 0;
+    let mostAtOnce = 0;
+    client.requestUploadGrant = async (request) => {
+      inFlight += 1;
+      mostAtOnce = Math.max(mostAtOnce, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      try {
+        return await upload(request);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    await prepareInputs(client, {
+      files: FILES,
+      inputs: {
+        exhibits: {
+          concept: "demo.Exhibit",
+          content: [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
+        },
+      },
+    });
+
+    expect(client.uploadCalls).toHaveLength(3);
+    expect(mostAtOnce).toBe(1);
   });
 
   it("uploads only the nested Image field of an envelope structured content, leaving siblings untouched", async () => {
@@ -1123,8 +1292,8 @@ describe("prepareInputs and the caller's signal", () => {
   it("starts no further upload once the signal aborted during one", async () => {
     const client = makeClient([topLevel("first", image()), topLevel("second", image())]);
     const controller = new AbortController();
-    const upload = client.upload.bind(client);
-    client.upload = async (request) => {
+    const upload = client.requestUploadGrant.bind(client);
+    client.requestUploadGrant = async (request) => {
       const result = await upload(request);
       controller.abort();
       return result;
@@ -1685,7 +1854,7 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
 
   it("names what it found and, for an unknown kind, the remedy", async () => {
     const nullItem = malformedCase("a list node's item is null");
-    const audio = malformedCase("a top-level field's kind is not in the vocabulary");
+    const video = malformedCase("a top-level field's kind is not in the vocabulary");
 
     await expect(
       prepareInputs(makeClient([], { result: malformedAnswer(nullItem.entry) }), {
@@ -1697,13 +1866,13 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
         "at fields[3].item: expected a node with a string kind, got null.",
     );
     await expect(
-      prepareInputs(makeClient([], { result: malformedAnswer(audio.entry) }), {
+      prepareInputs(makeClient([], { result: malformedAnswer(video.entry) }), {
         files: FILES,
         inputs: {},
       }),
     ).rejects.toThrow(
-      'is malformed at fields[0].kind: "audio" is not a kind this version of @pipelex/sdk knows ' +
-        "(text, prose, date, number, boolean, enum, document, image, object, list, unknown); " +
+      'is malformed at fields[0].kind: "video" is not a kind this version of @pipelex/sdk knows ' +
+        "(text, prose, date, number, boolean, enum, document, image, audio, object, list, unknown); " +
         "a newer API may need a newer SDK.",
     );
   });
@@ -1712,7 +1881,7 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
     const entry = structuredClone(
       MALFORMED_FORMS.answer.input_form[MALFORMED_FORMS.pipe_ref],
     ) as unknown as { fields: Record<string, unknown>[] };
-    entry.fields[1] = { ...entry.fields[1], kind: "audio" };
+    entry.fields[1] = { ...entry.fields[1], kind: "video" };
     entry.fields[3] = { ...entry.fields[3], item: null };
     const client = makeClient([], { result: malformedAnswer(entry) });
 
@@ -1795,8 +1964,9 @@ describe("prepareInputs records its uploads as its upload option says", () => {
 
     expect(Object.keys(client.uploadCalls[0]!).sort()).toEqual([
       "content_type",
-      "data",
       "filename",
+      "sha256",
+      "size",
     ]);
   });
 

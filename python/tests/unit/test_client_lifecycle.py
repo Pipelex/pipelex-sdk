@@ -11,7 +11,7 @@ from mthds.protocol.exceptions import PipelineRequestError
 from mthds.protocol.problem.models import Problem
 from pytest_mock import MockerFixture, MockType
 
-from pipelex_sdk.client import PipelexAPIClient
+from pipelex_sdk.client import PipelexAPIClient, _RunTarget
 from pipelex_sdk.errors import (
     ApiResponseError,
     MissingMainStuffError,
@@ -33,7 +33,7 @@ from pipelex_sdk.runs import (
     TokensUsageRecord,
     WaitForResultOptions,
 )
-from tests.unit.conftest import problem_document, run_failed_document
+from tests.unit.conftest import as_bare_runner, problem_document, run_failed_document
 
 _BASE_URL = "http://localhost:8081"
 
@@ -757,7 +757,7 @@ class TestClientLifecycle:
         mocker.patch.object(client, "_send", mocker.AsyncMock(return_value=_response(202, json=body, headers=headers)))
 
         with pytest.raises(RunStillRunningError) as exc_info:
-            asyncio.run(client.execute(pipe_code="answer"))
+            asyncio.run(as_bare_runner(client).execute(pipe_code="answer"))
         assert exc_info.value.run_id == "run_1"
         assert exc_info.value.retry_after_seconds == 10
 
@@ -816,7 +816,7 @@ class TestClientLifecycle:
     def test_start_and_wait_threads_the_selection_to_the_wait(self, mocker: MockerFixture) -> None:
         """On the hosted path the selection reaches `wait_for_result`; an empty one never starts a run."""
         client = self._client()
-        mocker.patch.object(client, "_supports_run_lifecycle", mocker.AsyncMock(return_value=True))
+        mocker.patch.object(client, "_read_run_target", mocker.AsyncMock(return_value=_RunTarget.HOSTED))
         start_mock = mocker.patch.object(client, "start", mocker.AsyncMock(return_value=mocker.Mock(pipeline_run_id="run_1")))
         result = RunResults(pipeline_run_id="run_1", main_stuff={"answer": "42"})
         wait_mock = mocker.patch.object(client, "wait_for_result", mocker.AsyncMock(return_value=result))

@@ -17,6 +17,7 @@
  * answers why rather than throwing, so each operation refuses with its own class and verdict.
  */
 
+import type { Dispatcher } from "undici";
 import type { NodeHost } from "./node-host/node.js";
 
 export type { NodeHost, TreeLister } from "./node-host/node.js";
@@ -93,6 +94,35 @@ export async function loadNodeHost(): Promise<NodeHostLoad> {
   return loaded.nodeHost === null
     ? { host: null, reason: NODE_CONDITION_MISSING }
     : { host: loaded.nodeHost };
+}
+
+/**
+ * The process's global undici dispatcher, each request it carries given `headersTimeout` and
+ * `bodyTimeout` of `timeoutMs`, rounded up to the whole millisecond undici requires, for a fetch
+ * whose own time limit is longer than undici's defaults, 300 s each, or that needs a per-stall
+ * bound the overall `AbortSignal` does not give. Node's default dispatcher keeps its headers timer
+ * running while a request's body goes out, and a body handed over in one piece, a `Blob` or a
+ * string, refreshes it once, so with the default timeouts any request whose body takes more than
+ * 300 s to send fails with `UND_ERR_HEADERS_TIMEOUT`, whatever its own limit. The timeouts are
+ * set per request on the global dispatcher, never on a fresh `Agent`, so a proxy, TLS options or
+ * a mock set with `setGlobalDispatcher` or `NODE_USE_ENV_PROXY` still apply. **Never close it**:
+ * its `close` is the global dispatcher's. Null outside Node, or when the Node host or `undici`
+ * cannot be loaded, in which case the fetch runs on the platform's default dispatcher with only
+ * its own limit applied.
+ */
+export async function boundedDispatcher(timeoutMs: number): Promise<Dispatcher | null> {
+  const bound = Math.ceil(timeoutMs);
+  try {
+    const { host } = await loadNodeHost();
+    if (host === null) return null;
+    const global = await host.loadGlobalDispatcher();
+    return global.compose(
+      (dispatch) => (options, handler) =>
+        dispatch({ ...options, headersTimeout: bound, bodyTimeout: bound }, handler),
+    );
+  } catch {
+    return null;
+  }
 }
 
 /** The `cause` option of a refusal made for `absence`: the import's own error, when there is one. */

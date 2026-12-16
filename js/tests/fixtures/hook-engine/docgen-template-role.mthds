@@ -1,0 +1,23 @@
+domain      = "letters"
+description = "Print a letter on the letterhead the host binds for the run"
+main_pipe   = "print_letter"
+
+[concept.Letter]
+description = "A letter to print"
+
+[concept.Letter.structure]
+recipient = { type = "text", description = "Who the letter is for", required = true }
+body      = { type = "text", description = "The letter's text", required = true }
+
+[concept.LetterDocument]
+description = "The printed letter"
+refines     = "Document"
+
+[pipe.print_letter]
+type          = "PipeDocGen"
+description   = "Print the letter on the organization's letterhead"
+inputs        = { letter = "Letter" }
+output        = "LetterDocument"
+format        = "docx"
+template_role = "letterhead"
+template_file = "letter.docx"

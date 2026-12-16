@@ -31,8 +31,16 @@ export const SWITCHES = new Set(["DRY_RUN"]);
  * one only to that template, in answer to a refusal that names it.
  */
 export const EXTRAS = {
-  "webapp-js": ["METHOD_NAME", "LABEL"],
+  "webapp-js": ["SNAPSHOT", "METHOD_NAME", "LABEL", "MISTRAL_WORKFLOW"],
 };
 
-/** The required variable, forwarded in every run. */
+/** The required variable, forwarded in every run but one that gives `SNAPSHOT`. */
 export const REQUIRED = "METHOD";
+
+/**
+ * The variable that takes the required one's place, in a template that declares
+ * it among its extras: a method snapshot's link or file (`docs/method-snapshot.md`).
+ * A run that gives it names no method and needs no key, and one that gives both
+ * is refused.
+ */
+export const SNAPSHOT = "SNAPSHOT";

@@ -65,7 +65,7 @@ A template is a public method, so its `method_id` opens on the method routes of 
 | Method | From another organization |
 |---|---|
 | `getMethod(id)` | A `PublicMethodDetail`: the latest published version, never the draft |
-| `listMethodVersions(id)`, `getMethodVersion(id, n)` | The published versions, each without `published_by` |
+| `listMethodVersions(id)`, `getMethodVersion(id, n)` | The published versions, each without `published_by` and `note` |
 | `start`, `execute`, `startAndWaitForResult` with `method_id` | The bare id or `mt_…@<n>` runs, belongs to and is billed to the caller's organization; `mt_…@draft` is `404` |
 | `copyMethod(id, …)` | A copy of the latest published version (below) |
 | `writeDraft`, `renameMethod`, `publishMethod`, `deleteMethod`, the examples | `404` `pipelex.catalog.not_found`: every write is the owner's |
@@ -82,7 +82,7 @@ if ("updated_at" in method) {
 }
 ```
 
-**A version read leaves out its publisher.** `MethodVersionSummary.published_by` is optional for that reason: the publisher's user id no more crosses organizations than the method's `created_by_user_id` does.
+**A version read leaves out its publisher and its note.** `MethodVersionSummary.published_by` is optional for that reason: the publisher's user id no more crosses organizations than the method's `created_by_user_id` does. Neither does `MethodVersionSummary.note`, the line telling the owner's own people where a version the platform published itself came from.
 
 **What reads as not found.** An unknown id, another organization's internal method, and a public one made internal again or being erased all answer `404` `pipelex.catalog.not_found`, alike. A method made internal is closed at once, even before the platform's index has caught up.
 

@@ -99,13 +99,13 @@ In each template this skill moves:
 
 ## Step 6 — Run the gates
 
-Run each moved package's gate from the worktree: `make -C starter-js all`, which runs the template's `check` (lint, format check, type check, offline codegen check), `test` and `build`; `make -C method-apps all`, which runs the family's own checks first, the formatting of `method-apps/CHANGELOG.md` that Step 7 edits among them, then the same three for every template in the family, `cli-python` with its `pipelex-sdk` among them; and `make -C starter-python agent-check agent-test` for the Python starter. When iterating on a failure, `make -C <template> agent-test` runs one template's tests alone and stays quiet on success. On a red gate, connect the failure to the Step 3 entry that caused it before proposing a fix.
+Run each moved package's checks from the worktree: `make -C starter-js agent-check build`, the template's `check` (lint, format check, type check, offline codegen check) and its `build`; `make -C method-apps agent-check build`, which runs the family's own checks first, the formatting of `method-apps/CHANGELOG.md` that Step 7 edits among them, then the same two for every template in the family, `cli-python` with its `pipelex-sdk` among them; and `make -C starter-python agent-check` for the Python starter. No template's whole suite runs on the laptop in this public repository: the pull request's CI runs every moved template's tests, and its green run on the draft is the gate. Locally, run only the tests below that the bump most often turns red, one file at a time (`npx vitest run <file>` inside the template), and the ones a failure points at. On a red gate, connect the failure to the Step 3 entry that caused it before proposing a fix.
 
 In both JavaScript templates, the tests an SDK bump most often turns red are these, at the same paths in each:
 
 - `src/lib/errors.test.ts`, the classification table over the SDK's error classes, where a renamed, removed or re-shaped error surfaces;
 - `src/lib/usageReport.test.ts`, the projection of `summarizeUsage`, where the report's own shape surfaces;
-- `src/lib/blockingRun.test.ts`, `src/lib/durableRun.test.ts` and `src/lib/wireOutput.test.ts`, the two call paths and the `main_stuff` reading, mocked at `@/lib/pipelexClient` rather than at the package, so a renamed client method surfaces as a type error rather than a green test over a mock that no longer matches anything;
+- `src/lib/durableRun.test.ts` and `src/lib/wireOutput.test.ts`, the call path and the `main_stuff` reading, mocked at `@/lib/pipelexClient` rather than at the package, so a renamed client method surfaces as a type error rather than a green test over a mock that no longer matches anything;
 - `scripts/lib/scaffold-tree.test.mts`, which scaffolds a method of each source kind into a copy of the template from recorded API responses and type-checks what was emitted, the only check that sees the second seam of Step 3.
 
 The pull request's CI then runs each moved template's standalone check, which installs the template from the registry with its own lockfile in a folder of its own, exactly as a project made from it would.

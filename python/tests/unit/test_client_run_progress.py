@@ -17,7 +17,7 @@ from mthds.protocol.problem.registry import ProblemDomain, RetryVerdict, StepKin
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
-from pipelex_sdk.client import PipelexAPIClient
+from pipelex_sdk.client import PipelexAPIClient, _RunTarget
 from pipelex_sdk.errors import (
     ApiResponseError,
     ApiUnreachableError,
@@ -540,7 +540,7 @@ class TestClientRunProgress:
 
     def test_start_and_wait_delivers_progress_on_the_hosted_path(self, mocker: MockerFixture) -> None:
         client, _ = _serving_client({"/results": [_running(), _completed()], "/progress": [_json(200, RunProgressBodies.WORKED_EXAMPLE)]})
-        mocker.patch.object(client, "_supports_run_lifecycle", mocker.AsyncMock(return_value=True))
+        mocker.patch.object(client, "_read_run_target", mocker.AsyncMock(return_value=_RunTarget.HOSTED))
         ack = PipelexRunResultStart.model_validate({"pipeline_run_id": "run-1", "state": "STARTED", "created_at": "t0"})
         mocker.patch.object(client, "start", mocker.AsyncMock(return_value=ack))
         delivered: list[RunProgress] = []
@@ -551,7 +551,7 @@ class TestClientRunProgress:
 
     def test_start_and_wait_never_calls_on_progress_on_the_blocking_path(self, mocker: MockerFixture) -> None:
         client = PipelexAPIClient(api_key="test-token", base_url=BASE_URL)
-        mocker.patch.object(client, "_supports_run_lifecycle", mocker.AsyncMock(return_value=False))
+        mocker.patch.object(client, "_read_run_target", mocker.AsyncMock(return_value=_RunTarget.BARE_RUNNER))
         mocker.patch.object(client, "_execute_blocking", mocker.AsyncMock(return_value=RunResults(pipeline_run_id="run-1", main_stuff={"ok": True})))
         progress_read = mocker.patch.object(client, "get_run_progress", mocker.AsyncMock())
         on_progress = mocker.Mock()

@@ -2,9 +2,9 @@
  * Pipelex-product wire models — the snake_case JSON shapes the hosted-product
  * routes (`/v1/me`, `/v1/methods` and its examples, `/v1/method-templates`, `/v1/organizations`, `/v1/branding`, `/v1/billing/*`,
  * `/v1/pipelex-api-keys`, `/v1/onboarding/submit`,
- * `/v1/resolve-storage-url`, `/v1/upload`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) speak.
+ * `/v1/resolve-storage-url`, `/v1/upload/grant`, `/v1/files`, `/v1/runs`) speak.
  *
- * These are the management surface a consumer (today `pipelex-app`) hand-rolls.
+ * These are the management surface a consumer (today the Pipelex Studio, `pipelex-studio`) hand-rolls.
  * The wire is snake_case; any camelCase remap is a consumer's UI concern and
  * stays in the consumer. Each model holds only the fields the product actually
  * consumes — not a speculative mirror of every server field.
@@ -80,8 +80,8 @@ export interface MethodThumbnail {
  * One published version without its files — what `listMethodVersions` lists, what a
  * method read carries as `latest_published`, and what a publish answers as `version`.
  *
- * Read from another organization's public method, it carries no `published_by`: the
- * publisher's user id does not cross organizations.
+ * Read from another organization's public method, it carries no `published_by`, since the
+ * publisher's user id does not cross organizations, and no `note`.
  */
 export interface MethodVersionSummary {
   /** The version number, from 1, never reused and never renumbered. */
@@ -122,13 +122,21 @@ export interface MethodVersionSummary {
    * reads a public method.
    */
   published_by?: string;
+  /**
+   * Where the version came from when the platform published it itself, such as
+   * "Copied from the template Invoices" on version 1 of a copy made from a template; `null` on a
+   * version a person published. Absent when another organization reads a public method, and from a
+   * platform that predates it.
+   */
+  note?: string | null;
 }
 
 /**
  * One published version with its files — `getMethodVersion`. It carries no `name`, which
  * belongs to the method and changes without a publish, and no `input_data`, which is the
  * editor's form state and not part of what a caller runs. Read from another organization's public
- * method, it carries no `published_by`, and its files are linked in the organization that holds it.
+ * method, it carries no `published_by` and no `note`, and its files are linked in the organization
+ * that holds it.
  */
 export interface MethodVersion extends MethodVersionSummary {
   method_id: string;
@@ -265,7 +273,7 @@ export interface MethodDetail extends MethodData {
  *
  * It carries nothing of the draft and nothing of the owner's people: no `updated_at` (the draft's
  * token), `draft_digest`, `input_data`, `pipe_output`, `created_by_user_id`, `copied_from` or
- * `deletion_state`, and its `latest_published` no `published_by`. So `"updated_at" in method`
+ * `deletion_state`, and its `latest_published` no `published_by` or `note`. So `"updated_at" in method`
  * tells a `MethodDetail` from it. Every write of it is the owner's alone: from another
  * organization, a write answers `404` `pipelex.catalog.not_found`, while `copyMethod` copies it and
  * the run routes run it by its bare id or `mt_…@<n>`, never `@draft`.
@@ -578,6 +586,26 @@ export interface MethodVersionPage {
   nextCursor: string | null;
 }
 
+/**
+ * Where a prepared method snapshot is read, until when, and which revision of the method it holds
+ * — `createMethodSnapshot`.
+ */
+export interface MethodSnapshotLink {
+  /**
+   * The link, on the API's own address. Any HTTP client reads the snapshot there with no API key, as
+   * often as needed until `expires_at`. It is a bearer credential until then, and the snapshot holds
+   * the method's `.mthds` files: keep it out of logs, messages and stored records.
+   */
+  url: string;
+  /** When the link stops being served, an hour after it was prepared, ISO 8601 in UTC. */
+  expires_at: string;
+  /**
+   * The revision the snapshot holds, `mt_…@<version>` or `mt_…@draft`, never a bare id: a bare id
+   * asked for is pinned to the version it named.
+   */
+  method_id: string;
+}
+
 // ── The template catalog (`/v1/method-templates`, `/v1/method-categories`) ─
 //
 // A template is a public method held by the organization the deployment names as its templates
@@ -723,9 +751,8 @@ export type MethodCopyOutcome = "copied" | "refused";
 /**
  * Why a copy was refused: `bundle_names_other_storage`, a `.mthds` file of the draft holds a
  * `pipelex-storage://` reference the copy cannot rely on: one the destination cannot read, which
- * every run there would refuse, or, in a duplicate, one under the original method's own run files
- * (`pipelex-storage://<org_id>/<method_id>/…`), which erasing the original would remove, failing
- * every run of the duplicate.
+ * every run there would refuse, or, in a duplicate, one of the original method's own run files,
+ * which erasing the original would remove, failing every run of the duplicate.
  */
 export type MethodCopyRefusalReason = "bundle_names_other_storage";
 
@@ -1047,13 +1074,19 @@ export interface MembershipsResponse {
   active_org_feature_flags: string[];
 }
 
-// ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`) ──
+// ── Organization branding (`/v1/branding`, `/v1/organizations/{id}/branding`, `/v1/methods/{id}/branding/kit`) ──
 //
-// An organization may set up to two logos, two colour sets of three colours, an app style and a
-// typeface, which its shared method apps and the apps scaffolded from the method-app template
-// wear. Every member and every API key reads it with `getBranding`; a caller with the `admin` or
-// the `member` role, never a `runner`, writes it with `updateOrganizationBranding`. Both answer the same `OrganizationBranding`, which also
-// says whether the organization holds the white-label entitlement. See
+// An organization may keep several branding kits, one of them the default: each a name, a square
+// and a wide logo, each with an optional dark-mode variant, two colour sets of three colours, a
+// preset, a page shell, a typeface and a design system, which its shared method apps and the apps
+// scaffolded from the method-app template wear. Its apps wear the default unless an app is given
+// another kit. Every member and every API key reads the default with `getBranding` and the kits
+// with `listBrandingKits` and `getBrandingKit`; a caller with the `admin` or the `member` role,
+// never a `runner`, writes the default with `updateOrganizationBranding` and the kits with
+// `createBrandingKit`, `updateBrandingKit`, `setDefaultBrandingKit` and `deleteBrandingKit`;
+// `getMethodBrandingKit` answers the kit a method's app wears. Every answer also says whether the
+// organization holds the white-label entitlement, and carries the kit's `revision`, which a write
+// sends back as `expected_revision` so it lands only over the kit its caller read. See
 // `docs/organization-branding.md`.
 
 /**
@@ -1081,10 +1114,10 @@ export interface BrandingColors {
  */
 export interface LogoDescriptor {
   /**
-   * The platform's own copy of the logo, `pipelex-storage://<org_id>/branding/<uuid>.<ext>`, never
-   * the upload URI the write sent: the platform copies a logo it accepts, under a fresh uuid each
-   * time, so the same bytes attached again get a new URI. Sending it back unchanged in its slot
-   * keeps the logo. `resolveStorageUrl` turns it into a short-lived link to its bytes.
+   * The `pipelex-storage://` address of the platform's own copy of the logo, never the upload URI
+   * the write sent: the platform copies a logo it accepts, under a new address each time, so the
+   * same bytes attached again get a new URI. The address is opaque: pass it on as it is, and read
+   * nothing from its path. Sending it back unchanged in its slot keeps the logo. `resolveStorageUrl` turns it into a short-lived link to its bytes.
    */
   uri: string;
   /** The SHA-256 of the logo's bytes, 64 lower-case hexadecimal digits: a cache key for them. */
@@ -1095,20 +1128,44 @@ export interface LogoDescriptor {
 }
 
 /**
- * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer.
+ * An organization's design system: a DTCG token document (the Design Tokens Community Group
+ * format) holding the palette in both themes, typography, shape, depth, spacing, motion and the
+ * component treatments. The application that writes it owns its format; the platform stores it as
+ * it was written and checks only its shape: a JSON object of at most 64 KiB of compact JSON, nested
+ * at most 32 objects deep, in which every member whose name does not start with `$` is a token or
+ * a group, so an object; an object holding `$value` is a token and holds no token or group of its
+ * own; a name holds no `{`, `}` or `.`; and `$type` and `$description` are strings and
+ * `$extensions` an object wherever they appear.
+ */
+export type BrandingDesignSystem = Record<string, unknown>;
+
+/**
+ * What every branding answer holds, the default kit's (`OrganizationBranding`) and each kit's
+ * (`BrandingKit`) alike.
  *
  * `colors` is the light set and `dark_colors` the dark one, used in dark mode only: a dark colour
  * that is `null` falls back to the light colour of the same role, and a light one that is `null`
- * to Pipelex's own palette. A logo is `null` when its slot is empty. A personal workspace, or a
- * team that set nothing, answers every colour and logo `null`, no style and no typeface.
+ * to Pipelex's own palette. A logo is `null` when its slot is empty, and a dark logo that is
+ * `null` falls back to the light logo of its slot. A personal workspace, or a team that set
+ * nothing, answers every colour and logo `null`, no preset, shell or typeface, and no design
+ * system.
  *
- * `style` and `typeface` are ids the platform holds to a shape and never to a list, so a client
- * reads an id it does not know as unset. The client reads both as `null`, and `white_label` as
- * `false`, when the answer leaves them out, as a platform that predates them does, or sends a
- * value of another type.
+ * `preset`, `shell` and `typeface` are ids the platform holds to a shape and never to a list, so a
+ * client reads an id it does not know as unset. The client reads each as `null`, the dark logos and
+ * `design_system` as `null`, and `white_label` as `false`, when the answer leaves them out, as a
+ * platform that predates them does; it reads the three ids and `design_system` the same way when
+ * the answer sends a value of another type, and `white_label` as `false` unless it is `true`.
  */
-export interface OrganizationBranding {
+export interface BrandingFields {
   org_id: string;
+  /**
+   * The kit's revision, fresh on every write of it, which a write sends back as
+   * `expected_revision` so it lands only over the kit as it was read (`OrganizationBrandingUpdate`,
+   * `BrandingKitUpdate`). `null` for an organization with no kit, and read as `null` when the
+   * answer leaves it out or sends a value that is not a string, as a platform that predates write
+   * preconditions does.
+   */
+  revision: string | null;
   /** The organization's display name, the wordmark a client shows when it has no logo. */
   org_name: string;
   colors: BrandingColors;
@@ -1117,21 +1174,158 @@ export interface OrganizationBranding {
   square_logo: LogoDescriptor | null;
   /** The wide logo, at least one and a half times as wide as it is tall, for an app's header. */
   wide_logo: LogoDescriptor | null;
+  /** The square logo for dark mode; `null` falls back to `square_logo`. */
+  dark_square_logo: LogoDescriptor | null;
+  /** The wide logo for dark mode; `null` falls back to `wide_logo`. */
+  dark_wide_logo: LogoDescriptor | null;
   /**
-   * The id of the app style the team chose for its method apps, such as `editorial`: how their
-   * headings, panels, corners and spacing look. `null` when not set. Both themes share it, and a
-   * client applies it whenever one is set; it does not count towards whether an app is branded.
+   * The id of the preset the team started its design system from, such as `corporate`; `null`
+   * when not set. Both themes share it, and it does not count towards whether an app is branded.
    */
-  style: string | null;
+  preset: string | null;
+  /**
+   * The id of the page shell the team's method apps wear, such as `masthead`; `null` when not set.
+   * Both themes share it, and it does not count towards whether an app is branded.
+   */
+  shell: string | null;
   /** The id of the typeface the team sets its apps' text in, such as `manrope`; `null` when not set. */
   typeface: string | null;
+  /** The team's design system, a DTCG token document; `null` when there is none. */
+  design_system: BrandingDesignSystem | null;
   /**
    * Whether the organization holds the white-label entitlement: its method apps show no Pipelex
    * mark anywhere a runner looks, branded or not. `false` for every other organization, a personal
-   * workspace included. Pipelex staff grant it; no branding write changes it, and
-   * `OrganizationBrandingUpdate` has no such key.
+   * workspace included. It belongs to the organization, never to a kit, so every kit answers the
+   * same. Pipelex staff grant it; no branding write changes it, and `OrganizationBrandingUpdate`
+   * has no such key.
    */
   white_label: boolean;
+}
+
+/**
+ * An organization's branding — what `getBranding` and `updateOrganizationBranding` answer: its
+ * default kit, which its apps wear unless an app is given another through its design draft.
+ *
+ * `kit_id` and `kit_name` name the kit answered, both `null` for an organization with no kit yet,
+ * which answers as no branding at all; the client reads either as `null` when the answer leaves it
+ * out, as a platform that predates several kits does, or sends a value that is not a string.
+ */
+export interface OrganizationBranding extends BrandingFields {
+  /** The default kit's id, `kit_<uuid4>`, or `null` when the organization has no kit. */
+  kit_id: string | null;
+  /** The default kit's name, or `null` when the organization has no kit. */
+  kit_name: string | null;
+}
+
+/**
+ * One of an organization's branding kits, with its design system — what `getBrandingKit`,
+ * `createBrandingKit`, `updateBrandingKit` and `setDefaultBrandingKit` answer, and the `kit` of a
+ * `MethodBrandingKit`. Its branding members are read as `OrganizationBranding`'s are.
+ */
+export interface BrandingKit extends BrandingFields {
+  /** The kit's id, `kit_<uuid4>`. */
+  kit_id: string;
+  /** The kit's name, one to 60 characters, unique among its owner's kits without case or width. */
+  kit_name: string;
+  /**
+   * Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit
+   * never is). A project's list can hold two such kits; the default of what was read is the list's
+   * `default_kit_id`.
+   */
+  is_default: boolean;
+  /** When the kit was created, ISO 8601 UTC. */
+  created_at: string;
+  /** When the kit was last written, ISO 8601 UTC. */
+  updated_at: string;
+}
+
+/**
+ * One kit in `BrandingKitList`: everything but its design system, which `getBrandingKit` answers,
+ * and without the organization's members, which the list carries once. It names its kit `name`,
+ * where a `BrandingKit` says `kit_name`, as the platform sends it. Its dark logos, preset, shell
+ * and typeface are read as `OrganizationBranding`'s are.
+ */
+export interface BrandingKitSummary {
+  /** The kit's id, `kit_<uuid4>`. */
+  kit_id: string;
+  /** The kit's name. */
+  name: string;
+  /** The kit's revision, read as `BrandingFields.revision` is. */
+  revision: string | null;
+  /**
+   * Whether the kit is its owner's default: the organization's, or its workspace's (a project's kit
+   * never is). A project's list can hold two such kits; the default of what was read is the list's
+   * `default_kit_id`.
+   */
+  is_default: boolean;
+  colors: BrandingColors;
+  dark_colors: BrandingColors;
+  square_logo: LogoDescriptor | null;
+  wide_logo: LogoDescriptor | null;
+  dark_square_logo: LogoDescriptor | null;
+  dark_wide_logo: LogoDescriptor | null;
+  preset: string | null;
+  shell: string | null;
+  typeface: string | null;
+  /** When the kit was created, ISO 8601 UTC. */
+  created_at: string;
+  /** When the kit was last written, ISO 8601 UTC. */
+  updated_at: string;
+}
+
+/** The kits read for the organization, a workspace or a project — what `listBrandingKits` answers. */
+export interface BrandingKitList {
+  /** The organization the kits belong to. */
+  org_id: string;
+  /**
+   * The default of what was read: the organization's when no owner is named, the workspace's own
+   * with a workspace, or with a project the kit its app wears when it was given none (its
+   * workspace's default, else the organization's); `null` when there is no such default, for an
+   * organization or a workspace with no kit, or a project whose workspace and organization have
+   * none.
+   */
+  default_kit_id: string | null;
+  /**
+   * Every kit read, oldest first within each owner (the organization's, a workspace's, then a
+   * project's); empty when there is none, for an organization or a workspace with no kit, or a
+   * project with none of its own whose workspace and organization have none.
+   */
+  kits: BrandingKitSummary[];
+}
+
+/** What `deleteBrandingKit` answers: the kit deleted, and the methods moved to the default. */
+export interface BrandingKitDeletion {
+  /** The organization the kit belonged to. */
+  org_id: string;
+  /** The id of the kit deleted. */
+  deleted_kit_id: string;
+  /** The organization's default kit, which the moved methods' apps now wear. */
+  default_kit_id: string | null;
+  /**
+   * The methods whose app wore the kit and now wears the default, by id. A move that a failure
+   * interrupted lists the methods moved before it; a method still naming the deleted kit wears the
+   * default all the same.
+   */
+  moved_method_ids: string[];
+}
+
+/** The kit a method's app wears — what `getMethodBrandingKit` answers. */
+export interface MethodBrandingKit {
+  /** The method. */
+  method_id: string;
+  /**
+   * The kit a method's own branding still names, or `null` when it names none or one deleted
+   * since. The platform retires it with per-method branding: do not rely on it, and read the kit
+   * the app wears from `kit.kit_id`.
+   */
+  kit_id: string | null;
+  /**
+   * The kit the method's surfaces wear: the kit its app was given through its design draft, else
+   * the kit the method's own branding still names (`kit_id`), else its workspace's default kit,
+   * else the organization's default; `null` when none exists. The step through the method's own
+   * branding goes away when the platform retires per-method branding.
+   */
+  kit: BrandingKit | null;
 }
 
 /**
@@ -1147,36 +1341,222 @@ export interface BrandingColorsUpdate {
 }
 
 /**
- * The body of `updateOrganizationBranding`: every key optional, a value sets it, `null` clears it,
- * and a key left out keeps its value, so `{}` writes nothing and answers the branding as it
- * stands.
+ * The branding keys of every branding write, `updateOrganizationBranding`'s
+ * (`OrganizationBrandingUpdate`), `createBrandingKit`'s (`BrandingKitCreate`) and
+ * `updateBrandingKit`'s (`BrandingKitUpdate`) alike: every key optional, a value sets it, `null`
+ * clears it, and a key left out keeps its value, so `{}` writes nothing and answers the branding
+ * as it stands.
  *
  * - `colors` and `dark_colors` take a `BrandingColorsUpdate`, or `null` to clear all three
  *   colours of that set.
- * - `square_logo` and `wide_logo` take the `pipelex-storage://` URI of a file the organization
- *   uploaded on its own (`requestUploadGrant` or `upload`) to set a new logo, the `uri` the
- *   branding answers for that slot to keep it, or `null` to remove it. Any other URI, a run's or
- *   a method's file, a stale `branding/` copy or the other slot's logo, is refused as
- *   `logo_not_an_upload`, so a logo cannot move between slots by its URI. The platform reads and
- *   measures an upload before it accepts it, keeps its own copy under `branding/`, whose URI it
- *   answers, and erases the copy a write replaces or clears; the upload is left as it is.
- * - `style` and `typeface` take an id of one to 32 lower-case letters, digits and hyphens
- *   (`^[a-z0-9-]{1,32}$`), stored as it is whether or not such a style or typeface exists, or
- *   `null` to clear it. Writing one leaves the colours, the logos and the other as they are.
+ * - `square_logo`, `wide_logo`, `dark_square_logo` and `dark_wide_logo` take the
+ *   `pipelex-storage://` URI of a file the organization uploaded on its own (`requestUploadGrant`
+ *   or `uploadFile`) or of a logo of one of its kits, such as the other slot's or another kit's, to set
+ *   a new logo, the `uri` the branding answers for that slot to keep it, or `null` to remove it; a
+ *   dark logo is held to its slot's rules, as the light one is. Any other URI, a run's or a
+ *   method's file, is refused as `logo_not_an_upload`, and a `branding/` object no kit names any
+ *   more as `logo_not_found`. The platform reads and measures a new logo before it accepts it,
+ *   keeps its own copy under `branding/`, whose URI it answers, and erases the copy a write
+ *   replaces or clears; the file copied from is left as it is.
+ * - `preset`, `shell` and `typeface` take an id of one to 32 lower-case letters, digits and
+ *   hyphens (`^[a-z0-9-]{1,32}$`), stored as it is whether or not such a preset, shell or typeface
+ *   exists, or `null` to clear it. Writing one leaves the colours, the logos and the others as they
+ *   are.
+ * - `design_system` takes a DTCG token document (`BrandingDesignSystem`), which replaces the stored
+ *   one whole, or `null` to remove it. One the platform refuses for its shape writes nothing at all.
  *
  * A field the platform refuses is named in `location.field`: a colour by its dotted key, such as
- * `colors.action`, a style or a typeface by its key. When it refuses one field alone, the problem
- * itself names it, in `params.field` too; when it refuses several, each item of its `errors` names
- * one. There is no `white_label` key: the entitlement is Pipelex staff's to grant, and the
- * platform refuses a body naming it as it refuses any key it does not know.
+ * `colors.action`, a preset, a shell, a typeface or the design system by its key. When it refuses
+ * one field alone, the problem itself names it, in `params.field` too; when it refuses several,
+ * each item of its `errors` names one. There is no `white_label` key: the entitlement is Pipelex
+ * staff's to grant, and the platform refuses a body naming it as it refuses any key it does not
+ * know, `style`, the retired app style, included.
  */
-export interface OrganizationBrandingUpdate {
+export interface BrandingFieldsUpdate {
   colors?: BrandingColorsUpdate | null;
   dark_colors?: BrandingColorsUpdate | null;
   square_logo?: string | null;
   wide_logo?: string | null;
-  style?: string | null;
+  dark_square_logo?: string | null;
+  dark_wide_logo?: string | null;
+  preset?: string | null;
+  shell?: string | null;
   typeface?: string | null;
+  design_system?: BrandingDesignSystem | null;
+}
+
+/**
+ * The body of `updateOrganizationBranding`: the branding keys (`BrandingFieldsUpdate`) plus an
+ * optional `expected_revision`, the write's precondition.
+ *
+ * `expected_revision` is the `revision` of the default kit the caller read (`getBranding`), at
+ * most 64 characters. Sent, the write lands only while the kit still holds that revision, and a
+ * kit written since is refused `409` `pipelex.org.not_manageable` with the reason
+ * `branding_kit_changed` (`BrandingKitRefusalReason`) and `expected_revision` in `location.field`,
+ * nothing written: read the branding again and send the change anew. `null` says the caller read
+ * no kit, the `revision` an organization with no kit answers: the write then lands only on the
+ * first kit it creates, or on a default kit still empty and never written since, and is the `409`
+ * when the organization's kit has been written. A revision sent to an organization with no kit is
+ * the `409` too, and creates no kit. Left out, the write lands over whatever the kit holds. The
+ * field is part of the body, so an idempotency key's fingerprint covers it.
+ */
+export interface OrganizationBrandingUpdate extends BrandingFieldsUpdate {
+  expected_revision?: string | null;
+}
+
+/**
+ * The body of `createBrandingKit`: the branding keys (`BrandingFieldsUpdate`) plus the kit's
+ * required `name`. It takes no `expected_revision`, since a creation reads no kit: the platform
+ * refuses one `422` `request.invalid` naming it.
+ * Every branding key is optional and a key left out starts unset.
+ *
+ * `name` is one to 60 characters once its surrounding blanks are trimmed, none of them a control or
+ * invisible formatting character, or the platform refuses it `422` `request.invalid` naming `name`.
+ * Another kit of the organization carrying the same name, compared without case or width, is
+ * refused `409` `pipelex.org.not_manageable` with the reason `branding_kit_name_taken`.
+ *
+ * A logo key also takes the `uri` of a logo of another of the organization's kits, which the
+ * platform copies into an object of the new kit's own: a kit is duplicated by creating one with
+ * another kit's values, and deleting either never takes the other's logo.
+ */
+export interface BrandingKitCreate extends BrandingFieldsUpdate {
+  name: string;
+}
+
+/**
+ * The body of `updateBrandingKit`: the branding keys (`BrandingFieldsUpdate`) plus an optional
+ * `name`, held to `BrandingKitCreate.name`'s rules, and an optional `expected_revision`. A rename
+ * is a body with `name` alone. There is no `null` name, since a kit always has one: leave the key
+ * out to keep it.
+ *
+ * `expected_revision` is the `revision` of the kit the caller read (`getBrandingKit`,
+ * `listBrandingKits`), and the write lands only while the kit still holds it, as
+ * `OrganizationBrandingUpdate.expected_revision` describes, a kit written since being the `409`
+ * `branding_kit_changed`. The kit is named, so there is no `null` revision: the platform refuses
+ * one `422` `request.invalid` naming `expected_revision`. Leave the key out for a write that lands
+ * over whatever the kit holds.
+ */
+export interface BrandingKitUpdate extends BrandingFieldsUpdate {
+  name?: string;
+  expected_revision?: string;
+}
+
+// ── A kit's document templates (`/v1/branding/templates`, `/v1/organizations/{id}/branding/templates`) ──
+//
+// A kit holds the team's document templates beside its logos: Word documents, Excel workbooks,
+// PowerPoint presentations and HTML templates, the formats a `PipeDocGen` step takes a template in,
+// each under a role. Every member and every API key lists a kit's templates with
+// `listBrandingTemplates`; the `admin` or the `member` role, never a `runner`, adds, replaces and
+// deletes them with `addBrandingTemplate`, `updateBrandingTemplate` and `deleteBrandingTemplate`.
+// See `docs/organization-branding.md`, "A kit's document templates".
+
+/** A document template's format, which the platform reads from the file's bytes. */
+export type DocumentTemplateFormat = "docx" | "xlsx" | "pptx" | "html";
+
+/**
+ * The roles the platform knows by name, which it stores in lower case whatever case they were
+ * typed in. Any other role of one to 40 characters, with no control or invisible formatting
+ * character, is stored as the team wrote it.
+ */
+export type DocumentTemplateRole = "letterhead" | "report" | "invoice";
+
+/**
+ * One document template of a kit — what `addBrandingTemplate` and `updateBrandingTemplate` answer,
+ * and each entry of a `DocumentTemplateList`.
+ */
+export interface DocumentTemplate {
+  /** The template's id, `doctpl_<uuid4>`. */
+  template_id: string;
+  /** The kit it belongs to. */
+  kit_id: string;
+  /**
+   * Its role: a `DocumentTemplateRole`, or the name the team gave it. A role is unique within its
+   * kit for each format, compared without case or width.
+   */
+  role: DocumentTemplateRole | (string & {});
+  /**
+   * Its format, read from its bytes: a `DocumentTemplateFormat`, or the raw string of one this SDK
+   * does not know, as a later platform may add.
+   */
+  format: DocumentTemplateFormat | (string & {});
+  /** The name shown for it, `<role>.<format>` when none was given. */
+  filename: string;
+  /**
+   * The `pipelex-storage://` URI of its file, an object the branding owns, which
+   * `resolveStorageUrl` turns into a short-lived link to its bytes.
+   */
+  uri: string;
+  /** Its file's SHA-256, in hex. */
+  sha256: string;
+  /** The media type its file is stored under. */
+  content_type: string;
+  /** Its file's size in bytes. */
+  size: number;
+  /** When it was added, ISO 8601 UTC. */
+  created_at: string;
+  /** When it was last written, ISO 8601 UTC. */
+  updated_at: string;
+}
+
+/** The templates of one kit — what `listBrandingTemplates` answers. */
+export interface DocumentTemplateList {
+  /** The organization the kit belongs to. */
+  org_id: string;
+  /**
+   * The kit listed: the one `kitId` named, else the default of what was read; `null` when there
+   * is no such default, for an organization or a workspace with no kit, or a project whose
+   * workspace and organization have none, and so no template.
+   */
+  kit_id: string | null;
+  /** Its templates, oldest first. */
+  templates: DocumentTemplate[];
+}
+
+/** What `deleteBrandingTemplate` answers. */
+export interface DocumentTemplateDeletion {
+  /** The organization the template belonged to. */
+  org_id: string;
+  /** The kit it belonged to. */
+  kit_id: string;
+  /** The id of the template deleted. */
+  deleted_template_id: string;
+}
+
+/**
+ * The body of `addBrandingTemplate`.
+ *
+ * `file` is the `pipelex-storage://` URI of an upload of the organization, or of a template of one
+ * of its kits, which copies that template into another kit. The platform reads its bytes: a Word
+ * document, an Excel workbook, a PowerPoint presentation or an HTML template, at most 10 MiB (an
+ * HTML template at most 2 MiB), with no macros. It copies an accepted file into an object the
+ * branding owns, which the answer's `uri` names, and leaves the upload as it is.
+ */
+export interface DocumentTemplateCreate {
+  /** The `pipelex-storage://` URI of the file. */
+  file: string;
+  /**
+   * The template's role: a `DocumentTemplateRole` or a name of one to 40 characters once trimmed.
+   */
+  role: DocumentTemplateRole | (string & {});
+  /**
+   * The name shown for it, display only: its directories are dropped, it is held to 120
+   * characters, and one made of dots alone is refused. `<role>.<format>` when left out.
+   */
+  filename?: string;
+  /** The kit it goes on; the organization's default kit when left out. */
+  kit_id?: string;
+}
+
+/**
+ * The body of `updateBrandingTemplate`: a new file, role or name, each left out to keep it, so `{}`
+ * writes nothing and answers the template as it stands. Each is held to `DocumentTemplateCreate`'s
+ * rules. A new file of another format, sent without a `filename`, keeps the name it had under the
+ * new format's extension, and the previous file is erased once the template names the new one.
+ */
+export interface DocumentTemplateUpdate {
+  file?: string;
+  role?: DocumentTemplateRole | (string & {});
+  filename?: string;
 }
 
 // ── Billing (`/v1/billing/*`) ────────────────────────────────────────────
@@ -1273,7 +1653,7 @@ export interface OnboardingSubmission {
   heard_from: OnboardingHeardFrom;
 }
 
-// ── Storage (`/v1/resolve-storage-url`, `/v1/upload`, `/v1/upload/grant`) ──
+// ── Storage (`/v1/resolve-storage-url`, `/v1/upload/grant`) ──
 
 export interface ResolvedStorageUrl {
   url: string;
@@ -1281,38 +1661,13 @@ export interface ResolvedStorageUrl {
   content_type: string | null;
 }
 
-/** Upload payload — base64 `data` (the multipart hop is browser→BFF only). */
-export interface UploadInput {
-  filename: string;
-  data: string;
-  content_type: string;
-  /** What the upload is recorded as; `uploaded` when omitted. */
-  kind?: UploadKind;
-  /**
-   * The bare catalog id of the method a `test` file is for, required with `kind: "test"`
-   * and refused without it.
-   */
-  method_id?: string;
-}
-
-/** The answer to `POST /v1/upload`: the stored file's reference, its name and its record. */
-export interface UploadedFile {
-  /** The file's `pipelex-storage://` reference. */
-  uri: string;
-  /** The name as sent. */
-  filename: string;
-  /**
-   * The file's record, `fl_<uuid7>`, written `stored`, as an upload grant's `file_id` is.
-   * Absent from a deployment that predates file records, which answers none.
-   */
-  file_id?: string;
-}
-
 /**
- * What an upload is recorded as: `uploaded`, a person's file, or `test`, a test input
- * made for one method, which names that method in `method_id`.
+ * What an upload is recorded as: `uploaded`, a person's file; `attachment`, a file attached to a
+ * conversation, such as a build assistant's chat, which becomes `uploaded` once a run or a
+ * method's example uses it as an input; or `test`, a test input made for one method, which names
+ * that method in `method_id`.
  */
-export type UploadKind = "uploaded" | "test";
+export type UploadKind = "uploaded" | "attachment" | "test";
 
 /**
  * What an upload grant is requested for — `POST /v1/upload/grant`. The file is
@@ -1347,6 +1702,14 @@ export interface UploadGrantInput {
    * and refused without it.
    */
   method_id?: string;
+  /**
+   * The id of the workspace the file is uploaded to (`ws_…`), which is the one whose runs can
+   * read it. The organization's Default workspace when omitted; a workspace the caller is not in
+   * is refused. It needs a release of the hosted platform that takes it: an earlier one refuses
+   * the request as carrying an unknown field (a `422` `request.invalid`), so leave it out unless
+   * the platform you call takes it.
+   */
+  workspace_id?: string;
 }
 
 /**
@@ -1402,11 +1765,12 @@ export interface UploadGrant {
 // as they take any address (see `docs/files.md`).
 
 /**
- * What made a file: `uploaded`, a person's upload or a run's inline input; `generated`, a file a
- * run made whose result reaches it; `test`, a test input made for one method, which its
- * `origin.method_id` names.
+ * What made a file: `uploaded`, a person's upload or a run's inline input; `attachment`, a file
+ * attached to a conversation and not yet used as an input (the platform records it as `uploaded`
+ * once a run or a method's example uses it); `generated`, a file a run made whose result reaches
+ * it; `test`, a test input made for one method, which its `origin.method_id` names.
  */
-export type FileKind = "uploaded" | "generated" | "test";
+export type FileKind = "uploaded" | "attachment" | "generated" | "test";
 
 /**
  * Who or what made a file, as far as the platform knows it. Each kind fills a different part, and
@@ -1446,7 +1810,11 @@ export interface FileSummary {
   name: string;
   /** The MIME type the object is stored under. */
   media_type: string;
-  /** The format key the list's `format` filter matches: `pdf`, `docx`, `image`, `html` and the rest of the runtime's table. */
+  /**
+   * The format key the list's `format` filter matches: `pdf`, `docx`, `image`, `html` and the rest
+   * of the runtime's table. Every image is the one key `image`, while each audio format keeps its
+   * own (`wav`, `mp3`, `m4a`, `ogg`, `flac`, …).
+   */
   format: string;
   /** The byte size. */
   size: number;
@@ -1797,6 +2165,74 @@ export interface FileArchiveLimit {
   reached: number;
 }
 
+/** Options of `getFilePreview`. */
+export interface GetFilePreviewOptions {
+  /**
+   * `"mp3"` asks for a recording's copy in MP3 alone, which every browser plays, and never for the
+   * copy a run kept in another format. Left out, either is answered. It changes nothing for an
+   * Office file.
+   */
+  format?: "mp3";
+}
+
+/**
+ * Where a file's preview stands, the PDF of an Office file or the playable copy of a recording —
+ * what `getFilePreview` answers, the field a caller branches on: `ready`, its `url` reads the PDF
+ * or the copy; `preparing`, a conversion is on its way, so ask again shortly; `failed`, the last
+ * conversion failed and `failure` says why; `unavailable`, the file gets no preview (a type that is
+ * not converted, an MP3 included, an Office file over 50 MB, a recording over 50 MiB, or an address
+ * holding nothing).
+ */
+export type FilePreviewState = "ready" | "preparing" | "failed" | "unavailable";
+
+/**
+ * Why a conversion failed, as the platform names it today:
+ *
+ * - `file_unreadable`, the converter could not open the file: an Office file is damaged or protected
+ *   by a password, which cannot be told apart, and a recording is damaged or holds no sound; the
+ *   file will fail the same way.
+ * - `file_too_large`, the converter refused the file as over its input cap, or a recording's copy as
+ *   over its output cap; it will fail the same way.
+ * - `conversion_too_slow`, the conversion ran out of the converter's two minutes, or of the five a
+ *   recording has; it will almost certainly fail the same way.
+ * - `file_gone`, the bytes were deleted between the request and the conversion.
+ * - `conversion_failed`, the cause is not the file's; a later ask tries again once the failure's
+ *   day has passed.
+ */
+export type FilePreviewFailureCode =
+  "file_unreadable" | "file_too_large" | "conversion_too_slow" | "file_gone" | "conversion_failed";
+
+/** What a failed preview says about its failure. A failure stands for a day from when it failed. */
+export interface FilePreviewFailure {
+  /** One of `FilePreviewFailureCode`, typed open so that a code a later platform adds still reads. */
+  code: FilePreviewFailureCode | (string & {});
+  /** A sentence for a person. */
+  detail: string;
+}
+
+/**
+ * A file's preview, the PDF of an Office file or the playable copy of a recording — what
+ * `getFilePreview`, `GET /v1/files/preview`, answers: a `200` discriminated on `state`. Every arm
+ * carries all four members, the ones its state does not fill `null`.
+ */
+export type FilePreview =
+  | {
+      state: "ready";
+      /**
+       * A presigned `GET` of the PDF or the copy, signed fresh on each read, valid for fifteen
+       * minutes and answered `inline` under the file's name with its extension swapped to the
+       * preview's. The `Content-Type` it answers says what a recording's copy is. A bearer
+       * capability: keep it out of logs and ask again rather than store it.
+       */
+      url: string;
+      /** ISO-8601 UTC instant `url` stops working. */
+      url_expires_at: string;
+      failure: null;
+    }
+  | { state: "preparing"; url: null; url_expires_at: null; failure: null }
+  | { state: "failed"; url: null; url_expires_at: null; failure: FilePreviewFailure }
+  | { state: "unavailable"; url: null; url_expires_at: null; failure: null };
+
 /**
  * The copy of a file into a method's draft — `copyFileIntoDraft`,
  * `POST /v1/methods/{id}/draft/files/from-file`, "Add to method files".
@@ -2051,16 +2487,27 @@ export interface RunDetail extends PipelineRun {
   callback_urls?: string[] | null;
 }
 
-/** Query for one page of run history. */
+/** What a run list adds to its page on request: `facets`, the counts of the filters (`RunListFacets`). */
+export type RunListInclude = "facets";
+
+/**
+ * Query for one page of run history.
+ *
+ * `methodId`, `createdBy`, `methodVersion` and `status` each take one value or several, and keep the
+ * runs that match any of them; a run is listed when every filter given keeps it. Several values are
+ * sent as one repeated parameter per value. An empty list of any of the four names nothing to keep
+ * and is a `RequestArgumentError` before any request, since sent as no parameter it would list
+ * everything.
+ */
 export interface ListRunsQuery {
   /**
-   * Only the runs of this method, by its bare catalog id, sent as `method_id`; omitted, the
+   * Only the runs of this method, or of these, by bare catalog id, sent as `method_id`; omitted, the
    * organization's runs of every method. The history files the runs of every version and of the
    * draft together under the bare id, so `mt_…@3` names no history of its own and the platform
-   * refuses it as `request.invalid`. An empty string is sent, and refused, rather than dropped
-   * into the list of every method.
+   * refuses it as `request.invalid`: filter on `methodVersion` instead. An empty string is sent, and
+   * refused, rather than dropped into the list of every method.
    */
-  methodId?: string;
+  methodId?: string | readonly string[];
   /**
    * Only runs created at or after this INSTANT — ISO-8601 with a UTC offset
    * (`2026-06-02T00:00:00+09:00`). Inclusive. A bare `YYYY-MM-DD` or a naive
@@ -2071,19 +2518,48 @@ export interface ListRunsQuery {
   /** Only runs created at or before this instant. Same rules as `createdFrom`. */
   createdTo?: string;
   /**
-   * `"me"` lists only the runs the caller started, resolved by the platform from the
-   * authenticated identity; omitted, every member's runs. It takes no other value: the list
-   * never narrows to another member. Sent as `created_by=me`.
+   * Only the runs this member started, or any of these, by user id, as a row's `created_by_user_id`
+   * names them, or `"me"` for the caller, whom the platform resolves from the authenticated
+   * identity; omitted, every run the caller may see. Naming another member never widens that: a
+   * caller who sees only their own runs lists nothing under somebody else's id, and an id that names
+   * nobody matches no run. Sent as `created_by`.
    */
-  createdBy?: "me";
+  createdBy?: string | readonly string[];
   /**
-   * Only runs in one of these statuses, sent as one repeated `status=` parameter per status;
-   * omitted, every status. The caller's own latest unfinished run is
-   * `{ createdBy: "me", status: ["PENDING", "STARTED", "RUNNING"], limit: 1 }`. An empty list
-   * names no status and is a `RequestArgumentError` before any request, as is a name that is no
-   * `RunStatus`.
+   * Only the runs of this version of their method, or of any of these: a version's number, from 1,
+   * or `"draft"`, as a row's `method_version` says it. Sent as `method_version`. Any other value is
+   * a `RequestArgumentError` before any request. A facet's `value` is the text of one:
+   * `value === "draft" ? "draft" : Number(value)`.
    */
-  status?: readonly RunStatus[];
+  methodVersion?: number | "draft" | readonly (number | "draft")[];
+  /**
+   * Only runs in this status, or in one of these, sent as one repeated `status=` parameter per
+   * status; omitted, every status. The caller's own latest unfinished run is
+   * `{ createdBy: "me", status: ["PENDING", "STARTED", "RUNNING"], limit: 1 }`. A name that is no
+   * `RunStatus` is a `RequestArgumentError` before any request.
+   */
+  status?: RunStatus | readonly RunStatus[];
+  /**
+   * Only the runs whose run id contains this text, without regard to case, applied server-side; at
+   * most 200 characters. A blank one searches nothing.
+   */
+  q?: string;
+  /**
+   * What to add to the page: `"facets"`, the counts of the filters, which the page then carries as
+   * `facets`. They count one method's runs, so the platform refuses them without exactly one
+   * `methodId`, as `request.invalid` naming `include`. They are the same on every page of a list and
+   * cost a read of the method's runs, so ask for them when the filters change, not with every page.
+   * An empty list asks for nothing.
+   */
+  include?: RunListInclude | readonly RunListInclude[];
+  /**
+   * The date choices the facets count, each an INSTANT as `createdFrom` is one, at most 10: how many
+   * runs were created at or after it. Send the instants of your own presets, such as today or the
+   * last 7 days, since only the caller knows whose day they mean; `RunListFacets.created_from`
+   * answers one count per instant, in the order given. Sent as `facet_created_from`, which the
+   * platform refuses without `include: "facets"`. An empty list asks for none.
+   */
+  facetCreatedFrom?: string | readonly string[];
   /** Page size. The API defaults to 50 and caps at 200. */
   limit?: number;
   /**
@@ -2093,15 +2569,64 @@ export interface ListRunsQuery {
   cursor?: string;
 }
 
+/** How many runs a count found, and whether it read them all: when `is_exact` is `false`, at least `count`. */
+export interface RunCount {
+  count: number;
+  is_exact: boolean;
+}
+
+/** How many runs one choice of a filter would show. */
+export interface RunChoiceCount {
+  /**
+   * The choice, as its filter's query parameter takes it: a version's number or `draft`, a member's
+   * user id, a status, or a date choice's instant exactly as it was sent.
+   */
+  value: string;
+  /** The runs ticking it alone would list, over every page; `0` for a choice the other filters empty. */
+  count: number;
+}
+
+/**
+ * What a filter bar shows beside one method's run list — `RunPage.facets`, when
+ * `include: "facets"` asked for it.
+ *
+ * **Each choice is counted with the search and every other filter, never its own**, so its count is
+ * what ticking that choice alone would show. The period is the date filter: `created_from` ignores
+ * `createdFrom` and `createdTo`, and every other count applies them but `total`, which applies no
+ * filter at all. The counts are of the whole list, whatever the page's `limit` and `cursor`, and
+ * only of the runs the caller may see.
+ */
+export interface RunListFacets {
+  /** The method's runs, with no search and no filter. */
+  total: RunCount;
+  /** The runs the search and every filter keep. */
+  matched: RunCount;
+  /** Every version the method's runs used, newest first and `draft` last, the ones at `0` included. */
+  versions: RunChoiceCount[];
+  /** Every member who started one of the method's runs, largest count first, the ones at `0` included. */
+  created_by: RunChoiceCount[];
+  /** Every run status, in the platform's order, the ones at `0` included. */
+  statuses: RunChoiceCount[];
+  /** One count per `facetCreatedFrom` sent, in the order sent; empty when none was. */
+  created_from: RunChoiceCount[];
+  /**
+   * Whether the platform read every run of the method. When `false`, it read the newest ones alone:
+   * every count is a lower bound, and a version or a member found only in older runs is missing from
+   * `versions` or `created_by`, even while its own filter is set. Keep showing a choice that is
+   * ticked, with no number when the facets hold none.
+   */
+  is_exact: boolean;
+}
+
 /**
  * One page of run history, newest first.
  *
- * `nextCursor` is opaque — pass it straight back to `listRuns`, with the same `methodId`, to
- * continue; `null` means this was the last page. There is deliberately no total: counting
- * would mean reading the whole history, which is the cost paging exists to
- * avoid.
+ * `nextCursor` is opaque — pass it straight back to `listRuns`, with the same filters, to
+ * continue; `null` means this was the last page. The page says nothing of how many runs the list
+ * holds, since counting reads far more than a page does: ask for the counts of one method's list
+ * with `include: "facets"`.
  *
- * Under `createdBy` or `status` a page can hold fewer rows than `limit`, or none, and still
+ * Under any filter but the dates a page can hold fewer rows than `limit`, or none, and still
  * carry a `nextCursor`: the platform may apply them after its index read, so an empty page is
  * not the end of the history, and only a `null` cursor is. `iterateRuns` keeps following the
  * cursor through such a page.
@@ -2109,6 +2634,11 @@ export interface ListRunsQuery {
 export interface RunPage {
   items: RunHistoryItem[];
   nextCursor: string | null;
+  /**
+   * The counts of the filters, when `include: "facets"` asked for them; absent otherwise, and from a
+   * platform that does not serve them.
+   */
+  facets?: RunListFacets;
 }
 
 /** The admin/manual run-status patch — `status` is a free string here. */

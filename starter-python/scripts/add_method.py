@@ -69,12 +69,11 @@ EXIT_REFUSED = 1
 EXIT_INTERRUPTED = 130
 
 #: The execution modes a scaffolded command can land in, and the lifecycle helper each one owns.
-#: `attended` is the default: it is the only mode that both survives the hosted ~30s cap and
-#: still hands you the result in the same command, which is what a method you did not write is
-#: most likely to need on its first run.
-MODES = ("blocking", "attended", "detached")
+#: `attended` is the default: it hands you the result in the same command, which is what a method
+#: you did not write is most likely to need on its first run.
+MODES = ("attended", "detached")
 DEFAULT_MODE = "attended"
-MODE_HELPERS = {"blocking": "execute_pipe", "attended": "start_and_wait", "detached": "start_pipe"}
+MODE_HELPERS = {"attended": "start_and_wait", "detached": "start_pipe"}
 
 #: The names an emitted command binds inside its own body. An input parameter spelled like one of
 #: them would be overwritten before it is read, or would overwrite what the body relies on.
@@ -141,8 +140,11 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 #: The input kinds a Typer command can take as a parameter, and what each becomes.
 #: `object` and `list` are refused rather than guessed at: a nested value has no honest spelling
 #: as a command-line flag, and inventing a JSON encoding for it would be a hand-written input
-#: shape — the one thing this starter never does. `image` is refused for a narrower reason: the
-#: starter uploads documents (`upload_document_input`) and has no image-input envelope to copy.
+#: shape — the one thing this starter never does. `image` and `audio` are refused for a narrower reason:
+#: the starter uploads documents (`upload_document_input`) and has no image- or audio-input envelope to copy.
+#: Every kind but `number` and `document`, which `build_parameter` takes by their own models, is in exactly
+#: one of the two tables, and a test holds them to `FieldKind`, so a kind a new `mthds` adds is a refusal
+#: until someone writes its parameter rather than a `KeyError`.
 SCALAR_TYPES = {
     FieldKind.TEXT: "str",
     FieldKind.PROSE: "str",
@@ -154,6 +156,7 @@ REFUSED_KINDS = {
     FieldKind.OBJECT: "a structured input has no honest spelling as a command-line flag",
     FieldKind.LIST: "a list input has no honest spelling as a command-line flag",
     FieldKind.IMAGE: "this starter uploads documents only — there is no image-input envelope to copy",
+    FieldKind.AUDIO: "this starter uploads documents only — there is no audio-input envelope to copy",
     FieldKind.UNKNOWN: "the method reports this input's kind as unknown, so there is nothing to derive a parameter from",
 }
 
@@ -540,8 +543,8 @@ def build_command_source(plan: Plan) -> str:
 def import_lines(plan: Plan) -> list[str]:
     """The imports the emitted command needs, in whatever order — they are sorted on insertion.
 
-    Every mode reads the manifest. The two result-producing modes also narrow the output, bring
-    down whatever files it references and print a cost report. Detached does none of that (its demos
+    Every mode reads the manifest. Attended, the result-producing mode, also narrows the output, brings
+    down whatever files it references and prints a cost report. Detached does none of that (its demos
     print the run id and collect it later by id), so it needs no generated model, no list reader and
     no download.
     """

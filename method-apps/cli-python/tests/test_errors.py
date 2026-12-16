@@ -1,8 +1,8 @@
 """`lib/errors.py`: what a person reads on stderr when the command fails.
 
 Carried from the Python starter's error presentation, with the hints renamed for the flags of a
-one-command CLI: a gateway cut-off names dropping `--blocking`, a server with no run store names
-adding it, and a run still going names `--resume`. Every error is built the way the SDK raises it:
+one-command CLI: a server with no run store names a server that holds runs, and a run still going
+names `--resume`. Every error is built the way the SDK raises it:
 an answer the API refused carries the problem document it sent, a bare answer is left to the SDK's
 reading of its status, and a failed run carries `run.failed` with the run's own problem nested in it.
 """
@@ -13,17 +13,17 @@ from typing import Any
 
 import pytest
 from mthds.protocol.problem.models import Problem
-from pipelex_sdk.artifact_models import ArtifactScope, DownloadArtifactsResult
+from pipelex_sdk.artifact_models import STORED_TEXT_CONCEPTS_MISSING, ArtifactScope, DownloadArtifactsResult
 from pipelex_sdk.errors import (
     ApiResponseError,
     ApiUnreachableError,
     ArtifactAuthenticationError,
     ArtifactOperationError,
     InvalidLocalSourceError,
-    PipelineExecuteTimeoutError,
     RunFailedError,
     RunLifecycleUnavailableError,
     RunTimeoutError,
+    StoredTextLoadError,
     UnsupportedUploadCapabilityError,
     UploadAuthenticationError,
     run_failed_problem,
@@ -31,7 +31,7 @@ from pipelex_sdk.errors import (
 from pipelex_sdk.runs import RunStatus
 from rich.console import Console
 
-from pipelex_method_cli_python.lib.app import COMMAND_NAME, AppError, RunMode
+from pipelex_method_cli_python.lib.app import COMMAND_NAME, AppError
 from pipelex_method_cli_python.lib.errors import ErrorPresentation, present_error, print_error, problem_lines
 
 RETRY_NO = "Retry: running it again unchanged will fail the same way."
@@ -101,24 +101,8 @@ class TestPresentError:
         presentation = present_error(AppError("PIPELEX_API_KEY is not set.", hint="Set it."))
         assert presentation == ErrorPresentation(message="PIPELEX_API_KEY is not set.", hint="Set it.")
 
-    def test_execute_timeout_says_to_drop_blocking(self):
-        presentation = present_error(PipelineExecuteTimeoutError("timed out", elapsed_seconds=31.2), mode=RunMode.BLOCKING)
-        assert "after 31s" in presentation.message
-        assert "about 30 seconds" in presentation.message
-        assert presentation.hint is not None
-        assert "without --blocking" in presentation.hint
-        # The run may have started, so the retry line says to look it up rather than pay for it twice.
-        assert RETRY_UNKNOWN in presentation.details
-
-    @pytest.mark.parametrize(("status", "status_text"), [(502, "Bad Gateway"), (504, "Gateway Timeout")])
-    def test_a_gateway_cut_off_of_a_blocking_run_says_to_drop_the_flag(self, status: int, status_text: str):
-        # A bare 502 or 504 on a request that creates a run is `client.outcome_unknown` in the SDK's reading.
-        presentation = present_error(_refusal(status, status_text, may_start_run=True), mode=RunMode.BLOCKING)
-        assert presentation.hint is not None
-        assert "without --blocking" in presentation.hint
-
     def test_a_start_whose_outcome_is_unknown_says_where_to_look_for_the_run(self):
-        presentation = present_error(_refusal(502, "Bad Gateway", may_start_run=True), mode=RunMode.ATTENDED)
+        presentation = present_error(_refusal(502, "Bad Gateway", may_start_run=True))
         assert presentation.message == "The API answered 502 Bad Gateway."
         assert presentation.hint is not None
         assert "run history" in presentation.hint
@@ -149,26 +133,15 @@ class TestPresentError:
         )
         assert "Retry: running it again can succeed in 7 seconds." in presentation.details
 
-    def test_lifecycle_unavailable_names_blocking(self):
-        presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8081"), mode=RunMode.ATTENDED)
+    def test_lifecycle_unavailable_names_a_server_that_holds_runs(self):
+        presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8081"))
         assert presentation.message == "The server at http://localhost:8081 does not run durable runs."
-        assert presentation.hint is not None
-        assert "--blocking" in presentation.hint
+        assert presentation.hint == (
+            "This command runs every method as a durable run: point PIPELEX_BASE_URL at https://api.pipelex.com, "
+            "or at a runner with a run store and asynchronous execution."
+        )
 
-    def test_lifecycle_unavailable_on_detach_says_to_drop_the_flag(self):
-        # A blocking run cannot be detached, and `--detach --blocking` is refused.
-        presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8081"), mode=RunMode.DETACH)
-        assert presentation.hint is not None
-        assert "drop --detach" in presentation.hint
-
-    def test_lifecycle_unavailable_on_resume_says_there_is_nothing_to_resume(self):
-        presentation = present_error(RunLifecycleUnavailableError("no run store", api_url="http://localhost:8081"), mode=RunMode.RESUME)
-        assert presentation.hint is not None
-        assert "resumed" in presentation.hint
-        assert "--blocking" in presentation.hint
-
-    @pytest.mark.parametrize("mode", [RunMode.ATTENDED, RunMode.DETACH])
-    def test_a_runner_without_asynchronous_execution_names_blocking(self, mode: RunMode):
+    def test_a_runner_without_asynchronous_execution_is_the_same_error(self):
         # The runner's refusal of a `/start` in its synchronous orchestration: `runtime.unsupported`, naming the capability.
         problem = _problem(
             type="https://mthds.ai/errors/runtime.unsupported",
@@ -179,11 +152,10 @@ class TestPresentError:
             params={"capability": "asynchronous execution"},
             next_step={"kind": "change_input", "detail": "Send a request that does not need asynchronous execution."},
         )
-        presentation = present_error(_refusal(501, "Not Implemented", problem), mode=mode)
+        presentation = present_error(_refusal(501, "Not Implemented", problem))
         assert presentation.message == "The server at https://api.pipelex.com does not run durable runs."
         assert presentation.hint is not None
-        assert "--blocking" in presentation.hint
-        assert ("drop --detach" in presentation.hint) is (mode is RunMode.DETACH)
+        assert "PIPELEX_BASE_URL" in presentation.hint
         assert (
             "Reason: This runtime cannot do what was asked — Asynchronous pipeline execution is not enabled on this deployment."
             in presentation.details
@@ -191,7 +163,7 @@ class TestPresentError:
 
     def test_a_refused_start_reads_out_the_reason_the_fault_who_acts_the_next_step_and_the_support_line(self, refused_start: ApiResponseError):
         # Every route raises the typed error, so a method the plane will not run says why, where and what to do.
-        presentation = present_error(refused_start, mode=RunMode.ATTENDED)
+        presentation = present_error(refused_start)
         assert presentation.message == "The API answered 422 Unprocessable Entity."
         assert presentation.details == (
             "Reason: The method does not validate.",
@@ -294,8 +266,8 @@ class TestPresentError:
         assert "start it again" in presentation.hint.lower()
 
     def test_unsupported_upload_capability_hints_the_hosted_api(self):
-        presentation = present_error(UnsupportedUploadCapabilityError("no /v1/upload route here"))
-        assert presentation.message == "no /v1/upload route here"
+        presentation = present_error(UnsupportedUploadCapabilityError("no upload grant route here"))
+        assert presentation.message == "no upload grant route here"
         assert presentation.hint is not None
         assert "PIPELEX_BASE_URL" in presentation.hint
 
@@ -450,3 +422,54 @@ class TestPrintError:
         rendered = buffer.getvalue()
         assert "Bad value [x] in [/y]." in rendered
         assert "Reason: list [1, 2] [bold]" in rendered
+
+
+class TestStoredTextFailure:
+    """A run that finished, one of whose long texts could not be loaded from the run's storage."""
+
+    @staticmethod
+    def _failure() -> StoredTextLoadError:
+        return StoredTextLoadError(
+            "The stored text at $.summary could not be loaded: the request timed out.",
+            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
+            path="$.summary",
+            reason="timeout",
+        )
+
+    def test_is_never_the_api_out_of_reach_nor_files_that_failed_to_save(self):
+        presentation = present_error(self._failure())
+        assert presentation.message.startswith("The run finished, but its result could not be loaded:")
+        assert "did not answer in time" not in presentation.message
+        assert presentation.hint is not None
+        assert "saving its files" not in presentation.hint
+        assert "Where: $.summary in the result" in presentation.details
+        assert "Why: timeout" in presentation.details
+
+    def test_the_result_is_read_again_with_resume_when_a_second_try_can_pass(self):
+        presentation = present_error(self._failure())
+        assert presentation.hint == (
+            f"The run's result is kept, and this failure can pass on a second try: "
+            f"read it again with {COMMAND_NAME} --resume <run-id>, which does not run the method again."
+        )
+        # The read's verdict is folded into the hint, never printed as a line that would invite a second paid run.
+        assert not any(line.startswith("Retry:") for line in presentation.details)
+
+    def test_a_failure_a_second_try_meets_again_is_never_sent_round_to_another_run(self):
+        too_large = StoredTextLoadError(
+            "The stored text at $ could not be loaded: it is over the load's limit.",
+            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
+            path="$",
+            reason="too_large",
+        )
+        assert present_error(too_large).hint == "The run's result is kept, but reading it again would meet the same failure."
+
+    def test_a_result_not_yet_whole_is_read_again(self):
+        missing = StoredTextLoadError(
+            "The stored text at $ could not be loaded: the result does not yet say which values are texts.",
+            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
+            path="$",
+            reason=STORED_TEXT_CONCEPTS_MISSING,
+        )
+        presentation = present_error(missing)
+        assert presentation.hint is not None
+        assert "can pass on a second try" in presentation.hint

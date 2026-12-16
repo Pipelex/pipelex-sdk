@@ -547,7 +547,7 @@
       "entry": {
         "fields": [
           {
-            "kind": "audio",
+            "kind": "video",
             "name": "doc",
             "concept_ref": "native.Document",
             "required": true,
@@ -892,7 +892,7 @@
                 "required": true
               },
               {
-                "kind": "audio",
+                "kind": "video",
                 "name": "cover",
                 "concept_ref": "native.Image",
                 "required": false
@@ -1188,7 +1188,7 @@
             "presence": "plain",
             "gating": false,
             "item": {
-              "kind": "audio",
+              "kind": "video",
               "concept_ref": "native.Document",
               "required": true
             }

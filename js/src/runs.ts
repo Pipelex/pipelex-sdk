@@ -7,6 +7,7 @@ import {
   argumentInvalidProblem,
   RunLifecycleUnavailableError,
   RunTimeoutError,
+  StoredTextLoadError,
 } from "./errors.js";
 import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
 import { eitherSignal } from "./signals.js";
@@ -65,19 +66,20 @@ export const RUN_STATUSES: readonly RunStatus[] = [
 
 /**
  * The statuses a run-history filter sends, deduplicated into `RUN_STATUSES` order so the same
- * filter always builds the same query, as the Python twin builds it. `undefined` is no filter,
- * which lists every status. An empty list names no status, and a name that is no `RunStatus`
+ * filter always builds the same query, as the Python twin builds it. A single status is a filter of
+ * that one, and `undefined` is no filter, which lists every status. An empty list names no status, and a name that is no `RunStatus`
  * names one the platform refuses with a `422`; each is a `RequestArgumentError`, its problem
  * `client.argument_invalid` naming `status`, before any request, rather than a query that lists every status or fails late. A
- * value that is not an array at all is a `TypeError`, a bug in the calling code.
+ * value that is neither a string nor an array is a `TypeError`, a bug in the calling code.
  */
 export function runStatusFilter(
-  status: readonly RunStatus[] | undefined,
+  given: RunStatus | readonly RunStatus[] | undefined,
 ): readonly RunStatus[] | undefined {
-  if (status === undefined) return undefined;
+  if (given === undefined) return undefined;
+  const status: readonly RunStatus[] = typeof given === "string" ? [given] : given;
   if (!Array.isArray(status)) {
     throw new TypeError(
-      `"status" must be an array naming one or more of ${RUN_STATUSES.join(", ")}.`,
+      `"status" must be a status or an array naming one or more of ${RUN_STATUSES.join(", ")}.`,
     );
   }
   if (status.length === 0) {
@@ -614,7 +616,10 @@ function withCheckedFailureMember(invocation: ProgressInvocation): ProgressInvoc
  * unions — so runtime enum churn is non-breaking for consumers.
  */
 export interface TokensUsageRecord {
-  /** Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`. */
+  /**
+   * Kind of inference. Known values: `llm`, `img_gen`, `extract`, `search`, `judgment`,
+   * `transcription`, `speech_gen`.
+   */
   model_type?: string | null;
   /** Human model name (e.g. `gpt-4o`). */
   inference_model_name?: string | null;
@@ -622,11 +627,15 @@ export interface TokensUsageRecord {
   inference_model_id?: string | null;
   /** The pipe that made the call — what makes per-pipe cost attribution possible. */
   pipe_code?: string | null;
-  /** Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `jinja2_job`, `mock_job`. */
+  /**
+   * Known values: `llm_job`, `img_gen_job`, `extract_job`, `search_job`, `judgment_job`,
+   * `transcription_job`, `speech_gen_job`, `jinja2_job`, `mock_job`.
+   */
   job_category?: string | null;
   /**
    * Known values: `llm_gen_text`, `llm_gen_object`, `img_gen_text_to_image`,
-   * `extract_pages`, `search_sourced_answer`, `search_structured`.
+   * `extract_pages`, `search_sourced_answer`, `search_structured`, `judgment_answer`,
+   * `transcription_transcribe`, `speech_gen_speak`.
    */
   unit_job_id?: string | null;
   /**
@@ -702,6 +711,28 @@ export function assertArtifactSelection(artifacts: readonly string[] | undefined
   }
 }
 
+/**
+ * Where a result artifact handed back by reference can be fetched — one entry of
+ * `RunResults.artifact_links`. The platform hands an artifact back this way when, inline, it would
+ * take the results body past the API Gateway's limit.
+ */
+export interface RunArtifactLink {
+  /**
+   * A GET of the artifact's stored file, signed for about fifteen minutes. The file is the one the
+   * runner wrote: the usage envelope `{ tokens_usages, usage_assembly_error }` for `tokens_usages`,
+   * every other artifact its own document, with the links inside it as stored, never re-signed.
+   */
+  url: string;
+  /** UTC expiry of `url`, ISO 8601. */
+  expires_at: string;
+}
+
+/**
+ * The artifacts a results read handed back by reference, keyed by their name as `artifacts` names
+ * them — `RunResults.artifact_links`.
+ */
+export type RunArtifactLinks = Partial<Record<RunResultArtifact, RunArtifactLink>>;
+
 /** Whether a results read with this selection carries `main_stuff` — no selection reads all. */
 export function selectionIncludesMainStuff(
   artifacts: readonly RunResultArtifact[] | undefined,
@@ -732,6 +763,17 @@ export interface GetRunResultOptions {
    * `docs/run-results.md`, "Stored texts".
    */
   loadStoredTexts?: boolean;
+  /**
+   * Fetch every artifact the platform handed back by reference (`RunResults.artifact_links`) and
+   * put it in its field before handing the result back: `true`, the default, so a referenced
+   * artifact reads as its content. `false` hands the links back untouched, each referenced field
+   * `null` beside its entry in `artifact_links`, for a caller that must not pull a large file
+   * through itself, such as a server whose responses are capped, which passes the link on instead.
+   * A completed read asked for `main_stuff` then throws `MissingMainStuffError` only when
+   * `main_stuff` is `null` with no link. See `docs/run-results.md`, "Artifacts handed back by
+   * reference".
+   */
+  followArtifactLinks?: boolean;
 }
 
 /**
@@ -861,6 +903,17 @@ export interface RunResults {
    * `tokens_usages` null, so a caller that cares must branch on this, not on the list.
    */
   usage_assembly_error?: string | null;
+  /**
+   * The artifacts the platform handed back by reference, keyed by name, each a signed link to its
+   * stored file. Present only when the read handed some back, because inline they would have taken
+   * the body past the API Gateway's limit; each such artifact's own field is then `null`, both
+   * `tokens_usages` and `usage_assembly_error` for the usage envelope. A `null` field with no entry
+   * here still means the artifact was not written. The result readers follow these links by
+   * default (`followArtifactLinks`) and drop each entry they follow, so the key is absent from a
+   * result they filled; `followArtifactLinks(results)` fills a result read with
+   * `followArtifactLinks: false` later. See `docs/run-results.md`.
+   */
+  artifact_links?: RunArtifactLinks;
 }
 
 /**
@@ -928,9 +981,19 @@ export interface WaitForResultOptions {
    * but whose texts did not load in the time the wait had left throws `RunTimeoutError` saying so,
    * and `getRunResult` reads it again. `startAndWaitForResult`'s blocking fallback honours it too,
    * a failed load there throwing `StoredTextLoadError` with the completed result on its
-   * `wireResults`.
+   * `wireResults`. A completed result that does not yet say which of its values are stored texts
+   * (its `output_form`, which the runtime writes after `main_stuff`, not yet there) is polled
+   * again a few times before the wait throws `StoredTextLoadError` (`concepts_missing`).
    */
   loadStoredTexts?: boolean;
+  /**
+   * Fetch the artifacts the completed result handed back by reference into their fields —
+   * `getRunResult`'s `followArtifactLinks`, `true` by default. The links are followed after the
+   * status read, under the wait's `timeoutMs` like the stored-text load, and before it, so a
+   * referenced `working_memory` tells the load which values are texts. `false` returns the links
+   * untouched.
+   */
+  followArtifactLinks?: boolean;
 }
 
 /**
@@ -964,6 +1027,16 @@ export interface StartAndWaitForResultOptions extends WaitForResultOptions {
 export const DEFAULT_POLL_INTERVAL_MS = 2_000;
 export const DEFAULT_WAIT_TIMEOUT_MS = 1_200_000; // 20 min — matches the runner's blocking execute ceiling.
 
+/**
+ * How many polls the wait makes for a completed result that does not yet say which of its values
+ * are stored texts (`StoredTextLoadError` with the reason `concepts_missing`) before it throws that
+ * error: the runtime writes `output_form` after `main_stuff`, so a read can land in between.
+ */
+export const MAX_CONCEPTS_MISSING_POLLS = 5;
+
+/** The reason `loadStoredTexts` throws for a result missing its concepts (`STORED_TEXT_CONCEPTS_MISSING`). */
+const CONCEPTS_MISSING_REASON = "concepts_missing";
+
 /** A single result lookup — the primitive the poll loop drives. */
 export type FetchResultOnce = (
   runId: string,
@@ -971,9 +1044,9 @@ export type FetchResultOnce = (
 ) => Promise<RunResultState>;
 
 /**
- * The load of a completed result's stored texts — what the poll loop calls once a status read
- * answers completed, under the wait's own deadline, so a timeout tells a run that did not finish
- * from one whose texts did not load in time.
+ * The load of a completed result — its links followed and its stored texts loaded — what the poll
+ * loop calls once a status read answers completed, under the wait's own deadline, so a timeout
+ * tells a run that did not finish from one whose artifacts or texts did not load in time.
  */
 export type LoadCompletedResult = (
   result: RunResults,
@@ -1021,6 +1094,11 @@ export function assertWaitOptions(options: WaitForResultOptions = {}): void {
  * a route-absent `404` (`RunLifecycleUnavailableError`) stops the progress reads for the rest of
  * the wait; the caller's abort still ends the wait.
  *
+ * A completed result that does not yet say which of its values are stored texts, the load
+ * throwing `StoredTextLoadError` with the reason `concepts_missing`, is read again after the
+ * interval, at most {@link MAX_CONCEPTS_MISSING_POLLS} times, since the runtime writes
+ * `output_form` after `main_stuff`; past that, the error is thrown.
+ *
  * The single owner of the wait/poll/Retry-After/abort logic — `PipelexApiClient.waitForResult`
  * delegates here, so the behavior can never drift.
  */
@@ -1047,9 +1125,22 @@ export async function pollUntilResult(
   const { signal } = linked;
   // The deadline, not the caller, ended the step: the wait's own timeout.
   const timedOut = (): boolean => deadline.signal.aborted && options.signal?.aborted !== true;
+  // Set once a read saw the run completed, its result still lacking the concepts that tell its
+  // texts apart: from then on the deadline ends a wait on texts, never on a run still going.
+  let completedSeen = false;
   const notFinished = (): RunTimeoutError =>
+    completedSeen
+      ? completedButNotLoaded()
+      : new RunTimeoutError(
+          `Run ${runId} did not reach a terminal state within ${timeoutMs}ms.`,
+          runId,
+          timeoutMs,
+        );
+  const completedButNotLoaded = (): RunTimeoutError =>
     new RunTimeoutError(
-      `Run ${runId} did not reach a terminal state within ${timeoutMs}ms.`,
+      `Run ${runId} completed, but its artifacts handed back by reference or its stored texts ` +
+        `did not load within ${timeoutMs}ms; read it again with getRunResult, or with ` +
+        "followArtifactLinks: false and loadStoredTexts: false for the wire shape.",
       runId,
       timeoutMs,
     );
@@ -1060,6 +1151,7 @@ export async function pollUntilResult(
     // No progress request at all unless the caller asked for progress.
     let readsProgress = onProgress !== undefined && fetchProgress !== undefined;
     let delivered: RunProgress | undefined;
+    let conceptsMissingPolls = 0;
 
     for (;;) {
       throwIfAborted(options.signal);
@@ -1070,15 +1162,17 @@ export async function pollUntilResult(
       const elapsedMs = Date.now() - startedAt;
       if (elapsedMs >= timeoutMs || deadline.signal.aborted) throw notFinished();
 
-      // With `loadCompleted`, the status read never loads: the load runs below, so a timeout
-      // says truthfully whether the run had completed.
+      // With `loadCompleted`, the status read neither follows links nor loads: both run below, so
+      // a timeout says truthfully whether the run had completed.
       const loadStoredTexts = loadCompleted === undefined ? options.loadStoredTexts : false;
+      const followArtifactLinks = loadCompleted === undefined ? options.followArtifactLinks : false;
       let state: RunResultState;
       try {
         state = await fetchOnce(runId, {
           signal,
           ...(options.artifacts === undefined ? {} : { artifacts: options.artifacts }),
           ...(loadStoredTexts === undefined ? {} : { loadStoredTexts }),
+          ...(followArtifactLinks === undefined ? {} : { followArtifactLinks }),
         });
       } catch (error) {
         if (timedOut()) throw notFinished();
@@ -1090,22 +1184,26 @@ export async function pollUntilResult(
         try {
           return await loadCompleted(state.result, { signal });
         } catch (error) {
-          if (timedOut()) {
-            throw new RunTimeoutError(
-              `Run ${runId} completed, but its stored texts did not load within ${timeoutMs}ms; ` +
-                "read it again with getRunResult, or with loadStoredTexts: false for the wire shape.",
-              runId,
-              timeoutMs,
-            );
-          }
-          throw error;
+          if (timedOut()) throw completedButNotLoaded();
+          // A result read between the runtime's writes of `main_stuff` and `output_form`: poll
+          // again, a few times, before saying the result does not tell its texts apart.
+          const conceptsMissing =
+            error instanceof StoredTextLoadError && error.reason === CONCEPTS_MISSING_REASON;
+          if (!conceptsMissing || conceptsMissingPolls >= MAX_CONCEPTS_MISSING_POLLS) throw error;
+          conceptsMissingPolls += 1;
+          completedSeen = true;
         }
       }
       if (state.state === "failed") {
         throw new RunFailedError(state.message, runId, state.status, { problem: state.problem });
       }
 
-      if (readsProgress && onProgress !== undefined && fetchProgress !== undefined) {
+      if (
+        state.state === "running" &&
+        readsProgress &&
+        onProgress !== undefined &&
+        fetchProgress !== undefined
+      ) {
         let progress: RunProgress | undefined;
         try {
           progress = await fetchProgress(runId, { signal });
@@ -1127,7 +1225,10 @@ export async function pollUntilResult(
       attempt += 1;
       options.onPoll?.({ attempt, elapsedMs });
 
-      const retryMs = state.retry_after_seconds != null ? state.retry_after_seconds * 1000 : 0;
+      const retryMs =
+        state.state === "running" && state.retry_after_seconds != null
+          ? state.retry_after_seconds * 1000
+          : 0;
       const waitMs = Math.min(Math.max(intervalMs, retryMs), timeoutMs - elapsedMs);
       try {
         await sleep(waitMs, signal);

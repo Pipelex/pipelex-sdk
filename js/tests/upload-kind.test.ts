@@ -1,12 +1,13 @@
 /**
- * What an upload is recorded as on `POST /v1/upload`: an upload carrying its `kind` and
- * `method_id` through `upload`, `uploadFile` and `prepareInputs`, and the upload route's
+ * What an upload is recorded as on `POST /v1/upload/grant`: an upload carrying its `kind` and
+ * `method_id` through `requestUploadGrant`, `uploadFile` and `prepareInputs`, and the grant route's
  * refusals of a test file, each read as the typed error it is while the refusals that only
  * share its status keep their old reading. The fetch boundary is mocked, so the client's real
  * request pipeline and problem parsing run.
  */
 
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { PipelexApiClient } from "../src/client.js";
 import {
   InputPreparationError,
@@ -15,7 +16,7 @@ import {
   UploadAuthenticationError,
   UploadTransportError,
 } from "../src/errors.js";
-import type { UploadInput, UploadKind } from "../src/index.js";
+import type { UploadGrantInput, UploadKind } from "../src/index.js";
 import { problemResponse } from "./helpers/problems.js";
 
 const BASE_URL = "http://localhost:8081";
@@ -33,7 +34,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 /** A platform refusal as the platform serializes one: a problem document with its code and domain. */
 function problem(status: number, code: string, domain: string, detail: string): Response {
-  return problemResponse(code, status, { domain, detail, instance: "/v1/upload" });
+  return problemResponse(code, status, { domain, detail, instance: "/v1/upload/grant" });
 }
 
 /** The JSON body of the spy's only call. */
@@ -51,39 +52,12 @@ afterEach(() => {
 });
 
 describe("an upload's kind and method", () => {
-  it("upload sends kind and method_id in the body as given", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/a.pdf", filename: "a.pdf" }),
-      );
-
-    await client.upload({
-      filename: "a.pdf",
-      data: "Zm9v",
-      content_type: "application/pdf",
-      kind: "test",
-      method_id: "mt_abc",
-    });
-
-    expect(sentBody(spy)).toEqual({
-      filename: "a.pdf",
-      data: "Zm9v",
-      content_type: "application/pdf",
-      kind: "test",
-      method_id: "mt_abc",
-    });
-    expectTypeOf<UploadInput["kind"]>().toEqualTypeOf<UploadKind | undefined>();
-    expectTypeOf<UploadKind>().toEqualTypeOf<"uploaded" | "test">();
-  });
-
   it("uploadFile sends a test file's kind and method with its bytes", async () => {
     const client = makeClient();
     const spy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/b.png", filename: "case.png" }),
+        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/b.png", stored: true }),
       );
 
     const record = await client.uploadFile(new Uint8Array([1, 2, 3]), {
@@ -94,12 +68,17 @@ describe("an upload's kind and method", () => {
 
     expect(sentBody(spy)).toEqual({
       filename: "case.png",
-      data: Buffer.from([1, 2, 3]).toString("base64"),
+      size: 3,
+      sha256: createHash("sha256")
+        .update(new Uint8Array([1, 2, 3]))
+        .digest("hex"),
       content_type: "image/png",
       kind: "test",
       method_id: "mt_abc",
     });
     expect(record.uri).toBe("pipelex-storage://org_1/assets/b.png");
+    expectTypeOf<UploadGrantInput["kind"]>().toEqualTypeOf<UploadKind | undefined>();
+    expectTypeOf<UploadKind>().toEqualTypeOf<"uploaded" | "attachment" | "test">();
   });
 
   it("uploadFile sends neither member when neither is given", async () => {
@@ -107,15 +86,16 @@ describe("an upload's kind and method", () => {
     const spy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/c.bin", filename: "c.bin" }),
+        jsonResponse(200, { uri: "pipelex-storage://org_1/assets/c.bin", stored: true }),
       );
 
     await client.uploadFile(new Uint8Array([1]), { filename: "c.bin" });
 
     expect(Object.keys(sentBody(spy) as object).sort()).toEqual([
       "content_type",
-      "data",
       "filename",
+      "sha256",
+      "size",
     ]);
   });
 
@@ -143,7 +123,7 @@ describe("an upload's kind and method", () => {
         });
       }
       uploads += 1;
-      return jsonResponse(200, { uri: `pipelex-storage://org_1/assets/${uploads}`, filename: "f" });
+      return jsonResponse(200, { uri: `pipelex-storage://org_1/assets/${uploads}`, stored: true });
     });
 
     const prepared = await client.prepareInputs({
@@ -153,7 +133,7 @@ describe("an upload's kind and method", () => {
     });
 
     const uploadBodies = spy.mock.calls
-      .filter((call) => String(call[0]).endsWith("/v1/upload"))
+      .filter((call) => String(call[0]).endsWith("/v1/upload/grant"))
       .map((call) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>);
     expect(uploadBodies).toHaveLength(2);
     for (const body of uploadBodies) {

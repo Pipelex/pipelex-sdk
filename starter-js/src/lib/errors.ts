@@ -9,9 +9,9 @@ import {
   ApiResponseError,
   ApiUnreachableError,
   DEFAULT_API_BASE_URL,
-  PipelineExecuteTimeoutError,
   RejectedAssetError,
   RunTimeoutError,
+  StoredTextLoadError,
   UploadTransportError,
   formatItem,
   formatSuggestedFix,
@@ -46,14 +46,13 @@ export type PipelineErrorKind =
   | "bad_response"
   | "bad_image_output"
   | "transport_error"
-  // Dual-mode run-lifecycle kinds. `execute_timeout` / `run_still_running`
-  // come from the **blocking** path (the hosted gateway's ~30s cap); the rest
-  // from the **durable** path (start + poll). All are produced by
+  // Run-lifecycle kinds (start + poll). All are produced by
   // `classifyPipelineError` from the problem's code, except `run_timeout`,
   // which is also built inline by the client poll ceiling
   // (`buildClientTimeoutError`).
-  | "execute_timeout"
-  | "run_still_running"
+  // A run that completed but one of the stored texts of its result could not
+  // be loaded (`StoredTextLoadError`).
+  | "result_not_loaded"
   | "run_failed"
   | "run_timeout"
   | "lifecycle_unavailable"
@@ -159,17 +158,6 @@ export interface ClassifyEnv {
 
 export interface ClassifyOptions {
   /**
-   * Set by the blocking path (`executeBlockingRun`). Behind the hosted gateway a
-   * synchronous `execute` that overruns the ~30s cap is cut off, and the SDK
-   * reads every such ending (its own `PipelineExecuteTimeoutError`, a gateway
-   * `502`/`504` with no problem document, a connection lost after the request
-   * left) as `client.outcome_unknown`: the run may still be going. Only on the
-   * blocking path is that the cap, whose remedy is durable runs; on the durable
-   * path it is a start whose outcome is unknown, and the flag scopes the
-   * reading.
-   */
-  blocking?: boolean;
-  /**
    * Set by `grantFileUpload`, whose one request is `POST /v1/upload/grant`. A
    * `request.not_found` there means the configured API does not serve upload
    * grants, and a `request.too_large` is the platform refusing a declared size
@@ -199,6 +187,10 @@ export function classifyPipelineError(
   env: ClassifyEnv,
   opts?: ClassifyOptions,
 ): PipelineError {
+  // Before the problem's code: a load failure carries the problem of the read
+  // that failed (a timeout, a store's refusal), which would otherwise be told
+  // as the API out of reach.
+  if (err instanceof StoredTextLoadError) return classifyStoredTextLoad(err);
   if (isProblemError(err)) return classifyProblem(err, env, opts ?? {});
   if (err instanceof BadPipelineOutputError) return classifyBadOutput(err);
   if (err instanceof BadImageOutputError) return classifyBadImageOutput(err);
@@ -216,8 +208,6 @@ function classifyProblem(
     return classifyUploadUnavailable(err, env);
   }
   if (opts.uploadGrant && err.code === "request.too_large") return classifyGrantTooLarge(err);
-  if (opts.blocking && err.code === "client.outcome_unknown") return classifyBlockingCutOff(err);
-  if (opts.blocking && err.code === "client.follow_failed") return classifyRunStillRunning(err);
 
   switch (err.code) {
     case "client.unreachable":
@@ -644,59 +634,7 @@ function classifyRefusedCall(err: ProblemError): PipelineError {
 }
 
 /**
- * The remedy for a run too long to await in one request: each example offers
- * both modes, so the hint points at the Durable one, which starts the run and
- * polls for its result.
- */
-const USE_DURABLE_RUNS_HINT: ErrorHint = {
-  summary:
-    "Switch this example to Durable mode. It starts the run and polls for the result, so long pipelines survive the cap.",
-};
-
-/**
- * `client.outcome_unknown` on the blocking path: the synchronous `execute`
- * ended without the run's result, cut off at the hosted gateway's ~30s cap
- * (the SDK's `PipelineExecuteTimeoutError`, or the gateway's own `502`/`504`),
- * or a connection lost once the request had left. The run may have started and
- * still be going, which the retry line says; durable runs are the remedy.
- */
-function classifyBlockingCutOff(err: ProblemError): PipelineError {
-  const seconds =
-    err instanceof PipelineExecuteTimeoutError ? Math.round(err.elapsedMs / 1000) : undefined;
-  return {
-    kind: "execute_timeout",
-    title: "Pipeline exceeded the ~30s blocking limit",
-    message:
-      seconds !== undefined
-        ? `The blocking request ran for ~${seconds}s before timing out at the hosted gateway's ~30s synchronous limit. The pipeline isn't broken — it's just too long to await synchronously behind the hosted gateway, and the run may still be going.`
-        : "The blocking request ended without the run's result, as it does when it outlasts the hosted gateway's ~30s synchronous limit. The pipeline isn't broken — it's just too long to await synchronously, and the run may still be going.",
-    hint: USE_DURABLE_RUNS_HINT,
-    ...errorParts(err),
-    details: problemDetails(err),
-  };
-}
-
-/**
- * `client.follow_failed` on the blocking path: the API accepted the
- * synchronous `execute` but answered with the run's id instead of its result
- * (the SDK's `RunStillRunningError`). The run exists and keeps going.
- */
-function classifyRunStillRunning(err: ProblemError): PipelineError {
-  const runId = runIdOf(err.problem) ?? "(unknown)";
-  return {
-    kind: "run_still_running",
-    title: "The run is still going",
-    message: `The blocking request was accepted, but the run hasn't finished — the server returned run id ${runId} instead of a result. Behind the hosted gateway, a long run can't be awaited synchronously.`,
-    hint: {
-      summary: "Switch this example to Durable mode to start the run and poll it to completion.",
-    },
-    ...errorParts(err),
-    details: problemDetails(err),
-  };
-}
-
-/**
- * `client.outcome_unknown` on the durable path: the start failed after it
+ * `client.outcome_unknown`: the start failed after it
  * left, so the run may have started without its id reaching this app. The
  * next step is `read_run`: look the run up before starting another, which
  * would be paid for twice.
@@ -720,7 +658,7 @@ function classifyOutcomeUnknown(err: ProblemError): PipelineError {
 }
 
 /**
- * `client.follow_failed` on the durable path: the SDK stopped waiting for a
+ * `client.follow_failed`: the SDK stopped waiting for a
  * run that keeps going server-side (`RunTimeoutError`). It was not cancelled,
  * and it is read again by its id, never started again.
  */
@@ -738,6 +676,56 @@ function classifyRunTimeout(err: ProblemError): PipelineError {
     ...errorParts(err),
     details: problemDetails(err),
   };
+}
+
+/**
+ * `StoredTextLoadError`: the run completed, and one of the long texts of its
+ * result, which the runtime keeps in the run's storage and answers with a
+ * reference to, could not be loaded. Read with `instanceof` for the data the
+ * class alone carries, where the text sits in the result (`path`) and why it
+ * failed (`reason`); the problem still says who must act and whether a second
+ * try can pass. The message is the app's own, and the SDK's sentence stays in
+ * the technical details. The poll reads the retry line to decide whether to
+ * read again and then drops it, as it does every poll error's, since the run's
+ * result stays readable by its id.
+ */
+function classifyStoredTextLoad(err: StoredTextLoadError): PipelineError {
+  const parts = errorParts(err);
+  return {
+    kind: "result_not_loaded",
+    title: "The run finished, but its result could not be loaded",
+    message: `The result holds a long text the platform keeps in the run's storage, and the text at ${err.path} could not be loaded (${err.reason}).`,
+    ...parts,
+    details: [
+      `${err.name}: ${err.message}`,
+      `path: ${err.path}`,
+      `reason: ${err.reason}`,
+      err.status !== undefined ? `status: ${err.status}` : null,
+      err.uri ? `uri: ${describeStoredTextUri(err.uri)}` : null,
+      ...problemLines(err.problem, err.requestId),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
+/**
+ * A stored text's reference as the technical details may show it, since they
+ * reach every visitor. A `pipelex-storage://` reference is the platform's own
+ * and names no secret, so it is shown whole. Any other URL is one a method put
+ * there, which may carry credentials or a signed query, so it is cut down to
+ * its scheme and host, and a `data:` URL, which can hold the whole text, to
+ * its length.
+ */
+function describeStoredTextUri(uri: string): string {
+  if (uri.startsWith("pipelex-storage://")) return uri;
+  if (uri.startsWith("data:")) return `a data: URL of ${uri.length} characters (not shown)`;
+  try {
+    const parsed = new URL(uri);
+    return `${parsed.protocol}//${parsed.host} (the rest is not shown)`;
+  } catch {
+    return "not a URL (not shown)";
+  }
 }
 
 /**

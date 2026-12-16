@@ -18,7 +18,7 @@ export type { ExtractedEntities };
  * Narrow a run's output into `ExtractedEntities` by handing `main_stuff` to the
  * generated binder. Throws `BadPipelineOutputError` on shape mismatch — this is
  * a system boundary (LLM output → typed app), so failures are real bugs we want
- * surfaced (the poll/blocking catch classifies them).
+ * surfaced (the poll catch classifies them).
  */
 export function parseEntities(results: RunResults): ExtractedEntities {
   try {

@@ -19,10 +19,10 @@ from pipelex_sdk.errors import (
     ApiResponseError,
     ApiUnreachableError,
     ArtifactOperationError,
-    PipelineExecuteTimeoutError,
     RunFailedError,
     RunLifecycleUnavailableError,
     RunTimeoutError,
+    StoredTextLoadError,
 )
 from pipelex_sdk.runs import PollInfo, RunResults, RunStatus, WaitForResultOptions
 from pydantic import ValidationError
@@ -52,7 +52,6 @@ from tests.support import (
     Greeting,
     download_verdict,
     downloaded_artifact,
-    execute_result,
     greet_contracts,
     invoke,
     make_binding,
@@ -72,7 +71,7 @@ class TestEmptyState:
         assert "make create METHOD=" in result.stdout
         # template-only:end
         # The empty state takes no option: there is nothing to run.
-        assert "--blocking" not in result.stdout
+        assert "--detach" not in result.stdout
 
     def test_a_bare_run_refuses_on_stderr(self):
         result = invoke(None, [])
@@ -93,7 +92,7 @@ class TestTheCommand:
 
     def test_the_own_flags_are_read_off_the_own_options(self):
         # Pinned by hand on purpose: a derivation that reads nothing would leave the collision guard empty.
-        assert {"--inputs", "--inputs-template", "--blocking", "--detach", "--resume", "--out", "--no-download"} == OWN_FLAGS
+        assert {"--inputs", "--inputs-template", "--detach", "--resume", "--out", "--no-download"} == OWN_FLAGS
         assert RESERVED_FLAGS == OWN_FLAGS | {"--help"}
 
     def test_no_own_option_takes_a_name_in_the_inputs_namespace(self):
@@ -117,10 +116,10 @@ class TestLifecycleFlags:
         assert read_flags({}).mode is RunMode.ATTENDED
 
     def test_each_value_typer_passes_lands_on_its_field(self):
-        values = {"inputs_file": Path("in.json"), "blocking": True, "out": Path("files"), "input_text": "ignored"}
+        values = {"inputs_file": Path("in.json"), "detach": True, "no_download": False, "input_text": "ignored"}
         flags = read_flags(values)
-        assert (flags.inputs_file, flags.blocking, flags.out, flags.detach) == (Path("in.json"), True, Path("files"), False)
-        assert flags.mode is RunMode.BLOCKING
+        assert (flags.inputs_file, flags.detach, flags.out, flags.resume) == (Path("in.json"), True, None, None)
+        assert flags.mode is RunMode.DETACH
 
 
 class TestInputOptions:
@@ -251,7 +250,17 @@ class TestInputsTemplate:
         assert set(json.loads(result.stdout)) == {"name"}
         assert fake_client.entered == 0
 
-    @pytest.mark.parametrize("other", [["--blocking"], ["--name", "Marie"], ["--out", "files"]])
+    def test_a_form_it_cannot_render_is_presented_with_the_regeneration_hint(self, fake_client: FakeClient):
+        # The recorded form describes its `JSON` input as an `unknown` node, which `mthds` renders no template for.
+        contracts = contracts_for_pipe(wire_contracts("every-kind"), "every_kind.take_json")
+        result = invoke(make_binding(contracts=contracts), ["--inputs-template"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert "cannot be rendered as an inputs template" in result.stderr
+        assert "make codegen" in result.stderr
+        assert fake_client.entered == 0
+
+    @pytest.mark.parametrize("other", [["--detach"], ["--name", "Marie"], ["--out", "files"]])
     def test_is_refused_with_anything_else(self, fake_client: FakeClient, other: list[str]):
         result = invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--inputs-template", *other])
         assert result.exit_code == 2
@@ -267,7 +276,6 @@ class TestAttended:
         assert json.loads(result.stdout) == TEXT_OUTPUT
         assert f"Run started: {RUN_ID}" in result.stderr
         assert fake_client.waited == [RUN_ID]
-        assert fake_client.executed == []
         assert fake_client.entered == fake_client.closed == 1
 
     def test_the_run_names_the_pipe_and_sends_the_bundle(self, fake_client: FakeClient):
@@ -434,16 +442,20 @@ class TestAttended:
         assert fake_client.waited == []
 
 
-class TestNoSilentDowngrade:
-    def test_a_server_with_no_run_store_is_an_error_naming_blocking(self, fake_client: FakeClient):
+class TestNoDurableRuns:
+    """A server that cannot hold runs is an error naming a server that can: the command has no blocking mode to fall back on."""
+
+    def test_a_server_with_no_run_store_is_an_error_naming_a_server_that_holds_runs(self, fake_client: FakeClient):
         fake_client.start_answer = RunLifecycleUnavailableError("no run store", api_url="http://127.0.0.1:8081")
         result = invoke(make_binding(), [])
         assert result.exit_code == 1
-        assert "--blocking" in result.stderr
-        # The run is never quietly retried as a blocking one.
-        assert fake_client.executed == []
+        stderr = " ".join(result.stderr.split())
+        assert "The server at http://127.0.0.1:8081 does not run durable runs." in stderr
+        assert "PIPELEX_BASE_URL" in stderr
+        assert "--blocking" not in stderr
+        assert fake_client.waited == []
 
-    def test_a_synchronous_only_orchestration_is_an_error_naming_blocking(self, fake_client: FakeClient):
+    def test_a_synchronous_only_orchestration_is_the_same_error(self, fake_client: FakeClient):
         # The runner's refusal of a `/start` in its synchronous orchestration, as the problem document it answers.
         problem = Problem.model_validate(
             {
@@ -468,39 +480,10 @@ class TestNoSilentDowngrade:
         )
         result = invoke(make_binding(), [])
         assert result.exit_code == 1
-        assert "--blocking" in result.stderr
-        assert fake_client.executed == []
-
-
-class TestBlocking:
-    def test_runs_in_one_request_and_prints_the_same_json(self, fake_client: FakeClient):
-        fake_client.execute_answer = execute_result(TEXT_OUTPUT)
-        result = invoke(make_binding(), ["--blocking"])
-        assert result.exit_code == 0, result.stderr
-        assert result.stdout == render_json(TEXT_OUTPUT) + "\n"
-        assert fake_client.started == []
-        assert fake_client.executed[0]["pipe_code"] == "greetings.greet"
-        assert fake_client.executed[0]["contents"] == {"main.mthds": "domain = 'greetings'\n"}
-
-    def test_a_gateway_cut_off_says_to_drop_the_flag(self, fake_client: FakeClient):
-        fake_client.execute_answer = PipelineExecuteTimeoutError("timed out", elapsed_seconds=31.0)
-        result = invoke(make_binding(), ["--blocking"])
-        assert result.exit_code == 1
-        assert "without --blocking" in result.stderr
-
-    def test_a_502_on_the_blocking_path_gets_the_same_hint(self, fake_client: FakeClient):
-        # The client raises an `execute` answer as one that may have started a run, which a bare 502 then reads as.
-        fake_client.execute_answer = ApiResponseError(
-            "API POST /v1/execute failed (502)",
-            api_url="https://api.pipelex.com",
-            status=502,
-            status_text="Bad Gateway",
-            response_body="",
-            may_start_run=True,
-        )
-        result = invoke(make_binding(), ["--blocking"])
-        assert result.exit_code == 1
-        assert "without --blocking" in result.stderr
+        stderr = " ".join(result.stderr.split())
+        assert "does not run durable runs." in stderr
+        assert "PIPELEX_BASE_URL" in stderr
+        assert "--blocking" not in stderr
 
 
 class TestDetach:
@@ -520,20 +503,32 @@ class TestResume:
         assert fake_client.waited == ["run-9"]
         assert fake_client.started == []
 
-    def test_a_server_with_no_run_store_says_there_is_nothing_to_resume(self, fake_client: FakeClient):
+    def test_a_server_with_no_run_store_names_a_server_that_holds_runs(self, fake_client: FakeClient):
         fake_client.wait_answer = RunLifecycleUnavailableError("no run store", api_url="http://127.0.0.1:8081")
         result = invoke(make_binding(), ["--resume", "run-9"])
         assert result.exit_code == 1
-        assert "--blocking" in result.stderr
-        assert "resumed" in result.stderr
+        assert "does not run durable runs." in result.stderr
+        assert "--blocking" not in result.stderr
+
+    def test_a_stored_text_that_failed_to_load_is_read_again_without_running_the_method(self, fake_client: FakeClient):
+        fake_client.wait_answer = StoredTextLoadError(
+            "The stored text at $ could not be loaded.",
+            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
+            path="$",
+            reason="resolve_failed",
+        )
+        result = invoke(make_binding(), ["--resume", "run-9"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        stderr = " ".join(result.stderr.split())
+        assert "The run finished, but its result could not be loaded: the long text at $ could not be read (resolve_failed)." in stderr
+        assert "may still be going" not in stderr
 
 
 class TestFlagCombinations:
     @pytest.mark.parametrize(
         "args",
         [
-            pytest.param(["--detach", "--blocking"], id="detach and blocking"),
-            pytest.param(["--resume", "run-9", "--blocking"], id="resume and blocking"),
             pytest.param(["--resume", "run-9", "--detach"], id="resume and detach"),
             pytest.param(["--resume", "run-9", "--inputs", "inputs.json"], id="resume and inputs"),
             pytest.param(["--resume", " "], id="blank resume"),
@@ -613,17 +608,6 @@ class TestDownloads:
         assert "complete above" not in result.stderr
         assert "its result was not printed" in result.stderr
         assert f"{COMMAND_NAME} --resume {RUN_ID} --out DIR" in result.stderr
-
-    def test_a_blocking_run_never_offers_to_resume(self, fake_client: FakeClient, tmp_path: Path):
-        failed = downloaded_artifact(
-            uri=IMAGE_OUTPUT["url"], found_at=["$.url"], error=ArtifactItemError(code="pipelex.org.mismatch", detail="Not your run.")
-        )
-        fake_client.execute_answer = execute_result(IMAGE_OUTPUT)
-        fake_client.download_answer = download_verdict(failed)
-        result = invoke(make_binding(), ["--blocking", "--out", str(tmp_path)])
-        assert result.exit_code == 1
-        assert f"{COMMAND_NAME} --resume" not in result.stderr
-        assert "cannot be resumed" in result.stderr
 
     def test_a_download_that_raises_still_reports_the_cost(self, fake_client: FakeClient, tmp_path: Path):
         fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
@@ -853,13 +837,6 @@ class TestOutputValidation:
         result = invoke(make_binding(output_is_list=True, output_model=Greeting), [])
         assert result.exit_code == 1
         assert "a list of Greeting refuses, first at [1].text" in result.stderr
-
-    def test_a_blocking_run_is_not_offered_a_resume(self, fake_client: FakeClient):
-        fake_client.execute_answer = execute_result({"title": "Bonjour"})
-        result = invoke(make_binding(output_model=Greeting), ["--blocking"])
-        assert result.exit_code == 1
-        assert "update binding.py." in result.stderr
-        assert f"{COMMAND_NAME} --resume" not in result.stderr
 
 
 class TestAbsentOutput:

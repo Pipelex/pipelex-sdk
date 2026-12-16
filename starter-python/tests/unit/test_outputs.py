@@ -12,7 +12,7 @@ class TestListItems:
         assert list_items([{"word": "fox"}, {"word": "tree"}]) == [{"word": "fox"}, {"word": "tree"}]
 
     def test_an_items_envelope_is_unwrapped(self):
-        """The shape the blocking path returns for the same method the durable path returns bare."""
+        """The shape a self-hosted runner's one-request answer carries for the same method a durable run returns bare."""
         assert list_items({"items": [{"word": "fox"}]}) == [{"word": "fox"}]
 
     def test_an_empty_plural_output_reads_as_no_elements(self):
