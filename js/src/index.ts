@@ -404,6 +404,7 @@ export type {
   FileUseHolderType,
   FileUsePage,
   GetFileQuery,
+  GetFilePreviewOptions,
   GetFilesByUriOptions,
   ListFilesQuery,
   ListRunFilesQuery,
