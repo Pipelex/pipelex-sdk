@@ -66,7 +66,7 @@ import {
   type PipeIOContracts,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
-import { DOCUMENT_FORMATS, getPipeOutputForm } from "@pipelex/mthds-form";
+import { DOCUMENT_FORMATS } from "@pipelex/mthds-form";
 
 import {
   assertSelectorSupport,
@@ -868,7 +868,7 @@ export function allowedMimesFor(files: FileInput[]): string[] {
 /** Every file position a pipe's output declares: none when its form says nothing of it. */
 function outputFilesOf(outputForm: OutputForm, pipe: ChosenPipe): FileInput[] {
   const files: FileInput[] = [];
-  const field = getPipeOutputForm(outputForm, pipe.domain, pipe.code)?.field;
+  const field = (outputForm[pipe.ref] ?? outputForm[pipe.code])?.field;
   if (field) collectFiles(field, "output", files);
   return files;
 }

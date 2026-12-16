@@ -1347,6 +1347,24 @@ describe("runAddMethod", () => {
     expect(await written()).toEqual(before);
   });
 
+  it("refuses to run a method that produces a file as a Mistral workflow", async () => {
+    const report = structuredClone(await fakeClient().pipeIo({} as never)) as unknown as {
+      output_form: Record<string, { field: Record<string, unknown> }>;
+    };
+    report.output_form["text_stats.analyze_text"]!.field = {
+      kind: "object",
+      name: "output",
+      fields: [{ kind: "image", name: "chart" }],
+    };
+    const client = fakeClient({ pipeIo: vi.fn().mockResolvedValue(report) });
+    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps(client))).toBe(
+      1,
+    );
+    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toContain(
+      "output.chart",
+    );
+  });
+
   it("writes the manifest, the tree and the four app files, and edits the registry", async () => {
     expect(await runAddMethod([TEXT_STATS_REF], deps())).toBe(0);
 
