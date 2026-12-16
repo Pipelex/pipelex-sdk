@@ -1073,6 +1073,15 @@ function askedValues(
 }
 
 /**
+ * A filter's value with a list copied, so that the caller changing their own list between two pages
+ * does not send the next page's cursor with other filters. Anything else is given back as it is, for
+ * `listRuns` to check.
+ */
+function ownList<T>(value: T): T {
+  return Array.isArray(value) ? ([...value] as T) : value;
+}
+
+/**
  * `listRuns`' `methodVersion` filter, one version or a list of them, as the texts sent. Each is a
  * positive integer or `"draft"`; anything else is a `RequestArgumentError` before any request, as
  * `getMethodVersion` refuses a version that is none, and so is an empty list.
@@ -7115,7 +7124,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `PagingNotTerminatingError` past a page ceiling no real history reaches.
    *
    * Takes the filters `listRuns` takes and sends them with every page: with a `methodId`, that
-   * method's runs; without one, the organization's runs of every method. **It never asks for the
+   * method's runs; without one, the organization's runs of every method. The query is copied at the
+   * call, its lists included, so changing it while iterating changes no page. **It never asks for the
    * facets**, which it would have nowhere to yield: its query has no `include` and no
    * `facetCreatedFrom`, and one that carries them all the same sends neither. Read them with
    * `listRuns`. A `query` that is not an object, such as the method id a call written for the former
@@ -7130,7 +7140,15 @@ export class PipelexApiClient implements HostedProtocolSurface {
     checkRunListQuery("iterateRuns", query);
     // A `ListRunsQuery` held in a variable passes the type above with its `include`, and every page
     // would then pay for the same counts, which nothing yields.
-    const filters: ListRunsQuery = { ...query, include: undefined, facetCreatedFrom: undefined };
+    const filters: ListRunsQuery = {
+      ...query,
+      methodId: ownList(query.methodId),
+      createdBy: ownList(query.createdBy),
+      status: ownList(query.status),
+      methodVersion: ownList(query.methodVersion),
+      include: undefined,
+      facetCreatedFrom: undefined,
+    };
     return followCursor("listRuns", (cursor) => this.listRuns({ ...filters, cursor }));
   }
 

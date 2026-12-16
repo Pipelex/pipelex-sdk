@@ -1510,6 +1510,36 @@ describe("runs list / update", () => {
     ]);
   });
 
+  it("iterateRuns sends every page the filters it was called with, whatever becomes of the caller's lists", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { items: [RUN_ROW], next_cursor: "c1" }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [], next_cursor: null }));
+    const methodId = ["m1"];
+    const createdBy = ["u7"];
+    const status: RunStatus[] = ["FAILED"];
+    const methodVersion: (number | "draft")[] = [1];
+
+    for await (const run of makeClient().iterateRuns({
+      methodId,
+      createdBy,
+      status,
+      methodVersion,
+    })) {
+      expect(run).toEqual(RUN_ROW);
+      methodId.push("m2");
+      createdBy.push("u8");
+      status.push("RUNNING");
+      methodVersion[0] = 2;
+    }
+
+    const filters = "method_id=m1&created_by=u7&status=FAILED&method_version=1";
+    expect(spy.mock.calls.map((call) => String(call[0]))).toEqual([
+      `http://localhost:8081/v1/runs?${filters}`,
+      `http://localhost:8081/v1/runs?${filters}&cursor=c1`,
+    ]);
+  });
+
   /** The two calls as untyped JavaScript, or a cast, reaches them: any arguments at all. */
   type UntypedRunLists = {
     listRuns: (...args: unknown[]) => Promise<RunPage>;
