@@ -69,6 +69,10 @@ describe(".dockerignore", () => {
     expect(patterns).toContain("**/.env*");
     expect(patterns.filter((line) => line.startsWith("!"))).toEqual(["!.env.example"]);
   });
+
+  it("keeps a method snapshot, as confidential as the method, out of the build", () => {
+    expect(read(".dockerignore").split("\n")).toContain("*.snapshot.json");
+  });
 });
 
 describe("mistral.json", () => {

@@ -377,9 +377,9 @@ The \`Dockerfile\` builds and serves the app on any container host. Give the run
 
 1. Commit the project and push it to GitHub, then run \`mistral deploy\`. \`mistral deploy --from-disk\`, which Mistral marks experimental, uploads the directory as it is instead, with no commit and no GitHub repository.
 2. In Mistral Studio, open the app's **Secrets** tab and add \`PIPELEX_API_KEY\` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
-3. Run \`mistral deploy\` again, the same way: a secret takes effect at the next deployment.
+3. Commit and push \`mistral.json\`, into which the first deployment wrote a \`deployment\` block, then run \`mistral deploy\` again: a secret takes effect at the next deployment. \`mistral deploy\` refuses a project with uncommitted changes; with \`--from-disk\`, you can commit the file later.
 
-The first deployment writes a \`deployment\` block into \`mistral.json\`. Commit it, so that the next one updates the same app.
+Keep the \`deployment\` block: the next deployment updates the same app through it, and without it makes a new one.
 
 ## Work on it
 

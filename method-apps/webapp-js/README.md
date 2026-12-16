@@ -87,15 +87,15 @@ Widen the host only on a network you trust, for a container or to open the app o
 
 ## Deploy it
 
-**On any container host**, the `Dockerfile` installs, builds and serves the app as a user that is not root, on port 3000 or the one `PORT` names. Give the running container a `PIPELEX_API_KEY`, and a `PIPELEX_BASE_URL` when the method is on another API than the default; the image holds neither, and `.dockerignore` keeps every `.env*` file but `.env.example` out of the build. A container has to listen on every interface, so the loopback default above does not protect it: put the host's own sign-in in front of the app, or anyone who can reach it runs methods billed to your key.
+**On any container host**, the `Dockerfile` builds the app and serves it as a user that is not root, on port 3000 or the one `PORT` names. Give the running container a `PIPELEX_API_KEY`, and a `PIPELEX_BASE_URL` when the method is on another API than the default; the image holds neither, and `.dockerignore` keeps every `.env*` file but `.env.example` out of the build. A container has to listen on every interface, so the loopback default above does not protect it: put the host's own sign-in in front of the app, or anyone who can reach it runs methods billed to your key.
 
 **On Mistral's app hosting**, `mistral.json` describes the app to the [Mistral CLI](https://docs.mistral.ai/studio/apps/deploy), and `npm run create` gives it the project's name. Every copy of the template carries it, and a project hosted elsewhere can delete it.
 
 1. Commit the project and push it to GitHub, then run `mistral deploy`. `mistral deploy --from-disk`, which Mistral marks experimental, uploads the directory as it is instead, with no commit and no GitHub repository, which suits a coding agent's cloud environment.
 2. In Mistral Studio, open the app's **Secrets** tab and add `PIPELEX_API_KEY` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
-3. Run `mistral deploy` again, the same way: a secret takes effect at the next deployment.
+3. Commit and push `mistral.json`, into which the first deployment wrote a `deployment` block, then run `mistral deploy` again: a secret takes effect at the next deployment. `mistral deploy` refuses a project with uncommitted changes; with `--from-disk`, you can commit the file later.
 
-Mistral puts its own sign-in in front of the app. The first deployment writes a `deployment` block into `mistral.json`: commit it, so that the next one updates the same app.
+Mistral puts its own sign-in in front of the app. Keep the `deployment` block: the next deployment updates the same app through it, and without it makes a new one.
 
 ## Make targets
 
