@@ -6,6 +6,10 @@
 
 - **An app whose method runs on Mistral Workflows**: `--mistral-workflow <name>` in `npm create @pipelex/method-app` and in the web app template's `npm run create` and `npm run add-method` (`MISTRAL_WORKFLOW=` to make) writes an app that starts the workflow `<name>` in a Mistral workspace, where a worker holds the method, and shows its result. The form, the input checks, the generated types and the result view are the ones every method has. The server needs a Mistral API key as `WORKFLOWS_API_KEY`, and no Pipelex key: the app calls the Pipelex API for nothing while it serves. Writing the app still reads the method through the Pipelex API, or from a method snapshot. A method that takes or produces a file is refused. The template's `docs/mistral-workflows.md` says what the workflow must accept and return.
 
+### Fixed
+
+- **Template lockfile refresh past open advisories**: an app made from the web app template installs `cross-spawn` 7.1.2, `dompurify` 3.5.1, `semver` 7.8.6 and 6.3.2, `minimatch` 11.0.13 and `ws` 8.23.3, and one made from the CLI template installs `certifi` 2026.11.20, each past its advisory, with no declared range changed.
+
 ## [v0.87.0] - 2026-12-16
 
 ### Added
