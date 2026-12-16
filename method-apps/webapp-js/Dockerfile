@@ -12,8 +12,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-# The build's cache and the tools it needed stay out of the runtime image.
-RUN npm run build && rm -rf .next/cache && npm prune --omit=dev --ignore-scripts
+# The build's cache and the tools it needed stay out of the runtime image, and
+# what goes into it is readable by the server's user, whatever the modes of the
+# project's files are on the machine that builds it.
+RUN npm run build && rm -rf .next/cache && npm prune --omit=dev --ignore-scripts && chmod -R a+rX .
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000
