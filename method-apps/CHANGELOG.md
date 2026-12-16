@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.87.0] - 2026-12-16
+
+### Added
+
+- **An app made or updated without an API key, from a method snapshot**: `--snapshot <link or file>` takes the place of the method in `npm create @pipelex/method-app` and in the web app template's `npm run create`, `npm run add-method` and `npm run codegen` (`SNAPSHOT=` to make). A method snapshot is one JSON file holding the API's answers about one saved method at one version, so a coding agent in a cloud environment can write the app with no key, and the app is the same, byte for byte, as one made live. A link is followed only to a Pipelex API, with no redirect and no key sent. Running the method still needs a key. `docs/method-snapshot.md` describes the format.
+- **The web app template ships what hosts it: a `Dockerfile`, a `.dockerignore` and a `mistral.json`**: the image builds the app and serves it as a user that is not root, on any container host, with no env file in it, and `mistral deploy` builds it on Mistral's app hosting with no file to write first. `npm run create` names the app in `mistral.json` after the project, reduced to what Mistral accepts, at most 63 lowercase letters, digits and hyphens. The README of the template, and of every project made from it, says how to deploy, and where the Pipelex key goes.
+
+### Changed
+
+- **The web app template never sends the login's key to another API than the one it was saved for (Breaking)**: when an env file of the project sets a `PIPELEX_BASE_URL` other than the one saved beside the login's key, or than the default when none was, `npm run dev` and `npm run serve` start without a key and say why, and `npm run create -- <method>` refuses, where both used to send the key there. Put a key of that API in `.env.local`. A `PIPELEX_BASE_URL` exported in the shell is still used with the login's key.
+
 ## [v0.86.0] - 2026-12-15
 
 ### Changed

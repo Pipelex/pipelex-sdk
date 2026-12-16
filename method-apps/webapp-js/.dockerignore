@@ -1,0 +1,23 @@
+# Secrets: the running container is given its key by its host.
+**/.env*
+!.env.example
+**/*.pem
+# A method snapshot is as confidential as the method.
+*.snapshot.json
+
+# What the image installs and builds for itself.
+node_modules
+.next
+out
+build
+next-env.d.ts
+*.tsbuildinfo
+
+# What the app does not need.
+.git
+.pipelex
+.serve
+.claude/settings.local.json
+playwright-report
+test-results
+wip

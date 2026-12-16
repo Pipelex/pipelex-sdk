@@ -64,6 +64,18 @@ const SLICES = [
     pascal: "FixtureStored",
   },
   {
+    kind: "a method snapshot, read from its file",
+    argv: [
+      "--snapshot",
+      path.join(REPO_ROOT, "scripts/lib/fixtures/recorded/receipt-review.snapshot.json"),
+      "--name",
+      "fixture-snapshot",
+    ],
+    slug: "fixture-snapshot",
+    pascal: "FixtureSnapshot",
+    uploads: true,
+  },
+  {
     kind: "a bundle, copied in — a list of documents in, a list of records out",
     argv: ["scripts/lib/fixtures/bundles/receipt-review", "--name", "fixture-receipt-review"],
     slug: "fixture-receipt-review",
@@ -122,7 +134,10 @@ describe("a scaffolded slice, in a copy of this tree", () => {
       baseUrl: "https://api.example",
     };
     for (const slice of SLICES) {
-      const code = await runAddMethod(slice.argv, deps);
+      const code = await runAddMethod(slice.argv, deps, {
+        repoRoot: tree,
+        homedir: () => tree,
+      });
       if (code !== 0) throw new Error(`add-method failed for ${slice.kind}`);
     }
     vi.restoreAllMocks();

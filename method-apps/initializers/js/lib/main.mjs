@@ -8,8 +8,8 @@
  *
  *  1. **A preflight that leaves nothing behind.** The arguments and the
  *     template; Node at or above the template's `engines` floor; npm unless
- *     `--no-create`, and `git` unless `--no-git`; `--method` and a key
- *     unless `--no-create`, `PIPELEX_API_KEY` from the environment or else the
+ *     `--no-create`, and `git` unless `--no-git`; `--method` and a key, or
+ *     `--snapshot`, which needs none, unless `--no-create`, `PIPELEX_API_KEY` from the environment or else the
  *     one the Pipelex login saved (`login.mjs`), tested for presence and never
  *     printed; the destination rule; git's reading of the destination,
  *     and an identity when a commit will be made. It writes nothing but a
@@ -270,7 +270,9 @@ export function nextCreate(
     table.switches,
     table.required,
   ).map((word) => shellQuote(word, platform));
-  if (values[table.required] === undefined) words.unshift("<method>");
+  if (values[table.required] === undefined && values[table.snapshot] === undefined) {
+    words.unshift("<method>");
+  }
   const npm = npmCommand(platform);
   const create = `${npm} run create -- ${words.join(" ")}`;
   return inTurn([
@@ -400,13 +402,20 @@ async function create(argv, d, say, state) {
     missing.push("git is not on the PATH: install it, or pass --no-git to make no repository");
   }
   if (missing.length > 0) throw Verdict.refused("missing-tool", missing.join("; "));
-  if (!args.noCreate && args.values[table.required] === undefined) {
+  const withSnapshot = args.values[table.snapshot] !== undefined;
+  if (withSnapshot && args.values[table.required] !== undefined) {
     throw Verdict.refused(
-      "no-method",
-      "pass --method with a .mthds file or a directory of them, a catalog id (mt_…, mt_…@<version> or mt_…@draft) or a package address (github.com/owner/repo[/package][@tag]), or --no-create to write the template alone",
+      "usage",
+      `${args.given[table.required]} and ${args.given[table.snapshot]} were both given, and a snapshot already holds its method: pass one. ${HELP_HINT}`,
     );
   }
-  if (!args.noCreate && !d.env.PIPELEX_API_KEY?.trim()) {
+  if (!args.noCreate && !withSnapshot && args.values[table.required] === undefined) {
+    throw Verdict.refused(
+      "no-method",
+      "pass --method with a .mthds file or a directory of them, a catalog id (mt_…, mt_…@<version> or mt_…@draft) or a package address (github.com/owner/repo[/package][@tag]), --snapshot with a method snapshot's link or file, or --no-create to write the template alone",
+    );
+  }
+  if (!args.noCreate && !withSnapshot && !d.env.PIPELEX_API_KEY?.trim()) {
     // The copy is new, so it has no .env.local or .env: after the environment,
     // the login's file is the one source left, and npm run create reads it
     // again itself, under the same rules.
@@ -439,9 +448,11 @@ async function create(argv, d, say, state) {
   const made = found.kind === "missing" ? highestMissing(dest) : dest;
 
   const values = { ...args.values };
-  if (values[table.required] !== undefined) {
-    const candidate = path.resolve(d.cwd, values[table.required]);
-    if (fs.existsSync(candidate)) values[table.required] = candidate;
+  // npm run create runs in the copy, so a path typed here is made absolute.
+  for (const variable of [table.required, table.snapshot]) {
+    if (values[variable] === undefined) continue;
+    const candidate = path.resolve(d.cwd, values[variable]);
+    if (fs.existsSync(candidate)) values[variable] = candidate;
   }
 
   // ── The write ──

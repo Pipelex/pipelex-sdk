@@ -80,7 +80,8 @@ The dry run prints the files it would edit and the template-only paths it would 
 Re-run the exact same command **without** `--dry-run`. The script:
 
 - sets `package.json`'s name, description, license, and (if given) author and repository, and resets its version to `0.1.0`
-- renders a new `README.md` for the project: its title, its description, how to run it and work on it, the docs, and its license
+- sets the app's name in `mistral.json`, derived from the package name and reduced to what Mistral's app hosting accepts (at most 63 lowercase letters, digits and hyphens)
+- renders a new `README.md` for the project: its title, its description, how to run it, deploy it and work on it, the docs, and its license
 - replaces `CLAUDE.md`'s description line, given `--method-dir <name>` (the method's directory under `methods/`, which `npm run create` passes), with a fixed sentence naming that directory, and otherwise keeps the template's line; with `--clean`, strips the charter paragraph; the template's name, which appears only in the headings of `CLAUDE.md` and `AGENTS.md`, becomes the package name. Neither file ever receives the description or the title
 - writes the title and description into `src/site.ts`
 - applies the license choice to `LICENSE`

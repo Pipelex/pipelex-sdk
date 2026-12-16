@@ -29,6 +29,7 @@
 import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import {
@@ -763,6 +764,37 @@ export async function findOrphanTrees(
   return { orphans, caseMismatches };
 }
 
+/** `~` and `~/…` the way a shell would have expanded them, had it been asked to. */
+export function expandHome(given: string): string {
+  return given === "~" || given.startsWith("~/") ? path.join(os.homedir(), given.slice(1)) : given;
+}
+
+/** A base URL as two of them are compared: no trailing slash, the host in lower case. */
+export function normalizedBaseUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two base URLs name one API. One that is no URL is the same as itself alone. */
+export function isSameApi(one: string, other: string): boolean {
+  const normalized = normalizedBaseUrl(one);
+  return one === other || (normalized !== null && normalized === normalizedBaseUrl(other));
+}
+
+/** Whether a URL's `hostname` is this machine: `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`. */
+export function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]"
+  );
+}
+
 /**
  * Refuse a plaintext-`http:` base URL anywhere but loopback.
  *
@@ -780,15 +812,7 @@ export function assertSecureBaseUrl(url: string): void {
   }
   if (parsed.protocol === "https:") return;
   if (parsed.protocol === "http:") {
-    const host = parsed.hostname;
-    if (
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "127.0.0.1" ||
-      host === "[::1]"
-    ) {
-      return;
-    }
+    if (isLoopbackHost(parsed.hostname)) return;
     throw new Error(
       `PIPELEX_BASE_URL uses plaintext http: for a non-local host (${url}). The codegen scripts ` +
         `send the API key as a bearer token and write server-supplied TypeScript into the repo, ` +

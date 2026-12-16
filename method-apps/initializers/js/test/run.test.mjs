@@ -147,6 +147,18 @@ describe("a run", () => {
     }
   });
 
+  it("makes a relative --snapshot path absolute, and names the command to run with no method in it", async () => {
+    const { root, work } = workspace();
+    fs.writeFileSync(path.join(work, "review.json"), "{}");
+    const { verdict, output } = await runInitializer(
+      ["one", "--no-create", "--snapshot", "review.json"],
+      { cwd: work, env: runEnv(root, { key: false }) },
+    );
+    assert.match(verdict, /^copied/, output);
+    assert.ok(output.includes(path.join(work, "review.json")), output);
+    assert.ok(!output.includes("<method>"), output);
+  });
+
   it("prints the gesture's warnings once each, then the git outcome, then the verdict", async () => {
     const { root, work } = workspace();
     const { output } = await runInitializer(["app", "--method", "mt_1"], {

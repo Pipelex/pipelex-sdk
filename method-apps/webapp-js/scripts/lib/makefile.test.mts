@@ -86,6 +86,23 @@ describe.skipIf(!HAS_MAKE)("the Makefile's gesture arguments", SPAWNS, () => {
     );
   });
 
+  it("passes SNAPSHOT as a flag, in METHOD's place", () => {
+    expect(npmLine(["SNAPSHOT=review.json", "NAME=cv"], { METHOD: "from-shell" })).toBe(
+      "npm run add-method -- --snapshot 'review.json' --name 'cv'",
+    );
+  });
+
+  it("passes SNAPSHOT to codegen, and nothing without it", () => {
+    for (const [vars, line] of [
+      [["SNAPSHOT=review.json"], "npm run codegen -- --snapshot 'review.json'"],
+      [[], "npm run codegen"],
+    ] as const) {
+      const { status, stdout } = make(["-n", "codegen", ...vars], { SNAPSHOT: "from-shell" });
+      expect(status).toBe(0);
+      expect(stdout.trim()).toBe(line);
+    }
+  });
+
   it("refuses a missing or blank METHOD before running anything", () => {
     for (const vars of [[], ["METHOD="], ["METHOD=  "]]) {
       const { status, stdout } = make(["add-method", ...vars]);

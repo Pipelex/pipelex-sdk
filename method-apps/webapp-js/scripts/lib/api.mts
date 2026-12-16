@@ -14,7 +14,6 @@ import {
   formatItem,
   isProblemError,
   readProblemBody,
-  type PipelexApiClient,
   type ProblemItem,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
@@ -42,6 +41,11 @@ export function baseUrlFix(sources: CredentialSources): string {
   return `check PIPELEX_BASE_URL in ${sources.baseUrl ?? ".env.local"}, or drop it to use the default.`;
 }
 
+/** The handshake, as narrow as it is read: a snapshot answers it with no version to report. */
+export interface VersionClient {
+  version(): Promise<object>;
+}
+
 /**
  * Refuse a base URL that does not advertise the selector kinds a run needs.
  *
@@ -59,7 +63,7 @@ export function baseUrlFix(sources: CredentialSources): string {
  * origin that does not advertise capabilities at all).
  */
 export async function assertSelectorSupport(
-  client: Pick<PipelexApiClient, "version">,
+  client: VersionClient,
   baseUrl: string,
   kinds: ReadonlySet<"method_ref" | "method_id">,
   sources: CredentialSources = ENV_FILE_SOURCES,
@@ -69,7 +73,7 @@ export async function assertSelectorSupport(
   let extensions: string[];
   try {
     const info = await client.version();
-    const advertised: unknown = info.extensions;
+    const advertised = (info as { extensions?: unknown }).extensions;
     if (!Array.isArray(advertised) || advertised.some((item) => typeof item !== "string")) {
       return null;
     }

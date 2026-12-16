@@ -8,9 +8,9 @@ The full project guide for AI coding agents is [`CLAUDE.md`](CLAUDE.md) — read
 
 <!-- template-only:end -->
 
-- **Add a method with `npm run add-method -- <method>`** (`make add-method METHOD=<method>` with make), never by hand — a `.mthds` file or a directory of them, a catalog id, or a published address. It refuses rather than overwriting; [`docs/add-method.md`](docs/add-method.md) is the reference.
+- **Add a method with `npm run add-method -- <method>`** (`make add-method METHOD=<method>` with make), never by hand — a `.mthds` file or a directory of them, a catalog id, or a published address, or, with no key, `--snapshot <link or file>`, a method snapshot. It refuses rather than overwriting; [`docs/add-method.md`](docs/add-method.md) is the reference.
 - **Never edit anything under `src/generated/`** — not even a reformat. Every file carries a stamp, and any edit makes `make check` fail with `hand-edited`. Customize by wrapping from `src/types/` instead. Relatedly, `src/generated/` is excluded from Prettier and ESLint on purpose — do not "fix" that exclusion.
-- **After editing anything under `methods/`, run `npm run codegen`** and commit the regenerated `src/generated/` tree in the same commit. `make check` fails until you do. Regeneration needs `PIPELEX_API_KEY`.
+- **After editing anything under `methods/`, run `npm run codegen`** and commit the regenerated `src/generated/` tree in the same commit. `make check` fails until you do. Regeneration needs `PIPELEX_API_KEY`, or a method snapshot: `npm run codegen -- --snapshot <link or file>` regenerates the one method it holds.
 - **Never move or reword the `add-method:` marker tokens in `src/methods.ts`.** The scaffold inserts at them and refuses when either is missing.
 - **After any code change, run `npm run all`**, or `make all` (lint + format-check + typecheck + offline codegen check + unit tests + build). Do not declare a task done until it passes. If formatting fails, run `npm run format` — don't hand-edit to satisfy Prettier.
 - **Prefer `make agent-test` over `make test`** — silent on success, full output on failure. Without make, on Windows for one, run `npm run test`.

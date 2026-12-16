@@ -112,6 +112,9 @@ const METHOD_DIR_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 // URL-safe, optionally scoped). Anything else breaks `npm install` later.
 const NAME_RE = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 
+// The longest name Mistral's app hosting takes.
+const MISTRAL_NAME_MAX = 63;
+
 function fail(message) {
   console.error(`error: ${message}`);
   process.exit(1);
@@ -270,6 +273,25 @@ export function transformPackageJson(text, names, opts) {
 }
 
 /**
+ * The name the app takes on Mistral's app hosting, which accepts 1 to 63
+ * lowercase letters, digits and hyphens, where npm also accepts a scope, dots,
+ * underscores, tildes and a longer name. The scope is dropped, as it is for the
+ * title, every other character becomes a hyphen, and a name left with no letter
+ * or digit becomes `method-app`.
+ */
+export function mistralAppName(name) {
+  const bare = name.includes("/") ? name.split("/")[1] : name;
+  const words = bare.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const cut = words.replace(/^-/, "").slice(0, MISTRAL_NAME_MAX).replace(/-$/, "");
+  return cut || "method-app";
+}
+
+/** Name the app in `mistral.json`, leaving everything else, a saved deployment included. */
+export function transformMistralJson(text, names) {
+  return JSON.stringify({ ...JSON.parse(text), name: mistralAppName(names.name) }, null, 2) + "\n";
+}
+
+/**
  * Remove every template-only passage: each marker line and everything between
  * a begin and its end. A blank line left doubled by the removal is collapsed,
  * so a file Prettier does not format (the Makefile) stays tidy too.
@@ -346,6 +368,18 @@ The server listens on loopback only, because anyone who can reach it runs method
 **In local development**, \`npm run dev\` and \`npm run serve\` take \`PIPELEX_API_KEY\` and \`PIPELEX_BASE_URL\` from your shell first, then from the env files \`next dev\` loads (\`.env.local\` among them; \`.env.example\` lists both variables), and last from the key the Pipelex login saved, \`npx -y @pipelex/code-mcp@latest login\`, in \`~/.pipelex/.env\` or the \`.env\` of your shell's \`PIPELEX_HOME\`. An empty value counts as none. The login's key is handed to the dev server when it starts and never written into the project, its base URL only when nothing else sets one, and the dev server says when it runs on it; restart it after putting a key of your own in \`.env.local\`.
 
 **In production**, \`npm run build\`, \`npm run start\` and any deployment read the server's own environment and env files alone, never the login's file, so give them a \`PIPELEX_API_KEY\` of their own.
+
+## Deploy it
+
+The \`Dockerfile\` builds and serves the app on any container host. Give the running container a \`PIPELEX_API_KEY\`, and a \`PIPELEX_BASE_URL\` when your method is on another API than the default, \`https://api.pipelex.com\`. The image holds neither. Nothing in the app signs its visitors in, so anyone who can reach it runs methods billed to its key: put the host's own sign-in in front of it.
+
+**On Mistral**, \`mistral.json\` is ready for the [Mistral CLI](https://docs.mistral.ai/studio/apps/deploy):
+
+1. Commit the project and push it to GitHub, then run \`mistral deploy\`. \`mistral deploy --from-disk\`, which Mistral marks experimental, uploads the directory as it is instead, with no commit and no GitHub repository.
+2. In Mistral Studio, open the app's **Secrets** tab and add \`PIPELEX_API_KEY\` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
+3. Commit and push \`mistral.json\`, into which the first deployment wrote a \`deployment\` block, then run \`mistral deploy\` again: a secret takes effect at the next deployment. \`mistral deploy\` refuses a project with uncommitted changes; with \`--from-disk\`, you can commit the file later.
+
+Keep the \`deployment\` block: the next deployment updates the same app through it, and without it makes a new one.
 
 ## Work on it
 
@@ -514,6 +548,7 @@ export function resetChangelog(_text, opts) {
 
 export const TARGETS = [
   { rel: "package.json", transform: transformPackageJson },
+  { rel: "mistral.json", transform: transformMistralJson },
   { rel: "README.md", transform: renderReadme },
   { rel: "CLAUDE.md", transform: transformClaudeMd },
   // AGENTS.md carries the template name in its heading only; its rules are

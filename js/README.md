@@ -162,6 +162,10 @@ if (published.outcome === "refused") console.error(published.message, published.
 else console.log(`version ${published.version.version}`); // "published" or "unchanged"
 const versions = await client.listMethodVersions(created.method_id); // newest first
 const { method_id, version } = parseMethodSelector("mt_abc123@3"); // the method routes take a bare id
+// A link to the method's types and contracts, read without a key for an hour: for a code generator
+// running where there is none. It takes a selector, and the answer names the revision it holds.
+const snapshot = await client.createMethodSnapshot(created.method_id);
+console.log(snapshot.method_id, snapshot.expires_at); // "mt_…@1"; keep snapshot.url out of logs
 // A read lists the tree's files with short-lived links; write them to disk, checked (Node only).
 const detail = await client.getMethod(created.method_id);
 await client.writeMethodTree(detail.files, { destination: "greeter-draft" });

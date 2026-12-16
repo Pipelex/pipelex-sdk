@@ -11,7 +11,8 @@
  *
  * This is the dev action: it needs an API key and a base URL that serves
  * `/v1/codegen` and `/v1/pipe-io`. The check that guards CI is offline and needs
- * neither.
+ * neither. `--snapshot <link or file>` needs neither either: it regenerates the
+ * one method a method snapshot (`snapshot.mts`) holds, from the snapshot's answers.
  *
  * `runGenerate` owns the whole contract, exit code included, so the CLI entry
  * (`scripts/codegen.mts`) stays a one-liner and `writeTree` — the only code in
@@ -27,6 +28,7 @@ import process from "node:process";
 import nextEnv from "@next/env";
 import {
   DEFAULT_API_BASE_URL,
+  parseMethodSelector,
   PipelexApiClient,
   runCodegenCheck,
   type CodegenRequest,
@@ -49,6 +51,14 @@ import {
   ENV_FILE_SOURCES,
   type CredentialSources,
 } from "./api.mts";
+import { devCredentials, type Homedir } from "./login.mts";
+import {
+  loadSnapshot,
+  otherApiWarning,
+  snapshotClient,
+  SnapshotError,
+  type MethodSnapshot,
+} from "./snapshot.mts";
 import {
   assertSecureBaseUrl,
   CONTRACTS_FILENAME,
@@ -60,6 +70,7 @@ import {
   refuseSymlinkRoot,
   GENERATED_ROOT,
   LOCK_FILENAME,
+  MANIFEST_FILENAME,
   METHODS_DIR,
   readGeneratedTree,
   renderContracts,
@@ -608,7 +619,118 @@ export async function generateMethod(
   return "ok";
 }
 
-async function runGenerateInner(): Promise<number> {
+const USAGE = "usage: npm run codegen [-- --snapshot <link or file>]";
+
+/** The `--snapshot` of a command line, or `undefined` for a run on the API; anything else throws. */
+export function parseGenerateArgs(argv: readonly string[]): string | undefined {
+  if (argv.length === 0) return undefined;
+  const [flag, value, ...rest] = argv;
+  if (flag !== "--snapshot" || rest.length > 0) {
+    throw new SnapshotError(
+      `unexpected argument ${JSON.stringify(flag === "--snapshot" ? rest[0] : flag)}.\n  ${USAGE}`,
+    );
+  }
+  if (value === undefined || value.trim() === "" || value.startsWith("--")) {
+    throw new SnapshotError(`missing value for --snapshot.\n  ${USAGE}`);
+  }
+  return value.trim();
+}
+
+/**
+ * The methods a snapshot regenerates: those whose `method.json` names its very
+ * selector. A snapshot of another version of a method here is refused, naming
+ * the line to edit: the manifest says which version the app runs, so moving the
+ * app to another one is an edit of that file, never a side effect of this one.
+ */
+export function methodsOfSnapshot(
+  methods: readonly MethodSource[],
+  snapshot: Pick<MethodSnapshot, "method_id">,
+): MethodSource[] {
+  const own = snapshot.method_id;
+  const bare = parseMethodSelector(own).method_id;
+  const stored = methods.flatMap((method) =>
+    method.kind === "selector" && method.selector.method_id !== undefined
+      ? [{ method, methodId: method.selector.method_id }]
+      : [],
+  );
+  const named = stored.filter(({ methodId }) => methodId === own);
+  if (named.length > 0) return named.map(({ method }) => method);
+
+  const others = stored.filter(({ methodId }) => parseMethodSelector(methodId).method_id === bare);
+  if (others.length === 0) {
+    throw new SnapshotError(
+      `the snapshot holds ${own}, and no method here is ${bare}. To add it, run ` +
+        "`npm run add-method -- --snapshot <link or file>`.",
+    );
+  }
+  throw new SnapshotError(
+    [
+      `the snapshot holds ${own}, and this project runs another version of that method:`,
+      ...others.map(
+        ({ method, methodId }) =>
+          `  methods/${method.name}/${MANIFEST_FILENAME} says "method_id": "${methodId}"`,
+      ),
+      `  To move to the snapshot's, change that line to "method_id": "${own}" and run this again.`,
+      "  To stay, ask for a snapshot of the version the file names.",
+    ].join("\n"),
+  );
+}
+
+/** What a regeneration from a snapshot reads and writes, so a test can substitute each. */
+export interface SnapshotGenerateOptions {
+  methodsDir?: string;
+  generatedRoot?: string;
+  /** The project whose env files say which API it runs on. */
+  repoRoot?: string;
+  fetcher?: typeof fetch;
+  homedir?: Homedir;
+}
+
+/**
+ * Regenerate from a snapshot: its own method, through the same guards and the
+ * same writer as a run on the API, and no other. No key is read or asked for.
+ */
+async function generateFromSnapshot(
+  given: string,
+  {
+    methodsDir = METHODS_DIR,
+    generatedRoot = GENERATED_ROOT,
+    repoRoot = REPO_ROOT,
+    fetcher,
+    homedir,
+  }: SnapshotGenerateOptions = {},
+): Promise<number> {
+  // The API the app runs on is the dev server's, the login's included.
+  const configuredBaseUrl = devCredentials(process.env, repoRoot, homedir).baseUrl?.value;
+  const loaded = await loadSnapshot(given, {
+    cwd: process.env.INIT_CWD ?? process.cwd(),
+    configuredBaseUrl,
+    fetcher,
+  });
+  const methods = methodsOfSnapshot(await discoverMethods(methodsDir), loaded.snapshot);
+  await refuseSymlinkRoot(generatedRoot);
+
+  const projectBaseUrl = configuredBaseUrl ?? DEFAULT_API_BASE_URL;
+  console.log(`codegen: ${loaded.snapshot.method_id}, from ${loaded.shown}`);
+  const otherApi = otherApiWarning(loaded, projectBaseUrl);
+  if (otherApi !== null) console.log(`\n! ${otherApi}`);
+
+  const client = snapshotClient(loaded.snapshot);
+  let failed = false;
+  for (const method of methods) {
+    const outDir = path.join(generatedRoot, method.name);
+    const baseUrl = loaded.linkBaseUrl ?? projectBaseUrl;
+    if ((await generateMethod(client, method, outDir, baseUrl)) === "failed") failed = true;
+  }
+  return failed ? EXIT_FAILED : EXIT_OK;
+}
+
+async function runGenerateInner(
+  argv: readonly string[],
+  options?: SnapshotGenerateOptions,
+): Promise<number> {
+  const snapshot = parseGenerateArgs(argv);
+  if (snapshot !== undefined) return generateFromSnapshot(snapshot, options);
   loadEnvConfig(REPO_ROOT, false, { info: () => {}, error: console.error });
 
   const baseUrl = process.env.PIPELEX_BASE_URL ?? DEFAULT_API_BASE_URL;
@@ -683,10 +805,17 @@ async function runGenerateInner(): Promise<number> {
  * unexpected failure is reported with its stack and exits 1, which is the
  * contract, not the entry file's job.
  */
-export async function runGenerate(): Promise<number> {
+export async function runGenerate(
+  argv: readonly string[] = [],
+  options?: SnapshotGenerateOptions,
+): Promise<number> {
   try {
-    return await runGenerateInner();
+    return await runGenerateInner(argv, options);
   } catch (error) {
+    if (error instanceof SnapshotError || error instanceof ManifestError) {
+      console.error(`codegen: ${error.message}`);
+      return EXIT_FAILED;
+    }
     console.error(`codegen: ${error instanceof Error ? error.stack : String(error)}`);
     return EXIT_FAILED;
   }
