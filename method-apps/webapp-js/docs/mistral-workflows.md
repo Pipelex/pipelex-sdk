@@ -10,10 +10,16 @@ npm run add-method -- path/to/returns.mthds --mistral-workflow returns-decision
 
 ## What the app needs
 
-| Variable               | What it is                                                                                                                                         |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WORKFLOWS_API_KEY`    | A Mistral API key of the workspace that holds the workflow. Only the server reads it, and it is sent to `https://api.mistral.ai` alone             |
-| `WORKFLOWS_DEPLOYMENT` | The deployment whose worker runs the workflow, as Mistral Studio names it. Optional: without it the start names none, and Mistral picks the worker |
+| Variable                | What it is                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WORKFLOWS_API_KEY`     | A Mistral API key of the workspace that holds the workflow. Only the server reads it, and it is sent to `https://api.mistral.ai` alone             |
+| `WORKFLOWS_DEPLOYMENT`  | The deployment whose worker runs the workflow, as Mistral Studio names it. Optional: without it the start names none, and Mistral picks the worker |
+| `STORAGE_S3_BUCKET`     | The S3 bucket the app shares with the workflow's worker: see [Files](#files)                                                                       |
+| `STORAGE_S3_REGION`     | The AWS region of that bucket, such as `eu-west-3`                                                                                                 |
+| `AWS_ACCESS_KEY_ID`     | The id of an AWS access key that reads and writes the bucket                                                                                       |
+| `AWS_SECRET_ACCESS_KEY` | That key's secret. Only the server reads it                                                                                                        |
+
+The last four are needed by a method that takes or produces a file, or that writes a long text. An app whose method does neither runs without them.
 
 In local development, put them in `.env.local`. On a host, give them to the running container. The key is not called `MISTRAL_API_KEY` because Mistral's app hosting reserves that name and refuses to set it.
 
@@ -34,13 +40,30 @@ That is the name its worker registers it under. The action imports the file, so 
 - **Its input** is one object with a property for each input of the method, under the input's own name. A text, a number or a time of day is the bare value (`"message": "It broke."`). Everything else is the object its concept declares: a date is `{ "date": "2026-01-02" }`, with a `time` beside it when the person gave one, a yes or no is `{ "yes_no": true }`, a choice is `{ "choice": "refund" }`, and a structured concept is its own object. A list is an array of either. An optional input left empty is left out. `src/generated/<name>/contracts.ts` states each input's kind, and one it calls `boolean`, as an older Pipelex API did for a yes or no, is the bare value too.
 - **Its result** is an object whose `output` holds the method's main output, in the shape the method declares. The app checks it against the generated types, and a result of another shape is an error that names the field.
 
-The app shows what is in `output` as it comes. A worker that answers with a reference to its own storage in place of a long text is not followed.
+A file in `output` is an object whose `url` is the file's `pipelex-storage://` address in the shared bucket. A text past a few kilobytes may come as such an address too, with its `size` and a `preview`, which is how the Pipelex runtime answers: the app loads the whole text from the bucket before it checks the result.
 
 **The worker has its own copy of the method.** After a change to the method's inputs or output, run `npm run codegen` here and update the worker. Until both hold the same version, Mistral refuses the run or the app refuses its result, and either says so.
 
+## Files
+
+The app and the workflow's worker are two containers with no disk in common, so they pass files through one S3 bucket that both reach. Give both the same four variables, under the same names.
+
+- **A file dropped in the form** goes straight from the browser to the bucket, with a link the app's server signs for that one file, its size and its type. The run's input carries the file's address, `pipelex-storage://<workflow>/uploads/…`, and never a link, since Mistral keeps the inputs in the run's history.
+- **A file or a long text the method produces** is written by the worker under `<workflow>/runs/…`. The app's server reads it from there, and the page shows it from the app's own address.
+
+**Everything the app reads or writes is under the workflow's name**, `<workflow>/`, and an address anywhere else in the bucket is answered as a file that does not exist. Several workflows can therefore share a bucket. The worker has to store what it writes under that name too, and to accept an address there as an input.
+
+The bucket needs two things:
+
+- **An access key that can read, write and list it** (`s3:GetObject`, `s3:PutObject` and `s3:ListBucket`). Without the last, S3 answers a missing file as a refusal. The key is a long-lived one: temporary credentials, which carry a session token, are not supported.
+- **A CORS rule that lets the browser send a file**: the method `PUT`, every header, and the app's own origin, which is `http://localhost:4300` or `http://127.0.0.1:4300` in local development. Without it, the browser refuses the upload before it starts.
+
+The app deletes nothing, so add a lifecycle rule if the files should not stay.
+
+**A signed link can appear in a run's result.** The Pipelex runtime writes one beside each file's address, as `public_url`. The app ignores it, but anyone who can read the run in Mistral Studio can open the file with it until it expires.
+
 ## What it does not do
 
-- **Files.** A method that takes or produces a file is refused by `--mistral-workflow`, because the files of this app travel through Pipelex storage.
 - **An optional output that comes out empty.** A result whose `output` is `null` is shown as an error, since the generated types expect a value.
 - **The cost of a run.** Mistral's answer does not carry one, so the panel under the result shows the run's id alone.
 
@@ -51,6 +74,7 @@ The app shows what is in `output` as it comes. A worker that answers with a refe
 - **A missing or refused key** names `WORKFLOWS_API_KEY`.
 - **A workflow or a deployment Mistral does not know** names the two places to check. A workflow exists only once its worker has started, in the workspace the key belongs to.
 - **A start whose answer was lost, or could not be read,** says the run may have started, and to look for it in Mistral Studio first.
+- **A missing bucket setting** names the variables the server lacks. A bucket that refuses the app's key shows as a file that could not be fetched, or an upload storage refused.
 - **A failed run** shows the causes its history records under Details. The execution in Mistral Studio shows each step.
 
 The app shows only executions of its own workflow. The key can read every execution of the workspace, and the read is a Server Action anyone who reaches the app can call, so an id that belongs to another workflow is answered as not found.

@@ -9,14 +9,23 @@ import {
 
 const fetchArtifact = vi.fn();
 
+// Which store a reference is read from depends on the app's methods, so a
+// project's own are kept out of it.
+const METHODS = vi.hoisted((): { workflow?: string }[] => []);
+vi.mock("@/methods", () => ({ METHODS }));
 vi.mock("@/lib/pipelexClient", () => ({
   getPipelexClient: () => ({ fetchArtifact }),
 }));
 
 import { GET, HEAD } from "./route";
+import { STORAGE_VARS } from "@/lib/workflowStorage";
 
 beforeEach(() => fetchArtifact.mockReset());
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  METHODS.length = 0;
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -60,6 +69,35 @@ describe("GET /api/assets/[...path]", () => {
     expect(response.headers.get("cache-control")).toBe("private, max-age=300, must-revalidate");
     expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG_BYTES);
+  });
+
+  it("reads a Mistral workflow's file from the shared bucket, and never asks the Pipelex API", async () => {
+    METHODS.push({ workflow: "expense-audit" });
+    const bucket = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(upstream(PNG_BYTES, { "content-type": "image/png" }));
+    vi.stubGlobal("fetch", bucket);
+
+    for (const name of STORAGE_VARS) vi.stubEnv(name, "");
+    const unset = await get(["expense-audit", "runs", "chart.png"]);
+    expect(unset.status).toBe(502);
+    expect(await unset.json()).toMatchObject({ error: { code: "storage_not_configured" } });
+
+    vi.stubEnv("STORAGE_S3_BUCKET", "shared");
+    vi.stubEnv("STORAGE_S3_REGION", "eu-west-3");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "made-up");
+    const served = await get(["expense-audit", "runs", "chart.png"]);
+    expect(served.status).toBe(200);
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG_BYTES);
+    expect(String(bucket.mock.calls[0]![0])).toContain(
+      "https://shared.s3.eu-west-3.amazonaws.com/expense-audit/runs/chart.png?",
+    );
+
+    // Another directory of the same bucket names nothing here.
+    expect((await get(["payroll", "runs", "x.png"])).status).toBe(404);
+    expect(bucket).toHaveBeenCalledTimes(1);
+    expect(fetchArtifact).not.toHaveBeenCalled();
   });
 
   it("decodes a percent-encoded segment before rebuilding the reference", async () => {

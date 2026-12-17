@@ -1057,6 +1057,14 @@ describe("a method that runs as a Mistral workflow", () => {
     // The name lives in the file alone, and nothing of the Pipelex run is left.
     expect(action).not.toContain("text-stats-flow");
     expect(action).not.toContain("startDurableRun");
+    expect(action).not.toContain("Upload");
+  });
+
+  it("grants and checks a file method's uploads in the workflow's own bucket", () => {
+    const action = renderAction({ ...RECEIPTS_PLAN, workflow: "receipts" });
+    expect(action).toContain("return grantWorkflowUpload(WORKFLOW, request, {");
+    expect(action).toContain("checkWorkflowFileInputs(WORKFLOW, DESCRIPTOR, gated.inputs)");
+    expect(action).not.toContain("prepareInputs");
   });
 });
 
@@ -1329,25 +1337,28 @@ describe("runAddMethod", () => {
     );
     const action = await readFile(path.join(root, "src/actions/runTextStatsPipeline.ts"), "utf-8");
     expect(action).toContain("startWorkflowRun");
-    expect(await readFile(path.join(root, "src/methods.ts"), "utf-8")).toContain(
-      'runsOn: "mistral-workflows"',
+    // The registry reads the name from that file too, the one copy of it.
+    const registry = await readFile(path.join(root, "src/methods.ts"), "utf-8");
+    expect(registry).toContain(
+      'import textStatsWorkflow from "@methods/text-stats/workflow.json";',
     );
+    expect(registry).toContain("workflow: textStatsWorkflow.workflow");
     const said = (console.log as unknown as Mock).mock.calls.flat().join("\n");
     expect(said).toContain("put WORKFLOWS_API_KEY");
+    expect(said).not.toContain("STORAGE_S3_BUCKET");
   });
 
-  it("refuses to run a method that takes files as a Mistral workflow, and writes nothing", async () => {
-    const before = await written();
+  it("says where a file method's files go when it runs as a Mistral workflow", async () => {
     expect(
       await runAddMethod([RECEIPTS_DIR, "--mistral-workflow", "receipts"], deps(receiptsClient())),
-    ).toBe(1);
-    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toMatch(
-      /this method takes a file \(\w+\[\]\)[\s\S]*without --mistral-workflow/,
+    ).toBe(0);
+    expect(await written()).toContain("src/types/receiptReviewUploads.ts");
+    expect((console.log as unknown as Mock).mock.calls.flat().join("\n")).toContain(
+      "STORAGE_S3_BUCKET",
     );
-    expect(await written()).toEqual(before);
   });
 
-  it("refuses to run a method that produces a file as a Mistral workflow", async () => {
+  it("says the same for a method that only produces a file", async () => {
     const report = structuredClone(await fakeClient().pipeIo({} as never)) as unknown as {
       output_form: Record<string, { field: Record<string, unknown> }>;
     };
@@ -1358,10 +1369,10 @@ describe("runAddMethod", () => {
     };
     const client = fakeClient({ pipeIo: vi.fn().mockResolvedValue(report) });
     expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps(client))).toBe(
-      1,
+      0,
     );
-    expect((console.error as unknown as Mock).mock.calls.flat().join("\n")).toContain(
-      "output.chart",
+    expect((console.log as unknown as Mock).mock.calls.flat().join("\n")).toContain(
+      "STORAGE_S3_BUCKET",
     );
   });
 

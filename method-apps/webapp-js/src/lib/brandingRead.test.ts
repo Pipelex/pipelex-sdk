@@ -69,7 +69,7 @@ describe("readAppBranding", () => {
   });
 
   it("reads nothing, key or not, when every method runs on Mistral, and reads when one does not", async () => {
-    methods.push({ ...registered(CATALOG_ID), runsOn: "mistral-workflows" });
+    methods.push({ ...registered(CATALOG_ID), workflow: "returns-decision" });
     const { readAppBranding } = await load();
     await expect(readAppBranding()).resolves.toBeNull();
     expect(getPipelexClient).not.toHaveBeenCalled();

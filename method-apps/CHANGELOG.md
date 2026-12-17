@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Files in an app whose method runs on Mistral Workflows**: `--mistral-workflow <name>` now takes a method that takes or produces a file, where it used to refuse one. The app and the workflow's worker pass files through an S3 bucket both reach, named to each by `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The browser sends a dropped file straight to the bucket with a link the app's server signs, the run's input carries the file's address and never a link, and a file the method produces is shown from the app's own address. The template's `docs/mistral-workflows.md`, "Files", says what the bucket needs.
+
+### Fixed
+
+- **A long text a Mistral workflow produces is shown whole**: the Pipelex runtime stores a text past a few kilobytes and answers with its address, which the app took for a result of the wrong shape. It now loads the text from the shared bucket first, and names the missing variables when it has none.
+
 ## [v0.89.0] - 2026-12-16
 
 ### Added

@@ -9,7 +9,7 @@
  * how large they are and what the limit is. The margin under 1 MiB is room for
  * the encoding that wraps the inputs on the wire.
  *
- * Files do not count toward it: a dropped file is already in Pipelex storage,
+ * Files do not count toward it: a dropped file is already in storage,
  * and the inputs carry only its reference. What can reach the limit is text or
  * other values typed or pasted into the form.
  */

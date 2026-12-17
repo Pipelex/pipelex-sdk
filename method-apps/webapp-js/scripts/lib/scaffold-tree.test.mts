@@ -94,6 +94,19 @@ const SLICES = [
     slug: "fixture-workflow",
     pascal: "FixtureWorkflow",
   },
+  {
+    kind: "a method with files that runs as a Mistral workflow",
+    argv: [
+      "scripts/lib/fixtures/bundles/receipt-review",
+      "--name",
+      "fixture-workflow-files",
+      "--mistral-workflow",
+      "receipt-review",
+    ],
+    slug: "fixture-workflow-files",
+    pascal: "FixtureWorkflowFiles",
+    uploads: true,
+  },
 ];
 
 function recordedClient() {

@@ -79,7 +79,7 @@ export function brandingMethodId(methods: readonly RegisteredMethod[] = METHODS)
 
 /** Whether every method of the app runs on Mistral, and none on the Pipelex API. */
 function runsOnMistralAlone(): boolean {
-  return METHODS.length > 0 && METHODS.every((method) => method.runsOn === "mistral-workflows");
+  return METHODS.length > 0 && METHODS.every((method) => method.workflow !== undefined);
 }
 
 /**

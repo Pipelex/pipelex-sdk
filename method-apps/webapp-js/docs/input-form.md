@@ -123,7 +123,7 @@ The dependency tree ends up with two: the kernel's **ajv** gates inputs, and the
 
 ## File inputs
 
-The kernel never uploads. `DocumentField` fires `env.onDropFile(id, file)` and waits for the host to write a value back. This app's host is `useFileInputs`, and what it writes back is a file already in Pipelex storage:
+The kernel never uploads. `DocumentField` fires `env.onDropFile(id, file)` and waits for the host to write a value back. This app's host is `useFileInputs`, and what it writes back is a file already in Pipelex storage, or in the bucket shared with the worker for [a method that runs on Mistral](mistral-workflows.md#files):
 
 ```ts
 const description = await describeUpload(file); // name, type, size and SHA-256

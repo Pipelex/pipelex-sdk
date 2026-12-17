@@ -585,6 +585,13 @@ WORKFLOWS_API_KEY=
 # The deployment whose worker runs the workflow, as Mistral Studio names it.
 # Empty, Mistral picks the workflow's own.
 WORKFLOWS_DEPLOYMENT=
+# The S3 bucket the app shares with the workflow's worker, and an AWS key that
+# reads and writes it. Needed by a method that takes or produces a file, or
+# writes a long text (docs/mistral-workflows.md, "Files").
+STORAGE_S3_BUCKET=
+STORAGE_S3_REGION=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
 `;
 
 /** Decide what happens to `.env.local` in such a project: an existing file is never touched. */
@@ -1159,7 +1166,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
       "Nothing is committed: review with `git status` and `git diff`, then commit.",
       ...(workflow === undefined
         ? closingKeyLines(envPlan, deps.login, deps.envFiles)
-        : workflowClosingLines(workflow)),
+        : workflowClosingLines(workflow, plan.carriesFiles)),
       "",
       "Next:",
       ...nextCommands(appUrl(process.env)),
@@ -1218,12 +1225,20 @@ export function closingKeyLines(
 }
 
 /** The same, for a method that runs as a Mistral workflow: the one key is Mistral's. */
-export function workflowClosingLines(workflow: string): string[] {
+export function workflowClosingLines(workflow: string, carriesFiles: boolean): string[] {
   return [
     "",
     `The app starts the workflow ${workflow} on Mistral, and calls the Pipelex API for nothing while ` +
       `it serves. Put a Mistral API key of the workspace that holds the workflow in ${ENV_FILE}, as ` +
       `WORKFLOWS_API_KEY, before \`${npmCommand()} run dev\`.`,
+    ...(carriesFiles
+      ? [
+          "",
+          "The method's files pass through an S3 bucket the app shares with the workflow's worker: " +
+            `set STORAGE_S3_BUCKET, STORAGE_S3_REGION and the AWS key in ${ENV_FILE} too ` +
+            '(docs/mistral-workflows.md, "Files").',
+        ]
+      : []),
   ];
 }
 

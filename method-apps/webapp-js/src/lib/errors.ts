@@ -889,7 +889,7 @@ function classifyRejectedAsset(err: RejectedAssetError): PipelineError {
       return {
         kind: "upload_failed",
         title: "The file is too large to store",
-        message: `Pipelex storage refused "${err.filename}" because it is past the service's size limit. Try a smaller file.`,
+        message: `The file storage refused "${err.filename}" because it is past the service's size limit. Try a smaller file.`,
         apiMessage: causeApiMessage(err),
         ...parts,
         details,
@@ -899,7 +899,7 @@ function classifyRejectedAsset(err: RejectedAssetError): PipelineError {
       return {
         kind: "upload_failed",
         title: "The upload's permission ran out",
-        message: `Pipelex storage refused "${err.filename}" because the permission to store it had ${err.reason === "grant_expired" ? "expired" : "already been used"}. ${again}`,
+        message: `The file storage refused "${err.filename}" because the permission to store it had ${err.reason === "grant_expired" ? "expired" : "already been used"}. ${again}`,
         ...parts,
         details,
       };
@@ -908,7 +908,7 @@ function classifyRejectedAsset(err: RejectedAssetError): PipelineError {
       return {
         kind: "upload_failed",
         title: "The file changed before it was stored",
-        message: `Pipelex storage refused "${err.filename}" because it no longer matches the size and type the upload was granted for — it may have changed on disk after it was picked. ${again}`,
+        message: `The file storage refused "${err.filename}" because it no longer matches the size and type the upload was granted for — it may have changed on disk after it was picked. ${again}`,
         ...parts,
         details,
       };
@@ -916,7 +916,7 @@ function classifyRejectedAsset(err: RejectedAssetError): PipelineError {
       return {
         kind: "upload_failed",
         title: "The file was rejected by storage",
-        message: `Pipelex storage refused "${err.filename}" (HTTP ${err.status}). ${again}`,
+        message: `The file storage refused "${err.filename}" (HTTP ${err.status}). ${again}`,
         apiMessage: causeApiMessage(err),
         ...parts,
         details,
@@ -964,7 +964,7 @@ function classifyUploadTransport(err: UploadTransportError): PipelineError {
         message:
           err.reason === "timeout"
             ? "The file did not finish uploading in the time allowed for its size, so it was abandoned. A slow connection is the usual cause."
-            : "Pipelex storage stopped waiting for the file's bytes, so nothing was stored. A slow connection is the usual cause.",
+            : "The file storage stopped waiting for the file's bytes, so nothing was stored. A slow connection is the usual cause.",
         ...(canPass ? { hint: { summary: "Drop the file again, or try a smaller one." } } : {}),
         ...connectionParts,
         details,
@@ -972,9 +972,9 @@ function classifyUploadTransport(err: UploadTransportError): PipelineError {
     case "unreachable":
       return {
         kind: "upload_failed",
-        title: "Could not reach Pipelex storage",
+        title: "Could not reach the file storage",
         message:
-          "The browser couldn't send the file to Pipelex storage. The network may have dropped, or a browser extension or the page's security policy may have blocked the request.",
+          "The browser couldn't send the file to the file storage. The network may have dropped, or a browser extension or the page's security policy may have blocked the request.",
         ...(canPass
           ? {
               hint: {
@@ -992,18 +992,18 @@ function classifyUploadTransport(err: UploadTransportError): PipelineError {
       if (!canPass) {
         return {
           kind: "upload_failed",
-          title: "Pipelex storage can't take this upload",
+          title: "The file storage can't take this upload",
           message:
-            "Pipelex storage answered that it does not support this upload, so nothing was stored, and dropping the file again meets the same answer.",
+            "The file storage answered that it does not support this upload, so nothing was stored, and dropping the file again meets the same answer.",
           ...parts,
           details,
         };
       }
       return {
         kind: "upload_failed",
-        title: "Pipelex storage could not store the file",
+        title: "The file storage could not store the file",
         message:
-          "Pipelex storage answered with a server error, so the upload may not have completed. This is usually temporary.",
+          "The file storage answered with a server error, so the upload may not have completed. This is usually temporary.",
         hint: { summary: "Drop the file again in a moment." },
         ...parts,
         details,
@@ -1018,7 +1018,7 @@ function classifyUploadTransport(err: UploadTransportError): PipelineError {
         kind: "upload_failed",
         title: "Uploading the file failed",
         message:
-          "The upload to Pipelex storage failed. The technical details below should help track it down.",
+          "The upload to the file storage failed. The technical details below should help track it down.",
         ...(canPass ? { hint: { summary: "Drop the file again in a moment." } } : {}),
         ...parts,
         details,
@@ -1053,7 +1053,7 @@ export function classifyUploadError(err: unknown): PipelineError {
       title: "Uploading the file failed",
       message:
         nonEmpty(err.problem.detail) ??
-        "This app couldn't store the file in Pipelex storage. The technical details below should help track it down.",
+        "This app couldn't store the file. The technical details below should help track it down.",
       ...(hint ? { hint } : {}),
       ...errorParts(err),
       details: problemDetails(err),

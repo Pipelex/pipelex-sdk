@@ -1,8 +1,9 @@
 import { ApiResponseError, ApiUnreachableError, ArtifactFetchError } from "@pipelex/sdk";
 import { assetFilename, buildAssetHeaders, FRAME_AND_REFERRER_GUARD } from "@/lib/assetHeaders";
-import { getPipelexClient } from "@/lib/pipelexClient";
+import { fileStoreFor } from "@/lib/fileStore";
 import { allowPlainHttpArtifacts } from "@/lib/serverEnv";
 import { storageUriFromSegments } from "@/lib/storageAsset";
+import { WorkflowStorageNotConfiguredError } from "@/lib/workflowStorage";
 
 /**
  * `GET /api/assets/{...storage path}` — stream a stored asset from this app's
@@ -15,7 +16,11 @@ import { storageUriFromSegments } from "@/lib/storageAsset";
  * bounded stream: timed out, redirects refused, the byte cap enforced
  * mid-stream, no credential forwarded — and pipes the bytes back under the
  * headers `buildAssetHeaders` owns. The presigned link is never what the
- * browser fetches, and the key never leaves `getPipelexClient()`.
+ * browser fetches, and the key never leaves the server.
+ *
+ * `fileStoreFor` picks who mints that link: the Pipelex API, or this server for
+ * a file of a method that runs as a Mistral workflow, whose files sit in a
+ * bucket the app shares with the workflow's worker.
  *
  * Deliberately NOT a redirect to the store: a 3xx would put the presigned link
  * back in the browser, which is the problem the route exists to remove.
@@ -114,7 +119,7 @@ async function serveAsset(
 
   let upstream: Response;
   try {
-    upstream = await getPipelexClient().fetchArtifact(uri, {
+    upstream = await fileStoreFor(uri).fetchArtifact(uri, {
       signal: request.signal,
       allowHttp: allowPlainHttpArtifacts(),
       maxBytes: MAX_ASSET_BYTES,
@@ -164,6 +169,9 @@ function refusalFor(err: unknown): Response {
       "asset_unavailable",
       `The stored asset could not be fetched (${err.reason}).`,
     );
+  }
+  if (err instanceof WorkflowStorageNotConfiguredError) {
+    return refusal(502, "storage_not_configured", err.message);
   }
   if (err instanceof ApiResponseError) {
     // The resolve route refused the whole request: the key, the route's

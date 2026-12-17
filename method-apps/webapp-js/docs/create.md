@@ -50,7 +50,7 @@ npm run create -- path/to/returns.mthds --mistral-workflow returns-decision
 
 `--mistral-workflow <name>` (`MISTRAL_WORKFLOW=` to make) creates an app whose method runs as the workflow `<name>` in a Mistral workspace, where a worker holds the method. [`mistral-workflows.md`](mistral-workflows.md) says what the app needs and what the workflow must accept and return. The gesture still reads the method through the Pipelex API, or from a snapshot, and then:
 
-- **`.env.local` and `.env.example` name `WORKFLOWS_API_KEY`, a Mistral API key, and `WORKFLOWS_DEPLOYMENT`**, and no Pipelex variable, since the app calls the Pipelex API for nothing while it serves. An existing `.env.local` is left alone.
+- **`.env.local` and `.env.example` name `WORKFLOWS_API_KEY`, a Mistral API key, `WORKFLOWS_DEPLOYMENT`, and the four variables of [the bucket files pass through](mistral-workflows.md#files)**, and no Pipelex variable, since the app calls the Pipelex API for nothing while it serves. An existing `.env.local` is left alone.
 - **The project's `README.md` and `CLAUDE.md` say where the method runs**, and the README which key goes where.
 
 ## What it derives, and how to override it

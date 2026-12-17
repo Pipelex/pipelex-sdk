@@ -1,6 +1,6 @@
 "use server";
 
-import { getPipelexClient } from "@/lib/pipelexClient";
+import { fileStoreFor } from "@/lib/fileStore";
 import { isShareableStorageUri } from "@/lib/storageAsset";
 
 /**
@@ -16,7 +16,7 @@ import { isShareableStorageUri } from "@/lib/storageAsset";
  * minted per click through the SDK's `resolveStorageUrl` rather than held,
  * because it starts expiring the moment it exists.
  *
- * A Server Action, so the key stays with `getPipelexClient()`. Anything that
+ * A Server Action, so the key stays on the server. Anything that
  * is not a storage reference, and any failure to mint, answers `undefined`,
  * which is the kernel's contract for "fall back to the display URL" — a thrown
  * error would reach the copy control as a rejected promise it does not catch.
@@ -30,7 +30,7 @@ import { isShareableStorageUri } from "@/lib/storageAsset";
 export async function resolveShareUrl(uri: string): Promise<string | undefined> {
   if (!isShareableStorageUri(uri)) return undefined;
   try {
-    const { url } = await getPipelexClient().resolveStorageUrl({ uri });
+    const { url } = await fileStoreFor(uri).resolveStorageUrl({ uri });
     return typeof url === "string" && url !== "" ? url : undefined;
   } catch {
     return undefined;
