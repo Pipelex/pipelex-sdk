@@ -790,10 +790,18 @@ export interface FileInput {
   formats?: readonly string[];
 }
 
+/**
+ * The formats a file node states, read off the wire: the descriptor types the
+ * SDK re-exports may not declare `file_formats` yet, as those of 0.89.1 do not.
+ */
+function statedFormats(node: object): readonly string[] | undefined {
+  return "file_formats" in node && Array.isArray(node.file_formats) ? node.file_formats : undefined;
+}
+
 function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
   if (node.kind === "document" || node.kind === "image" || node.kind === "audio") {
-    const { kind, file_formats: formats } = node;
-    out.push(formats ? { path: at, kind, formats } : { path: at, kind });
+    const formats = statedFormats(node);
+    out.push(formats ? { path: at, kind: node.kind, formats } : { path: at, kind: node.kind });
   } else if (node.kind === "object") {
     for (const child of node.fields) collectFiles(child, `${at}.${child.name}`, out);
   } else if (node.kind === "list") {
