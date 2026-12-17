@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **`dependency-cruiser` 18 in the development dependencies**: `dependency-cruiser` moves from 17.4.3 to 18.9.1, since every 17.x release pins `semver` 7.8.1 exactly, which carries a ReDoS in range parsing (GHSA-rfgr-cjwv-66j6); the lock now holds `semver` 7.8.6 alone. Version 18 drops Node 20 and 25, which neither this package nor its CI runs on. Nothing published changes: `dependency-cruiser` only checks the module boundaries in `make check`.
 - **Lockfile refresh past open advisories**: `package-lock.json` moves `axios`, `follow-redirects`, `undici`, `zod`, `smol-toml`, `cross-spawn`, `js-yaml`, `source-map-js`, `vite`, `vitest` and its `@vitest/*` packages, `brace-expansion`, `minimatch` (through `typescript-eslint` 8.76) and `semver`, but for the copy `dependency-cruiser` pins, past their patched versions, within the declared ranges. The published package's ranges are unchanged, so an installation resolves as before; development and CI run on the patched versions.
 
 ## [v0.88.1] - 2026-12-16
