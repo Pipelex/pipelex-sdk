@@ -1004,7 +1004,6 @@ describe("runCreate", () => {
     });
 
     it("asks for no Pipelex key to run a method that runs as a Mistral workflow", async () => {
-      // The recorded snapshot's method takes files, which a workflow app refuses.
       const d = await snapshotRun(LINK);
       d.addMethod.client = deps().addMethod.client;
       const argv = ["--snapshot", LINK, "--mistral-workflow", "text-stats", "--dry-run"];
@@ -1142,6 +1141,8 @@ describe("runCreate", () => {
       const env = await readFile(path.join(root, file), "utf-8");
       expect(env).toContain("WORKFLOWS_API_KEY=\n");
       expect(env).toContain("WORKFLOWS_DEPLOYMENT=\n");
+      expect(env).toContain("STORAGE_S3_BUCKET=\n");
+      expect(env).toContain("AWS_SECRET_ACCESS_KEY=\n");
       expect(env).not.toContain("PIPELEX");
     }
     const said = output.join("\n");

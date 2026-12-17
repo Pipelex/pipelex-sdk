@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PipeInputFormDescriptor, PipeIOContract, RunField } from "@pipelex/mthds-form";
-import type { RunResults } from "@pipelex/sdk";
+import type { OutputForm, RunResults } from "@pipelex/sdk";
 
 import {
   DEPLOYMENT_VAR,
@@ -9,6 +9,7 @@ import {
   startWorkflowRun,
   workflowInputs,
 } from "./workflowRun";
+import { STORAGE_VARS } from "./workflowStorage";
 import { BadPipelineOutputError } from "@/types/pipelineError";
 
 const CONTRACT = {
@@ -20,13 +21,25 @@ const CONTRACT = {
       json_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     },
   },
-  output: {},
+  output: { concept_ref: "shop.Reply" },
 } as unknown as PipeIOContract;
 
 const DESCRIPTOR = {
   pipe_ref: "shop.decide",
   fields: [{ name: "message", kind: "prose", concept_ref: "native.Text", required: true }],
 } as unknown as PipeInputFormDescriptor;
+
+const OUTPUT_FORM = {
+  "shop.decide": {
+    pipe_ref: "shop.decide",
+    field: {
+      kind: "object",
+      name: "output",
+      concept_ref: "shop.Reply",
+      fields: [{ kind: "prose", name: "reply", concept_ref: "native.Text" }],
+    },
+  },
+} as unknown as OutputForm;
 
 const INPUTS = { message: { concept: "native.Text", content: { text: "It broke." } } };
 
@@ -56,6 +69,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv(KEY_VAR, "mistral-key");
   vi.stubEnv(DEPLOYMENT_VAR, "returns-worker");
+  for (const name of STORAGE_VARS) vi.stubEnv(name, "");
   vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
@@ -168,7 +182,8 @@ describe("pollWorkflowRun", () => {
     if (typeof stuff?.reply !== "string") throw new BadPipelineOutputError("no reply");
     return { reply: stuff.reply };
   };
-  const poll = (runId = "abc123") => pollWorkflowRun("returns-decision", runId, parse);
+  const poll = (runId = "abc123") =>
+    pollWorkflowRun("returns-decision", runId, parse, CONTRACT, OUTPUT_FORM);
 
   it("hands a completed run's output to the method's parser, with no cost report", async () => {
     fetchMock.mockResolvedValueOnce(
@@ -183,6 +198,95 @@ describe("pollWorkflowRun", () => {
     expect(fetchMock.mock.calls[0]![0]).toBe(
       "https://api.mistral.ai/v1/workflows/executions/abc123",
     );
+  });
+
+  // Past a few kilobytes the worker's runtime stores a text and answers with its address.
+  const LONG = {
+    url: "pipelex-storage://returns-decision/runs/abc123/reply.txt",
+    size: 9_000,
+    mime_type: "text/plain",
+    preview: "Dear cus",
+  };
+
+  const stubBucket = () => {
+    vi.stubEnv("STORAGE_S3_BUCKET", "shared");
+    vi.stubEnv("STORAGE_S3_REGION", "eu-west-3");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "made-up");
+  };
+
+  it("loads a long text from the shared bucket before the parser sees it", async () => {
+    stubBucket();
+    const whole = "Dear customer, ".repeat(600);
+    fetchMock
+      .mockResolvedValueOnce(
+        answer(execution({ status: "COMPLETED", result: { output: { reply: LONG } } })),
+      )
+      .mockResolvedValueOnce(answer(whole));
+    // As the runtime writes a text of its own concept when it is short enough to send whole.
+    expect(
+      await pollWorkflowRun(
+        "returns-decision",
+        "abc123",
+        (r) => r.main_stuff,
+        CONTRACT,
+        OUTPUT_FORM,
+      ),
+    ).toMatchObject({ ok: true, output: { reply: { text: whole } } });
+    expect(String(fetchMock.mock.calls[1]![0])).toContain(
+      "https://shared.s3.eu-west-3.amazonaws.com/returns-decision/runs/abc123/reply.txt?",
+    );
+  });
+
+  it("loads the long texts of a list whose concept has a field named items", async () => {
+    stubBucket();
+    const form = {
+      "shop.decide": {
+        pipe_ref: "shop.decide",
+        field: {
+          kind: "list",
+          name: "output",
+          concept_ref: "shop.Reply",
+          item: {
+            kind: "object",
+            concept_ref: "shop.Reply",
+            fields: [
+              { kind: "list", name: "items", item: { kind: "text" } },
+              { kind: "prose", name: "reply", concept_ref: "native.Text" },
+            ],
+          },
+        },
+      },
+    } as unknown as OutputForm;
+    const output = [
+      { items: ["kettle"], reply: LONG },
+      { items: [], reply: { text: "Short." } },
+    ];
+    fetchMock
+      .mockResolvedValueOnce(answer(execution({ status: "COMPLETED", result: { output } })))
+      .mockResolvedValueOnce(answer("The whole reply."));
+    expect(
+      await pollWorkflowRun("returns-decision", "abc123", (r) => r.main_stuff, CONTRACT, form),
+    ).toMatchObject({
+      ok: true,
+      output: [
+        { items: ["kettle"], reply: { text: "The whole reply." } },
+        { items: [], reply: { text: "Short." } },
+      ],
+    });
+  });
+
+  it("names the missing settings when a long text needs a bucket the app has not", async () => {
+    fetchMock.mockResolvedValueOnce(
+      answer(execution({ status: "COMPLETED", result: { output: { reply: LONG } } })),
+    );
+    const result = await poll();
+    expect(result).toMatchObject({
+      ok: false,
+      transient: false,
+      error: { kind: "config_invalid" },
+    });
+    expect(!result.ok && result.error.message).toContain("STORAGE_S3_BUCKET");
   });
 
   it.each(["RUNNING", "RETRYING_AFTER_ERROR", "CONTINUED_AS_NEW", null])(

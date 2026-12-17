@@ -811,7 +811,7 @@ function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
  * Every file position a pipe's inputs declare, in descriptor order.
  *
  * Any one of them gives the slice the whole file-input path: the browser
- * stores each dropped file in Pipelex storage through `useFileInputs` and the
+ * stores each dropped file through `useFileInputs` and the
  * method's grant action (the kernel's list and object controls hand a nested
  * file to the same `onDropFile` seam, at its dotted id), the run action gates
  * every position with `checkFileInputs` — which walks this same descriptor —
@@ -908,8 +908,12 @@ export interface RegistryEntry {
    * bundle or a published address, which has no catalog id.
    */
   catalogManifest?: string;
-  /** Whether the method runs as a Mistral workflow, which its entry's `runsOn` says. */
-  onWorkflows?: boolean;
+  /**
+   * For a method that runs as a Mistral workflow, the name its
+   * `methods/<id>/workflow.json` is imported under, so the entry's `workflow`
+   * reads the name from that file, the one copy of it.
+   */
+  workflowFile?: string;
 }
 
 /**
@@ -945,7 +949,7 @@ export function registerMethod(source: string, entry: RegistryEntry, nameFlag = 
         `Pass ${nameFlag} to scaffold under a different name.`,
     );
   }
-  for (const binding of [entry.componentName, entry.catalogManifest]) {
+  for (const binding of [entry.componentName, entry.catalogManifest, entry.workflowFile]) {
     if (binding !== undefined && new RegExp(`\\b${escapeRegExp(binding)}\\b`).test(source)) {
       throw new AddMethodError(
         `src/methods.ts already mentions ${binding}. ` +
@@ -960,16 +964,20 @@ export function registerMethod(source: string, entry: RegistryEntry, nameFlag = 
     ...(entry.catalogManifest === undefined
       ? []
       : [`import ${entry.catalogManifest} from "@methods/${entry.id}/method.json";`]),
+    ...(entry.workflowFile === undefined
+      ? []
+      : [`import ${entry.workflowFile} from "@methods/${entry.id}/workflow.json";`]),
   ];
   const withImport = [...lines.slice(0, importsAt), ...imports, ...lines.slice(importsAt)];
   const entryAt = tabsAt + imports.length; // the imports above pushed everything down
   const catalogId =
     entry.catalogManifest === undefined ? "" : `, catalogId: ${entry.catalogManifest}.method_id`;
-  const runsOn = entry.onWorkflows === true ? ', runsOn: "mistral-workflows"' : "";
+  const workflow =
+    entry.workflowFile === undefined ? "" : `, workflow: ${entry.workflowFile}.workflow`;
   return [
     ...withImport.slice(0, entryAt),
     `${indent}{ id: ${JSON.stringify(entry.id)}, label: ${JSON.stringify(entry.label)}, ` +
-      `Component: ${entry.componentName}${catalogId}${runsOn} },`,
+      `Component: ${entry.componentName}${catalogId}${workflow} },`,
     ...withImport.slice(entryAt),
   ].join("\n");
 }
@@ -1017,21 +1025,6 @@ export function checkWorkflowName(given: string | undefined): string | undefined
   throw new AddMethodError(
     `--mistral-workflow ${JSON.stringify(given)} is not a workflow's name: pass the name its worker ` +
       "registers it under, letters, digits, dashes, dots and underscores.",
-  );
-}
-
-/**
- * Refuse a method whose files a workflow app could not carry: a dropped file is
- * stored in Pipelex storage, and so is a file a run produces, and neither the
- * workflow nor an app without a Pipelex key reads from there.
- */
-function refuseWorkflowFiles(files: FileInput[], outputFiles: FileInput[]): void {
-  const held = files.length > 0 ? files : outputFiles;
-  if (held.length === 0) return;
-  throw new AddMethodError(
-    `this method ${files.length > 0 ? "takes" : "produces"} a file (${held.map((file) => file.path).join(", ")}), ` +
-      "and an app that runs its method on Mistral Workflows carries no files yet: they travel " +
-      "through Pipelex storage. Run the method on the Pipelex API instead, without --mistral-workflow.",
   );
 }
 
@@ -1449,18 +1442,27 @@ export function renderAction(plan: ScaffoldPlan): string {
  * itself is never sent, since the workflow's worker holds it.
  */
 function renderWorkflowAction(plan: ScaffoldPlan): string {
-  const { names, pipe } = plan;
+  const { names, pipe, files } = plan;
   const outputType = `${names.pascal}Output`;
   const parseName = `parse${names.pascal}Output`;
+  const hasFiles = files.length > 0;
   return [
     '"use server";',
     "",
     `import WORKFLOW_FILE from "@methods/${names.slug}/workflow.json";`,
-    `import { INPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
+    `import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
     `import { ${parseName}, type ${outputType} } from "@/types/${names.camel}Pipeline";`,
     'import type { PollOutcome, StartOutcome } from "@/lib/durableRun";',
     'import { gateRunInputs, requireContract, requireInputForm } from "@/lib/runInputs";',
     'import { pollWorkflowRun, startWorkflowRun } from "@/lib/workflowRun";',
+    ...(hasFiles
+      ? [
+          'import { MAX_FILE_BYTES, type UploadRequest } from "@/lib/fileInputs";',
+          'import type { GrantOutcome } from "@/lib/uploadGrant";',
+          'import { checkWorkflowFileInputs, grantWorkflowUpload } from "@/lib/workflowStorage";',
+          `import { ALLOWED_MIMES } from "@/types/${names.camel}Uploads";`,
+        ]
+      : []),
     "",
     "// Scaffolded by `make add-method` — yours to edit from here on.",
     "//",
@@ -1476,16 +1478,47 @@ function renderWorkflowAction(plan: ScaffoldPlan): string {
     `const CONTRACT = requireContract(PIPE_IO_CONTRACTS, ${JSON.stringify(pipe.domain)}, PIPE_CODE);`,
     `const DESCRIPTOR = requireInputForm(INPUT_FORM, ${JSON.stringify(pipe.domain)}, PIPE_CODE);`,
     "",
+    ...(hasFiles
+      ? [
+          "/**",
+          " * UPLOAD — a grant for the browser to store one dropped file straight in the S3",
+          " * bucket this app shares with the workflow's worker, before any run. Only the",
+          " * file's name, type, size and SHA-256 reach this action, never its bytes, and it",
+          " * refuses a file the method does not take. The run then carries the file's",
+          " * address in that bucket.",
+          " *",
+          " * It is open to anyone who can reach the app, like the run actions, and for",
+          " * the same single-tenant reason as the assets route: see `mayRead` in",
+          " * `src/app/api/assets/[...path]/route.ts`. A deployment serving more than one",
+          " * person answers the same question here before granting anything.",
+          " */",
+          `export async function request${names.pascal}Upload(request: UploadRequest): Promise<GrantOutcome> {`,
+          "  return grantWorkflowUpload(WORKFLOW, request, {",
+          "    allowedMimes: ALLOWED_MIMES,",
+          "    maxBytes: MAX_FILE_BYTES,",
+          "  });",
+          "}",
+          "",
+        ]
+      : []),
     "/** Start the workflow and return its execution's id to poll. */",
     `export async function start${names.pascal}Run(data: Record<string, unknown>): Promise<StartOutcome> {`,
     "  const gated = gateRunInputs(CONTRACT, data);",
     "  if (!gated.ok) return gated;",
+    ...(hasFiles
+      ? [
+          "  // What the contract cannot say: a file is an https:// link, or one of this",
+          "  // workflow's own uploads.",
+          "  const error = checkWorkflowFileInputs(WORKFLOW, DESCRIPTOR, gated.inputs);",
+          "  if (error) return { ok: false, error };",
+        ]
+      : []),
     "  return startWorkflowRun(WORKFLOW, CONTRACT, DESCRIPTOR, gated.inputs);",
     "}",
     "",
     "/** Read a started execution once, by its id. */",
     `export async function poll${names.pascal}Run(runId: string): Promise<PollOutcome<${outputType}>> {`,
-    `  return pollWorkflowRun(WORKFLOW, runId, ${parseName});`,
+    `  return pollWorkflowRun(WORKFLOW, runId, ${parseName}, CONTRACT, OUTPUT_FORM);`,
     "}",
     "",
   ].join("\n");
@@ -1585,25 +1618,31 @@ export function renderActionTest(plan: ScaffoldPlan): string {
   // the grant action is a trust boundary of its own: a type the method does not
   // take is refused before the platform is asked for anything.
   const upload = hasFiles
-    ? [
-        "",
-        '  it("refuses to grant an upload of a type the method does not take", async () => {',
-        `    const result = await request${names.pascal}Upload({`,
-        '      filename: "notes.txt",',
-        '      content_type: "text/plain",',
-        "      size: 12,",
-        "    });",
-        '    expect(result).toMatchObject({ ok: false, error: { kind: "unsupported_file_type" } });',
-        "    expect(requestUploadGrant).not.toHaveBeenCalled();",
-        "  });",
-      ]
+    ? uploadRefusalTest(names, "    expect(requestUploadGrant).not.toHaveBeenCalled();")
     : [];
 
   return [...head, ...body, ...upload, "});", ""].join("\n");
 }
 
+/** The grant action's own test, the same wherever the file would be stored. */
+function uploadRefusalTest(names: ScaffoldNames, ...andThen: string[]): string[] {
+  return [
+    "",
+    '  it("refuses to grant an upload of a type the method does not take", async () => {',
+    `    const result = await request${names.pascal}Upload({`,
+    '      filename: "notes.txt",',
+    '      content_type: "text/plain",',
+    "      size: 12,",
+    "    });",
+    '    expect(result).toMatchObject({ ok: false, error: { kind: "unsupported_file_type" } });',
+    ...andThen,
+    "  });",
+  ];
+}
+
 /** The same one test for a method that runs as a Mistral workflow. */
-function renderWorkflowActionTest({ names, gating }: ScaffoldPlan): string {
+function renderWorkflowActionTest({ names, gating, files }: ScaffoldPlan): string {
+  const hasFiles = files.length > 0;
   return [
     'import { describe, it, expect, vi, beforeEach } from "vitest";',
     "",
@@ -1615,7 +1654,10 @@ function renderWorkflowActionTest({ names, gating }: ScaffoldPlan): string {
     "}));",
     "",
     ...(gating ? [] : [`import WORKFLOW_FILE from "@methods/${names.slug}/workflow.json";`]),
-    `import { start${names.pascal}Run } from "./run${names.pascal}Pipeline";`,
+    `import { ${[
+      ...(hasFiles ? [`request${names.pascal}Upload`] : []),
+      `start${names.pascal}Run`,
+    ].join(", ")} } from "./run${names.pascal}Pipeline";`,
     "",
     "beforeEach(() => {",
     "  startWorkflowRun.mockReset();",
@@ -1645,6 +1687,7 @@ function renderWorkflowActionTest({ names, gating }: ScaffoldPlan): string {
           "    expect(startWorkflowRun.mock.calls[0]?.[0]).toBe(WORKFLOW_FILE.workflow);",
           "  });",
         ]),
+    ...(hasFiles ? uploadRefusalTest(names) : []),
     "});",
     "",
   ].join("\n");
@@ -1727,7 +1770,7 @@ export function renderForm(plan: ScaffoldPlan): string {
   if (hasFiles) {
     imports.push(
       "  // The host side of the form kernel's file seam — the upload straight from the",
-      "  // browser to Pipelex storage, the busy set the kernel reads as `uploadingIds`,",
+      "  // browser to storage, the busy set the kernel reads as `uploadingIds`,",
       "  // the clear-before-await discipline. The kernel never uploads: it hands the",
       "  // host a `File` and waits for a `FileValue` back, here a stored reference.",
       "  const { dropFile, uploadingIds, fileError, clearError } = useFileInputs({",
@@ -2025,6 +2068,8 @@ export interface AddMethodPlan {
   /** One line naming what was added: the selector, or the bundle and its size. */
   describe: string;
   warnings: string[];
+  /** Whether the method takes or produces a file, at any depth. */
+  carriesFiles: boolean;
   baseUrl: string;
   /** Where the answers came from: the API at `baseUrl`, or a method snapshot. */
   via: string;
@@ -2272,9 +2317,6 @@ export async function planAddMethod(
     gating: hasGatingInput(descriptor),
     ...(workflow === undefined ? {} : { workflow }),
   };
-  if (workflow !== undefined) {
-    refuseWorkflowFiles(scaffold.files, outputFilesOf(fetched.contracts.outputForm, pipe));
-  }
 
   const registryBefore = await readFile(inRepo(paths.registry), "utf-8");
   const inCatalog =
@@ -2286,7 +2328,7 @@ export async function planAddMethod(
       label: names.label,
       componentName: `${names.pascal}Form`,
       ...(inCatalog ? { catalogManifest: `${names.camel}Manifest` } : {}),
-      onWorkflows: workflow !== undefined,
+      ...(workflow === undefined ? {} : { workflowFile: `${names.camel}Workflow` }),
     },
     nameFlag,
   );
@@ -2320,6 +2362,8 @@ export async function planAddMethod(
     catalog,
     describe,
     warnings,
+    carriesFiles:
+      scaffold.files.length > 0 || outputFilesOf(fetched.contracts.outputForm, pipe).length > 0,
     baseUrl,
     via: deps.snapshot === undefined ? `via ${baseUrl}` : `from ${deps.snapshot.shown}`,
   };
@@ -2725,6 +2769,12 @@ async function runAddMethodInner(
         : [
             `     The method runs as the workflow ${workflow} on Mistral: put WORKFLOWS_API_KEY, a`,
             "     Mistral API key of the workspace that holds it, in .env.local.",
+            ...(plan.carriesFiles
+              ? [
+                  "     Its files pass through an S3 bucket the app shares with the workflow's worker:",
+                  "     STORAGE_S3_BUCKET and the variables beside it, in docs/mistral-workflows.md.",
+                ]
+              : []),
           ]),
       `  2. \`npm run dev\` and run it. The form and the result view both come from the`,
       `     method's contract; ${plan.paths.form} is where you replace either with your own.`,

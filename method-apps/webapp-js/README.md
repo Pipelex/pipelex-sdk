@@ -66,7 +66,7 @@ The page wears the branding kit of its first method, the one the app was made fo
 
 A variable already exported in your shell wins over `.env.local`.
 
-An app whose method runs as a workflow on Mistral, made with `--mistral-workflow <name>`, reads `WORKFLOWS_API_KEY` and `WORKFLOWS_DEPLOYMENT` instead, and calls the Pipelex API for nothing while it serves: [`docs/mistral-workflows.md`](docs/mistral-workflows.md).
+An app whose method runs as a workflow on Mistral, made with `--mistral-workflow <name>`, reads `WORKFLOWS_API_KEY` and `WORKFLOWS_DEPLOYMENT` instead, with four more for the S3 bucket its files pass through, and calls the Pipelex API for nothing while it serves: [`docs/mistral-workflows.md`](docs/mistral-workflows.md).
 
 ### Where the running app finds its key
 
