@@ -45,8 +45,9 @@ import {
 
 const SCRIPT = fileURLToPath(new URL("./bootstrap.mjs", import.meta.url));
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT), "../../../..");
+// The bootstrap removes the `create` script, where a project may take any name.
 const IS_TEMPLATE =
-  JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")).name === TEMPLATE_NAME;
+  "create" in JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")).scripts;
 
 // Formatting the rewritten files through Prettier needs the repo's own config
 // beside them, or the temp copies would print at Prettier's defaults.
@@ -69,10 +70,15 @@ function copyInto(root, rel) {
   fs.cpSync(src, dest, { recursive: true });
 }
 
-/** Copy the script's real target files from the repo into a fresh temp dir. */
-function makeTempRepo() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-test-"));
-  tempRoots.push(root);
+/**
+ * Copy the script's real target files from the repo into a fresh project
+ * folder, named as a person names theirs: the app on Mistral takes its name.
+ */
+function makeTempRepo(folder = "invoice-extractor-app") {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-test-"));
+  tempRoots.push(parent);
+  const root = path.join(parent, folder);
+  fs.mkdirSync(root);
   for (const { rel } of TARGETS) copyInto(root, rel);
   for (const rel of [...REMOVALS, ...SUPPORT_FILES]) copyInto(root, rel);
   return root;
@@ -177,10 +183,11 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     expect(pkg.repository).toBe("https://github.com/acme/invoice-extractor");
     expect(pkg.description).toBe("Extracts invoices.");
 
+    // The app on Mistral is named after the project's folder, not the package.
     const mistral = JSON.parse(read(root, "mistral.json"));
     expect(mistral).toEqual({
       ...JSON.parse(read(REPO_ROOT, "mistral.json")),
-      name: "invoice-extractor",
+      name: "invoice-extractor-app",
     });
 
     // The README is the project's own; the template is named once, as provenance.
@@ -230,6 +237,21 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     // A doubled blank line is what a careless removal leaves in the one file
     // Prettier does not format.
     expect(read(root, "Makefile")).not.toMatch(/\n\n\n/);
+  });
+
+  it("names a workflow's app after its folder, apart from the workflow and the package", () => {
+    // npm create @pipelex/method-app expense-audit-app -- --mistral-workflow expense-audit
+    const root = makeTempRepo("expense-audit-app");
+    const res = runScript([
+      ...baseArgs(root, { "--name": "expense-audit", "--title": "Expense Audit" }),
+      "--mistral-workflow",
+      "expense-audit",
+      "--clean",
+    ]);
+    expect(res.status).toBe(0);
+    expect(JSON.parse(read(root, "package.json")).name).toBe("expense-audit");
+    expect(JSON.parse(read(root, "mistral.json")).name).toBe("expense-audit-app");
+    expect(res.stdout).toContain("mistral=expense-audit-app");
   });
 
   it("prints the next commands as npm's, one per line, never chained", () => {
@@ -513,21 +535,25 @@ describe("bootstrap.mjs helpers", () => {
     expect(titleFromName("my_cool.app")).toBe("My Cool App");
   });
 
-  it("reduces a package name to one Mistral's app hosting accepts", () => {
+  it("reduces a folder's name to one Mistral's app hosting accepts", () => {
     expect(mistralAppName("invoice-extractor")).toBe("invoice-extractor");
-    expect(mistralAppName("@acme/invoice_extractor.v2")).toBe("invoice-extractor-v2");
+    expect(mistralAppName("Invoice_Extractor.v2")).toBe("invoice-extractor-v2");
     expect(mistralAppName("-_odd..~name~-")).toBe("odd-name");
     expect(mistralAppName("2026-report")).toBe("2026-report");
-    expect(mistralAppName("@acme/~")).toBe("method-app");
+    expect(mistralAppName("~")).toBe("method-app");
     // Cut at 63 characters, and not left on the hyphen that falls there.
-    expect(mistralAppName("a".repeat(214))).toBe("a".repeat(63));
+    expect(mistralAppName("a".repeat(200))).toBe("a".repeat(63));
     expect(mistralAppName(`${"a".repeat(62)}-b`)).toBe("a".repeat(62));
   });
 
-  it("names the app in mistral.json and keeps the rest, a saved deployment included", () => {
+  it("names the app in mistral.json after the folder and keeps the rest, a saved deployment included", () => {
     const before = { schemaVersion: 2, name: "old", modules: [], deployment: { appId: "x" } };
-    const after = transformMistralJson(JSON.stringify(before), { name: "@acme/new" });
-    expect(JSON.parse(after)).toEqual({ ...before, name: "new" });
+    const after = transformMistralJson(
+      JSON.stringify(before),
+      { name: "@acme/new", title: "New" },
+      { folder: "New_App.v2" },
+    );
+    expect(JSON.parse(after)).toEqual({ ...before, name: "new-app-v2" });
   });
 
   it("resolves license choices to npm field values", () => {

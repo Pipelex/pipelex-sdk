@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks agent-check agent-test local-test workflows check-workflows shared-files check-shared-files lint-workflows install-linters check-versions check-release-versions release-selection test-scripts live-starter live-method-app live-codegen-verify live-create
+.PHONY: help install hooks agent-check agent-test local-test workflows check-workflows shared-files check-shared-files lint-workflows install-linters check-versions check-release-versions check-template-pins release-selection test-scripts live-starter live-method-app live-codegen-verify live-create
 
 # The root gate. Each package directory is a project of its own, with its own Makefile,
 # manifest and lockfile, installed from the registries exactly as its standalone repository
@@ -107,6 +107,12 @@ check-versions: ## Check that every unit's manifests carry one version, at or be
 
 check-release-versions: ## Check versions as a release pull request must: a unit ships at VERSION, with its changelog entry, and each copy-out names a release holding its template
 	@node scripts/versions.mjs --release $(foreach file,$(COPY_OUTS),--copy-out $(file)) $(UNITS)
+
+# Whether the templates the npm initializer serves admit the @pipelex/sdk and @pipelex/mthds-form
+# npm serves as latest, so an app it writes installs them (docs/release-model.md). It asks the
+# registry, so it runs on a release pull request and in the /release skill, never on every push.
+check-template-pins: ## Check that the templates the initializer serves admit the latest published @pipelex/sdk and @pipelex/mthds-form (asks npm); RELEASE=1 skips a release that holds the method apps back
+	@node scripts/template-pins.mjs $(if $(RELEASE),--release)
 
 # The units a release proposes, and the hold-backs it refuses (docs/release-model.md). The root
 # /release skill runs it with the open sprints' reading on stdin:
