@@ -64,6 +64,32 @@ describe("grantWorkflowUpload", () => {
     ).toMatchObject({ ok: false, error: { kind: "file_too_large" } });
   });
 
+  it("signs the type a file's extension implies when the browser reports none", async () => {
+    const outcome = await grantWorkflowUpload(
+      "audit",
+      { ...REQUEST, filename: "invoice.pdf", content_type: "application/octet-stream" },
+      { ...OPTS, allowedMimes: ["application/pdf"] },
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      grant: { headers: { "content-type": "application/pdf" } },
+    });
+  });
+
+  it.each([
+    ["STORAGE_S3_BUCKET", "files.example.com"],
+    ["STORAGE_S3_BUCKET", "s3://shared"],
+    ["STORAGE_S3_BUCKET", "evil.test/x"],
+    ["STORAGE_S3_REGION", "eu west 3"],
+    ["STORAGE_S3_REGION", "Europe/Paris"],
+  ])("names %s when it holds %s, and not the value", async (name, value) => {
+    vi.stubEnv(name, value);
+    const outcome = await grantWorkflowUpload("audit", REQUEST, OPTS);
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "config_invalid" } });
+    expect(!outcome.ok && outcome.error.message).toContain(name);
+    expect(JSON.stringify(outcome)).not.toContain(value);
+  });
+
   it.each(STORAGE_VARS)("names %s when the server lacks it, and no value", async (name) => {
     vi.stubEnv(name, " ");
     const outcome = await grantWorkflowUpload("audit", REQUEST, OPTS);
@@ -106,6 +132,13 @@ describe("WorkflowStorageClient", () => {
     await expect(
       client.resolveStorageUrl({ uri: "pipelex-storage://payroll/a.png" }),
     ).rejects.toThrow();
+  });
+});
+
+describe("a PIPELEX_BASE_URL the SDK refuses", () => {
+  it.each(["", "https://api.example.com/v1"])("%j leaves the bucket's files readable", (url) => {
+    vi.stubEnv("PIPELEX_BASE_URL", url);
+    expect(() => new WorkflowStorageClient(["audit"])).not.toThrow();
   });
 });
 

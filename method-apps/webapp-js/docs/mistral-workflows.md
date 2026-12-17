@@ -14,7 +14,7 @@ npm run add-method -- path/to/returns.mthds --mistral-workflow returns-decision
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WORKFLOWS_API_KEY`     | A Mistral API key of the workspace that holds the workflow. Only the server reads it, and it is sent to `https://api.mistral.ai` alone             |
 | `WORKFLOWS_DEPLOYMENT`  | The deployment whose worker runs the workflow, as Mistral Studio names it. Optional: without it the start names none, and Mistral picks the worker |
-| `STORAGE_S3_BUCKET`     | The S3 bucket the app shares with the workflow's worker: see [Files](#files)                                                                       |
+| `STORAGE_S3_BUCKET`     | The S3 bucket the app shares with the workflow's worker, with no dot in its name: see [Files](#files)                                              |
 | `STORAGE_S3_REGION`     | The AWS region of that bucket, such as `eu-west-3`                                                                                                 |
 | `AWS_ACCESS_KEY_ID`     | The id of an AWS access key that reads and writes the bucket                                                                                       |
 | `AWS_SECRET_ACCESS_KEY` | That key's secret. Only the server reads it                                                                                                        |
@@ -51,7 +51,7 @@ The app and the workflow's worker are two containers with no disk in common, so 
 - **A file dropped in the form** goes straight from the browser to the bucket, with a link the app's server signs for that one file, its size and its type. The run's input carries the file's address, `pipelex-storage://<workflow>/uploads/…`, and never a link, since Mistral keeps the inputs in the run's history.
 - **A file or a long text the method produces** is written by the worker under `<workflow>/runs/…`. The app's server reads it from there, and the page shows it from the app's own address.
 
-**Everything the app reads or writes is under the workflow's name**, `<workflow>/`, and an address anywhere else in the bucket is answered as a file that does not exist. Several workflows can therefore share a bucket. The worker has to store what it writes under that name too, and to accept an address there as an input.
+**Everything the app reads or writes is under the workflow's name**, `<workflow>/`, and an address anywhere else in the bucket is answered as a file that does not exist. Several workflows can therefore share a bucket. The worker has to store what it writes under that name too, and to accept an address there as an input. A workflow that passes files is best named in lowercase letters, digits and hyphens: the Pipelex worker does not take a name with a dot in it as a place to store files.
 
 The bucket needs two things:
 
@@ -74,7 +74,7 @@ The app deletes nothing, so add a lifecycle rule if the files should not stay.
 - **A missing or refused key** names `WORKFLOWS_API_KEY`.
 - **A workflow or a deployment Mistral does not know** names the two places to check. A workflow exists only once its worker has started, in the workspace the key belongs to.
 - **A start whose answer was lost, or could not be read,** says the run may have started, and to look for it in Mistral Studio first.
-- **A missing bucket setting** names the variables the server lacks. A bucket that refuses the app's key shows as a file that could not be fetched, or an upload storage refused.
+- **A missing bucket setting** names the variables the server lacks. One the app cannot use, such as a bucket's address in place of its name, is named too, without its value. A bucket that refuses the app's key shows as a file that could not be fetched, or an upload storage refused.
 - **A failed run** shows the causes its history records under Details. The execution in Mistral Studio shows each step.
 
 The app shows only executions of its own workflow. The key can read every execution of the workspace, and the read is a Server Action anyone who reaches the app can call, so an id that belongs to another workflow is answered as not found.

@@ -24,6 +24,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { AwsV4Signer } from "aws4fetch";
 import {
+  DEFAULT_API_BASE_URL,
   PipelexApiClient,
   StoredTextLoadError,
   buildProblem,
@@ -42,6 +43,7 @@ import {
   MAX_FILE_BYTES,
   checkFileInputs,
   refuseUploadRequest,
+  storedMimeType,
   type UploadRequest,
 } from "@/lib/fileInputs";
 import { storageKey } from "@/lib/storageAsset";
@@ -71,30 +73,55 @@ interface StorageSettings {
   secretAccessKey: string;
 }
 
-/** The server lacks some of `STORAGE_VARS`. Its message names them and holds no value. */
+/**
+ * The server lacks some of `STORAGE_VARS`, or holds one no link can be made
+ * with. `fault` completes "this server …": it names the variables and holds no
+ * value.
+ */
 export class WorkflowStorageNotConfiguredError extends Error {
-  constructor(readonly missing: readonly string[]) {
-    super(`This server has no ${missing.join(", ")}.`);
+  constructor(readonly fault: string) {
+    super(`This server ${fault}.`);
     this.name = "WorkflowStorageNotConfiguredError";
   }
 }
+
+/**
+ * A bucket's name as the host of its own address: a dot in it would fall outside
+ * Amazon's certificate, and every request to the bucket would fail.
+ */
+const BUCKET_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+
+/** An AWS region's name, such as `eu-west-3`. */
+const REGION_PATTERN = /^[a-z0-9-]+$/;
 
 function readSettings(): StorageSettings {
   const [bucket, region, accessKeyId, secretAccessKey] = STORAGE_VARS.map(
     (name) => process.env[name]?.trim() ?? "",
   ) as [string, string, string, string];
   const missing = STORAGE_VARS.filter((name) => !process.env[name]?.trim());
-  if (missing.length > 0) throw new WorkflowStorageNotConfiguredError(missing);
+  if (missing.length > 0) {
+    throw new WorkflowStorageNotConfiguredError(`has no ${missing.join(", ")}`);
+  }
+  if (!BUCKET_PATTERN.test(bucket)) {
+    throw new WorkflowStorageNotConfiguredError(
+      "has a STORAGE_S3_BUCKET this app cannot use: it takes a bucket's bare name, in lowercase letters, digits and hyphens, with no dot",
+    );
+  }
+  if (!REGION_PATTERN.test(region)) {
+    throw new WorkflowStorageNotConfiguredError(
+      "has a STORAGE_S3_REGION that is not a region's name, such as eu-west-3",
+    );
+  }
   return { bucket, region, accessKeyId, secretAccessKey };
 }
 
-/** The bucket missing from the server's settings, worded for whoever runs the app. */
+/** The bucket missing from the server's settings, or unusable, worded for whoever runs the app. */
 export function storageNotConfigured(err: WorkflowStorageNotConfiguredError): PipelineError {
   return {
     kind: "config_invalid",
     domain: "operator",
     title: "File storage not set up",
-    message: `This app and its workflow pass files through an S3 bucket, and its server has no ${err.missing.join(", ")}.`,
+    message: `This app and its workflow pass files through an S3 bucket, and its server ${err.fault}.`,
     hint: {
       summary:
         "Give the server the same bucket, region and AWS key as the workflow's worker, then restart it:",
@@ -143,7 +170,8 @@ export function isWorkflowFile(workflow: string, uri: string): boolean {
  * the file either way.
  *
  * The grant is a create-only `PUT` for one new object, signed for the file's
- * exact size and type, and for its SHA-256 when the browser computed one.
+ * exact size, its type as `storedMimeType` reads it, and its SHA-256 when the
+ * browser computed one.
  * **It is a bearer capability**, and the action that hands it out is a public
  * endpoint, as `uploadGrant.ts` says.
  */
@@ -158,7 +186,8 @@ export async function grantWorkflowUpload(
   const { filename, content_type, size, sha256 } = request as UploadRequest;
   const key = `${workflow}/uploads/${randomUUID()}/${keyName(filename)}`;
   const headers: Record<string, string> = {
-    "content-type": content_type || "application/octet-stream",
+    "content-type":
+      storedMimeType(filename, content_type, opts.allowedMimes) || "application/octet-stream",
     "if-none-match": "*",
     ...(sha256 === undefined
       ? {}
@@ -205,11 +234,13 @@ export function keyName(filename: string): string {
 /**
  * The SDK's client for the files of `workflows`, whose links this server signs.
  * Only what reads a stored file is meant to be called on it: `fetchArtifact`,
- * the two resolving calls and `loadStoredTexts`. It holds no Pipelex key.
+ * the two resolving calls and `loadStoredTexts`. It holds no Pipelex key, and
+ * names an address it never calls: left out, the SDK would read the server's
+ * `PIPELEX_BASE_URL`, and one it refuses would fail an app that does not use it.
  */
 export class WorkflowStorageClient extends PipelexApiClient {
   constructor(private readonly workflows: readonly string[]) {
-    super({ apiKey: "" });
+    super({ apiKey: "", baseUrl: DEFAULT_API_BASE_URL });
   }
 
   override async resolveStorageUrls({
@@ -265,6 +296,10 @@ export function checkWorkflowFileInputs(
  * generated types expect the text itself. The concept at each path says which
  * values are texts, so the method's own output form is handed to the SDK in
  * place of the run's, which a workflow does not return.
+ *
+ * A list is loaded one item at a time. Wrapped in the `{ items }` envelope the
+ * SDK reads as a list, it would pass for a single result whenever the concept has
+ * a field named `items`, as an invoice does.
  */
 export async function loadWorkflowTexts(
   workflow: string,
@@ -273,21 +308,24 @@ export async function loadWorkflowTexts(
   contract: PipeIOContract,
   outputForm: OutputForm,
 ): Promise<RunResults> {
-  // The SDK reads a list of results as the envelope the runtime also writes,
-  // and the generated binder takes either.
-  const mainStuff = Array.isArray(output) ? { items: output as unknown[] } : output;
-  const results = {
-    pipeline_run_id: runId,
-    main_stuff: mainStuff,
-    working_memory: {
-      root: { main_stuff: { concept: contract.output.concept_ref, content: mainStuff } },
-      aliases: { main_stuff: "main_stuff" },
-    },
-    output_form: outputForm,
-  } as unknown as RunResults;
+  const client = new WorkflowStorageClient([workflow]);
+  const load = async (content: unknown): Promise<unknown> => {
+    const results = {
+      pipeline_run_id: runId,
+      main_stuff: content,
+      working_memory: {
+        root: { main_stuff: { concept: contract.output.concept_ref, content } },
+        aliases: { main_stuff: "main_stuff" },
+      },
+      output_form: outputForm,
+    } as unknown as RunResults;
+    return (await loadStoredTexts(client, results)).main_stuff;
+  };
   try {
-    const loaded = await loadStoredTexts(new WorkflowStorageClient([workflow]), results);
-    return { pipeline_run_id: runId, main_stuff: loaded.main_stuff } as RunResults;
+    const mainStuff = Array.isArray(output)
+      ? await Promise.all(output.map(load))
+      : await load(output);
+    return { pipeline_run_id: runId, main_stuff: mainStuff } as RunResults;
   } catch (err) {
     // The SDK wraps what the signing threw; the settings are what to fix.
     const cause = err instanceof StoredTextLoadError ? err.cause : undefined;

@@ -6,6 +6,7 @@ import {
   checkUploadRequest,
   fileInputErrorToPipelineError,
   fileTooLargeError,
+  storedMimeType,
 } from "./fileInputs";
 
 const STORED = "pipelex-storage://org_1/assets/cv.pdf";
@@ -116,6 +117,21 @@ describe("checkUploadRequest", () => {
     const refused = checkUploadRequest({ ...request, sha256 }, opts);
     expect(refused?.kind).toBe("invalid_file");
     expect(refused?.message).toContain("SHA-256");
+  });
+});
+
+describe("storedMimeType", () => {
+  const XLS = "application/vnd.ms-excel";
+  const ALLOWED = ["application/pdf", "text/csv", XLS, "application/json"];
+
+  it.each([
+    ["a file the browser could not name", "cv.pdf", "", "application/pdf"],
+    ["a file the browser would not name", "CV.PDF", "application/octet-stream", "application/pdf"],
+    ["a .csv reported as the workbook the method also takes", "rows.csv", XLS, "text/csv"],
+    ["a file whose name says nothing", "Scan 2026.11.25", "application/pdf", "application/pdf"],
+    ["a type the form kernel has no format for", "a.json", "application/json", "application/json"],
+  ])("types %s", (_label, filename, type, stored) => {
+    expect(storedMimeType(filename, type, ALLOWED)).toBe(stored);
   });
 });
 

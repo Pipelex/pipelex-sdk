@@ -98,8 +98,33 @@ const KERNEL_FORMATS = [...DOCUMENT_FORMATS, ...IMAGE_FORMATS];
  */
 function acceptsFile(filename: string, type: string, allowedMimes: readonly string[]): boolean {
   if (allowedMimes.includes(type)) return true;
-  const formats = KERNEL_FORMATS.filter((format) => allowedMimes.includes(format.mimeType));
-  return isAcceptedFile(formats, { name: filename, type });
+  return isAcceptedFile(kernelFormats(allowedMimes), { name: filename, type });
+}
+
+/** The kernel's formats among the types a method takes. */
+function kernelFormats(allowedMimes: readonly string[]) {
+  return KERNEL_FORMATS.filter((format) => allowedMimes.includes(format.mimeType));
+}
+
+/**
+ * The type to store an accepted file under: its extension's, when the browser
+ * reported none or one of that format's other types, else the one it reported.
+ * The platform does this for Pipelex storage; a grant this app signs itself
+ * must, or a PDF the browser could not name would be stored as bytes and
+ * downloaded where it should open.
+ */
+export function storedMimeType(
+  filename: string,
+  type: string,
+  allowedMimes: readonly string[],
+): string {
+  const named = kernelFormats(allowedMimes).find(
+    (format) =>
+      isAcceptedFile([format], { name: filename, type }) &&
+      // With no type, the kernel goes by the extension alone.
+      isAcceptedFile([format], { name: filename, type: "" }),
+  );
+  return named?.mimeType ?? type;
 }
 
 /** A SHA-256 as the grant route takes it: 64 lowercase hexadecimal digits. */

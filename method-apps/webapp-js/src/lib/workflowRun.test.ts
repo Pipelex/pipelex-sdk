@@ -208,11 +208,15 @@ describe("pollWorkflowRun", () => {
     preview: "Dear cus",
   };
 
-  it("loads a long text from the shared bucket before the parser sees it", async () => {
+  const stubBucket = () => {
     vi.stubEnv("STORAGE_S3_BUCKET", "shared");
     vi.stubEnv("STORAGE_S3_REGION", "eu-west-3");
     vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE");
     vi.stubEnv("AWS_SECRET_ACCESS_KEY", "made-up");
+  };
+
+  it("loads a long text from the shared bucket before the parser sees it", async () => {
+    stubBucket();
     const whole = "Dear customer, ".repeat(600);
     fetchMock
       .mockResolvedValueOnce(
@@ -232,6 +236,44 @@ describe("pollWorkflowRun", () => {
     expect(String(fetchMock.mock.calls[1]![0])).toContain(
       "https://shared.s3.eu-west-3.amazonaws.com/returns-decision/runs/abc123/reply.txt?",
     );
+  });
+
+  it("loads the long texts of a list whose concept has a field named items", async () => {
+    stubBucket();
+    const form = {
+      "shop.decide": {
+        pipe_ref: "shop.decide",
+        field: {
+          kind: "list",
+          name: "output",
+          concept_ref: "shop.Reply",
+          item: {
+            kind: "object",
+            concept_ref: "shop.Reply",
+            fields: [
+              { kind: "list", name: "items", item: { kind: "text" } },
+              { kind: "prose", name: "reply", concept_ref: "native.Text" },
+            ],
+          },
+        },
+      },
+    } as unknown as OutputForm;
+    const output = [
+      { items: ["kettle"], reply: LONG },
+      { items: [], reply: { text: "Short." } },
+    ];
+    fetchMock
+      .mockResolvedValueOnce(answer(execution({ status: "COMPLETED", result: { output } })))
+      .mockResolvedValueOnce(answer("The whole reply."));
+    expect(
+      await pollWorkflowRun("returns-decision", "abc123", (r) => r.main_stuff, CONTRACT, form),
+    ).toMatchObject({
+      ok: true,
+      output: [
+        { items: ["kettle"], reply: { text: "The whole reply." } },
+        { items: [], reply: { text: "Short." } },
+      ],
+    });
   });
 
   it("names the missing settings when a long text needs a bucket the app has not", async () => {
