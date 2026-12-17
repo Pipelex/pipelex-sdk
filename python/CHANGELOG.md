@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.89.1] - 2026-12-17
+
+### Added
+
+- **What a run was charged**: `read_run_charges(run_ids)` reads `POST /v1/billing/run-charges` and returns a `RunCharges` per run found, in the order given: its inference credits (`inference.amount` in US dollars, `calls`, `unpriced_calls`, a lower bound when some calls found no price), its usage credits (`usage.amount`, `pipes`, `calls` and `unpriced_calls` for the model calls of a run of one of Pipelex's own methods, `amount_usd`), `total_usd`, and whether the figures are `settled`, with `settles_at` and `ended_at`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per request, a repeated id once; a run the caller cannot reach is left out, a `run_ids` that is not a list of strings, a lone id included, is refused with `RequestArgumentError` before any request, and a caller who builds in no workspace, a Runner everywhere, is refused with `403` (`docs/architecture.md`, "Billing").
+
+### Fixed
+
+- **`pylint` 4.0.9 in the `dev` extra, and a lockfile refresh**: the `dev` extra pins `pylint==4.0.9`, past its advisory, and `uv.lock` moves `anyio` to 4.14.2 and `certifi` to 2026.11.20. The runtime dependencies' ranges are unchanged.
+
 ## [v0.88.0] - 2026-12-16
 
 ### Added

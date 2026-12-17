@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.89.1] - 2026-12-17
+
+### Fixed
+
+- **Lockfile refresh past open advisories**: a project made from the template installs `cross-spawn` 7.1.2, `dompurify` 3.5.1, `semver` 7.8.6 and 6.3.2, `minimatch` 11.0.13 and `ws` 8.23.3, each past its advisory, with no range changed in `package.json`.
+
 ## [v0.83.0] - 2026-12-10
 
 ### Removed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.89.1] - 2026-12-17
+
+### Fixed
+
+- **Template lockfile refresh past open advisories**: an app made from the web app template installs `cross-spawn` 7.1.2, `dompurify` 3.5.1, `semver` 7.8.6 and 6.3.2, `minimatch` 11.0.13 and `ws` 8.23.3, and one made from the CLI template installs `certifi` 2026.11.20, each past its advisory, with no declared range changed.
+
 ## [v0.89.0] - 2026-12-16
 
 ### Added

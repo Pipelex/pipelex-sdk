@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.89.1] - 2026-12-17
+
+### Fixed
+
+- **Lockfile refresh past open advisories**: a project made from the template installs `anyio` 4.14.2, `certifi` 2026.11.20 and `Pygments` 2.21.0, each past its advisory, with no range changed in `pyproject.toml`.
+
 ## [v0.83.0] - 2026-12-10
 
 ### Changed
