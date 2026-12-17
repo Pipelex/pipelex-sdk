@@ -1,0 +1,57 @@
+starter-js/CHANGELOG.md
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+starter-js/package.json
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+js/CHANGELOG.md
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+js/package.json
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+method-apps/CHANGELOG.md
+  s_d2d8b113c67fcb::t_92395ccae73365 3-8
+method-apps/initializers/js/package.json
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+method-apps/cli-python/pyproject.toml
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+js/src/version.ts
+  s_d2d8b113c67fcb::t_92395ccae73365 6
+starter-python/CHANGELOG.md
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+python/pyproject.toml
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+starter-python/pyproject.toml
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+python/CHANGELOG.md
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+method-apps/webapp-js/package.json
+  s_d2d8b113c67fcb::t_92395ccae73365 3
+VERSION
+  s_d2d8b113c67fcb::t_b8f09e7c54c9e7 1
+js/package-lock.json
+  s_d2d8b113c67fcb::t_8658f74178bf4f 3,9
+method-apps/cli-python/uv.lock
+  s_d2d8b113c67fcb::t_0e8bc5adc1cafb 166
+method-apps/webapp-js/package-lock.json
+  s_d2d8b113c67fcb::t_636e775f899c10 3,9
+python/uv.lock
+  s_d2d8b113c67fcb::t_7be67e967740d6 399
+starter-js/package-lock.json
+  s_d2d8b113c67fcb::t_d0770649f7251e 3,9
+starter-python/uv.lock
+  s_d2d8b113c67fcb::t_37398ffffc4926 632
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "af6bfed36e4068fd68da6bf687755a627327b58f",
+  "prompts": {},
+  "sessions": {
+    "s_d2d8b113c67fcb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbadcbb7-d81d-4168-aefa-0e1c802ff46c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thomas Hebrard <thomas@pipelex.com>"
+    }
+  }
+}
