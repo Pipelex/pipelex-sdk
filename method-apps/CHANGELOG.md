@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v0.89.3] - 2026-12-17
 
 ### Changed
 
@@ -8,7 +8,8 @@
 
 ### Fixed
 
-- **An app made from the web app template installs the current SDK and form kernel**: the template moves from `@pipelex/sdk` 0.75 and `@pipelex/mthds-form` 0.44 to 0.89.1 and 0.56.0, so the contracts that today's engine writes, such as a document input's `file_formats`, pass the app's typecheck. `npm ls mthds` lists two copies until a release of `@pipelex/sdk` takes `mthds` 0.42, the form kernel's; the types the app hands from one to the other agree. A method's input that states the formats it takes now takes exactly those, such as Markdown or SVG, in the form and in the upload's check alike, where the scaffold granted only the formats of its kind. With the new form kernel, a result writes a whole amount of money without decimals and a negative number with a true minus sign, and shows a choice with no tones as a neutral badge. A release of the initializer now refuses a template whose ranges do not admit the `@pipelex/sdk` and `@pipelex/mthds-form` npm serves as `latest`.
+- **An app made from the web app template installs the current SDK and form kernel**: the template moves from `@pipelex/sdk` 0.75 and `@pipelex/mthds-form` 0.44 to 0.89.1 and 0.56.0, so the contracts that today's engine writes, such as a document input's `file_formats`, pass the app's typecheck. `npm ls mthds` lists two copies until a release of `@pipelex/sdk` takes `mthds` 0.42, the form kernel's; the types the app hands from one to the other agree. With the new form kernel, a result writes a whole amount of money without decimals and a negative number with a true minus sign, and shows a choice with no tones as a neutral badge.
+- **An input that states its file formats takes exactly those**: the form and the upload's check of an app's method follow the formats the method states, such as Markdown or SVG, where the scaffold granted only the usual formats of a document, an image or a recording. The upload's check also takes a recording the browser could not name, or reported as a video, by its extension, as the form does.
 
 ## [v0.89.2] - 2026-12-17
 
