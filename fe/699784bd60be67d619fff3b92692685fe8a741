@@ -1,0 +1,23 @@
+js/package.json
+  s_d2d8b113c67fcb::t_63fc3f642b152c 73
+js/CHANGELOG.md
+  s_d2d8b113c67fcb::t_337c25f63db5e2 11
+js/package-lock.json
+  s_d2d8b113c67fcb::t_113033d0e07258 24,1626-1628,1912-1914,1918,1984-1986,1990,1995-1997,1999,2001,2005,2007,2010,2014-2015,2018,2052-2054,2710-2712,2806-2808,3693-3695,4450-4452,4459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe699784bd60be67d619fff3b92692685fe8a741",
+  "prompts": {},
+  "sessions": {
+    "s_d2d8b113c67fcb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbadcbb7-d81d-4168-aefa-0e1c802ff46c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thomas Hebrard <thomas@pipelex.com>"
+    }
+  }
+}
