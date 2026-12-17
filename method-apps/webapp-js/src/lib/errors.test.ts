@@ -654,8 +654,8 @@ describe("classifyUploadError — a file's upload, in the browser", () => {
   const TRANSPORT_REASONS = {
     timeout: ["The upload took too long", true],
     storage_timeout: ["The upload took too long", true],
-    unreachable: ["Could not reach Pipelex storage", true],
-    server_error: ["Pipelex storage could not store the file", true],
+    unreachable: ["Could not reach the file storage", true],
+    server_error: ["The file storage could not store the file", true],
     conflict: ["Uploading the file failed", true],
     redirected: ["Uploading the file failed", false],
     invalid_grant_url: ["Uploading the file failed", false],
@@ -733,7 +733,7 @@ describe("classifyUploadError — a file's upload, in the browser", () => {
       reason: "server_error",
     });
     const result = classifyUploadError(err);
-    expect(result.title).toBe("Pipelex storage can't take this upload");
+    expect(result.title).toBe("The file storage can't take this upload");
     expect(result.message).toMatch(/nothing was stored/);
     expect(result.hint).toBeUndefined();
     expect(result.retry?.verdict).toBe("no");

@@ -25,7 +25,7 @@ import type { GrantOutcome } from "@/lib/uploadGrant";
  * The kernel never uploads: a `DocumentField` or `ImageField` fires
  * `env.onDropFile(id, file)` and waits, and the host is expected to store the
  * file and write a `FileValue` (`{url, filename}`) back at the field's dotted
- * path. This hook stores it in Pipelex storage, straight from the browser:
+ * path. This hook stores it, straight from the browser:
  *
  * 1. It describes the file with the SDK's `describeUpload`, which computes its
  *    SHA-256 here in the browser, and asks the method's Server Action for an

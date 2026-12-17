@@ -501,6 +501,7 @@ describe("bootstrap.mjs helpers", () => {
     expect(onMistral).toContain("starts the workflow `returns-decision`");
     expect(onMistral).toContain("add `WORKFLOWS_API_KEY` with the type **Secret**");
     expect(onMistral).not.toContain("add `PIPELEX_API_KEY`");
+    expect(onMistral).toContain("`STORAGE_S3_BUCKET`");
     expect(claudeDescriptionLine("returns", "returns-decision")).toContain(
       "as a workflow on Mistral",
     );

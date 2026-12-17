@@ -1,10 +1,6 @@
 import { getPipelexClient } from "@/lib/pipelexClient";
 import { classifyPipelineError, type PipelineError } from "@/lib/errors";
-import {
-  checkUploadRequest,
-  fileInputErrorToPipelineError,
-  type UploadRequest,
-} from "@/lib/fileInputs";
+import { refuseUploadRequest, type UploadRequest } from "@/lib/fileInputs";
 import { readClassifyEnv } from "@/lib/serverEnv";
 import type { UploadGrant } from "@pipelex/sdk";
 
@@ -30,7 +26,7 @@ export type GrantOutcome = { ok: true; grant: UploadGrant } | { ok: false; error
  * offers no Web Crypto, is granted a new object as before.
  *
  * The request is checked first, because a Server Action is a public endpoint:
- * `checkUploadRequest` refuses a type the method does not take, a size past
+ * `refuseUploadRequest` refuses a type the method does not take, a size past
  * `MAX_FILE_BYTES` and a malformed digest, before any grant is asked for. The
  * platform refuses a size past its own limit too, with a `413` that stays the
  * authority. Only the file's description is sent on: what the upload is
@@ -51,15 +47,9 @@ export async function grantFileUpload(
   request: unknown,
   opts: { allowedMimes: string[]; maxBytes: number },
 ): Promise<GrantOutcome> {
-  const refused = checkUploadRequest(request, opts);
-  if (refused) {
-    const filename = (request as { filename?: unknown } | null | undefined)?.filename;
-    return {
-      ok: false,
-      error: fileInputErrorToPipelineError(refused, typeof filename === "string" ? filename : ""),
-    };
-  }
-  // `checkUploadRequest` proved each field's type, so the request is read as one.
+  const refused = refuseUploadRequest(request, opts);
+  if (refused) return { ok: false, error: refused };
+  // `refuseUploadRequest` proved each field's type, so the request is read as one.
   const { filename, content_type, size, sha256 } = request as UploadRequest;
   try {
     const grant = await getPipelexClient().requestUploadGrant({

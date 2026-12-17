@@ -25,11 +25,14 @@ export interface RegisteredMethod {
    */
   catalogId?: string;
   /**
-   * Set when the method runs as a workflow on Mistral, not on the Pipelex API
-   * (`docs/mistral-workflows.md`). An app whose methods all do calls the
-   * Pipelex API for nothing, the branding it would wear included.
+   * The Mistral workflow that runs the method, when the Pipelex API does not
+   * (`docs/mistral-workflows.md`): the scaffold reads it from the method's own
+   * `workflow.json`. The method's files sit under that name in the bucket the
+   * app shares with the workflow's worker (`src/lib/fileStore.ts`). An app whose
+   * methods all have one calls the Pipelex API for nothing, the branding it
+   * would wear included.
    */
-  runsOn?: "mistral-workflows";
+  workflow?: string;
 }
 
 /**

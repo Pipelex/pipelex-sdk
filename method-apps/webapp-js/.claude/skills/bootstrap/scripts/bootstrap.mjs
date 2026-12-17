@@ -369,21 +369,22 @@ const WORKFLOW_README = {
     `A Next.js app that starts the workflow \`${opts.workflow}\` on [Mistral Workflows](https://docs.mistral.ai/studio/workflows/) and shows its result, with the input form and the result view generated from the method's own contract. The method runs on the workflow's worker, and the app calls the Pipelex API for nothing while it serves.`,
   keyAndDeploy: () => `### Where the app finds its key
 
-The app takes two variables from its server's environment, or from the env files Next.js loads. \`.env.example\` lists both, and in local development they go in \`.env.local\`:
+The app takes its variables from its server's environment, or from the env files Next.js loads. \`.env.example\` lists them, and in local development they go in \`.env.local\`:
 
 - \`WORKFLOWS_API_KEY\`, a Mistral API key of the workspace that holds the workflow. It is not named \`MISTRAL_API_KEY\`, which Mistral's app hosting reserves.
 - \`WORKFLOWS_DEPLOYMENT\`, the deployment whose worker runs the workflow. It can stay empty.
+- \`STORAGE_S3_BUCKET\`, \`STORAGE_S3_REGION\`, \`AWS_ACCESS_KEY_ID\` and \`AWS_SECRET_ACCESS_KEY\`, the S3 bucket the app shares with the workflow's worker and a key that reads and writes it. A method that takes or produces a file, or writes a long text, needs them: see [\`docs/mistral-workflows.md\`](docs/mistral-workflows.md#files).
 
 No Pipelex key is used while the app serves. \`npm run codegen\`, after an edit to the method, does call the Pipelex API, with a \`PIPELEX_API_KEY\` from your shell or from \`.env.local\`.
 
 ## Deploy it
 
-The \`Dockerfile\` builds and serves the app on any container host. Give the running container the two variables above; the image holds neither. Nothing in the app signs its visitors in, so anyone who can reach it starts runs billed to its key: put the host's own sign-in in front of it.
+The \`Dockerfile\` builds and serves the app on any container host. Give the running container the variables above; the image holds none of them. Nothing in the app signs its visitors in, so anyone who can reach it starts runs billed to its key: put the host's own sign-in in front of it.
 
 **On Mistral**, \`mistral.json\` is ready for the [Mistral CLI](https://docs.mistral.ai/studio/apps/deploy):
 
 1. Commit the project and push it to GitHub, then run \`mistral deploy\`. \`mistral deploy --from-disk\`, which Mistral marks experimental, uploads the directory as it is instead, with no commit and no GitHub repository.
-2. In Mistral Studio, open the app's **Secrets** tab and add \`WORKFLOWS_API_KEY\` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
+2. In Mistral Studio, open the app's **Secrets** tab and add \`WORKFLOWS_API_KEY\` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards. With a bucket, add its four variables too, the two \`AWS_\` ones as secrets.
 3. Commit and push \`mistral.json\`, into which the first deployment wrote a \`deployment\` block, then run \`mistral deploy\` again: a secret takes effect at the next deployment. \`mistral deploy\` refuses a project with uncommitted changes; with \`--from-disk\`, you can commit the file later.
 
 Keep the \`deployment\` block: the next deployment updates the same app through it, and without it makes a new one.`,

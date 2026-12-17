@@ -66,7 +66,7 @@ src/components/TextStatsForm.tsx        # useRunInputs + RunInputsForm + useRun 
 src/methods.ts                          # one import line (two for a catalog id), one registry entry
 ```
 
-With `--mistral-workflow`, `methods/<name>/workflow.json` is written too, whatever form the method takes, and the action starts that workflow instead of a run on the Pipelex API.
+With `--mistral-workflow`, `methods/<name>/workflow.json` is written too, whatever form the method takes, and the action starts that workflow instead of a run on the Pipelex API. The registry entry reads the workflow's name from that file. A method that takes or produces a file then passes it through [an S3 bucket the app shares with the worker](mistral-workflows.md#files), and the gesture ends by naming the variables to set.
 
 For a bundle, `methods/<name>/` holds the copied `.mthds` files instead of a manifest — or nothing new at all, for a bundle already there — and the rest is the same file set.
 

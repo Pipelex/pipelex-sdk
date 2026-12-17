@@ -11,7 +11,8 @@ import type { InputFormItem, PipeInputFormDescriptor } from "@pipelex/sdk";
  * The rules for a run's file inputs, on both sides of the server boundary.
  *
  * **A file reaches a run as a reference, never as bytes.** The browser sends
- * each file straight to Pipelex storage the moment it is dropped: `useFileInputs`
+ * each file straight to storage the moment it is dropped (Pipelex's, or the
+ * bucket a Mistral workflow shares with this app): `useFileInputs`
  * asks the method's Server Action for an upload grant, sends the file with it,
  * and writes the `pipelex-storage://` reference into the form's value. So the
  * bytes cross neither this app's server nor the API gateway, and no request of
@@ -97,8 +98,33 @@ const KERNEL_FORMATS = [...DOCUMENT_FORMATS, ...IMAGE_FORMATS];
  */
 function acceptsFile(filename: string, type: string, allowedMimes: readonly string[]): boolean {
   if (allowedMimes.includes(type)) return true;
-  const formats = KERNEL_FORMATS.filter((format) => allowedMimes.includes(format.mimeType));
-  return isAcceptedFile(formats, { name: filename, type });
+  return isAcceptedFile(kernelFormats(allowedMimes), { name: filename, type });
+}
+
+/** The kernel's formats among the types a method takes. */
+function kernelFormats(allowedMimes: readonly string[]) {
+  return KERNEL_FORMATS.filter((format) => allowedMimes.includes(format.mimeType));
+}
+
+/**
+ * The type to store an accepted file under: its extension's, when the browser
+ * reported none or one of that format's other types, else the one it reported.
+ * The platform does this for Pipelex storage; a grant this app signs itself
+ * must, or a PDF the browser could not name would be stored as bytes and
+ * downloaded where it should open.
+ */
+export function storedMimeType(
+  filename: string,
+  type: string,
+  allowedMimes: readonly string[],
+): string {
+  const named = kernelFormats(allowedMimes).find(
+    (format) =>
+      isAcceptedFile([format], { name: filename, type }) &&
+      // With no type, the kernel goes by the extension alone.
+      isAcceptedFile([format], { name: filename, type: "" }),
+  );
+  return named?.mimeType ?? type;
 }
 
 /** A SHA-256 as the grant route takes it: 64 lowercase hexadecimal digits. */
@@ -165,6 +191,20 @@ export function checkUploadRequest(
 }
 
 /**
+ * `checkUploadRequest`'s refusal as a grant action answers it, or null when the
+ * request is acceptable: the one gate in front of every kind of grant.
+ */
+export function refuseUploadRequest(
+  request: unknown,
+  opts: { allowedMimes: string[]; maxBytes: number },
+): PipelineError | null {
+  const refused = checkUploadRequest(request, opts);
+  if (refused === null) return null;
+  const filename = (request as { filename?: unknown } | null | undefined)?.filename;
+  return fileInputErrorToPipelineError(refused, typeof filename === "string" ? filename : "");
+}
+
+/**
  * References a file input may carry. A **closed** set, and that is the point.
  *
  * `prepareInputs` resolves any string it does not recognise as a **local
@@ -192,7 +232,8 @@ export function checkUploadRequest(
  * and a run request carrying bytes is exactly what outgrew the Server Action's
  * body limit once a method took a list of files.
  */
-const ALLOWED_FILE_SCHEMES = ["https://", "pipelex-storage://"];
+const STORED_FILE_SCHEME = "pipelex-storage://";
+const ALLOWED_FILE_SCHEMES = ["https://", STORED_FILE_SCHEME];
 
 /** Strict plain-object test — the SDK's own, so the two walks agree on what an object is. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -312,12 +353,17 @@ function collectFilePositions(
  *    thing. `null` and `undefined` are the one exception, because they are how
  *    an optional file position is left empty, and nothing reads a file for them.
  *
+ * `holds` narrows the stored files a run may name. The Pipelex API refuses a
+ * reference its key cannot read, so its methods pass none; a Mistral workflow's
+ * do (`checkWorkflowFileInputs`).
+ *
  * This is the authoritative check, and it runs in the run's Server Action; the
  * browser never runs it.
  */
 export function checkFileInputs(
   descriptor: PipeInputFormDescriptor,
   inputs: Record<string, unknown>,
+  holds: (storedUri: string) => boolean = () => true,
 ): PipelineError | null {
   const positions: FilePosition[] = [];
   for (const field of descriptor.fields) {
@@ -340,6 +386,15 @@ export function checkFileInputs(
           `The "${path}" input must be an uploaded file, an https:// URL, or a ` +
           `pipelex-storage:// reference.`,
         details: `unsupported_scheme: ${path}`,
+      };
+    }
+    if (source.startsWith(STORED_FILE_SCHEME) && !holds(source)) {
+      return {
+        kind: "bad_request",
+        domain: "input",
+        title: "File not found",
+        message: `The "${path}" input names a stored file this method cannot read. Drop the file again.`,
+        details: `outside_storage: ${path}`,
       };
     }
   }

@@ -4,7 +4,8 @@
  *
  * It answers with the same `StartOutcome` and `PollOutcome`, so the form, the
  * poll loop (`useRun`), the result view and the error display are the ones every
- * method has. Nothing here calls the Pipelex API.
+ * method has. Nothing here calls the Pipelex API. The files of such a method are
+ * in `workflowStorage.ts`.
  *
  * Two requests of Mistral's public API are the whole of it, made with `fetch`:
  * one starts an execution and one reads it. What the workflow must accept and
@@ -19,11 +20,16 @@ import {
   type PipeIOContract,
   type RunField,
 } from "@pipelex/mthds-form";
-import type { RunResults, RunStatus } from "@pipelex/sdk";
+import type { OutputForm, RunResults, RunStatus } from "@pipelex/sdk";
 import type { PollOutcome, StartOutcome } from "@/lib/durableRun";
 import { classifyPipelineError, type PipelineError } from "@/lib/errors";
 import { readClassifyEnv } from "@/lib/serverEnv";
 import { buildUsageReport } from "@/lib/usageReport";
+import {
+  WorkflowStorageNotConfiguredError,
+  loadWorkflowTexts,
+  storageNotConfigured,
+} from "@/lib/workflowStorage";
 
 /** Mistral's public API, which the key is sent to and nowhere else. */
 export const MISTRAL_API_URL = "https://api.mistral.ai";
@@ -115,6 +121,8 @@ export async function pollWorkflowRun<T>(
   workflow: string,
   runId: string,
   parse: (results: RunResults) => T,
+  contract: PipeIOContract,
+  outputForm: OutputForm,
 ): Promise<PollOutcome<T>> {
   try {
     if (!EXECUTION_ID.test(runId)) throw notThisWorkflow(workflow);
@@ -129,7 +137,13 @@ export async function pollWorkflowRun<T>(
         if (!result.success || result.data.output === undefined) {
           throw new WorkflowError(unexpectedResult(workflow, execution));
         }
-        const results: RunResults = { pipeline_run_id: runId, main_stuff: result.data.output };
+        const results = await loadWorkflowTexts(
+          workflow,
+          runId,
+          result.data.output,
+          contract,
+          outputForm,
+        );
         return {
           ok: true,
           state: "completed",
@@ -265,9 +279,9 @@ function parseJson(text: string): unknown {
 
 /** A failure of this module as it was worded, or anything else as every run's is. */
 function errorOf(err: unknown): PipelineError {
-  return err instanceof WorkflowError
-    ? { ...err.error }
-    : classifyPipelineError(err, readClassifyEnv());
+  if (err instanceof WorkflowError) return { ...err.error };
+  if (err instanceof WorkflowStorageNotConfiguredError) return storageNotConfigured(err);
+  return classifyPipelineError(err, readClassifyEnv());
 }
 
 const CAN_PASS: PipelineError["retry"] = {
