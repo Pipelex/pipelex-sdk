@@ -1633,14 +1633,18 @@ export function renderActionTest(plan: ScaffoldPlan): string {
   return [...head, ...body, ...upload, "});", ""].join("\n");
 }
 
-/** The grant action's own test, the same wherever the file would be stored. */
+/**
+ * The grant action's own test, the same wherever the file would be stored. An
+ * archive is the file it offers, because no method takes one: the standard names
+ * no format for it, where a method may state plain text.
+ */
 function uploadRefusalTest(names: ScaffoldNames, ...andThen: string[]): string[] {
   return [
     "",
     '  it("refuses to grant an upload of a type the method does not take", async () => {',
     `    const result = await request${names.pascal}Upload({`,
-    '      filename: "notes.txt",',
-    '      content_type: "text/plain",',
+    '      filename: "archive.zip",',
+    '      content_type: "application/zip",',
     "      size: 12,",
     "    });",
     '    expect(result).toMatchObject({ ok: false, error: { kind: "unsupported_file_type" } });',

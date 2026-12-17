@@ -21,6 +21,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { everyFormatForKind, isAcceptedFile } from "@pipelex/mthds-form";
 import { ApiResponseError, runCodegenCheck, type PipelexApiClient } from "@pipelex/sdk";
 
 import {
@@ -1164,6 +1165,15 @@ describe("renderActionTest", () => {
     expect(source).toContain("refuses to grant an upload of a type the method does not take");
     expect(source).toContain("expect(requestUploadGrant).not.toHaveBeenCalled();");
     expect(renderActionTest(TEXT_STATS_PLAN)).not.toContain("requestUploadGrant");
+  });
+
+  it("offers the grant a file no method takes, whatever formats it states", () => {
+    const source = renderActionTest(RECEIPTS_PLAN);
+    const name = /filename: "([^"]+)"/.exec(source)![1]!;
+    const type = /content_type: "([^"]+)"/.exec(source)![1]!;
+    for (const kind of ["document", "image", "audio"] as const) {
+      expect(isAcceptedFile(everyFormatForKind(kind), { name, type })).toBe(false);
+    }
   });
 });
 
