@@ -134,6 +134,8 @@ describe("main", () => {
     assert.equal(await main([], { root: stale(), latest }), 1);
     const shipping = repository({ deps: { "@pipelex/sdk": "^0.75.1" }, locked: { "@pipelex/sdk": "0.75.1" } });
     assert.equal(await main(["--release"], { root: shipping, latest }), 1);
+    const current = repository({ deps: { "@pipelex/sdk": "^0.89.1" }, locked: { "@pipelex/sdk": "0.89.1" } });
+    assert.equal(await main(["--release"], { root: current, latest }), 0);
   });
 
   it("exits 2 when the registry does not answer, and on an unknown argument", async () => {

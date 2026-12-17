@@ -45,8 +45,9 @@ import {
 
 const SCRIPT = fileURLToPath(new URL("./bootstrap.mjs", import.meta.url));
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT), "../../../..");
+// The bootstrap removes the `create` script, where a project may take any name.
 const IS_TEMPLATE =
-  JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")).name === TEMPLATE_NAME;
+  "create" in JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")).scripts;
 
 // Formatting the rewritten files through Prettier needs the repo's own config
 // beside them, or the temp copies would print at Prettier's defaults.

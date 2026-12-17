@@ -77,9 +77,9 @@ describe(".dockerignore", () => {
 
 describe("mistral.json", () => {
   it("names the app after the project's folder, in the characters Mistral accepts", () => {
-    // The template carries its own package name as the placeholder the bootstrap replaces.
-    const folder =
-      pkg.name === TEMPLATE_NAME ? TEMPLATE_NAME : path.basename(path.resolve(REPO_ROOT));
+    // The template, which still has its `create` script, carries its own package
+    // name as the placeholder the bootstrap replaces.
+    const folder = pkg.scripts.create ? TEMPLATE_NAME : path.basename(path.resolve(REPO_ROOT));
     expect(mistral.name).toBe(mistralAppName(folder));
     expect(mistral.name).toMatch(/^[a-z0-9-]{1,63}$/);
   });

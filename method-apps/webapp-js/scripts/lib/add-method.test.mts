@@ -680,6 +680,46 @@ describe("allowedMimesFor", () => {
       "image/webp",
     ]);
   });
+
+  it("maps the formats a method states, in place of the kind's own list", () => {
+    const stated = (kind: string, name: string, file_formats?: string[]) => ({
+      kind,
+      name,
+      concept_ref: "native.Document",
+      description: null,
+      required: true,
+      presence: "plain",
+      gating: true,
+      ...(file_formats && { file_formats }),
+    });
+    // Markdown, HTML, GIF and SVG are in no kind's own list: a form narrowed
+    // to that list would leave such an input accepting no file.
+    const files = fileInputsOf({
+      fields: [
+        stated("document", "notes", ["md", "html", "pdf"]),
+        stated("image", "drawing", ["svg", "gif"]),
+        stated("audio", "call", ["mp3"]),
+      ],
+    } as never);
+    expect(allowedMimesFor(files)).toEqual([
+      "text/markdown",
+      "text/html",
+      "application/pdf",
+      "image/svg+xml",
+      "image/gif",
+      "audio/mpeg",
+    ]);
+    // An input that states none beside one that does keeps its kind's list.
+    const mixed = fileInputsOf({
+      fields: [stated("document", "notes", ["md"]), stated("image", "photo")],
+    } as never);
+    expect(allowedMimesFor(mixed)).toEqual([
+      "text/markdown",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ]);
+  });
 });
 
 describe("hasGatingInput", () => {

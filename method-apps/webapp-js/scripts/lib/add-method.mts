@@ -66,7 +66,7 @@ import {
   type PipeIOContracts,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
-import { DOCUMENT_FORMATS } from "@pipelex/mthds-form";
+import { DOCUMENT_FORMATS, formatsForSite } from "@pipelex/mthds-form";
 
 import {
   assertSelectorSupport,
@@ -786,20 +786,14 @@ export interface FileInput {
   /** Dotted, with `[]` for a list's items: `document`, `cvs[]`, `packet.scan`. */
   path: string;
   kind: "document" | "image" | "audio";
+  /** The formats the method states for this position (`file_formats`), when it states any. */
+  formats?: readonly string[];
 }
 
-/**
- * The kind of an `audio` node, the standard's recording, read as a string: the
- * descriptor types this template's SDK carries may predate it, and a method
- * that takes a recording gets the same upload path as one that takes a file.
- */
-const AUDIO_KIND = "audio";
-
 function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
-  if ((node.kind as string) === AUDIO_KIND) {
-    out.push({ path: at, kind: "audio" });
-  } else if (node.kind === "document" || node.kind === "image") {
-    out.push({ path: at, kind: node.kind });
+  if (node.kind === "document" || node.kind === "image" || node.kind === "audio") {
+    const { kind, file_formats: formats } = node;
+    out.push(formats ? { path: at, kind, formats } : { path: at, kind });
   } else if (node.kind === "object") {
     for (const child of node.fields) collectFiles(child, `${at}.${child.name}`, out);
   } else if (node.kind === "list") {
@@ -841,7 +835,10 @@ const AUDIO_MIMES = [
 ];
 
 /**
- * The media types a scaffolded action accepts, by the file kinds it declares. A
+ * The media types a scaffolded action accepts: at each file position, the formats
+ * the method states there, as the form kernel maps them, or else its kind's own
+ * list. The form is narrowed to these types, so a stated format left out would
+ * be refused, and an input stating only such formats would take no file. A
  * document takes every format the form kernel lists for one, which are the
  * formats the hosted runtime reads: PDF, Word, Excel and PowerPoint files,
  * CSV, JPG and PNG. An image takes PNG, JPEG and WebP. A recording takes WAV,
@@ -850,6 +847,10 @@ const AUDIO_MIMES = [
 export function allowedMimesFor(files: FileInput[]): string[] {
   const mimes = new Set<string>();
   for (const field of files) {
+    if (field.formats) {
+      for (const format of formatsForSite(field.kind, field.formats)) mimes.add(format.mimeType);
+      continue;
+    }
     switch (field.kind) {
       case "document":
         for (const format of DOCUMENT_FORMATS) mimes.add(format.mimeType);
