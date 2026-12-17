@@ -171,6 +171,9 @@ jobs:
       - name: Check that the release ships a package, each with its changelog entry
         run: make check-release-versions
 
+      - name: Check that the initializer's templates admit the latest SDK and form kernel
+        run: make check-template-pins RELEASE=1
+
   js:
     name: js (make all)
     needs: changes

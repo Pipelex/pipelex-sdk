@@ -35,7 +35,7 @@ The workflow is named by `methods/<name>/workflow.json`:
 { "workflow": "returns-decision" }
 ```
 
-That is the name its worker registers it under. The action imports the file, so it is the one copy of the name.
+That is the name its worker registers it under. The action imports the file, so it is the one copy of the name. The app itself takes another name on Mistral's app hosting, the `name` in `mistral.json`, which was set from the project's folder when the app was made: an app made in `expense-audit-app` for the workflow `expense-audit` deploys as `expense-audit-app`, beside the workflow and its worker's deployment.
 
 - **Its input** is one object with a property for each input of the method, under the input's own name. A text, a number or a time of day is the bare value (`"message": "It broke."`). Everything else is the object its concept declares: a date is `{ "date": "2026-01-02" }`, with a `time` beside it when the person gave one, a yes or no is `{ "yes_no": true }`, a choice is `{ "choice": "refund" }`, and a structured concept is its own object. A list is an array of either. An optional input left empty is left out. `src/generated/<name>/contracts.ts` states each input's kind, and one it calls `boolean`, as an older Pipelex API did for a yes or no, is the bare value too.
 - **Its result** is an object whose `output` holds the method's main output, in the shape the method declares. The app checks it against the generated types, and a result of another shape is an error that names the field.

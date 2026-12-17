@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.89.3] - 2026-12-17
+
+### Changed
+
+- **An app on Mistral's app hosting is named after its folder**: `npm run create` writes the name of the project's folder in `mistral.json`, reduced to what Mistral accepts, where it wrote the package name, which is the method's and often the Mistral workflow's too. `npm create @pipelex/method-app expense-audit-app -- … --mistral-workflow expense-audit` now deploys the app as `expense-audit-app`, beside the workflow `expense-audit`.
+
+### Fixed
+
+- **An app made from the web app template installs the current SDK and form kernel**: the template moves from `@pipelex/sdk` 0.75 and `@pipelex/mthds-form` 0.44 to 0.89.1 and 0.56.0, so the contracts that today's engine writes, such as a document input's `file_formats`, pass the app's typecheck. `npm ls mthds` lists two copies until a release of `@pipelex/sdk` takes `mthds` 0.42, the form kernel's; the types the app hands from one to the other agree. With the new form kernel, a result writes a whole amount of money without decimals and a negative number with a true minus sign, and shows a choice with no tones as a neutral badge.
+- **An input that states its file formats takes exactly those**: the form and the upload's check of an app's method follow the formats the method states, such as Markdown or SVG, where the scaffold granted only the usual formats of a document, an image or a recording. The upload's check also takes a recording the browser could not name, or reported as a video, by its extension, as the form does.
+
 ## [v0.89.2] - 2026-12-17
 
 ### Added

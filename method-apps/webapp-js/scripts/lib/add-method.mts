@@ -66,7 +66,7 @@ import {
   type PipeIOContracts,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
-import { DOCUMENT_FORMATS } from "@pipelex/mthds-form";
+import { DOCUMENT_FORMATS, formatsForSite } from "@pipelex/mthds-form";
 
 import {
   assertSelectorSupport,
@@ -786,20 +786,22 @@ export interface FileInput {
   /** Dotted, with `[]` for a list's items: `document`, `cvs[]`, `packet.scan`. */
   path: string;
   kind: "document" | "image" | "audio";
+  /** The formats the method states for this position (`file_formats`), when it states any. */
+  formats?: readonly string[];
 }
 
 /**
- * The kind of an `audio` node, the standard's recording, read as a string: the
- * descriptor types this template's SDK carries may predate it, and a method
- * that takes a recording gets the same upload path as one that takes a file.
+ * The formats a file node states, read off the wire: the descriptor types the
+ * SDK re-exports may not declare `file_formats` yet, as those of 0.89.1 do not.
  */
-const AUDIO_KIND = "audio";
+function statedFormats(node: object): readonly string[] | undefined {
+  return "file_formats" in node && Array.isArray(node.file_formats) ? node.file_formats : undefined;
+}
 
 function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
-  if ((node.kind as string) === AUDIO_KIND) {
-    out.push({ path: at, kind: "audio" });
-  } else if (node.kind === "document" || node.kind === "image") {
-    out.push({ path: at, kind: node.kind });
+  if (node.kind === "document" || node.kind === "image" || node.kind === "audio") {
+    const formats = statedFormats(node);
+    out.push(formats ? { path: at, kind: node.kind, formats } : { path: at, kind: node.kind });
   } else if (node.kind === "object") {
     for (const child of node.fields) collectFiles(child, `${at}.${child.name}`, out);
   } else if (node.kind === "list") {
@@ -841,7 +843,10 @@ const AUDIO_MIMES = [
 ];
 
 /**
- * The media types a scaffolded action accepts, by the file kinds it declares. A
+ * The media types a scaffolded action accepts: at each file position, the formats
+ * the method states there, as the form kernel maps them, or else its kind's own
+ * list. The form is narrowed to these types, so a stated format left out would
+ * be refused, and an input stating only such formats would take no file. A
  * document takes every format the form kernel lists for one, which are the
  * formats the hosted runtime reads: PDF, Word, Excel and PowerPoint files,
  * CSV, JPG and PNG. An image takes PNG, JPEG and WebP. A recording takes WAV,
@@ -850,6 +855,10 @@ const AUDIO_MIMES = [
 export function allowedMimesFor(files: FileInput[]): string[] {
   const mimes = new Set<string>();
   for (const field of files) {
+    if (field.formats) {
+      for (const format of formatsForSite(field.kind, field.formats)) mimes.add(format.mimeType);
+      continue;
+    }
     switch (field.kind) {
       case "document":
         for (const format of DOCUMENT_FORMATS) mimes.add(format.mimeType);
@@ -1624,14 +1633,18 @@ export function renderActionTest(plan: ScaffoldPlan): string {
   return [...head, ...body, ...upload, "});", ""].join("\n");
 }
 
-/** The grant action's own test, the same wherever the file would be stored. */
+/**
+ * The grant action's own test, the same wherever the file would be stored. An
+ * archive is the file it offers, because no method takes one: the standard names
+ * no format for it, where a method may state plain text.
+ */
 function uploadRefusalTest(names: ScaffoldNames, ...andThen: string[]): string[] {
   return [
     "",
     '  it("refuses to grant an upload of a type the method does not take", async () => {',
     `    const result = await request${names.pascal}Upload({`,
-    '      filename: "notes.txt",',
-    '      content_type: "text/plain",',
+    '      filename: "archive.zip",',
+    '      content_type: "application/zip",',
     "      size: 12,",
     "    });",
     '    expect(result).toMatchObject({ ok: false, error: { kind: "unsupported_file_type" } });',
