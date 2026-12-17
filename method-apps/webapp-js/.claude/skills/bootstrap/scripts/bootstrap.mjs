@@ -273,11 +273,11 @@ export function transformPackageJson(text, names, opts) {
 }
 
 /**
- * The name the app takes on Mistral's app hosting, which accepts 1 to 63
- * lowercase letters, digits and hyphens, where npm also accepts a scope, dots,
- * underscores, tildes and a longer name. The scope is dropped, as it is for the
- * title, every other character becomes a hyphen, and a name left with no letter
- * or digit becomes `method-app`.
+ * The name the app takes on Mistral's app hosting, from the project's folder,
+ * reduced to what Mistral accepts: 1 to 63 lowercase letters, digits and
+ * hyphens, where a folder or an npm name also holds a scope, dots, underscores,
+ * tildes and more characters. A scope is dropped, every other character becomes
+ * a hyphen, and a name left with no letter or digit becomes `method-app`.
  */
 export function mistralAppName(name) {
   const bare = name.includes("/") ? name.split("/")[1] : name;
@@ -286,9 +286,14 @@ export function mistralAppName(name) {
   return cut || "method-app";
 }
 
-/** Name the app in `mistral.json`, leaving everything else, a saved deployment included. */
-export function transformMistralJson(text, names) {
-  return JSON.stringify({ ...JSON.parse(text), name: mistralAppName(names.name) }, null, 2) + "\n";
+/**
+ * Name the app in `mistral.json` after the project's folder, leaving everything
+ * else, a saved deployment included. The folder, not the package: the package is
+ * named after the method, as a Mistral workflow running it often is too, and the
+ * app and the workflow need names of their own on Mistral.
+ */
+export function transformMistralJson(text, _names, opts) {
+  return JSON.stringify({ ...JSON.parse(text), name: mistralAppName(opts.folder) }, null, 2) + "\n";
 }
 
 /**
@@ -663,7 +668,9 @@ export async function run(root, names, opts) {
   }
 
   console.log(`Bootstrapping template -> ${JSON.stringify(names.title)}`);
-  console.log(`  name=${names.name}  title=${names.title}  license=${opts.lic.npmField}`);
+  console.log(
+    `  name=${names.name}  title=${names.title}  mistral=${mistralAppName(opts.folder)}  license=${opts.lic.npmField}`,
+  );
   if (opts.dryRun) {
     console.log("  (dry run — no files will be modified)");
   }
@@ -809,7 +816,10 @@ export async function main(argv) {
     dryRun: args.dryRun,
     date: localDate(),
   };
-  await run(path.resolve(args.root), names, opts);
+  const root = path.resolve(args.root);
+  // The app on Mistral is named after the project's folder (transformMistralJson).
+  opts.folder = path.basename(root);
+  await run(root, names, opts);
 }
 
 // Only execute when invoked directly (`node bootstrap.mjs ...`) — importing
