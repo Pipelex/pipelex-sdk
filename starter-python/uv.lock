@@ -629,7 +629,7 @@ wheels = [
 
 [[package]]
 name = "widget"
-version = "0.83.0"
+version = "0.89.1"
 source = { editable = "." }
 dependencies = [
     { name = "mthds" },

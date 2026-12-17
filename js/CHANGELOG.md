@@ -1,9 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [v0.89.1] - 2026-12-17
+
+### Added
+
+- **What a run was charged**: `readRunCharges(runIds)` reads `POST /v1/billing/run-charges` and returns a `RunCharges` per run found, in the order given: its inference credits (`inference.amount` in US dollars, `calls`, `unpriced_calls`), its usage credits (`usage.amount`, `pipes`, `calls` and `unpriced_calls` for the model calls of a run of one of Pipelex's own methods, `amount_usd`), `total_usd`, and whether the figures are `settled`, with `settles_at` and `ended_at`. Any number of runs is read, `RUN_CHARGES_BATCH_SIZE` per request, a repeated id once; a run the caller cannot reach is left out, a value that is not an array of strings is refused with `RequestArgumentError` before any request, an answer whose `items` is not an array throws `ApiResponseError`, and a caller who builds in no workspace, a Runner everywhere, is refused with `403`. `InferenceCharges`, `UsageCharges`, `RunCharges`, `RunChargesResponse` and `RUN_CHARGES_BATCH_SIZE` are exported (`docs/architecture.md`, "Billing").
 
 ### Fixed
 
+- **`dependency-cruiser` 18 in the development dependencies**: `dependency-cruiser` moves from 17.4.3 to 18.9.1, since every 17.x release pins `semver` 7.8.1 exactly, which carries a ReDoS in range parsing (GHSA-rfgr-cjwv-66j6); the lock now holds `semver` 7.8.6 alone. Version 18 drops Node 20 and 25, which neither this package nor its CI runs on. Nothing published changes: `dependency-cruiser` only checks the module boundaries in `make check`.
 - **Lockfile refresh past open advisories**: `package-lock.json` moves `axios`, `follow-redirects`, `undici`, `zod`, `smol-toml`, `cross-spawn`, `js-yaml`, `source-map-js`, `vite`, `vitest` and its `@vitest/*` packages, `brace-expansion`, `minimatch` (through `typescript-eslint` 8.76) and `semver`, but for the copy `dependency-cruiser` pins, past their patched versions, within the declared ranges. The published package's ranges are unchanged, so an installation resolves as before; development and CI run on the patched versions.
 
 ## [v0.88.1] - 2026-12-16
