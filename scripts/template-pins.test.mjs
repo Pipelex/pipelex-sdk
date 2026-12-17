@@ -65,6 +65,10 @@ describe("caretAdmits", () => {
     assert.equal(caretAdmits("0.0.3", "0.0.3"), true);
     assert.equal(caretAdmits("0.0.3", "0.0.4"), false);
   });
+
+  it("leaves a prerelease outside the range, as npm does", () => {
+    assert.equal(caretAdmits("0.89.1", "0.89.2-sprint.gabc"), false);
+  });
 });
 
 describe("checkTemplatePins", () => {
@@ -151,8 +155,14 @@ describe("latestFromRegistry", () => {
   });
 
   it("refuses an answer that is not a version", async () => {
-    const fetchImpl = async () => ({ ok: false, status: 404 });
-    await assert.rejects(latestFromRegistry("@pipelex/sdk", { fetchImpl }), /answered 404/);
+    const missing = async () => ({ ok: false, status: 404 });
+    await assert.rejects(latestFromRegistry("@pipelex/sdk", { fetchImpl: missing }), /answered 404/);
+    const signInPage = async () => new Response("<html>proxy sign-in</html>");
+    await assert.rejects(latestFromRegistry("@pipelex/sdk", { fetchImpl: signInPage }), (err) => {
+      assert.ok(err instanceof PinsError);
+      assert.match(err.message, /named no version/);
+      return true;
+    });
   });
 });
 

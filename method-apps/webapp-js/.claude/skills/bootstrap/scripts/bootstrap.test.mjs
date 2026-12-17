@@ -534,14 +534,14 @@ describe("bootstrap.mjs helpers", () => {
     expect(titleFromName("my_cool.app")).toBe("My Cool App");
   });
 
-  it("reduces a package name to one Mistral's app hosting accepts", () => {
+  it("reduces a folder's name to one Mistral's app hosting accepts", () => {
     expect(mistralAppName("invoice-extractor")).toBe("invoice-extractor");
-    expect(mistralAppName("@acme/invoice_extractor.v2")).toBe("invoice-extractor-v2");
+    expect(mistralAppName("Invoice_Extractor.v2")).toBe("invoice-extractor-v2");
     expect(mistralAppName("-_odd..~name~-")).toBe("odd-name");
     expect(mistralAppName("2026-report")).toBe("2026-report");
-    expect(mistralAppName("@acme/~")).toBe("method-app");
+    expect(mistralAppName("~")).toBe("method-app");
     // Cut at 63 characters, and not left on the hyphen that falls there.
-    expect(mistralAppName("a".repeat(214))).toBe("a".repeat(63));
+    expect(mistralAppName("a".repeat(200))).toBe("a".repeat(63));
     expect(mistralAppName(`${"a".repeat(62)}-b`)).toBe("a".repeat(62));
   });
 

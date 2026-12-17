@@ -275,13 +275,11 @@ export function transformPackageJson(text, names, opts) {
 /**
  * The name the app takes on Mistral's app hosting, from the project's folder,
  * reduced to what Mistral accepts: 1 to 63 lowercase letters, digits and
- * hyphens, where a folder or an npm name also holds a scope, dots, underscores,
- * tildes and more characters. A scope is dropped, every other character becomes
- * a hyphen, and a name left with no letter or digit becomes `method-app`.
+ * hyphens. Every other character becomes a hyphen, and a name left with no
+ * letter or digit becomes `method-app`.
  */
-export function mistralAppName(name) {
-  const bare = name.includes("/") ? name.split("/")[1] : name;
-  const words = bare.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+export function mistralAppName(folder) {
+  const words = folder.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const cut = words.replace(/^-/, "").slice(0, MISTRAL_NAME_MAX).replace(/-$/, "");
   return cut || "method-app";
 }

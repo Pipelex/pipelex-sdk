@@ -63,12 +63,13 @@ function parseVersion(text) {
 /**
  * Whether the caret range `^floor` admits `version`, as npm reads it: the
  * first non-zero part of the floor is fixed, and the version is at or above
- * the floor. Prereleases are not compared, since `latest` never names one.
+ * the floor. A prerelease is outside it, as npm holds a prerelease to be
+ * outside every range whose floor names none.
  */
 export function caretAdmits(floor, version) {
   const low = parseVersion(floor);
   const v = parseVersion(version);
-  if (low === null || v === null) return false;
+  if (low === null || v === null || version.includes("-")) return false;
   const fixed = low[0] !== 0 ? 1 : low[1] !== 0 ? 2 : 3;
   for (let i = 0; i < fixed; i += 1) if (v[i] !== low[i]) return false;
   for (let i = 0; i < 3; i += 1) {
@@ -132,7 +133,8 @@ export async function latestFromRegistry(name, { registry = DEFAULT_REGISTRY, fe
     throw new PinsError(`the registry did not answer for ${name} (${url}): ${err.message}`);
   }
   if (!response.ok) throw new PinsError(`the registry answered ${response.status} for ${name} (${url}).`);
-  const { version } = await response.json();
+  // A proxy's sign-in page answers 200 too, and is no JSON.
+  const version = await response.json().then((body) => body?.version, () => undefined);
   if (typeof version !== "string" || parseVersion(version) === null) {
     throw new PinsError(`the registry named no version for ${name}'s latest (${url}).`);
   }
