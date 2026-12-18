@@ -171,9 +171,10 @@ class PipelexValidationReport(BaseModel):
     `None` means the body leaves the field out, which is how the runner says the method has no entry
     pipe; it never writes `null`. Without a manifest, that is when the bundles declare no `main_pipe`
     or several. With one, it is when the manifest declares no `main_pipe`, or when the pipe it names
-    is defined by no bundle, or by several, of the domains exporting it. A run that names no pipe is
-    refused then, so a caller asks for a pipe rather than deriving one from `bundle_blueprint`, whose
-    own `main_pipe` says nothing of the manifest or of the other bundles."""
+    is defined by no bundle, or by several, of the domains exporting it. A run that sends the
+    method as its tree, its address or its catalog id and names no pipe is refused then, so a caller
+    asks for a pipe rather than deriving one from `bundle_blueprint`, whose own `main_pipe` says
+    nothing of the manifest or of the other bundles."""
 
     pipe_io_contracts: PipeIOContracts = Field(default_factory=dict)
     """The per-pipe I/O contracts, typed by importing the standard's own client models.

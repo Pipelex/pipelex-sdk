@@ -5,6 +5,7 @@
 ### Changed
 
 - **`PipelexValidationReport.default_pipe_ref` is a string or absent (Breaking)**: its type drops `null`, which the runner never writes, so code comparing the field to `null` compares it to `undefined` instead. A string names the method's entry pipe, and an absent field means it has none, as when several bundles declare a `main_pipe` and no `METHODS.toml` chooses; it never means an older runner, nor the first of those pipes, as the documentation said.
+- **`PipelexValidationReport.graph_spec` is optional**: the runner leaves it out, rather than writing `null`, when the method has no entry pipe or its graph could not be drawn.
 
 ## [v0.89.1] - 2026-12-17
 

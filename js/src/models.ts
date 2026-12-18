@@ -369,14 +369,18 @@ export interface PipelexValidationReport {
    * has none. Without a manifest, that is when its bundles declare no `main_pipe` or
    * several. With one, it is when the manifest declares no `main_pipe`, or when the pipe it
    * names is defined by no bundle, or by several, of the domains exporting it. A run that
-   * names no pipe is refused then, so a consumer asks for a pipe rather than deriving one
-   * from `bundle_blueprint`, whose own `main_pipe` says nothing of the manifest or of the
-   * other bundles. The runner never writes the field as `null`, where `/v1/pipe-io`'s field
-   * of the same name ({@link PipeIOValidReport.default_pipe_ref}) is a stated `null`.
+   * sends the method as its tree, its address or its catalog id and names no pipe is refused
+   * then, so a consumer asks for a pipe rather than deriving one from `bundle_blueprint`,
+   * whose own `main_pipe` says nothing of the manifest or of the other bundles. The runner
+   * never writes the field as `null`, where `/v1/pipe-io`'s field of the same name
+   * ({@link PipeIOValidReport.default_pipe_ref}) is a stated `null`.
    */
   default_pipe_ref?: string;
-  /** Best-effort execution graph of the main pipe; `null` with no `main_pipe` or on degrade. */
-  graph_spec: unknown;
+  /**
+   * Best-effort execution graph of the entry pipe, `default_pipe_ref`'s. Absent, never
+   * `null`, when the method has no entry pipe or its graph could not be drawn.
+   */
+  graph_spec?: unknown;
   /** Per-pipe dry-run sweep outcomes. */
   validated_pipes: ValidatedPipeEntry[];
   /**
