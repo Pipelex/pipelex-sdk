@@ -350,9 +350,9 @@ export interface PipeIoArtifacts {
    * manifest, the one `main_pipe` its bundles declare. So
    * `github.com/Pipelex/methods/documents`, which has no bundle-level `main_pipe`,
    * still names an entry pipe here. It is `null` when the manifest declares none,
-   * whatever the bundles declare, and when there is no manifest and the bundles
-   * declare none or several: the route refuses to choose between them, and so does the
-   * scaffold, which then takes the method's only pipe or asks for `--pipe`.
+   * whatever the bundles declare, or one that names no single pipe, and when there is
+   * no manifest and the bundles declare none or several: the route makes no choice of
+   * its own then, and the scaffold takes the method's only pipe or asks for `--pipe`.
    */
   defaultPipeRef: string | null;
 }

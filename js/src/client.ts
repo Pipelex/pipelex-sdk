@@ -3097,12 +3097,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Only a no-verdict condition throws `ApiResponseError`: a malformed selector and an
    * over-limit file are `422` problems; a selection the route refuses is a `422` whose
    * `code` is `request.pipe_not_found` (an unknown `pipe_ref`), `request.pipe_unspecified`
-   * (no `pipe_ref`, and a manifest declaring no `main_pipe` or, with no manifest, bundles
-   * declaring none or several) or `request.pipe_ambiguous` (an ambiguous bare code), the
-   * candidates in its `params`; with no `pipe_ref`, a manifest `main_pipe` that no domain
-   * exporting it defines, or that several of them define, is a `422` `method.pipe_unresolved`
-   * or `method.ref_ambiguous`; a registry-form `method_ref` is a `422` `request.unsupported`;
-   * a pipe whose artifacts cannot be derived is a `500`.
+   * (neither `pipe_ref` nor `all_pipes`, and a manifest declaring no `main_pipe` or, with no
+   * manifest, bundles declaring none or several) or `request.pipe_ambiguous` (an ambiguous
+   * bare code), the candidates in its `params`; with neither `pipe_ref` nor `all_pipes`, a
+   * manifest `main_pipe` that no domain exporting it defines, or that several of them define,
+   * is a `422` `method.pipe_unresolved` or `method.ref_ambiguous`; a registry-form
+   * `method_ref` is a `422` `request.unsupported`; a pipe whose artifacts cannot be derived is
+   * a `500`.
    *
    * A `method_ref` gets the fetch-sized budget, as on the other crate routes. On the
    * hosted API the gateway caps a request at about 30 seconds whatever the client allows,

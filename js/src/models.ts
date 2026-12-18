@@ -738,11 +738,12 @@ export interface PipeIORequest extends CrateRequestBase, PipelexHostedToolingExt
    * `main_pipe` its bundles declare. A selection the server refuses is a problem coded by
    * what went wrong, of the domain `input`, the candidates in its parameters where there are
    * some: `request.pipe_not_found` for a ref that names no pipe, `request.pipe_ambiguous` for
-   * a bare code that matches pipes in several domains, and `request.pipe_unspecified` when,
-   * without `all_pipes`, the request names no pipe and the manifest declares no `main_pipe`,
-   * whatever the bundles declare, or, with no manifest, the bundles declare none or several.
-   * A manifest `main_pipe` that no domain exporting it defines, or that several of them
-   * define, is the method's own fault, `method.pipe_unresolved` or `method.ref_ambiguous`.
+   * a bare code that matches pipes in several domains, and `request.pipe_unspecified` when the
+   * request names no pipe and the manifest declares no `main_pipe`, whatever the bundles
+   * declare, or, with no manifest, the bundles declare none or several. When the request names
+   * no pipe, a manifest `main_pipe` that no domain exporting it defines, or that several of
+   * them define, is the method's own fault, `method.pipe_unresolved` or `method.ref_ambiguous`.
+   * Under `all_pipes`, a method with no entry pipe is not refused.
    * A malformed request is `request.malformed`.
    *
    * The server does not refuse a bare code yet: a bare ref that matches one pipe is

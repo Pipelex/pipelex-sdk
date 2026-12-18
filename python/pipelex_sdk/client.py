@@ -5432,12 +5432,12 @@ class PipelexAPIClient(MthdsAPIClient):
 
         Returns a 200 verdict: branch on `is_valid` before reading the arm. A no-verdict
         condition raises `ApiResponseError`: a refused selection is a `422` whose code is
-        `request.pipe_not_found` (an unknown ref), `request.pipe_unspecified` (no `pipe_ref`, without
+        `request.pipe_not_found` (an unknown ref), `request.pipe_unspecified` (neither `pipe_ref` nor
         `all_pipes`, and a manifest declaring no `main_pipe` or, with no manifest, bundles declaring none
         or several) or `request.pipe_ambiguous` (an ambiguous bare code), the candidates in its `params`;
-        with no `pipe_ref`, a manifest `main_pipe` that no domain exporting it defines, or that several of
-        them define, is a `422` `method.pipe_unresolved` or `method.ref_ambiguous`; a malformed request is
-        a request-shape `422`; a tree the runner
+        with neither `pipe_ref` nor `all_pipes`, a manifest `main_pipe` that no domain exporting it
+        defines, or that several of them define, is a `422` `method.pipe_unresolved` or
+        `method.ref_ambiguous`; a malformed request is a request-shape `422`; a tree the runner
         cannot read, the `method_ref` fetch failures and the `method_id` resolution failures are
         those of `resolve`; an artifact the server cannot derive is a `500`.
 

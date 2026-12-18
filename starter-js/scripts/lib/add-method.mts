@@ -631,9 +631,9 @@ function splitPipeRef(ref: string): ChosenPipe {
  * published package's manifest declares — the `documents` package has no
  * bundle-level `main_pipe` and still names one — or, only in a method with no
  * manifest, the one `main_pipe` its bundles declare. It is `null` for a package
- * whose manifest declares none, whatever its bundles declare, and for a method with
- * no manifest several of whose bundles declare one, which the route will not choose
- * between, and neither does this rule.
+ * whose manifest declares none, whatever its bundles declare, or one that names no
+ * single pipe, and for a method with no manifest whose bundles declare none or
+ * several: the route makes no choice of its own then, and neither does this rule.
  */
 export function choosePipe(
   contracts: PipeIOContracts,

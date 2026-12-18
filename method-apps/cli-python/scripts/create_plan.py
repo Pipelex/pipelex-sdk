@@ -506,8 +506,8 @@ def choose_pipe(contracts: PipeIOContracts, default_pipe_ref: str | None, reques
     listing the pipes. `default_pipe_ref` is the pipe a run naming none starts at: the `main_pipe` a
     published package's manifest declares or, only in a method with no manifest, the one `main_pipe`
     its bundles declare. It is `None` for a package whose manifest declares none, whatever its bundles
-    declare, and for a method with no manifest several of whose bundles declare one, which the route
-    does not choose between, and neither does this rule.
+    declare, or one that names no single pipe, and for a method with no manifest whose bundles declare
+    none or several: the route makes no choice of its own then, and neither does this rule.
 
     Raises:
         PlanError: The method declares no pipe, `--pipe` names none or several, or nothing decides.

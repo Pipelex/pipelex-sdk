@@ -299,12 +299,12 @@ class PipeIORequest(CrateToolingRequest):
     fetched, in a domain exporting it, or, only in a method with no manifest, the one `main_pipe` its
     bundles declare. A refused selection is a `422` problem, the pipes in question in its `params`,
     whose code is `request.pipe_not_found` for an unknown ref, `request.pipe_ambiguous` for an
-    ambiguous bare code, and `request.pipe_unspecified` when, without `all_pipes`, the request names
-    no pipe and the manifest declares no `main_pipe`, whatever the bundles declare, or, with no
-    manifest, the bundles declare none or several. A manifest `main_pipe` that no domain exporting it
+    ambiguous bare code, and `request.pipe_unspecified` when the request names no pipe and the manifest
+    declares no `main_pipe`, whatever the bundles declare, or, with no manifest, the bundles declare
+    none or several. When the request names no pipe, a manifest `main_pipe` that no domain exporting it
     defines, or that several of them define, is the method's own fault, `method.pipe_unresolved` or
-    `method.ref_ambiguous`. The server resolves a bare ref across domains today; `prepare_inputs`
-    refuses one before sending it.
+    `method.ref_ambiguous`. Under `all_pipes`, a method with no entry pipe is not refused. The server
+    resolves a bare ref across domains today; `prepare_inputs` refuses one before sending it.
 
     `all_pipes` describes every pipe the closure loads instead of the selected one, and never
     refuses for want of an entry pipe. `include_files` echoes the text of the method's own `.mthds`
