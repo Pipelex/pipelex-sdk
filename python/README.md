@@ -278,7 +278,7 @@ await client.upload_file("cases/receipt.pdf", kind=UploadKind.TEST, method_id="m
 
 ### Read a method's inputs and outputs
 
-`pipe_io()` returns a method's pipe I/O contracts, input form and output form in one call, without validating it (no dry run). The server selects the pipe — your `pipe_ref`, else the package manifest's `main_pipe`, else the closure's single `main_pipe` declaration — and the three artifacts are the standard's own models from `mthds.protocol`:
+`pipe_io()` returns a method's pipe I/O contracts, input form and output form in one call, without validating it (no dry run). The server selects the pipe — your `pipe_ref`, else the method's entry pipe, which is the `main_pipe` of its `METHODS.toml` or, only in a method with no manifest, the one `main_pipe` its bundles declare — and the three artifacts are the standard's own models from `mthds.protocol`:
 
 ```python
 from pipelex_sdk.crate_models import PipeIORequest, PipeIOValidReport

@@ -294,15 +294,17 @@ class PipeIORequest(CrateToolingRequest):
     with the hosted `method_id` selector (exactly one of the tree / `method_ref` / `method_id`).
 
     `pipe_ref` names the pipe to describe by its qualified ref (`domain.pipe_code`) and is sent
-    as given. Omitted, the server's selection chain decides: the `main_pipe` of the `METHODS.toml`
-    at the tree's root, whether the tree was sent or fetched, else the closure's single `main_pipe`
-    declaration. A refused selection is a `422` problem whose code is `request.pipe_not_found` for an
-    unknown ref, `request.pipe_unspecified` for a chain that finds no entry pipe or, with no manifest,
-    several bundles' `main_pipe` declarations, and `request.pipe_ambiguous` for an ambiguous bare code,
-    the pipes in question in its `params`; a manifest `main_pipe` no bundle or several define is the
-    method's own fault, `method.pipe_unresolved` or `method.ref_ambiguous`. Under `all_pipes` a chain
-    that finds none or several is not refused. The server resolves a bare ref across domains today;
-    `prepare_inputs` refuses one before sending it.
+    as given. Omitted, the server describes the method's entry pipe, the one a run naming no pipe
+    starts at: the `main_pipe` of the `METHODS.toml` at the tree's root, whether the tree was sent or
+    fetched, in a domain exporting it, or, only in a method with no manifest, the one `main_pipe` its
+    bundles declare. A refused selection is a `422` problem, the pipes in question in its `params`,
+    whose code is `request.pipe_not_found` for an unknown ref, `request.pipe_ambiguous` for an
+    ambiguous bare code, and `request.pipe_unspecified` when, without `all_pipes`, the request names
+    no pipe and the manifest declares no `main_pipe`, whatever the bundles declare, or, with no
+    manifest, the bundles declare none or several. A manifest `main_pipe` that no domain exporting it
+    defines, or that several of them define, is the method's own fault, `method.pipe_unresolved` or
+    `method.ref_ambiguous`. The server resolves a bare ref across domains today; `prepare_inputs`
+    refuses one before sending it.
 
     `all_pipes` describes every pipe the closure loads instead of the selected one, and never
     refuses for want of an entry pipe. `include_files` echoes the text of the method's own `.mthds`
@@ -325,17 +327,22 @@ class PipeIOValidReport(BaseModel):
     to the same keys. `is_valid: true` means the closure parsed, loaded and passed static
     validation; no dry run ran, so it never says the method runs.
 
-    `default_pipe_ref` is the method's own entry pipe — the selection chain without the
-    request's `pipe_ref` — and a stated `null` when that chain finds none or several. On
-    `/v1/validate`, the field of the same name is left out, never `null`, when the method has no
-    entry pipe.
+    `default_pipe_ref` is the method's own entry pipe, the one a run naming no pipe starts at,
+    whatever `pipe_ref` the request names: the `main_pipe` of the `METHODS.toml` at the tree's root,
+    sent or fetched, in a domain exporting it, or, only in a method with no manifest, the one
+    `main_pipe` its bundles declare. A request that omits `pipe_ref` always answers a `pipe_ref` equal
+    to it. It is a stated `null` when the method has no entry pipe: its manifest declares no
+    `main_pipe`, whatever its bundles declare, or one that no domain exporting it, or several, define;
+    or it has no manifest and its bundles declare none or several. Beside a requested `pipe_ref`, it is
+    also `null` when the manifest cannot be read. On `/v1/validate`, the field of the same name is left
+    out, never `null`, when the method has no entry pipe.
     """
 
     model_config = ConfigDict(extra="allow")
 
     is_valid: Literal[True]
     #: The qualified ref the selection resolved, read off the resolved pipe and never echoed from
-    #: the request. `None` only under `all_pipes` when nothing resolves.
+    #: the request. `None` only under `all_pipes` when no pipe was requested and the method has no entry pipe.
     pipe_ref: str | None
     pipe_io_contracts: PipeIOContracts
     input_form: InputForm

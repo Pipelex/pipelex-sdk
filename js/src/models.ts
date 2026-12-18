@@ -362,17 +362,19 @@ export interface PipelexValidationReport {
   tree_file_readers?: Record<string, string[]>;
   /**
    * The qualified ref of the method's entry pipe: the pipe a run of this method that names
-   * no pipe would execute. It is the `main_pipe` of the `METHODS.toml` at the tree's root
-   * or, in a method with no manifest, the one `main_pipe` its bundles declare.
+   * no pipe would execute. It is the `main_pipe` of the `METHODS.toml` at the tree's root,
+   * in a domain exporting it, or, only in a method with no manifest, the one `main_pipe` its
+   * bundles declare.
    *
    * Read it in two arms: a string names the entry pipe, and an ABSENT field means the method
    * has none. Without a manifest, that is when its bundles declare no `main_pipe` or
-   * several. With one, it is when the manifest declares no `main_pipe`, or when the pipe it
-   * names is defined by no bundle, or by several, of the domains exporting it. A run that
-   * sends the method as its tree, its address or its catalog id and names no pipe is refused
-   * then, so a consumer asks for a pipe rather than deriving one from `bundle_blueprint`,
-   * whose own `main_pipe` says nothing of the manifest or of the other bundles. The runner
-   * never writes the field as `null`, where `/v1/pipe-io`'s field of the same name
+   * several. With one, it is when the manifest declares no `main_pipe`, whatever the bundles
+   * declare, or when no domain exporting the pipe it names defines it, or several of them do.
+   * A run that sends the method as its tree, its address or its catalog id and names no pipe
+   * is refused then, so a consumer asks for a pipe rather than deriving one from
+   * `bundle_blueprint`, whose own `main_pipe` says nothing of the manifest or of the other
+   * bundles. The runner never writes the field as `null`, where `/v1/pipe-io`'s field of the
+   * same name
    * ({@link PipeIOValidReport.default_pipe_ref}) is a stated `null`.
    */
   default_pipe_ref?: string;
@@ -729,16 +731,18 @@ export type CodegenResponse = CodegenValidReport | CrateInvalidReport;
  */
 export interface PipeIORequest extends CrateRequestBase, PipelexHostedToolingExtensions {
   /**
-   * The pipe to describe, as a QUALIFIED `domain.pipe_code` ref. Omit it and the
-   * server's selection chain decides: the `main_pipe` of the `METHODS.toml` at the tree's
-   * root, whether the tree was sent or fetched, else the closure's single `main_pipe`
-   * declaration. A selection the server refuses is a problem coded by what went wrong, of
-   * the domain `input`, the candidates in its parameters where there are some:
-   * `request.pipe_not_found` for a ref that names no pipe, `request.pipe_unspecified` for
-   * (without `all_pipes`) a method with no entry pipe or, with no manifest, several bundles'
-   * `main_pipe` declarations, `request.pipe_ambiguous` for a bare code that matches pipes in
-   * several domains. A manifest `main_pipe` that no bundle or several define is the method's own
-   * fault, `method.pipe_unresolved` or `method.ref_ambiguous`.
+   * The pipe to describe, as a QUALIFIED `domain.pipe_code` ref. Omit it and the server
+   * describes the method's entry pipe, the one a run naming no pipe starts at: the
+   * `main_pipe` of the `METHODS.toml` at the tree's root, whether the tree was sent or
+   * fetched, in a domain exporting it, or, only in a method with no manifest, the one
+   * `main_pipe` its bundles declare. A selection the server refuses is a problem coded by
+   * what went wrong, of the domain `input`, the candidates in its parameters where there are
+   * some: `request.pipe_not_found` for a ref that names no pipe, `request.pipe_ambiguous` for
+   * a bare code that matches pipes in several domains, and `request.pipe_unspecified` when,
+   * without `all_pipes`, the request names no pipe and the manifest declares no `main_pipe`,
+   * whatever the bundles declare, or, with no manifest, the bundles declare none or several.
+   * A manifest `main_pipe` that no domain exporting it defines, or that several of them
+   * define, is the method's own fault, `method.pipe_unresolved` or `method.ref_ambiguous`.
    * A malformed request is `request.malformed`.
    *
    * The server does not refuse a bare code yet: a bare ref that matches one pipe is
@@ -777,7 +781,7 @@ export interface PipeIOValidReport {
   /**
    * The qualified ref the selection resolved, read off the resolved pipe and never echoed
    * from the request. `null` only under `all_pipes` when no pipe was requested and the
-   * method declares no single entry pipe.
+   * method has no entry pipe.
    */
   pipe_ref: string | null;
   /** The standard's pipe I/O contracts, keyed by qualified `pipe_ref`. */
@@ -787,11 +791,16 @@ export interface PipeIOValidReport {
   /** The standard's output-form descriptors, keyed by qualified `pipe_ref`. */
   output_form: OutputForm;
   /**
-   * The method's own entry pipe: the selection chain without the request's `pipe_ref` —
-   * the `main_pipe` of the `METHODS.toml` at the tree's root, sent or fetched, else the
-   * closure's single declaration. A request
-   * that omits `pipe_ref` always answers `pipe_ref === default_pipe_ref`. A stated `null`
-   * when the chain finds none or several.
+   * The method's own entry pipe, the one a run naming no pipe starts at, whatever `pipe_ref`
+   * the request names: the `main_pipe` of the `METHODS.toml` at the tree's root, sent or
+   * fetched, in a domain exporting it, or, only in a method with no manifest, the one
+   * `main_pipe` its bundles declare. A request that omits `pipe_ref` always answers
+   * `pipe_ref === default_pipe_ref`.
+   *
+   * A stated `null` when the method has no entry pipe: its manifest declares no `main_pipe`,
+   * whatever its bundles declare, or one that no domain exporting it, or several, define; or
+   * it has no manifest and its bundles declare none or several. Beside a requested
+   * `pipe_ref`, it is also `null` when the manifest cannot be read.
    *
    * `PipelexValidationReport.default_pipe_ref` is absent, never `null`, when the method
    * has no entry pipe.

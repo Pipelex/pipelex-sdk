@@ -181,7 +181,7 @@ class TestPipeIOLive:
         report = _pipe_io(PipeIORequest(method_ref=_METHOD_REF, all_pipes=True, include_files=True))
 
         assert isinstance(report, PipeIOValidReport)
-        # Under `all_pipes` with no `pipe_ref`, the chain's answer: the manifest's `main_pipe`.
+        # Under `all_pipes` with no `pipe_ref`, the answer's ref is the entry pipe's: the manifest's `main_pipe`.
         assert report.pipe_ref is not None
         assert report.pipe_ref == report.default_pipe_ref
         assert set(report.pipe_io_contracts) == set(report.input_form) == set(report.output_form)

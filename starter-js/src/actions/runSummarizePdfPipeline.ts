@@ -80,11 +80,11 @@ export async function requestSummarizePdfUpload(request: UploadRequest): Promise
  * reference, never the bytes. It takes the kernel's explicit `{concept, content}`
  * envelope as readily as a bare value — verified live against the hosted API —
  * and preserves the envelope on output, so the gate's payload goes straight in.
- * `pipe_ref` names the pipe rather than leaving it to the closure's `main_pipe`.
+ * `pipe_ref` names the pipe rather than leaving it to the method's entry pipe.
  * Preparation reads the method's inputs from `POST /v1/pipe-io`, and that route
- * selects the pipe: given no `pipe_ref`, a method declaring no entry pipe or
- * several is refused there, with no fallback — so the ref is stated, exactly as
- * `make add-method` scaffolds it, and the run is sent the same ref.
+ * selects the pipe: given no `pipe_ref`, a method with no entry pipe is refused
+ * there, with no fallback — so the ref is stated, exactly as `make add-method`
+ * scaffolds it, and the run is sent the same ref.
  *
  * On failure `prepareInputs` throws *before any run starts*, an SDK error whose
  * problem says what went wrong. Because this closure runs inside

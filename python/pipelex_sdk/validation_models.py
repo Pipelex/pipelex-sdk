@@ -165,14 +165,14 @@ class PipelexValidationReport(BaseModel):
 
     default_pipe_ref: str | None = None
     """The qualified ref of the method's entry pipe, the pipe a run of this method that names no pipe
-    would execute: the `main_pipe` of the `METHODS.toml` at the tree's root or, in a method with no
-    manifest, the one `main_pipe` its bundles declare.
+    would execute: the `main_pipe` of the `METHODS.toml` at the tree's root, in a domain exporting it,
+    or, only in a method with no manifest, the one `main_pipe` its bundles declare.
 
     `None` means the body leaves the field out, which is how the runner says the method has no entry
     pipe; it never writes `null`. Without a manifest, that is when the bundles declare no `main_pipe`
-    or several. With one, it is when the manifest declares no `main_pipe`, or when the pipe it names
-    is defined by no bundle, or by several, of the domains exporting it. A run that sends the
-    method as its tree, its address or its catalog id and names no pipe is refused then, so a caller
+    or several. With one, it is when the manifest declares no `main_pipe`, whatever the bundles
+    declare, or when no domain exporting the pipe it names defines it, or several of them do. A run
+    that sends the method as its tree, its address or its catalog id and names no pipe is refused then, so a caller
     asks for a pipe rather than deriving one from `bundle_blueprint`, whose own `main_pipe` says
     nothing of the manifest or of the other bundles."""
 

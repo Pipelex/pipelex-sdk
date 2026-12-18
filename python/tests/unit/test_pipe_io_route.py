@@ -155,7 +155,7 @@ class TestPipeIORoute:
         ("status", "body", "code"),
         [
             (422, PipeIOBodies.UNKNOWN_PIPE_REFUSAL, "request.pipe_not_found"),
-            (422, PipeIOBodies.AMBIGUOUS_PIPE_REFUSAL, "request.pipe_unspecified"),
+            (422, PipeIOBodies.SEVERAL_MAIN_PIPES_REFUSAL, "request.pipe_unspecified"),
             (422, PipeIOBodies.REQUEST_SHAPE_REFUSAL, "request.invalid"),
             (404, {"detail": "Unknown method", "code": "not_found"}, "request.not_found"),
         ],

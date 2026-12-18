@@ -392,7 +392,7 @@ class TestPrepareInputs:
     # ── Pipe selection: the route's ───────────────────────────────────────
 
     def test_reads_the_descriptor_of_the_pipe_the_route_resolved(self) -> None:
-        # No `pipe_ref`: the route's chain picks `demo.second`, and the walk follows its
+        # No `pipe_ref`: the route picks the method's entry pipe, `demo.second`, and the walk follows its
         # descriptor, which declares `photo` as an image.
         client = _FakePrepareClient(_report(_form(ImageField(name="photo", **_required()), pipe_ref="demo.second"), pipe_ref="demo.second"))
 
@@ -440,7 +440,7 @@ class TestPrepareInputs:
         [
             (PipeIOBodies.UNKNOWN_PIPE_REFUSAL, "Pipe 'smoke.absent' not found in the submitted closure."),
             (
-                PipeIOBodies.AMBIGUOUS_PIPE_REFUSAL,
+                PipeIOBodies.SEVERAL_MAIN_PIPES_REFUSAL,
                 "No `pipe_ref` was given and the closure declares several `main_pipe`s (alpha.run, beta.run) — name the pipe explicitly.",
             ),
         ],
