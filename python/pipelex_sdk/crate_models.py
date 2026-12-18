@@ -326,8 +326,9 @@ class PipeIOValidReport(BaseModel):
     validation; no dry run ran, so it never says the method runs.
 
     `default_pipe_ref` is the method's own entry pipe — the selection chain without the
-    request's `pipe_ref` — and a stated `null` when that chain finds none or several. It is NOT
-    `/v1/validate`'s field of the same name, which is the run default.
+    request's `pipe_ref` — and a stated `null` when that chain finds none or several. On
+    `/v1/validate`, the field of the same name is left out, never `null`, when the method has no
+    entry pipe.
     """
 
     model_config = ConfigDict(extra="allow")

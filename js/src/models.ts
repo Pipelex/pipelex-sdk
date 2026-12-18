@@ -361,27 +361,26 @@ export interface PipelexValidationReport {
    */
   tree_file_readers?: Record<string, string[]>;
   /**
-   * The qualified ref of the pipe a selector-less run of THIS request would execute —
-   * the primary blueprint's declared `main_pipe` qualified by its domain and, for a
-   * `method_ref` package, the manifest's `main_pipe` qualified against the closure the
-   * way the runner's `resolve_requested_pipe` reads it. `null` when the server
-   * determined no entry pipe: no blueprint declares a `main_pipe`, or the manifest
-   * names a pipe the closure does not declare or declares in several domains. It
-   * carries the RUN default, so a closure whose domains each declare a `main_pipe`
-   * gets the first declaring blueprint's ref rather than `null` — that is the pipe
-   * `execute` would take.
+   * The qualified ref of the method's entry pipe: the pipe a run of this method that names
+   * no pipe would execute. It is the `main_pipe` of the `METHODS.toml` at the tree's root
+   * or, in a method with no manifest, the one `main_pipe` its bundles declare.
    *
-   * Read it on PRESENCE, in three arms: a non-empty string is the default; a stated
-   * `null` is the server's verdict that there is none, and a consumer stops there
-   * rather than deriving one of its own; an ABSENT field means the server predates
-   * the field, and only then does a blueprint-derived default stand. That is the rule
-   * `pipelex-code-mcp` states in its `SPEC.md`. It is NOT `/v1/pipe-io`'s field of the same
-   * name ({@link PipeIOValidReport.default_pipe_ref}), which refuses to choose among
-   * several declaring domains where this one names the first.
+   * Read it in two arms: a string names the entry pipe, and an ABSENT field means the method
+   * has none. Without a manifest, that is when its bundles declare no `main_pipe` or
+   * several. With one, it is when the manifest declares no `main_pipe`, or when the pipe it
+   * names is defined by no bundle, or by several, of the domains exporting it. A run that
+   * sends the method as its tree, its address or its catalog id and names no pipe is refused
+   * then, so a consumer asks for a pipe rather than deriving one from `bundle_blueprint`,
+   * whose own `main_pipe` says nothing of the manifest or of the other bundles. The runner
+   * never writes the field as `null`, where `/v1/pipe-io`'s field of the same name
+   * ({@link PipeIOValidReport.default_pipe_ref}) is a stated `null`.
    */
-  default_pipe_ref?: string | null;
-  /** Best-effort execution graph of the main pipe; `null` with no `main_pipe` or on degrade. */
-  graph_spec: unknown;
+  default_pipe_ref?: string;
+  /**
+   * Best-effort execution graph of the entry pipe, `default_pipe_ref`'s. Absent, never
+   * `null`, when the method has no entry pipe or its graph could not be drawn.
+   */
+  graph_spec?: unknown;
   /** Per-pipe dry-run sweep outcomes. */
   validated_pipes: ValidatedPipeEntry[];
   /**
@@ -794,8 +793,8 @@ export interface PipeIOValidReport {
    * that omits `pipe_ref` always answers `pipe_ref === default_pipe_ref`. A stated `null`
    * when the chain finds none or several.
    *
-   * NOT `PipelexValidationReport.default_pipe_ref`, which is the run default and names
-   * the first of several declaring domains where this chain refuses to choose.
+   * `PipelexValidationReport.default_pipe_ref` is absent, never `null`, when the method
+   * has no entry pipe.
    */
   default_pipe_ref: string | null;
   /** Qualified refs of every pipe of the closure still declared as a signature, as on `validate`. */
