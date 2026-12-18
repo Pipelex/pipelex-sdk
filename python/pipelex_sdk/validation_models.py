@@ -164,14 +164,16 @@ class PipelexValidationReport(BaseModel):
     here could only be a copy free to drift from the runtime that emits it."""
 
     default_pipe_ref: str | None = None
-    """The qualified `pipe_ref` a selector-less run would execute, or `None` when the closure
-    declares no `main_pipe` (or a fetched manifest's `main_pipe` resolves to no pipe).
+    """The qualified ref of the method's entry pipe, the pipe a run of this method that names no pipe
+    would execute: the `main_pipe` of the `METHODS.toml` at the tree's root or, in a method with no
+    manifest, the one `main_pipe` its bundles declare.
 
-    Manifest-aware for a fetched package, which is what makes it outrank a `bundle_blueprint` read:
-    a published package may name its entry pipe in `METHODS.toml` alone, and the blueprint never
-    carries a manifest. Optional and read leniently — a runner that predates the field simply sends
-    nothing. It is the run default, and not `pipe_io`'s field of the same name, which states `None`
-    where several domains declare a `main_pipe` rather than naming the first."""
+    `None` means the body leaves the field out, which is how the runner says the method has no entry
+    pipe; it never writes `null`. Without a manifest, that is when the bundles declare no `main_pipe`
+    or several. With one, it is when the manifest declares no `main_pipe`, or when the pipe it names
+    is defined by no bundle, or by several, of the domains exporting it. A run that names no pipe is
+    refused then, so a caller asks for a pipe rather than deriving one from `bundle_blueprint`, whose
+    own `main_pipe` says nothing of the manifest or of the other bundles."""
 
     pipe_io_contracts: PipeIOContracts = Field(default_factory=dict)
     """The per-pipe I/O contracts, typed by importing the standard's own client models.

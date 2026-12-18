@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **`PipelexValidationReport.default_pipe_ref` is documented as the runner sends it**: a string names the method's entry pipe, and `None` means the runner left the field out because the method has none, as when several bundles declare a `main_pipe` and no `METHODS.toml` chooses. It never means an older runner, nor the first of those pipes, as the documentation said.
+
 ## [v0.89.1] - 2026-12-17
 
 ### Added
