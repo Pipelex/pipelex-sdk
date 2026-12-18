@@ -109,7 +109,7 @@ describe("prepareInputs against a live runner", () => {
 
   it("prepares a manifest-only main_pipe package with no pipe_ref, the route reading the manifest", async () => {
     // `Pipelex/methods/documents` declares its entry pipe in METHODS.toml, not in the
-    // bundle. The route qualifies the manifest's `main_pipe` against the closure, so
+    // bundle. The route reads the manifest's `main_pipe`, in the domain exporting it, so
     // preparation walks the pipe a selector-less run would execute.
     const prepared = await client.prepareInputs({
       method_ref: METHOD_REF,

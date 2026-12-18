@@ -627,10 +627,13 @@ function splitPipeRef(ref: string): ChosenPipe {
  * In order: an explicit `--pipe` (bare or qualified); else the method's own
  * entry pipe, `/v1/pipe-io`'s `default_pipe_ref`; else the single entry when
  * there is exactly one; else a refusal listing what the method declares.
- * `default_pipe_ref` is the field a published package's manifest fills — the
- * `documents` package has no bundle-level `main_pipe` and still names one — and
- * it is `null` for a method whose domains each declare a `main_pipe`, which the
- * route will not choose between, and neither does this rule.
+ * `default_pipe_ref` is the pipe a run naming none starts at: the `main_pipe` a
+ * published package's manifest declares — the `documents` package has no
+ * bundle-level `main_pipe` and still names one — or, only in a method with no
+ * manifest, the one `main_pipe` its bundles declare. It is `null` for a package
+ * whose manifest declares none, whatever its bundles declare, or one that names no
+ * single pipe, and for a method with no manifest whose bundles declare none or
+ * several: the route makes no choice of its own then, and neither does this rule.
  */
 export function choosePipe(
   contracts: PipeIOContracts,

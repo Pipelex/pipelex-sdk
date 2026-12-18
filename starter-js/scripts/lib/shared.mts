@@ -125,7 +125,7 @@ export interface SourcesSidecar {
  * a tree nobody touched. So both ask with `all_pipes: true`: the artifact maps
  * then cover every pipe the method loads, which is also what lets
  * `make add-method --pipe` pick any of them, and the route never refuses a method
- * for declaring no single entry pipe.
+ * for having no entry pipe.
  *
  * `include_files` echoes a selector method's `.mthds` files, which is where the
  * generator reads the method's own prose; a `files` method's files are already

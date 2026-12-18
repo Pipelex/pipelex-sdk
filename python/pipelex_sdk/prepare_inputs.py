@@ -74,8 +74,9 @@ _HTTP_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
 # The problem codes of the route's pipe-selection refusals, the only refusals `prepare_inputs` turns into an
 # `InputPreparationError`: a ref that names no pipe (`request.pipe_not_found`), several pipes it could mean
-# (`request.pipe_ambiguous`), and no pipe named where the method has no entry pipe (`request.pipe_unspecified`).
-# They are the run routes' vocabulary too, and `@pipelex/sdk`'s `PIPE_SELECTION_CODES`.
+# (`request.pipe_ambiguous`), and no pipe named where the manifest declares no `main_pipe` or, with no manifest,
+# the bundles declare none or several (`request.pipe_unspecified`). They are the run routes' vocabulary too, and
+# `@pipelex/sdk`'s `PIPE_SELECTION_CODES`.
 _PIPE_SELECTION_CODES: frozenset[str] = frozenset({"request.pipe_not_found", "request.pipe_ambiguous", "request.pipe_unspecified"})
 
 
@@ -630,10 +631,11 @@ def _tree_refusal_reason(exc: MethodTreeError) -> str:
 async def _fetch_signature(client: _PrepareClient, *, request: PipeIORequest) -> PipeIOValidReport:
     """Ask `pipe_io` for the selected pipe's signature and hand back the valid report.
 
-    The route selects the pipe — the request's `pipe_ref`, else the `main_pipe` of the
-    `METHODS.toml` at the tree's root, sent or fetched, else the closure's single `main_pipe`
-    declaration — so this module keeps no selection chain of its own, and a method that names
-    its entry pipe in its manifest alone is selected like any other.
+    The route selects the pipe — the request's `pipe_ref`, else the method's entry pipe, which is
+    the `main_pipe` of the `METHODS.toml` at the tree's root, sent or fetched, in a domain exporting
+    it, or, only in a method with no manifest, the one `main_pipe` its bundles declare — so this
+    module derives no default of its own, and a method that names its entry pipe in its manifest
+    alone is prepared like any other.
 
     The route runs no dry run. Preparation needs a pipe's DECLARED inputs, which static
     validation settles, so a pending signature elsewhere in the method does not refuse inputs
@@ -750,8 +752,8 @@ async def prepare_inputs(
             `__cause__`; a bare `pipe_ref`, or one naming a dependency package's pipe
             (`alias->domain.pipe_code`); the closure did not resolve; the route refused the pipe
             selection with one of its pipe-selection codes (`request.pipe_not_found`, `request.pipe_ambiguous`,
-            `request.pipe_unspecified`) — an unknown `pipe_ref`, or no `pipe_ref` and a method declaring no single
-            entry pipe —
+            `request.pipe_unspecified`) — an unknown `pipe_ref`, or none for a method whose manifest declares no
+            `main_pipe` or, with no manifest, whose bundles declare none or several —
             carrying the server's `detail`, with the `ApiResponseError` as its `__cause__`. Two of
             its subclasses name who must change: `MethodLoadError` when the closure does not load
             (the method), `InvalidInputValueError` when a value at a file position is unusable, a

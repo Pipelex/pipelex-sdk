@@ -2608,8 +2608,8 @@ class RunHistoryItem(BaseModel):
     created_at: str
     finished_at: str | None = None
     pipe_code: str | None = None
-    """The pipe that ran, when it was named. A run that let the bundle's `main_pipe` decide
-    has none to report, so the platform serves this as null."""
+    """The pipe that ran, when it was named. A run that named none, and so started at the
+    method's own entry pipe, has none to report, so the platform serves this as null."""
 
     error: LenientProblem = None
     """The problem the run ended with, served as on the run detail, so opening a failed run from history
@@ -2650,8 +2650,8 @@ class PipelineRun(BaseModel):
     inline bundle belongs to no stored method, so the platform serves this as null."""
 
     pipe_code: str | None = None
-    """The pipe that ran, when it was named. A run that let the bundle's `main_pipe` decide
-    has none to report, so the platform serves this as null."""
+    """The pipe that ran, when it was named. A run that named none, and so started at the
+    method's own entry pipe, has none to report, so the platform serves this as null."""
 
     org_id: str | None = None
     created_by_user_id: str | None = None

@@ -52,7 +52,7 @@ const DATA = { document: { url: STORED_PDF, filename: "invoice.pdf" } };
 // `content` exactly as it would a bare value, classifies it as a file from the
 // method's declared `document = Document` signature, and preserves the envelope
 // on output — verified live. The qualified `pipe_ref` is stated rather than
-// left to `main_pipe`; a bare pipe code is refused.
+// left to the method's entry pipe; a bare pipe code is refused.
 const PREPARE_CALL = {
   contents: { "main.mthds": "DUMMY_BUNDLE_TOML" },
   pipe_ref: "summarize_pdf.summarize_pdf",

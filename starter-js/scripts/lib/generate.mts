@@ -328,12 +328,14 @@ export interface PipeIoArtifacts {
    * The method's own entry pipe, carried through for the scaffold's pipe rule
    * (`make add-method`) and written into no artifact.
    *
-   * It is the route's `default_pipe_ref`: a published package's manifest
-   * `main_pipe`, else the closure's single `main_pipe` declaration, so
-   * `github.com/Pipelex/methods/documents`, which has no bundle-level
-   * `main_pipe`, still names an entry pipe here. It is `null` when the method
-   * declares none, or several in different domains: the route refuses to choose
-   * between them, and so does the scaffold, which then asks for `--pipe`.
+   * It is the route's `default_pipe_ref`, the pipe a run naming none starts at: the
+   * `main_pipe` a published package's manifest declares or, only in a method with no
+   * manifest, the one `main_pipe` its bundles declare. So
+   * `github.com/Pipelex/methods/documents`, which has no bundle-level `main_pipe`,
+   * still names an entry pipe here. It is `null` when the manifest declares none,
+   * whatever the bundles declare, or one that names no single pipe, and when there is
+   * no manifest and the bundles declare none or several: the route makes no choice of
+   * its own then, and the scaffold takes the method's only pipe or asks for `--pipe`.
    */
   defaultPipeRef: string | null;
 }

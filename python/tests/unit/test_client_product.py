@@ -1020,7 +1020,7 @@ class TestClientProduct:
         send.assert_not_called()
 
     def test_run_row_parses_the_history_fields_with_a_null_pipe_code(self, mocker: MockerFixture) -> None:
-        """A history row is exactly the history fields; a `main_pipe` run names no pipe."""
+        """A history row is exactly the history fields; a run started at the method's entry pipe names no pipe."""
         client = self._client()
         row = {
             "pipeline_run_id": "r1",

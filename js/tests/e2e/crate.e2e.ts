@@ -344,7 +344,7 @@ describe("e2e pipe-io (/v1/pipe-io)", () => {
 
     expect(result.is_valid).toBe(true);
     const report = result as PipeIOValidReport;
-    // Under `all_pipes` with no `pipe_ref`, the answer's ref is the chain's: the manifest's.
+    // Under `all_pipes` with no `pipe_ref`, the answer's ref is the entry pipe's: the manifest's `main_pipe`.
     expect(report.pipe_ref).toBe(report.default_pipe_ref);
     const refs = Object.keys(report.input_form);
     expect(refs.length).toBeGreaterThan(1);
