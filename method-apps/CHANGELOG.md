@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The web app template runs on `@pipelex/sdk` 0.90.0 and `@pipelex/mthds-form` 0.56.1, with one copy of `mthds`**: both packages now share `mthds` 0.48, where `npm ls mthds` listed two copies. Nothing changes in how an app looks or runs.
+
+### Fixed
+
+- **The command-line template reads a method whose file inputs state their formats**: the template moves from `pipelex-sdk` 0.80.0 and `mthds` 0.30.1 to 0.90.0 and 0.33.0, whose models know `file_formats`, where the older ones refused the contracts of a method stating that a document input takes `pdf` and `md`, for instance. The formats are not checked by the command: the API judges the file when the run reads it.
+
 ## [v0.90.0] - 2026-12-19
 
 ### Fixed

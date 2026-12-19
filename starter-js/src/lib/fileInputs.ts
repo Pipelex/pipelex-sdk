@@ -1,7 +1,7 @@
 import type { PipelineError } from "@/lib/errors";
 // The form kernel's headless entry: no React, so the grant action reads the
 // same file rule the dropzone does.
-import { DOCUMENT_FORMATS, IMAGE_FORMATS, isAcceptedFile } from "@pipelex/mthds-form";
+import { everyFormatForKind, isAcceptedFile } from "@pipelex/mthds-form";
 // Type-only, so nothing of the SDK reaches the client bundle through this
 // module. The descriptor types are the MTHDS standard's (`mthds/protocol`),
 // re-exported by the SDK whose `prepareInputs` walks the same nodes.
@@ -72,8 +72,13 @@ export interface UploadRequest {
   sha256?: string;
 }
 
-/** Every format the form kernel knows a file input to take. */
-const KERNEL_FORMATS = [...DOCUMENT_FORMATS, ...IMAGE_FORMATS];
+/**
+ * Every format the form kernel knows a file input to take, those an input takes
+ * only when its method states them, such as Markdown, included.
+ */
+const KERNEL_FORMATS = (["document", "image", "audio"] as const).flatMap((kind) =>
+  everyFormatForKind(kind),
+);
 
 /**
  * Whether a file of this name and reported type is one the method takes.
@@ -240,16 +245,10 @@ function collectFilePositions(
   path: string,
   out: FilePosition[],
 ): void {
-  // An `audio` node, the standard's recording, is a file position as a document
-  // is. It is read as a string because the descriptor types this starter's SDK
-  // carries may predate it; the SDK's `prepareInputs` resolves it as a file.
-  if ((node.kind as string) === "audio") {
-    out.push({ path, source: isPlainObject(value) && "url" in value ? value["url"] : value });
-    return;
-  }
   switch (node.kind) {
     case "document":
-    case "image": {
+    case "image":
+    case "audio": {
       out.push({ path, source: isPlainObject(value) && "url" in value ? value["url"] : value });
       return;
     }
