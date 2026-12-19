@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The pipe hint words and the file-format tokens of `mthds/protocol`**: the barrel re-exports the words of a pipe's hints (`PIPE_HINT_KEYS`, `VALUE_HINT_KEYS`, `STAGE_WORDS`, `TASK_WORDS`, `FOCUS_WORDS`, `STAKES_WORDS` and their guards) and the standard's table of file formats (`FILE_FORMATS`, `FILE_FORMAT_MEDIA_TYPES`, `FILE_FORMAT_CLASSES`, `fileFormatOfMediaType` and the rest), and a `document`, `image` or `audio` node of the input-form and output-form descriptors types the `file_formats` its site accepts.
+
 ### Changed
 
+- **The `mthds` dependency moves to `^0.48.1`, which carries MTHDS standard `12.0.0` and its error registry (Breaking)**: what this package re-exports from `mthds/protocol` follows it. `HintKey` and `HINT_KEYS` gain the hint keys of a pipe, `stage`, `task`, `focus` and `stakes`, and the `site` of `method.optional_unhandled` gains `construct_field`, so a `switch` over either that names every case needs the new arms. `MTHDS_ERROR_REGISTRY_VERSION` is `12.0.0`, and `method.hint_invalid` gains the reasons of the pipe hints. A project that also imports `mthds` itself moves to 0.48 with it, so that one copy is installed; in 0.48, `MthdsApiClient` calls a local runner when no base URL is set, while this package's client keeps its own default.
 - **`PipelexValidationReport.default_pipe_ref` is a string or absent (Breaking)**: its type drops `null`, which the runner never writes, so code comparing the field to `null` compares it to `undefined` instead. A string names the method's entry pipe, and an absent field means it has none, as when several bundles declare a `main_pipe` and no `METHODS.toml` chooses; it never means an older runner, nor the first of those pipes, as the documentation said.
 - **`PipelexValidationReport.graph_spec` is optional**: the runner leaves it out, rather than writing `null`, when the method has no entry pipe or its graph could not be drawn.
 
