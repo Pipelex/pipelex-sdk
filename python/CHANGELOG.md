@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.90.0] - 2026-12-19
+
+### Fixed
+
+- **`PipelexValidationReport.default_pipe_ref` is documented as the runner sends it**: a string names the method's entry pipe, and `None` means the runner left the field out because the method has none, as when several bundles declare a `main_pipe` and no `METHODS.toml` chooses. It never means an older runner, nor the first of those pipes, as the documentation said.
+- **The default pipe of `pipe_io()` and `prepare_inputs` is documented as the API chooses it**: a request naming no `pipe_ref` gets the pipe a run naming none starts at, the `main_pipe` of the method's `METHODS.toml` or, only in a method with no manifest, the one `main_pipe` its bundles declare. A manifest that declares none leaves the method with no default, where the documentation said the bundles' own was read in its place, so such a request is refused with `request.pipe_unspecified` and needs a `pipe_ref`.
+
 ## [v0.89.1] - 2026-12-17
 
 ### Added

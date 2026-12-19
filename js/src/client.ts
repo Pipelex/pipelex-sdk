@@ -3079,12 +3079,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * dry-runs every pipe; a caller that shows a method, prepares its inputs or generates
    * types for it reads this, and one that needs the dry-run verdict stays on `validate`.
    *
-   * Selection: the request's qualified `pipe_ref`, else the `main_pipe` of the
-   * `METHODS.toml` at the tree's root, sent in the tree or fetched with a package, else the
-   * closure's single `main_pipe` declaration. `all_pipes: true` describes every pipe
-   * instead, and never refuses for want of an entry pipe. `include_files: true` echoes the
-   * method's own `.mthds` bundles as `files`, a map from tree path to each bundle's text,
-   * in the shape of the request's `files` map.
+   * Selection: the request's qualified `pipe_ref`, else the method's entry pipe, the one a
+   * run naming no pipe starts at. That is the `main_pipe` of the `METHODS.toml` at the tree's
+   * root, sent in the tree or fetched with a package, in a domain exporting it, or, only in a
+   * method with no manifest, the one `main_pipe` its bundles declare. `all_pipes: true`
+   * describes every pipe instead, and never refuses for want of an entry pipe.
+   * `include_files: true` echoes the method's own `.mthds` bundles as `files`, a map from
+   * tree path to each bundle's text, in the shape of the request's `files` map.
    *
    * The files the closure's steps read, such as a `PipeDocGen` step's `template_file`, are
    * files of the method's tree like any other; a step whose template file is not in the tree
@@ -3096,9 +3097,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Only a no-verdict condition throws `ApiResponseError`: a malformed selector and an
    * over-limit file are `422` problems; a selection the route refuses is a `422` whose
    * `code` is `request.pipe_not_found` (an unknown `pipe_ref`), `request.pipe_unspecified`
-   * (no entry pipe, or several bundles' `main_pipe` declarations) or `request.pipe_ambiguous`
-   * (an ambiguous bare code), the candidates in its `params`; a registry-form `method_ref` is a
-   * `422` `request.unsupported`; a pipe whose artifacts cannot be derived is a `500`.
+   * (neither `pipe_ref` nor `all_pipes`, and a manifest declaring no `main_pipe` or, with no
+   * manifest, bundles declaring none or several) or `request.pipe_ambiguous` (an ambiguous
+   * bare code), the candidates in its `params`; with neither `pipe_ref` nor `all_pipes`, a
+   * manifest `main_pipe` that no domain exporting it defines, or that several of them define,
+   * is a `422` `method.pipe_unresolved` or `method.ref_ambiguous`; a registry-form
+   * `method_ref` is a `422` `request.unsupported`; a pipe whose artifacts cannot be derived is
+   * a `500`.
    *
    * A `method_ref` gets the fetch-sized budget, as on the other crate routes. On the
    * hosted API the gateway caps a request at about 30 seconds whatever the client allows,

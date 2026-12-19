@@ -130,9 +130,10 @@ function validReport(overrides: Partial<PipeIOValidReport> = {}): PipeIOValidRep
 /**
  * A client whose `pipeIo` records its request and selects the way the route does:
  * the requested ref when it names a described pipe, else the method's entry pipe
- * (`defaultPipeRef`, which defaults to the only pipe of a one-pipe method), and a
- * `422` typed `EntryPipeNotFoundError` when neither selects anything. It answers
- * with the selected pipe's descriptor alone, keyed by the ref it resolved. Its
+ * (`defaultPipeRef`, which defaults to the only pipe of a one-pipe method, declared as
+ * its `main_pipe`), and a `422` coded `request.pipe_unspecified` when there is neither,
+ * or `request.pipe_not_found` for a ref that names no described pipe. It answers with
+ * the selected pipe's descriptor alone, keyed by the ref it resolved. Its
  * `upload` counts calls and hands back a deterministic URI.
  */
 function makeClient(
@@ -1126,8 +1127,9 @@ describe("prepareInputs pipe selection", () => {
   });
 
   it("walks the method's entry pipe the route resolved when no pipe_ref is given", async () => {
-    // The route's chain — a fetched manifest's `main_pipe`, else the closure's single
-    // declaration — is the answer. Preparation derives no default of its own.
+    // The route's choice — the manifest's `main_pipe`, or, in a method with no manifest, the
+    // one `main_pipe` its bundles declare — is the answer. Preparation derives no default of
+    // its own.
     const client = makeClient(TWO_PIPES, { defaultPipeRef: "demo.second" });
 
     const prepared = await prepareInputs(client, {
@@ -1217,9 +1219,11 @@ describe("prepareInputs pipe selection", () => {
   });
 
   it("turns an ambiguous selection into an InputPreparationError carrying the server's candidates", async () => {
+    // The route refuses a bare code that several domains define this way. Preparation refuses a
+    // bare code itself, before any request, and still reads the code as a refused selection.
     const detail =
-      "No `pipe_ref` was given and the closure declares several `main_pipe`s " +
-      "(demo.first, demo.second) — name the pipe explicitly.";
+      "The pipe code 'main' matches pipes in several domains (alpha.main, beta.main) — " +
+      "name the pipe by its qualified ref.";
     const client = makeClient(TWO_PIPES, {
       error: apiError(422, "request.pipe_ambiguous", detail),
     });
@@ -1227,7 +1231,7 @@ describe("prepareInputs pipe selection", () => {
     const failure = prepareInputs(client, { files: FILES, inputs: {} });
 
     await expect(failure).rejects.toBeInstanceOf(InputPreparationError);
-    await expect(failure).rejects.toThrow(/demo\.first, demo\.second/);
+    await expect(failure).rejects.toThrow(/alpha\.main, beta\.main/);
   });
 
   it("refuses an answer whose input_form does not describe the pipe it selected", async () => {

@@ -10,6 +10,9 @@
  * payload from the runner satisfies those types where the envelope carries them — an
  * annotated literal, so an excess member or a wrong discriminant arm is an error here
  * rather than a surprise at a consumer.
+ *
+ * It also pins `default_pipe_ref` to an optional string: the runner leaves a member with no
+ * value out of the body rather than writing `null`, so absence is the only "no entry pipe".
  */
 
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -71,6 +74,13 @@ describe("PipelexValidationReport — the standard's artifacts, imported", () =>
   it("types input_form as the standard's InputForm, optional because the view is opt-in", () => {
     expectTypeOf<PipelexValidationReport["input_form"]>().toEqualTypeOf<InputForm | undefined>();
     expect(inputForm["x.greet"]?.fields[0]?.name).toBe("profile");
+  });
+
+  it("types default_pipe_ref as an optional string, since the runner never writes it as null", () => {
+    expectTypeOf<PipelexValidationReport["default_pipe_ref"]>().toEqualTypeOf<string | undefined>();
+    // @ts-expect-error -- an absent field is how the runner says there is no entry pipe; `null` is never on the wire.
+    const stated: Pick<PipelexValidationReport, "default_pipe_ref"> = { default_pipe_ref: null };
+    expect(stated.default_pipe_ref).toBeNull();
   });
 
   it("carries both on the envelope, keyed over the same pipe refs", () => {

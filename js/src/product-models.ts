@@ -2426,8 +2426,8 @@ export interface PipelineRun {
    *  stored method, and is reachable only by id. The API models this as
    *  `str | None`, so narrow it before using it as a key. */
   method_id: string | null;
-  /** `null` when the runner resolved the pipe from the bundle's `main_pipe`
-   *  rather than being told which one to run. */
+  /** `null` when the run named no pipe, and so started at the method's own entry pipe
+   *  rather than at one it was told to run. */
   pipe_code: string | null;
   org_id?: string;
   /** Who started it — denormalised so attribution needs no extra lookup. */
@@ -2480,7 +2480,7 @@ export interface RunHistoryItem {
   created_at: string;
   /** ISO-8601 instant the run reached a terminal status; `null` or absent while it runs. */
   finished_at?: string | null;
-  /** `null` when the runner resolved the pipe from the bundle's `main_pipe`. */
+  /** `null` when the run named no pipe, and so started at the method's own entry pipe. */
   pipe_code?: string | null;
   /** The problem the run ended with, served as on the run detail — present only on a run
    *  that ended without completing and holds one, so opening it from history shows why

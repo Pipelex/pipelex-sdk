@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.90.0] - 2026-12-19
+
+### Fixed
+
+- **The default pipe `make add-method` takes is documented as the API chooses it**: the `main_pipe` of a published package's manifest or, only in a method with no manifest, the one `main_pipe` its bundles declare. A package whose manifest declares none has no default, whatever its bundles declare, so it needs `PIPE` unless it has a single pipe.
+
 ## [v0.89.1] - 2026-12-17
 
 ### Fixed

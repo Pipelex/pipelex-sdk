@@ -177,7 +177,7 @@ class PipeIOBodies:
         "next_step": {"kind": "change_input", "detail": "Check the pipe code for typos and make sure the bundle in scope declares it."},
         "params": {"pipe": "smoke.absent", "suggestions": []},
     }
-    AMBIGUOUS_PIPE_REFUSAL: ClassVar[dict[str, Any]] = {
+    SEVERAL_MAIN_PIPES_REFUSAL: ClassVar[dict[str, Any]] = {
         "type": "https://mthds.ai/errors/request.pipe_unspecified",
         "title": "No pipe was named",
         "status": 422,

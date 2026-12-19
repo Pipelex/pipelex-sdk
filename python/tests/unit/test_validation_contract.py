@@ -429,7 +429,7 @@ class TestValidationContract:
         assert set(report.input_form) == set(report.pipe_io_contracts)
 
     def test_default_pipe_ref_is_absent_by_default(self) -> None:
-        """A runner that predates the field simply sends nothing — the report still parses."""
+        """An absent field is how the runner says it determined no entry pipe — it reads as `None`."""
         report = _parse(VALID_BODY_WITH_VIEWS)
         assert isinstance(report, PipelexValidationReport)
         assert report.default_pipe_ref is None
@@ -439,13 +439,6 @@ class TestValidationContract:
         report = _parse(body)
         assert isinstance(report, PipelexValidationReport)
         assert report.default_pipe_ref == "legal_contracts.summarize"
-
-    def test_default_pipe_ref_reads_an_explicit_null(self) -> None:
-        """`null` is how the runner says the closure declares no single default — not a parse failure."""
-        body = {**VALID_BODY_WITH_VIEWS, "default_pipe_ref": None}
-        report = _parse(body)
-        assert isinstance(report, PipelexValidationReport)
-        assert report.default_pipe_ref is None
 
     def test_input_form_reads_as_the_standards_models(self) -> None:
         """The descriptor is typed by import: nodes narrow on `kind`, and the recursion is typed through."""

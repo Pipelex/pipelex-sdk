@@ -5425,16 +5425,19 @@ class PipelexAPIClient(MthdsAPIClient):
         `validate` dry-runs every pipe, and a valid verdict never says the method runs.
 
         Same three-form method selector and same tree sending as `resolve`, enforced at request
-        construction and by the server alike. The pipe is selected by the request's `pipe_ref`,
-        else the `main_pipe` of the `METHODS.toml` at the tree's root, sent or fetched, else the
-        closure's single `main_pipe` declaration.
+        construction and by the server alike. The pipe described is the request's `pipe_ref`, else
+        the method's entry pipe, the one a run naming no pipe starts at. That is the `main_pipe` of
+        the `METHODS.toml` at the tree's root, sent or fetched, in a domain exporting it, or, only in
+        a method with no manifest, the one `main_pipe` its bundles declare.
 
         Returns a 200 verdict: branch on `is_valid` before reading the arm. A no-verdict
-        condition raises `ApiResponseError`: a refused selection (an unknown ref, or no
-        `pipe_ref` and a chain that finds no entry pipe or several, without `all_pipes`) is a
-        `422` whose code is `request.pipe_not_found` (an unknown ref), `request.pipe_unspecified` (no entry
-        pipe, or several bundles' `main_pipe` declarations) or `request.pipe_ambiguous` (an ambiguous bare
-        code), the candidates in its `params`; a malformed request is a request-shape `422`; a tree the runner
+        condition raises `ApiResponseError`: a refused selection is a `422` whose code is
+        `request.pipe_not_found` (an unknown ref), `request.pipe_unspecified` (neither `pipe_ref` nor
+        `all_pipes`, and a manifest declaring no `main_pipe` or, with no manifest, bundles declaring none
+        or several) or `request.pipe_ambiguous` (an ambiguous bare code), the candidates in its `params`;
+        with neither `pipe_ref` nor `all_pipes`, a manifest `main_pipe` that no domain exporting it
+        defines, or that several of them define, is a `422` `method.pipe_unresolved` or
+        `method.ref_ambiguous`; a malformed request is a request-shape `422`; a tree the runner
         cannot read, the `method_ref` fetch failures and the `method_id` resolution failures are
         those of `resolve`; an artifact the server cannot derive is a `500`.
 

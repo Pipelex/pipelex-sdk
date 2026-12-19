@@ -92,10 +92,11 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.keys(WALKED_KINDS));
 /**
  * The problem codes of the route's pipe-selection refusals, the only refusals `prepareInputs`
  * turns into an `InputPreparationError`: a ref that names no pipe (`request.pipe_not_found`),
- * several pipes it could mean (`request.pipe_ambiguous`), and no pipe named where the method has
- * no entry pipe (`request.pipe_unspecified`). They are the run routes' vocabulary too. Every other
- * refusal (a malformed body, an over-limit file, a fetched package with no `.mthds` file, a stored
- * method with no source) stays an `ApiResponseError`.
+ * several pipes it could mean (`request.pipe_ambiguous`), and no pipe named where the manifest
+ * declares no `main_pipe` or, with no manifest, the bundles declare none or several
+ * (`request.pipe_unspecified`). They are the run routes' vocabulary too. Every other refusal (a
+ * malformed body, an over-limit file, a manifest `main_pipe` that names no single pipe, a fetched
+ * package with no `.mthds` file, a stored method with no source) stays an `ApiResponseError`.
  */
 const PIPE_SELECTION_CODES: ReadonlySet<string> = new Set([
   "request.pipe_not_found",
@@ -813,8 +814,9 @@ function resolveUploadAs(raw: unknown): UploadKindOptions {
  * signatures elsewhere: preparation needs a pipe's DECLARED inputs, and whether
  * the method runs is the run's verdict, not preparation's. The `is_valid: false`
  * arm means the closure does not load, which is a preparation failure. So is a
- * selection the route refuses — an unknown `pipe_ref`, no entry pipe, several —
- * which it answers with a problem of one of {@link PIPE_SELECTION_CODES}; every
+ * selection the route refuses — an unknown `pipe_ref`, or none for a method whose
+ * manifest declares no `main_pipe` or, with no manifest, whose bundles declare none or
+ * several — which it answers with a problem of one of {@link PIPE_SELECTION_CODES}; every
  * other failure is re-thrown unchanged. An answer with no boolean `is_valid` is
  * neither arm, so it fails the preparation with `client.response_unreadable`, as an
  * `input_form` that does not describe the selected pipe does, and one whose
@@ -1036,7 +1038,8 @@ function described(value: unknown): string {
  * inline goes by hash, and a blob that fails to upload throws
  * `MethodFileTransferError` before the route is asked. A bare or alias-qualified `pipe_ref`, a
  * closure that does not load, and a selection the route refuses (an unknown
- * `pipe_ref`, no entry pipe, several) throw {@link InputPreparationError}. So
+ * `pipe_ref`, or none for a method whose manifest declares no `main_pipe` or, with no
+ * manifest, whose bundles declare none or several) throw {@link InputPreparationError}. So
  * does an answer that breaks the route's contract, with the problem
  * `client.response_unreadable`: no boolean `is_valid`, an `input_form` that does not describe
  * the selected pipe, or a descriptor that is malformed or names a kind this SDK

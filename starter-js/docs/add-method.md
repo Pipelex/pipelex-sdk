@@ -111,11 +111,11 @@ Everything comes from one kebab-case slug.
 A published package can carry several pipes, so the pipe is chosen by a rule that ends in a refusal rather than a guess. In order:
 
 1. `PIPE`, if given — bare or qualified, refused if the method declares no such pipe (the message lists the ones it does), and refused as ambiguous if a bare code matches more than one domain.
-2. The method's own entry pipe, `POST /v1/pipe-io`'s `default_pipe_ref`, when the method names one. It is the field a **package manifest's** entry pipe arrives in — `github.com/Pipelex/methods/documents` has no bundle-level main pipe and still has a default here. For a bundle, it is the pipe named by `main_pipe`.
+2. The method's own entry pipe, `POST /v1/pipe-io`'s `default_pipe_ref`, when the method names one. It is the field a **package manifest's** entry pipe arrives in — `github.com/Pipelex/methods/documents` has no bundle-level main pipe and still has a default here. A package whose manifest declares no `main_pipe` has no default, whatever its bundles declare. For a bundle, whose `.mthds` files are sent with no package manifest, it is the pipe named by the one `main_pipe` they declare.
 3. The only pipe, when the method declares exactly one.
 4. Otherwise a refusal listing the pipes and asking for `PIPE`.
 
-The chosen ref is split at its last dot: the domain and the code are what `requireContract` and `requireInputForm` take. The action sends the whole qualified ref as `pipe_code` beside the selector or the bundle, which is what the demo actions do. The runtime looks a qualified ref up exactly, while it searches every domain of the method for a bare code and refuses one that two domains declare, so the qualified form keeps a run working after the method gains a second domain. A bundle whose domains each declare a `main_pipe` has no default: the route will not choose between them, so the rule goes on to step 3 or asks for `PIPE`.
+The chosen ref is split at its last dot: the domain and the code are what `requireContract` and `requireInputForm` take. The action sends the whole qualified ref as `pipe_code` beside the selector or the bundle, which is what the demo actions do. The runtime looks a qualified ref up exactly, while it searches every domain of the method for a bare code and refuses one that two domains declare, so the qualified form keeps a run working after the method gains a second domain. A bundle several of whose files declare a `main_pipe` has no default: the route will not choose between them, so the rule goes on to step 3 or asks for `PIPE`.
 
 ## The output: a typed narrower, a generic view
 
