@@ -288,6 +288,8 @@ make agent-test     # offline test suite (silent on success)
 make test-inference # tests that hit the API (needs a key)
 ```
 
+`make validate`, `make lint` and `make format` run `plxt`, which sends anonymous usage statistics, never a method, a file name or a path. `.venv/bin/plxt usage-stats disable`, or `DO_NOT_TRACK=1` in the environment, turns them off.
+
 ## Contact & Support
 
 | Channel                                | Use case                                                                  |

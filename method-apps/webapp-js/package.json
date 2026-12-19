@@ -28,8 +28,8 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@pipelex/mthds-form": "^0.56.0",
-    "@pipelex/sdk": "^0.89.1",
+    "@pipelex/mthds-form": "^0.56.1",
+    "@pipelex/sdk": "^0.90.0",
     "aws4fetch": "^1.0.20",
     "next": "^16.4.6",
     "react": "^19.2.4",

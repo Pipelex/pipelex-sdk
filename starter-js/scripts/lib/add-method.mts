@@ -62,7 +62,7 @@ import {
   type PipeIOContracts,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
-import { DOCUMENT_FORMATS } from "@pipelex/mthds-form";
+import { formatsForSite } from "@pipelex/mthds-form";
 
 import { assertSelectorSupport, describeRequestFailure, explainSelectorFailure } from "./api.mts";
 import {
@@ -770,20 +770,14 @@ export interface FileInput {
   /** Dotted, with `[]` for a list's items: `document`, `cvs[]`, `packet.scan`. */
   path: string;
   kind: "document" | "image" | "audio";
+  /** The formats the method states for this position (`file_formats`), when it states any. */
+  formats?: readonly string[];
 }
 
-/**
- * The kind of an `audio` node, the standard's recording, read as a string: the
- * descriptor types this starter's SDK carries may predate it, and a method
- * that takes a recording gets the same upload path as one that takes a file.
- */
-const AUDIO_KIND = "audio";
-
 function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
-  if ((node.kind as string) === AUDIO_KIND) {
-    out.push({ path: at, kind: "audio" });
-  } else if (node.kind === "document" || node.kind === "image") {
-    out.push({ path: at, kind: node.kind });
+  if (node.kind === "document" || node.kind === "image" || node.kind === "audio") {
+    const formats = node.file_formats;
+    out.push(formats ? { path: at, kind: node.kind, formats } : { path: at, kind: node.kind });
   } else if (node.kind === "object") {
     for (const child of node.fields) collectFiles(child, `${at}.${child.name}`, out);
   } else if (node.kind === "list") {
@@ -810,41 +804,17 @@ export function fileInputsOf(descriptor: PipeInputFormDescriptor): FileInput[] {
 }
 
 /**
- * The recordings an audio input takes, each under the name the hosted runtime
- * and the form kernel give its format: WAV, MP3, M4A, Ogg (Opus and Vorbis),
- * FLAC, AAC and AIFF.
- */
-const AUDIO_MIMES = [
-  "audio/wav",
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/ogg",
-  "audio/flac",
-  "audio/aac",
-  "audio/aiff",
-];
-
-/**
- * The media types a scaffolded action accepts, by the file kinds it declares. A
- * document takes every format the form kernel lists for one, which are the
- * formats the hosted runtime reads: PDF, Word, Excel and PowerPoint files,
- * CSV, JPG and PNG. An image takes PNG, JPEG and WebP. A recording takes WAV,
- * MP3, M4A, Ogg, FLAC, AAC and AIFF.
+ * The media types a scaffolded action accepts: at each file position, the formats
+ * the method states there or, when it states none, every format the form kernel
+ * takes by default for the kind, which are the formats the hosted runtime reads.
+ * The form is narrowed to these types, so a format left out here would be refused
+ * though the kernel and the runtime take it, and an input stating only such
+ * formats would take no file.
  */
 export function allowedMimesFor(files: FileInput[]): string[] {
   const mimes = new Set<string>();
   for (const field of files) {
-    switch (field.kind) {
-      case "document":
-        for (const format of DOCUMENT_FORMATS) mimes.add(format.mimeType);
-        break;
-      case "image":
-        for (const mime of ["image/png", "image/jpeg", "image/webp"]) mimes.add(mime);
-        break;
-      case "audio":
-        for (const mime of AUDIO_MIMES) mimes.add(mime);
-        break;
-    }
+    for (const format of formatsForSite(field.kind, field.formats)) mimes.add(format.mimeType);
   }
   return [...mimes];
 }
@@ -1452,13 +1422,15 @@ export function renderActionTest(plan: ScaffoldPlan): string {
   // A file is stored before any run, through a grant this action asks for, so
   // the grant action is a trust boundary of its own: a type the method does not
   // take is refused before the platform is asked for anything.
+  // An archive is the file it offers, because no method takes one: the standard
+  // names no format for it, where a method may state plain text.
   const upload = hasFiles
     ? [
         "",
         '  it("refuses to grant an upload of a type the method does not take", async () => {',
         `    const result = await request${names.pascal}Upload({`,
-        '      filename: "notes.txt",',
-        '      content_type: "text/plain",',
+        '      filename: "archive.zip",',
+        '      content_type: "application/zip",',
         "      size: 12,",
         "    });",
         '    expect(result).toMatchObject({ ok: false, error: { kind: "unsupported_file_type" } });',

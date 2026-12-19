@@ -70,6 +70,17 @@ describe("checkUploadRequest", () => {
     });
   });
 
+  it.each([
+    ["a Markdown file with no type", "notes.md", "", "text/markdown"],
+    ["a Markdown file reported as plain text", "notes.md", "text/plain", "text/markdown"],
+    ["a recording with no type", "call.mp3", "", "audio/mpeg"],
+    ["a WAV reported under its older name", "call.wav", "audio/x-wav", "audio/wav"],
+    ["an M4A reported as a video", "call.m4a", "video/mp4", "audio/mp4"],
+  ])("takes %s where the method takes its format", (_label, filename, type, mime) => {
+    const taken = { allowedMimes: [mime], maxBytes: MAX_FILE_BYTES };
+    expect(checkUploadRequest({ ...request, filename, content_type: type }, taken)).toBeNull();
+  });
+
   it("takes a listed type the form kernel has no format for when reported exactly", () => {
     const data = { allowedMimes: ["application/json"], maxBytes: MAX_FILE_BYTES };
     const exact = { filename: "rows.json", content_type: "application/json", size: 1024 };
