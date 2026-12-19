@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- **An audio input takes every recording the runtime reads**: `make add-method` writes the form kernel's whole list into `ALLOWED_MIMES` when the method states no format, so a CAF, Matroska, WMA, 3GP, 3G2 or AMR recording is taken, where the form and the upload's check refused it. A method added before keeps the list it was written with.
 - **An input that states its file formats takes exactly those**: `make add-method` writes a method's `ALLOWED_MIMES` from the formats each input states, such as Markdown or SVG, where it wrote the usual formats of a document, an image or a recording, so the form and the upload's check take the same files.
 - **The upload's check takes a recording by its extension, as the form does**: a recording the browser could not name, or reported as a video or under an older name such as `audio/x-wav`, is granted its upload, where it was refused after the dropzone took it.
 

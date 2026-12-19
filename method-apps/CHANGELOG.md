@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **An audio input takes every recording the runtime reads**: `make add-method` writes the form kernel's whole list into `ALLOWED_MIMES` when the method states no format, so a CAF, Matroska, WMA, 3GP, 3G2 or AMR recording is taken, where the form and the upload's check refused it. A method added before keeps the list it was written with.
 - **The command-line template reads a method whose file inputs state their formats**: the template moves from `pipelex-sdk` 0.80.0 and `mthds` 0.30.1 to 0.90.0 and 0.33.0, whose models know `file_formats`, where the older ones refused the contracts of a method stating that a document input takes `pdf` and `md`, for instance. The formats are not checked by the command: the API judges the file when the run reads it.
 
 ## [v0.90.0] - 2026-12-19

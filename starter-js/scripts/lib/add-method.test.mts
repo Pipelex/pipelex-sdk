@@ -635,6 +635,12 @@ describe("an audio input", () => {
       "audio/flac",
       "audio/aac",
       "audio/aiff",
+      "audio/x-caf",
+      "audio/x-matroska",
+      "audio/x-ms-wma",
+      "audio/3gpp",
+      "audio/3gpp2",
+      "audio/amr",
     ]);
   });
 });
