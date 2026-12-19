@@ -66,7 +66,7 @@ import {
   type PipeIOContracts,
   type ValidateMethodSelector,
 } from "@pipelex/sdk";
-import { DOCUMENT_FORMATS, formatsForSite } from "@pipelex/mthds-form";
+import { formatsForSite } from "@pipelex/mthds-form";
 
 import {
   assertSelectorSupport,
@@ -793,17 +793,9 @@ export interface FileInput {
   formats?: readonly string[];
 }
 
-/**
- * The formats a file node states, read off the wire: the descriptor types the
- * SDK re-exports may not declare `file_formats` yet, as those of 0.89.1 do not.
- */
-function statedFormats(node: object): readonly string[] | undefined {
-  return "file_formats" in node && Array.isArray(node.file_formats) ? node.file_formats : undefined;
-}
-
 function collectFiles(node: InputFormItem, at: string, out: FileInput[]): void {
   if (node.kind === "document" || node.kind === "image" || node.kind === "audio") {
-    const formats = statedFormats(node);
+    const formats = node.file_formats;
     out.push(formats ? { path: at, kind: node.kind, formats } : { path: at, kind: node.kind });
   } else if (node.kind === "object") {
     for (const child of node.fields) collectFiles(child, `${at}.${child.name}`, out);
@@ -831,48 +823,17 @@ export function fileInputsOf(descriptor: PipeInputFormDescriptor): FileInput[] {
 }
 
 /**
- * The recordings an audio input takes, each under the name the hosted runtime
- * and the form kernel give its format: WAV, MP3, M4A, Ogg (Opus and Vorbis),
- * FLAC, AAC and AIFF.
- */
-const AUDIO_MIMES = [
-  "audio/wav",
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/ogg",
-  "audio/flac",
-  "audio/aac",
-  "audio/aiff",
-];
-
-/**
  * The media types a scaffolded action accepts: at each file position, the formats
- * the method states there, as the form kernel maps them, or else its kind's own
- * list. The form is narrowed to these types, so a stated format left out would
- * be refused, and an input stating only such formats would take no file. A
- * document takes every format the form kernel lists for one, which are the
- * formats the hosted runtime reads: PDF, Word, Excel and PowerPoint files,
- * CSV, JPG and PNG. An image takes PNG, JPEG and WebP. A recording takes WAV,
- * MP3, M4A, Ogg, FLAC, AAC and AIFF.
+ * the method states there or, when it states none, every format the form kernel
+ * takes by default for the kind, which are the formats the hosted runtime reads.
+ * The form is narrowed to these types, so a format left out here would be refused
+ * though the kernel and the runtime take it, and an input stating only such
+ * formats would take no file.
  */
 export function allowedMimesFor(files: FileInput[]): string[] {
   const mimes = new Set<string>();
   for (const field of files) {
-    if (field.formats) {
-      for (const format of formatsForSite(field.kind, field.formats)) mimes.add(format.mimeType);
-      continue;
-    }
-    switch (field.kind) {
-      case "document":
-        for (const format of DOCUMENT_FORMATS) mimes.add(format.mimeType);
-        break;
-      case "image":
-        for (const mime of ["image/png", "image/jpeg", "image/webp"]) mimes.add(mime);
-        break;
-      case "audio":
-        for (const mime of AUDIO_MIMES) mimes.add(mime);
-        break;
-    }
+    for (const format of formatsForSite(field.kind, field.formats)) mimes.add(format.mimeType);
   }
   return [...mimes];
 }

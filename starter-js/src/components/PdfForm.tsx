@@ -121,9 +121,9 @@ export function PdfForm() {
           }}
           disabled={running}
           // No `resolveUrl`: this app has nothing to exchange a stored
-          // `pipelex-storage://` reference for, so the preview of one the
-          // control holds no local copy of (the sample's, or a pasted one) is the
-          // kernel's compact card. A real host would sign the URI here.
+          // `pipelex-storage://` reference for, and a PDF needs none, since the
+          // kernel draws a filled document as its file's line, with no preview.
+          // A host whose form shows stored pictures would sign the URI here.
           env={{ onDropFile: dropFile, uploadingIds }}
         />
         {/* App chrome that writes into the field holds itself to the rule the

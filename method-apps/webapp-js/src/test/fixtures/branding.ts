@@ -34,19 +34,15 @@ export const SQUARE_LOGO: LogoDescriptor = {
   height: 256,
 };
 
-const KIT_REVISION = { revision: "rev_1" };
-
 /**
  * A team that set nothing: every colour and logo `null`, no preset, shell,
  * design system or typeface, and no white-label entitlement.
  */
 export const UNBRANDED: OrganizationBranding = {
-  // The kit's revision, which the SDK's next release requires and the one this template pins
-  // does not declare: spread in, so the fixture compiles against both until the pin moves.
-  ...KIT_REVISION,
   org_id: "org_acme",
   kit_id: "kit_6a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
   kit_name: "Acme Corporation",
+  revision: "rev_1",
   org_name: "Acme Corporation",
   colors: { action: null, accent: null, header: null },
   dark_colors: { action: null, accent: null, header: null },
