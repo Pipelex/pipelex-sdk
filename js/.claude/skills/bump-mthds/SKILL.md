@@ -39,7 +39,7 @@ ledger similar "mthds range of the JS SDK" --repo pipelex-sdk
 ledger list --owner pipelex-sdk --status open --json | jq -r '.[] | select(.title | test("mthds"; "i")) | "\(.id)  \(.owner)  \(.title)"'
 ```
 
-Keep one item, retitled to the target, and fold the others into it with `ledger duplicate <id> --of <kept> --summary "…"`, which redirects what they block. File one when there is none. Then open its worktree and claim it there, as the workspace guide's startup gate says, and run everything below from that worktree's `js/`.
+The query also returns items that only mention `mthds`: the Python SDK's own bump, a template's move onto the form kernel, a protocol change. Read each candidate with `ledger show`, and leave those alone. **Only among the items that ask for this very move of `js/`'s range**, keep one, retitled to the target, and fold the others into it with `ledger duplicate <id> --of <kept> --summary "…"`, which redirects what they block. File one when there is none. Then open its worktree and claim it there, as the workspace guide's startup gate says, and run everything below from that worktree's `js/`.
 
 ### 2. Read what changed
 
@@ -63,12 +63,12 @@ Keep a copy of the installed `mthds` outside the repository first, for step 4, t
 ```bash
 npm ci
 cp -r node_modules/mthds <scratchpad>/mthds-before
-npm install mthds@^<TARGET>
+npm install mthds@<TARGET>
 git diff package.json package-lock.json
 npm ls mthds
 ```
 
-The diff shows the one range in `package.json`, its mirror in the lock, the `mthds` entry and whatever `mthds` itself newly requires. Anything else moved is not part of the bump: restore the lock and find out why.
+Name the target exactly, without a caret: npm still writes `^<TARGET>` in the manifest and locks the target itself, where `mthds@^<TARGET>` would lock a later patch whose changelog step 2 never read. The diff shows the one range in `package.json`, its mirror in the lock, the `mthds` entry and whatever `mthds` itself newly requires. Anything else moved is not part of the bump: restore the lock and find out why.
 
 ### 4. Compare the surface, then adapt
 
@@ -82,7 +82,7 @@ Adopt the new shape rather than rebuilding the old one locally, and delete anyth
 
 ### 5. Check
 
-Run `make agent-check` again after any edit, then the test files that cover what the release touched, always with `tests/browser-bundle.test.ts` and `tests/node-host.test.ts`, which load the built package and the `mthds` root entry: `npx vitest run <file>…`. The whole suite runs in the pull request's CI, never on the laptop, in this public repository.
+Run `make agent-check` again after any edit, then the test files that cover what the release touched, one file at a time (`npx vitest run <file>`), always with `tests/browser-bundle.test.ts` and `tests/node-host.test.ts`, which load the built package and the `mthds` root entry. The whole suite runs in the pull request's CI, never on the laptop, in this public repository.
 
 ### 6. Write it down
 
