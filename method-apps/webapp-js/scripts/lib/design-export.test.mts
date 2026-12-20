@@ -5,7 +5,13 @@
 import { describe, expect, it } from "vitest";
 
 import { checkDesignExport, DesignExportError } from "./design-export.mts";
-import { FORM_LAYOUT, RESULT_LAYOUT, sampleExport, sampleLogo } from "./fixtures/design/sample.mts";
+import {
+  consoleExport,
+  FORM_LAYOUT,
+  RESULT_LAYOUT,
+  sampleExport,
+  sampleLogo,
+} from "./fixtures/design/sample.mts";
 
 const SHA = "a".repeat(64);
 
@@ -25,6 +31,13 @@ describe("checkDesignExport", () => {
       brand_name: "Example Press",
       shell: { id: "masthead" },
     });
+  });
+
+  it("accepts the Console shell, whose trees are Desk's, and no other shell's trees", () => {
+    expect(checkDesignExport(consoleExport()).shell.id).toBe("console");
+    const design = consoleExport();
+    design.shell.compose.attrs["data-app-shell"] = "masthead";
+    expect(() => checkDesignExport(design)).toThrow(DesignExportError);
   });
 
   it.each([

@@ -54,6 +54,32 @@ export function sampleExport(): any {
   };
 }
 
+/**
+ * The sample in the Console shell, as Pipelex Studio exports one: the shell has
+ * an id of its own, and its trees are Desk's, down to the name on their root.
+ */
+export function consoleExport(): any {
+  const design = sampleExport();
+  const page = {
+    tag: "div",
+    attrs: { "data-app-shell": "desk" },
+    class_name: "flex flex-1 flex-col",
+    children: [
+      { slot: "header" },
+      null,
+      null,
+      {
+        tag: "div",
+        attrs: {},
+        class_name: "flex flex-1 flex-col",
+        children: [{ slot: "content" }],
+      },
+    ],
+  };
+  design.shell = { id: "console", compose: page, run: structuredClone(page), composer: null };
+  return design;
+}
+
 /** A logo of the sample, described as the export describes one. */
 export function sampleLogo(sha256: string, contentType = "image/svg+xml") {
   return {

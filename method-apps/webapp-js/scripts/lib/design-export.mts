@@ -243,17 +243,19 @@ export function checkDesignExport(document: unknown): CheckedDesignExport {
   }
 
   const at = "design_export.shell";
+  // The Console shell is drawn with Desk's structure, and its trees say so.
+  const drawn = shell.id === "console" ? "desk" : shell.id;
   const page = { must: "content", never: "composer" } as const;
   return {
     ...rest,
     shell: {
       id: shell.id,
-      compose: checkTree(shell.compose, `${at}.compose`, shell.id, page),
-      run: checkTree(shell.run, `${at}.run`, shell.id, page),
+      compose: checkTree(shell.compose, `${at}.compose`, drawn, page),
+      run: checkTree(shell.run, `${at}.run`, drawn, page),
       composer:
         shell.composer === null
           ? null
-          : checkTree(shell.composer, `${at}.composer`, shell.id, {
+          : checkTree(shell.composer, `${at}.composer`, drawn, {
               must: "composer",
               never: "content",
             }),
