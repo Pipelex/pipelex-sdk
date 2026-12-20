@@ -33,6 +33,8 @@ const nextConfig = {
         // response asks for.
         source: "/((?!api/assets/).*)",
         headers: [
+          // No site may frame the app. docs/branding.md says how to allow one by
+          // name, "An app inside another site".
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

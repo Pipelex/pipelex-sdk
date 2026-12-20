@@ -4,8 +4,9 @@
 
 ### Added
 
-- **An app made from the web app template wears the design its app was published with in Pipelex Studio**: the colours, the fonts, the page shell, the logo, and the form and result page designed for the method. The new `npm run design` (`make design`) reads the design with the app's key, checks it against a closed schema, and writes it under `src/design/` as files of the project; `npm run create` does the same when it makes the app. A file you edited is left alone unless you pass `--overwrite`. When there is no design to read, the app keeps the template's plain look, and the command says why and what to do. The template's `docs/branding.md` is the reference.
+- **An app made from the web app template wears the design its app was published with in Pipelex Studio**: the colours, the fonts, the page shell, the logo, and the form and result page designed for the method. The new `npm run design` (`make design`) reads the design with the app's key, checks it against a closed schema, and writes it under `src/design/` as files of the project; `npm run create` does the same when it makes the app. A file you edited is left alone unless you pass `--overwrite`. An SVG logo whose size the app's build cannot read is left out, and the organization's name is shown in its place. When there is no design to read, the app keeps the template's plain look, and the command says why and what to do. The template's `docs/branding.md` is the reference.
 - **An app that wears a design follows the device's light or dark theme**, with no flash of the other one. An app with the plain look stays light.
+- **The template's `docs/branding.md` says how to show an app inside another site**, which a design in the Embed shell is drawn for. The app still refuses to be framed until you name that site.
 
 ### Changed
 

@@ -49,6 +49,10 @@ An app that wears no design has the first three, holding the template's plain pa
 
 `written.json` holds the SHA-256 of each file as the command last wrote it, taken over LF line endings for a text. A file whose digest no longer matches was edited, and so counts a file the command never wrote: the command leaves it alone, names it, and writes the others. `npm run design -- --overwrite` replaces edited files too. A file you deleted is written again. A logo or a layout the new design does without is removed, unless you edited it or kept a `design.ts` of your own, which may still name it.
 
+**A `design.ts` you edited decides what the app wears.** The command then says that it wrote the published design, and that your file has the last word.
+
+A run that is interrupted leaves a project that still builds, and the next one finishes the work: each file is replaced whole, `design.ts` after the files it names, and the record holds under `writing` what the run had set out to write.
+
 Commit `written.json` with the files, and do not edit it. Prettier lays the files out as the command writes them, so `npm run format` changes nothing in them.
 
 ## What the command checks
@@ -58,10 +62,12 @@ A design is data that comes over the network and becomes the app's own source, s
 - **The page shell** is made of `div`, `h1` and `p`, with a fixed list of `data-` attributes and `aria-hidden`, and places for the header, the title, the description, the cover, the methods and the form. Its classes hold only the characters of a Tailwind class, and call no function that loads something. Its size and depth are bounded.
 - **The stylesheet** is read with a CSS tokenizer (`scripts/lib/design-css.mts`). It may use `@layer`, `@media` and `@container` and no other at-rule, it may not load anything (`url()`, `image-set()` and their kind), it holds no comment and no markup, a backslash may only spell a class name, every rule is complete, and it weighs at most 64 KB.
 - **The fonts** are links to Google Fonts' `css2` stylesheets, and nothing else.
-- **The logos** are PNG, JPEG, WebP or SVG files of at most 1 MB, whose bytes match the digest the design gives and begin as their type does.
+- **The logos** are PNG, JPEG, WebP or SVG files of at most 1 MB, whose bytes match the digest the design gives and begin as their type does. They are fetched over `https`, and over plain `http` only from an API on this machine, as the local stack hands them out.
 - **The designed pages** weigh at most 320 KB together, and each must fit the method, as the next section says.
 
 What passes is written as data. Every text of the design goes into the source as a quoted string, every file name is a constant of the command, and the command refuses a `src/design` that is a symbolic link, so nothing in a design can run as code or reach a file outside that directory.
+
+**An SVG logo the app cannot be built with is left out**, and the rest of the design is written. Next reads the size of every picture the app imports, and its build fails on an SVG that gives none it can read. Such a file needs a `viewBox` of four numbers with spaces between them and neither `width` nor `height`, or both of those in numbers. The band then shows the organization's name, in both themes, and the command says how to mend the logo.
 
 The tokenizer is `@csstools/css-tokenizer`, a development dependency with none of its own. A browser reads a stylesheet as tokens and not as text, so a search for `url(` misses `\75rl(`, which a browser reads as the same thing.
 
@@ -71,7 +77,7 @@ The tokenizer is `@csstools/css-tokenizer`, a development dependency with none o
 
 **A shell draws two moments.** While a form is being filled in, most shells show the app's name large; once a run has started, they step back and leave the room to the result. Each method's form says which moment it is in with `useRunStarted(state.phase !== "idle")` (`src/components/MethodSlot.tsx`), and the page passes the moment of the method on screen to the shell as `composing`. A shell changes its classes and shows or hides its heading between the two, and never moves the methods, so what was typed stays. `<ComposerFrame>` wraps the form alone, and the run's status and the result stand outside it.
 
-**The app's name is always a heading of the page.** A shell that leaves no place for it has it above the form, and once a run has hidden a shell's heading the name stays for a screen reader alone.
+**The app's name is always on the page, as its one main heading.** A shell that leaves no place for it has it above the form, and once a run has hidden a shell's heading the name stays for a screen reader alone. A designed result page has a main heading of its own, so beside one the name is plain text.
 
 **The band** carries the organization's logo, or its name when it has no logo, across the top of every shell but `embed`, which is drawn to lie on someone else's page. It is `src/components/BrandBand.tsx`, marked `data-brand-band` so that a shell with a band of its own can lay it there. A logo drawn for white alone sits on a small white tile in the dark theme, when the design says so. The logos are files of the app, so no browser asks the platform for them, and `next.config.js` serves an SVG under a content policy that lets it run nothing.
 
@@ -84,6 +90,33 @@ The tokenizer is `@csstools/css-tokenizer`, a development dependency with none o
 **An app that wears a design follows the device's theme**, light or dark. The root layout marks `<html>` with `data-design`, which every rule of the design's stylesheet is scoped to, and a one-line script in the document's head adds the `dark` class before the page is first painted, so nobody sees the other theme flash by. `<DeviceTheme>` (`src/components/DeviceTheme.tsx`) then follows the device as it changes. A content policy that forbids inline scripts must allow that one.
 
 An app with the plain look sets no theme class and stays light. A project that adds the `dark` class to `<html>` itself gets the whole page in dark.
+
+### An app inside another site
+
+**No site may show the app in a frame until you allow it**, whatever its shell. `next.config.js` sends `X-Frame-Options: DENY` with every page, because a site that frames an app can trick its visitors into clicking in it. The `embed` shell is drawn to lie in another site's page, so an app that wears it needs that site allowed by name. In `next.config.js`, replace the line
+
+```js
+{ key: "X-Frame-Options", value: "DENY" },
+```
+
+with a policy naming the site, or several with a space between them:
+
+```js
+{ key: "Content-Security-Policy", value: "frame-ancestors https://www.example.com" },
+```
+
+Keep no `X-Frame-Options` beside it, since that header can name no site, and never write `*`, which lets in every one.
+
+**The app paints its own ground in the frame.** Its page has an opaque background, `--page`, so the frame is a panel in the design's page colour and the site's own background does not show through. To let it show, add this at the end of `design.css`:
+
+```css
+html[data-design],
+html[data-design] body {
+  background-color: transparent;
+}
+```
+
+The app's text then lies on the site's background, so check that it reads there. A browser still paints an opaque ground when the frame and the site around it differ in color scheme, and the app follows the device's theme: on a site that is always light, a visitor whose device is dark sees a dark panel.
 
 ## The designed form and result
 
