@@ -396,6 +396,20 @@ describe("wearDesign", () => {
     expect(lines[0]).toContain("so the app keeps the design it already wears.");
   });
 
+  it("does not say an app whose own design.ts decides wears the published design", async () => {
+    await wearDesign(api(available(sampleExport())));
+    await put("src/design/design.ts", "export const DESIGN = null;\n");
+    const { status, lines } = await wearDesign(api(available(sampleExport())));
+    expect(status).toBe("worn");
+    expect(lines[0]).toMatch(
+      /^The command wrote the design .*own src\/design\/design\.ts, .*decides what the app wears\.$/,
+    );
+    expect(lines.join("\n")).not.toContain("The app wears the design");
+
+    const failed = await wearDesign(api(new Error("down")));
+    expect(failed.lines[0]).toContain("so the app keeps the look it has.");
+  });
+
   it.each([
     [{ method_ref: "github.com/example/methods/receipts" }, "published package address"],
     [null, "bundle kept in this project"],

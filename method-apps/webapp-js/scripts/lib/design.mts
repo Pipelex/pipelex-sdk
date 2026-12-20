@@ -691,20 +691,32 @@ async function readPublishedDesign(methodId: string, deps: DesignDeps): Promise<
 
 // ── The command ─────────────────────────────────────────────────────────────
 
-/** What a project's own `src/design/` says of the design it wears: its method, or `null`. */
-async function wornMethod(repoRoot: string): Promise<string | null> {
-  return (await readWritten(path.join(repoRoot, DESIGN_DIR))).method_id;
+/**
+ * What an app that is given no design keeps, as far as the command can say. It
+ * speaks of a design only while `design.ts`, which decides what the app wears,
+ * is the one it wrote.
+ */
+async function standingLook(repoRoot: string): Promise<string> {
+  const dir = path.join(repoRoot, DESIGN_DIR);
+  const { method_id, files, writing } = await readWritten(dir);
+  const design = await readFile(path.join(dir, "design.ts")).catch(() => null);
+  if (design === null && method_id === null) return "the template's plain look";
+  const asWritten =
+    design !== null &&
+    writing === undefined &&
+    files["design.ts"] === digestOf("design.ts", design);
+  if (!asWritten) return "the look it has";
+  return method_id === null ? "the template's plain look" : "the design it already wears";
 }
 
 /** The lines that say why the app keeps the look it has. */
 async function stopped(stop: DesignStop, repoRoot: string): Promise<DesignOutcome> {
-  const look =
-    (await wornMethod(repoRoot)) === null
-      ? "the template's plain look"
-      : "the design it already wears";
   return {
     status: stop.status,
-    lines: [`${stop.message}, so the app keeps ${look}.`, ...stop.remedy.split("\n")],
+    lines: [
+      `${stop.message}, so the app keeps ${await standingLook(repoRoot)}.`,
+      ...stop.remedy.split("\n"),
+    ],
   };
 }
 
@@ -757,8 +769,11 @@ export async function wearDesign(
       overwrite,
     );
     const published = publishedAt.slice(0, 10);
+    const told = `the design published on ${published} with version ${version} of ${method.methodId}, in the ${design.shell.id} page shell`;
     const lines = [
-      `The app wears the design published on ${published} with version ${version} of ${method.methodId}, in the ${design.shell.id} page shell.`,
+      kept.includes("design.ts")
+        ? `The command wrote ${told}, but the project's own ${DESIGN_DIR}/design.ts, which it left as edited, decides what the app wears.`
+        : `The app wears ${told}.`,
     ];
     if (wrote.length > 0) lines.push(`Wrote in ${DESIGN_DIR}/: ${wrote.join(", ")}.`);
     if (removed.length > 0) lines.push(`Removed from ${DESIGN_DIR}/: ${removed.join(", ")}.`);
