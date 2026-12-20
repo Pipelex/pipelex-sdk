@@ -62,7 +62,7 @@ function Slot({
   children,
 }: Partial<Pick<AppDesign, "form" | "result">> & { children: ReactNode }) {
   return (
-    <MethodSlotProvider slot={{ form, result, onRunStarted: () => {} }}>
+    <MethodSlotProvider slot={{ form, result, onRunStarted: () => {}, onResultTitled: () => {} }}>
       {children}
     </MethodSlotProvider>
   );

@@ -15,6 +15,8 @@ interface MethodPageProps {
   design: AppDesign | null;
   /** Told when a method's run starts, and when its form is being filled in again. */
   onRunStarted: (id: string, started: boolean) => void;
+  /** Told when a method's designed result page, which has the page's heading, comes and goes. */
+  onResultTitled: (id: string, titled: boolean) => void;
 }
 
 /**
@@ -28,11 +30,11 @@ interface MethodPageProps {
  *   `hidden`), so a run in flight is not aborted when the user switches to
  *   another method.
  */
-export function MethodPage({ methods, active, design, onRunStarted }: MethodPageProps) {
+export function MethodPage({ methods, active, design, ...told }: MethodPageProps) {
   const [only] = methods;
   if (only === undefined) return <EmptyState />;
   if (methods.length === 1) {
-    return <MethodPanel method={only} design={design} onRunStarted={onRunStarted} />;
+    return <MethodPanel method={only} design={design} {...told} />;
   }
   return methods.map((method) => (
     <div
@@ -42,7 +44,7 @@ export function MethodPage({ methods, active, design, onRunStarted }: MethodPage
       aria-labelledby={tabId(method.id)}
       hidden={method.id !== active}
     >
-      <MethodPanel method={method} design={design} onRunStarted={onRunStarted} />
+      <MethodPanel method={method} design={design} {...told} />
     </div>
   ));
 }
@@ -52,13 +54,15 @@ function MethodPanel({
   method: { id, catalogId, Component },
   design,
   onRunStarted,
-}: { method: RegisteredMethod } & Pick<MethodPageProps, "design" | "onRunStarted">) {
+  onResultTitled,
+}: { method: RegisteredMethod } & Omit<MethodPageProps, "methods" | "active">) {
   const slot = useMemo<MethodSlot>(
     () => ({
       ...designedPagesOf(design, catalogId),
       onRunStarted: (started) => onRunStarted(id, started),
+      onResultTitled: (titled) => onResultTitled(id, titled),
     }),
-    [design, catalogId, id, onRunStarted],
+    [design, catalogId, id, onRunStarted, onResultTitled],
   );
   return (
     <MethodSlotProvider slot={slot}>

@@ -5,7 +5,7 @@ import type { AppDesign, ShellProps } from "@/lib/design";
 import type { RegisteredMethod } from "@/methods";
 import { SITE } from "@/site";
 import { AppPage } from "./AppPage";
-import { useMethodSlot, useRunStarted } from "./MethodSlot";
+import { useMethodSlot, useResultTitled, useRunStarted } from "./MethodSlot";
 
 // The app's own registry, design and shell are whatever this checkout holds, so
 // each is replaced: the page is what is tested here.
@@ -57,6 +57,22 @@ const DESIGN: AppDesign = {
   result: null,
 };
 
+/** A method whose run has ended in a designed result page, until it is cleared. */
+function Finished() {
+  const [done, setDone] = useState(true);
+  useRunStarted(done);
+  return (
+    <>
+      {done && <Result />}
+      <button onClick={() => setDone(false)}>Clear</button>
+    </>
+  );
+}
+function Result() {
+  useResultTitled();
+  return <h1>Your result</h1>;
+}
+
 const composing = () => screen.getByTestId("shell").dataset.composing;
 
 describe("AppPage", () => {
@@ -99,6 +115,20 @@ describe("AppPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run first" }));
     expect(composing()).toBe("true");
   });
+
+  it.each([true, false])(
+    "leaves the page's one main heading to a designed result page (shell places the name: %s)",
+    (shellPlacesTitle) => {
+      const finished: RegisteredMethod = { id: "first", label: "First", Component: Finished };
+      render(<AppPage design={{ ...DESIGN, shellPlacesTitle }} methods={[finished]} />);
+      const inMain = () =>
+        [...screen.getByRole("main").querySelectorAll("h1")].map((heading) => heading.textContent);
+      expect(inMain()).toEqual(["Your result"]);
+      expect(screen.getByRole("main")).toHaveTextContent(SITE.title);
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      expect(inMain()).toEqual(shellPlacesTitle ? [] : [SITE.title]);
+    },
+  );
 
   it("draws the shell for the method on screen, not for one running behind another tab", () => {
     render(<AppPage design={DESIGN} methods={[FIRST, SECOND]} />);

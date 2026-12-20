@@ -20,6 +20,21 @@ interface AppPageProps {
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** The methods something holds for, by id, and how a method says whether it does. */
+function useMarked(): [ReadonlySet<string>, (id: string, holds: boolean) => void] {
+  const [marked, setMarked] = useState(NONE);
+  const mark = useCallback((id: string, holds: boolean) => {
+    setMarked((ids) => {
+      if (ids.has(id) === holds) return ids;
+      const next = new Set(ids);
+      if (holds) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  return [marked, mark];
+}
+
 /**
  * The app's one page: its shell (`src/design/Shell.tsx`) around its methods.
  *
@@ -32,32 +47,32 @@ const NONE: ReadonlySet<string> = new Set();
  * An app that wears a design (`docs/branding.md`) shows two things more: the
  * organization's band above the tabs, except in an `embed` shell, which has no
  * chrome since it lies on someone else's page, and the "Made with Pipelex"
- * credit at the end. The app's name is always there once as a heading: in the
- * shell, above the form when the shell leaves no place for it, or for assistive
- * technology alone once a run has taken the shell's heading away.
+ * credit at the end. The app's name is always there once: in the shell, above the
+ * form when the shell leaves no place for it, or for assistive technology alone
+ * once a run has taken the shell's heading away. It is the page's main heading,
+ * except beside a designed result page, which has its own.
  */
 export function AppPage({ design = DESIGN, methods = METHODS }: AppPageProps) {
   // The first entry is the default, so adding a method never has to touch this
   // line and removing the first one cannot leave a dangling id behind.
   const [active, setActive] = useState<string | undefined>(methods[0]?.id);
-  const [started, setStarted] = useState(NONE);
+  const [started, onRunStarted] = useMarked();
+  const [titled, onResultTitled] = useMarked();
   const composing = active === undefined || !started.has(active);
-
-  const onRunStarted = useCallback((id: string, hasStarted: boolean) => {
-    setStarted((ids) => {
-      if (ids.has(id) === hasStarted) return ids;
-      const next = new Set(ids);
-      if (hasStarted) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
+  // A designed result page brings the page's one main heading.
+  const Name = active !== undefined && titled.has(active) ? "p" : "h1";
 
   const tabs = methods.length > 1 && active !== undefined && (
     <MethodTabs methods={methods} active={active} onSelect={setActive} />
   );
   const body = (
-    <MethodPage methods={methods} active={active} design={design} onRunStarted={onRunStarted} />
+    <MethodPage
+      methods={methods}
+      active={active}
+      design={design}
+      onRunStarted={onRunStarted}
+      onResultTitled={onResultTitled}
+    />
   );
 
   if (design === null) {
@@ -94,11 +109,11 @@ export function AppPage({ design = DESIGN, methods = METHODS }: AppPageProps) {
         <main className="flex flex-1 flex-col gap-6 px-4 pt-6 pb-8 sm:px-14 sm:pt-8">
           {!design.shellPlacesTitle && (
             <div className="flex flex-col gap-3">
-              <h1 className="shell-display break-words">{SITE.title}</h1>
+              <Name className="shell-display break-words">{SITE.title}</Name>
               <p className="max-w-prose shell-lede break-words">{SITE.description}</p>
             </div>
           )}
-          {design.shellPlacesTitle && !composing && <h1 className="sr-only">{SITE.title}</h1>}
+          {design.shellPlacesTitle && !composing && <Name className="sr-only">{SITE.title}</Name>}
           {body}
           <MadeWithPipelex />
         </main>

@@ -24,7 +24,13 @@ function Page({ methods }: { methods: readonly RegisteredMethod[] }) {
   return (
     <>
       {methods.length > 1 && <MethodTabs methods={methods} active={active!} onSelect={setActive} />}
-      <MethodPage methods={methods} active={active} design={null} onRunStarted={() => {}} />
+      <MethodPage
+        methods={methods}
+        active={active}
+        design={null}
+        onRunStarted={() => {}}
+        onResultTitled={() => {}}
+      />
     </>
   );
 }

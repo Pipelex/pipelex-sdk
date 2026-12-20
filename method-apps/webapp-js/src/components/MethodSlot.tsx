@@ -11,9 +11,16 @@ export interface MethodSlot {
   result: DesignedPage<DesignedResultProps> | null;
   /** Told whether a run of the method has started since its form was last cleared of one. */
   onRunStarted: (started: boolean) => void;
+  /** Told whether a designed result page is on screen, which brings the page's heading. */
+  onResultTitled: (titled: boolean) => void;
 }
 
-const PLAIN: MethodSlot = { form: null, result: null, onRunStarted: () => {} };
+const PLAIN: MethodSlot = {
+  form: null,
+  result: null,
+  onRunStarted: () => {},
+  onResultTitled: () => {},
+};
 
 const MethodSlotContext = createContext<MethodSlot>(PLAIN);
 
@@ -38,6 +45,19 @@ export function useRunStarted(started: boolean): void {
   useEffect(() => {
     onRunStarted(started);
   }, [onRunStarted, started]);
+}
+
+/**
+ * Tells the page that a designed result page is on screen. Such a page always
+ * has a main heading of its own, and a page has one, so the app's name is then
+ * shown as a plain text.
+ */
+export function useResultTitled(): void {
+  const { onResultTitled } = useMethodSlot();
+  useEffect(() => {
+    onResultTitled(true);
+    return () => onResultTitled(false);
+  }, [onResultTitled]);
 }
 
 /**

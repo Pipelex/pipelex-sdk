@@ -11,9 +11,16 @@ import { useMemo, useState } from "react";
 import type { DesignedResultProps } from "@/lib/design";
 import { usableResultLayout } from "@/lib/designedLayout";
 import { DesignedPageGuard } from "./DesignedPageGuard";
+import { useResultTitled } from "./MethodSlot";
 
 /** The app offers no action of its own beside a result's title. */
 const HOST: FrameHost = {};
+
+/** Drawn beside the layout, so it goes with it when the plain result takes its place. */
+function Titled() {
+  useResultTitled();
+  return null;
+}
 
 /**
  * A method's result as the app's design lays it out: `RunResult`'s twin, over the
@@ -30,6 +37,7 @@ export function DesignedResult({ layout, field, value, fallback }: DesignedResul
   if (spec === null || failed) return fallback;
   return (
     <DesignedPageGuard fallback={fallback}>
+      <Titled />
       <FrameHostProvider host={HOST}>
         <GenerativePage
           spec={spec}
