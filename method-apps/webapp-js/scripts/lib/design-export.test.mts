@@ -95,6 +95,12 @@ describe("checkDesignExport", () => {
       "the form's card in the page",
       () => spoiled((d) => d.shell.run.children.push({ slot: "composer" })),
     ],
+    ...["header", "title", "description", "cover", "content"].map(
+      (slot): [string, () => unknown] => [
+        `the page's ${slot} in the form's card`,
+        () => spoiled((d) => d.shell.composer.children.push({ slot })),
+      ],
+    ),
     ["a card without the form", () => spoiled((d) => (d.shell.composer.children = []))],
     [
       "a class ending its attribute",

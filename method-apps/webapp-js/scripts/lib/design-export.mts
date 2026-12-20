@@ -151,13 +151,15 @@ function memberFault(value: Record<string, unknown>, members: readonly string[])
 
 /**
  * One tree of the shell: its nodes, their number and their depth, and the places
- * it leaves, of which `must` appears once and `never` does not.
+ * it leaves, each once at most, of which `must` is there and the rest are among
+ * `may`. A place the component written from the tree has no prop for would be a
+ * name nothing declares.
  */
 function checkTree(
   root: unknown,
   at: string,
   shell: ShellId,
-  { must, never }: { must: SlotName; never: SlotName },
+  { must, may }: { must: SlotName; may: readonly SlotName[] },
 ): ShellElement {
   let nodes = 0;
   const slots = new Set<SlotName>();
@@ -179,7 +181,8 @@ function checkTree(
         refuse(where, `leaves an unknown place ${JSON.stringify(value.slot)}`);
       }
       const slot = value.slot as SlotName;
-      if (slot === never) refuse(where, `leaves a place for the ${slot}, which does not go there`);
+      if (slot !== must && !may.includes(slot))
+        refuse(where, `leaves a place for the ${slot}, which does not go there`);
       if (slots.has(slot)) refuse(where, `leaves a second place for the ${slot}`);
       slots.add(slot);
       return { slot };
@@ -245,7 +248,10 @@ export function checkDesignExport(document: unknown): CheckedDesignExport {
   const at = "design_export.shell";
   // The Console shell is drawn with Desk's structure, and its trees say so.
   const drawn = shell.id === "console" ? "desk" : shell.id;
-  const page = { must: "content", never: "composer" } as const;
+  const page: { must: SlotName; may: SlotName[] } = {
+    must: "content",
+    may: ["header", "title", "description", "cover"],
+  };
   return {
     ...rest,
     shell: {
@@ -257,7 +263,7 @@ export function checkDesignExport(document: unknown): CheckedDesignExport {
           ? null
           : checkTree(shell.composer, `${at}.composer`, drawn, {
               must: "composer",
-              never: "content",
+              may: [],
             }),
     },
   };
