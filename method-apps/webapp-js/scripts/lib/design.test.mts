@@ -9,12 +9,18 @@ import process from "node:process";
 import { ApiResponseError } from "@pipelex/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readFirstMethod, runDesign, wearDesign, type DesignDeps } from "./design.mts";
+import {
+  hasReadableSize,
+  readFirstMethod,
+  runDesign,
+  wearDesign,
+  type DesignDeps,
+} from "./design.mts";
 import { FORM_LAYOUT, RESULT_LAYOUT, sampleExport, sampleLogo } from "./fixtures/design/sample.mts";
 import PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
 
 const METHOD_ID = "mt_00000000-0000-0000-0000-000000000000";
-const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 48"/>');
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 const STORED_ENTRY = `{ id: "receipt-review", label: "Receipts", Component: Form, catalogId: manifest.method_id },`;
@@ -263,6 +269,20 @@ describe("wearDesign", () => {
     expect(deps.fetchArtifact.mock.calls[0]![1]).toMatchObject({ allowHttp });
   });
 
+  it("leaves out a logo the app could not be built with, and wears the rest", async () => {
+    const unsized = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const design = sampleExport();
+    design.logos = { light: sampleLogo(sha256(unsized)), dark: null, tile_in_dark: false };
+    design.layouts = { composer: FORM_LAYOUT, result: null };
+    const { status, lines } = await wearDesign(api(available(design), unsized));
+    expect(status).toBe("worn");
+    expect(lines.join("\n")).toMatch(/The logo was left out, .*name: its SVG file gives no size/);
+    expect(await read("design.ts")).toContain("logos: null");
+    expect(await read("design.ts")).toContain('brandName: "Example Press"');
+    expect(await designFiles()).not.toContain("logo-light.svg");
+    expect(await designFiles()).toContain("form-layout.json");
+  });
+
   it("writes nothing of a refused export", async () => {
     const design = sampleExport();
     design.shell.compose.children[0].tag = "script";
@@ -321,6 +341,34 @@ describe("wearDesign", () => {
     const { status, lines } = await wearDesign({ ...api(null), client: null });
     expect(status).toBe("failed");
     expect(lines.join("\n")).toMatch(/needs an API key[^]*PIPELEX_API_KEY in \.env\.local/);
+  });
+});
+
+// Each verdict was taken from a build of Next 16 importing the same file.
+describe("hasReadableSize", () => {
+  it.each([
+    ['viewBox="0 0 200 48"', true],
+    ['viewBox="-10 -2.5 200.5 48"', true],
+    ['width="100%" height="100%" viewBox="0 0 200 48"', true],
+    ['width="200" height="48"', true],
+    ['width="200px" height="48.5px" viewBox="0,0,200,48"', true],
+    ['data-name="a > b" viewBox="0 0 200 48"', true],
+    ["", false],
+    ['width="100%" height="100%"', false],
+    ['width="200" viewBox="0 0 200 48"', false],
+    ['width="auto" height="auto" viewBox="0 0 200 48"', false],
+    ['viewBox="0,0,200,48"', false],
+    ['viewBox="0 0\n200 48"', false],
+    ['viewbox="0 0 200 48"', false],
+    ['stroke-width="2" data-viewBox="0 0 200 48"', false],
+  ])("reads <svg %s> as %s", (attributes, readable) => {
+    const tag = `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>`;
+    expect(hasReadableSize(`<?xml version="1.0"?>\n${tag}<g/></svg>`)).toBe(readable);
+  });
+
+  it("reads the tag the build reads, the first one, though a comment holds it", () => {
+    expect(hasReadableSize('<!-- <svg > --><svg viewBox="0 0 200 48"/>')).toBe(false);
+    expect(hasReadableSize("no picture")).toBe(false);
   });
 });
 

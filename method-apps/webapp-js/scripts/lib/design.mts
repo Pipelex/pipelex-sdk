@@ -469,6 +469,27 @@ function isOfType(bytes: Buffer, type: CheckedLogo["content_type"]): boolean {
 }
 
 /**
+ * Whether the app's build can read an SVG's size, which it does for every
+ * picture a module imports and fails without. Next reads the opening tag with
+ * patterns and not as XML, so this holds the file to what those patterns take:
+ * a `width` and a `height` in numbers, or neither and a `viewBox` of four
+ * numbers with spaces between them. A share of the page (`100%`) is no size.
+ */
+export function hasReadableSize(svg: string): boolean {
+  const tag = /<svg\s(?:[^>"']|"[^"]*"|'[^']*')*>/.exec(svg)?.[0];
+  if (tag === undefined) return false;
+  const value = (pattern: RegExp): string | undefined => pattern.exec(tag)?.[2];
+  const width = value(/\swidth=(["'])([^%]+?)\1/);
+  const height = value(/\sheight=(["'])([^%]+?)\1/);
+  if (width === undefined && height === undefined) {
+    const box = value(/\sviewBox=(["'])(.+?)\1/) ?? "";
+    return /^-?\d+(?:\.\d+)? -?\d+(?:\.\d+)? \d+(?:\.\d+)? \d+(?:\.\d+)?$/.test(box);
+  }
+  const length = /^\d+(?:\.\d+)?(?:px|pt|mm|cm|in|em)?$/;
+  return length.test(width ?? "") && length.test(height ?? "");
+}
+
+/**
  * Whether a stored file may be fetched over plain `http:`. Only the local stack
  * hands such links out, whose API and file store both run without TLS on this
  * machine, so it takes an `http:` API on a loopback address.
@@ -546,7 +567,10 @@ function readFailure(error: unknown, methodId: string, deps: DesignDeps): Design
 
 interface PublishedDesign {
   design: CheckedDesignExport;
+  /** File name → bytes. */
   logos: Map<string, Buffer>;
+  /** Whether the design's logos were left out, since the app could not be built with one. */
+  logosLeftOut: boolean;
   version: number;
   publishedAt: string;
 }
@@ -591,7 +615,7 @@ async function readPublishedDesign(methodId: string, deps: DesignDeps): Promise<
     );
   }
   try {
-    const design = checkDesignExport(answer.design_export);
+    let design = checkDesignExport(answer.design_export);
     const logos = new Map<string, Buffer>();
     for (const theme of ["light", "dark"] as const) {
       const logo = design.logos?.[theme] ?? null;
@@ -601,7 +625,22 @@ async function readPublishedDesign(methodId: string, deps: DesignDeps): Promise<
           await readLogo(client, logo, allowsHttp(deps.baseUrl)),
         );
     }
-    return { design, logos, version: answer.method_version, publishedAt: answer.published_at };
+    // One unreadable logo leaves both out: the other was drawn for its own theme, and
+    // the organization's name, which the band then shows, reads in either.
+    const logosLeftOut = [...logos].some(
+      ([name, bytes]) => name.endsWith(".svg") && !hasReadableSize(bytes.toString("utf-8")),
+    );
+    if (logosLeftOut) {
+      design = { ...design, logos: null };
+      logos.clear();
+    }
+    return {
+      design,
+      logos,
+      logosLeftOut,
+      version: answer.method_version,
+      publishedAt: answer.published_at,
+    };
   } catch (error) {
     if (!(error instanceof DesignExportError)) throw readFailure(error, methodId, deps);
     throw new DesignStop(
@@ -644,7 +683,7 @@ export async function wearDesign(
   try {
     const method = await readFirstMethod(repoRoot);
     await refuseLinks(repoRoot);
-    const { design, logos, version, publishedAt } = await readPublishedDesign(
+    const { design, logos, logosLeftOut, version, publishedAt } = await readPublishedDesign(
       method.methodId,
       deps,
     );
@@ -685,6 +724,12 @@ export async function wearDesign(
     ];
     if (wrote.length > 0) lines.push(`Wrote in ${DESIGN_DIR}/: ${wrote.join(", ")}.`);
     if (removed.length > 0) lines.push(`Removed from ${DESIGN_DIR}/: ${removed.join(", ")}.`);
+    if (logosLeftOut) {
+      lines.push(
+        "The logo was left out, and the band shows the organization's name: its SVG file gives no size the app's build can read.",
+        `To wear it, give the file's <svg> tag a viewBox of four numbers, such as viewBox="0 0 200 48", and no width or height, replace the logo in ${STUDIO}, publish the app again, then ${again()}.`,
+      );
+    }
     for (const [page, problem] of Object.entries(misfits)) {
       if (problem === null) continue;
       lines.push(
