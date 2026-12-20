@@ -454,13 +454,15 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
     expect(result.graph_assembly_error).toBeNull();
   });
 
-  it("lifts a graph assembly failure off the blocking pipe_output", async () => {
+  it("lifts a graph assembly failure and an I/O artifacts build failure off the blocking pipe_output", async () => {
     const client = makeClient();
     const body = executeBody("run-x");
     body["pipe_output"] = {
       ...(body["pipe_output"] as Record<string, unknown>),
       graph_spec: null,
       graph_assembly_error: "failed to assemble the graph for the run",
+      pipe_io_artifacts: null,
+      pipe_io_artifacts_error: "failed to build the I/O artifacts for the run",
     };
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
@@ -475,6 +477,10 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
     // both leave `graph_spec` null.
     expect(result.graph_spec).toBeNull();
     expect(result.graph_assembly_error).toBe("failed to assemble the graph for the run");
+    // The same for the I/O artifacts: a null envelope is an answer the client reads, and its error
+    // is what separates a broken build from a run that described nothing.
+    expect(result.pipe_io_contracts).toBeNull();
+    expect(result.pipe_io_artifacts_error).toBe("failed to build the I/O artifacts for the run");
   });
 
   it("unwraps the I/O artifacts envelope off the blocking pipe_output", async () => {
