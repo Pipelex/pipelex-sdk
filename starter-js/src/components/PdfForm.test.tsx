@@ -282,13 +282,12 @@ describe("PdfForm", () => {
     }
   });
 
-  it("settles a pasted storage URL's preview instead of spinning forever", async () => {
+  it("shows a pasted storage URL as its file's line, with no spinner and nothing painted", async () => {
     // A `pipelex-storage://…` reference pasted through "Paste a link instead" is
-    // one the control holds no local copy of and cannot paint, and this form
-    // passes no `resolveUrl` to exchange it for one it can. So nothing is painted,
-    // and the preview settles on the kernel's compact card. Kernel 0.10.0 showed a
-    // spinner forever here unless a resolver was passed, which is what this pins
-    // against.
+    // one the browser cannot fetch, and this form passes no `resolveUrl` to
+    // exchange it for one it can. The kernel draws a filled document as one line
+    // (its badge, its name, Replace and Remove), so there is nothing to resolve
+    // and no preview to wait for.
     render(<PdfForm />);
     fireEvent.click(screen.getByRole("button", { name: /paste a link instead/i }));
     fireEvent.change(screen.getByRole("textbox", { name: /link to the file/i }), {
@@ -298,13 +297,8 @@ describe("PdfForm", () => {
       expect(screen.getByRole("button", { name: /summarize pdf/i })).toBeEnabled(),
     );
 
-    // No click on Preview: kernel 0.39.1 opens every preview as it mounts, so a
-    // click here would fold it away. Kernel 0.42.0 draws a PDF's pages only with
-    // a pdf.js worker, which this form does not supply, so the preview settles on
-    // the kernel's compact card. The spinner is pending until a resolution lands
-    // for this URI, so its absence, with the card in its place, is the resolver
-    // having answered.
-    expect(await screen.findByText("No preview for this file.")).toBeInTheDocument();
+    expect(await screen.findByText("Attached file")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
     expect(document.querySelector(".animate-spin")).toBeNull();
     // Nothing is painted from a scheme the browser cannot fetch.
     expect(document.querySelector("object, iframe")).toBeNull();

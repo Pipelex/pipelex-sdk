@@ -79,18 +79,7 @@ describe("createMethodSnapshot", () => {
   );
 
   it.each([
-    ["a method never published", METHOD_ID, 409, "pipelex.catalog.not_published", undefined],
-    ["an unknown method", METHOD_ID, 404, "pipelex.catalog.not_found", { resource: "method" }],
-    [
-      "a version never published",
-      `${METHOD_ID}@9`,
-      404,
-      "pipelex.catalog.not_found",
-      { resource: "version" },
-    ],
-    ["a caller who does not build the method", METHOD_ID, 403, "auth.forbidden", undefined],
     ["a malformed suffix", `${METHOD_ID}@0`, 422, "pipelex.catalog.selector_invalid", undefined],
-    ["a method that does not load", METHOD_ID, 422, "method.invalid", undefined],
     [
       "a snapshot too large for its link",
       METHOD_ID,

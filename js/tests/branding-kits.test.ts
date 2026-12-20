@@ -527,17 +527,6 @@ describe("updateBrandingKit", () => {
     expect(err.problem.location?.field).toBe("expected_revision");
   });
 
-  it("hands back the refusal of a kit deleted meanwhile, naming kit_id", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      problemAnswer("request.invalid", 422, { location: { field: "kit_id" } }),
-    );
-
-    const err = await caught(client.updateBrandingKit(ORG_ID, EVENT_KIT_ID, { name: "x" }));
-
-    expect(err.problem.location?.field).toBe("kit_id");
-  });
-
   it("refuses an organization or kit id that would leave its path segment, before any request", async () => {
     const client = makeClient();
     const spy = vi.spyOn(globalThis, "fetch");

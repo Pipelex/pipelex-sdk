@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.90.1] - 2026-12-20
+
+### Changed
+
+- **The starter runs on `@pipelex/mthds-form` 0.56.1 and `@pipelex/sdk` 0.90.0, with one copy of `mthds`**: moved from 0.44.0 and 0.74.0, so the kernel, the SDK and `@pipelex/mthds-ui` share `mthds` 0.48, the client of MTHDS `12.0.0`. The form is drawn anew: a text, a number or a date is a filled well, a long text grows as it is typed, a number has its steppers on either side, a few options are segmented buttons, a yes or no is a switch, and an optional input carries an "Optional" pill. A filled document is one line, its name with Replace and Remove, with no preview, and a filled picture is the picture itself. A document input whose method marks it as a web page asks for its address first, and a recording shows its length and plays. In a result, a whole amount of money has no decimals, a negative number takes the true minus sign (`−`), an absent value shows `—`, a choice with no tones is a neutral badge, a table ends on its totals, and a transcript is drawn beside its player. A project's own tests that find a file's preview in the form, or that read such an amount as text, change with it. The SDK's breaking changes in between reach nothing the starter calls.
+- **The run timeline runs on `@pipelex/mthds-ui` 0.81.0**: moved from 0.61.0. The timeline keeps its detailed style, under a new headline: "Working on it · 12s" while the run goes, above the platform's one-line summary, then "Done in 6.4s" and how many steps that took. Its axis ticks in whole seconds with a faint gridline at each, and a duration reads with one decimal above a second ("42.0s") and in seconds up to eight minutes. The component's simple and guided styles still need the starter to pass `timelineStyle` and a pipe registry, which it does not yet.
+
+### Fixed
+
+- **An audio input takes every recording the runtime reads**: `make add-method` writes the form kernel's whole list into `ALLOWED_MIMES` when the method states no format, so a CAF, Matroska, WMA, 3GP, 3G2 or AMR recording is taken, where the form and the upload's check refused it. A method added before keeps the list it was written with.
+- **An input that states its file formats takes exactly those**: `make add-method` writes a method's `ALLOWED_MIMES` from the formats each input states, such as Markdown or SVG, where it wrote the usual formats of a document, an image or a recording, so the form and the upload's check take the same files.
+- **The upload's check takes a recording by its extension, as the form does**: a recording the browser could not name, or reported as a video or under an older name such as `audio/x-wav`, is granted its upload, where it was refused after the dropzone took it.
+
 ## [v0.90.0] - 2026-12-19
 
 ### Fixed

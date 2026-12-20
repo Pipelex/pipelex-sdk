@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.90.1] - 2026-12-20
+
+### Changed
+
+- **The web app template runs on `@pipelex/sdk` 0.90.0 and `@pipelex/mthds-form` 0.56.1, with one copy of `mthds`**: both packages now share `mthds` 0.48, where `npm ls mthds` listed two copies. Nothing changes in how an app looks or runs.
+- **The web app template's own panels read theme colours, in light and in dark**: the run's details and cost, a failure's card, the page heading and the empty state read CSS variables that `src/app/globals.css` sets for each theme, where they carried fixed light colours. A project that adds the `dark` class now gets every panel in dark, with every text at 4.5:1 or more. The light theme keeps its look, with slight differences: one text colour for the whole of a failure's card, borders tinted from it, and slightly darker secondary text. `docs/branding.md` lists the variables.
+- **Fields and buttons of the web app template follow `--radius-control` when a stylesheet sets it**, and `--radius` otherwise, as before.
+
+### Fixed
+
+- **An audio input takes every recording the runtime reads**: `make add-method` writes the form kernel's whole list into `ALLOWED_MIMES` when the method states no format, so a CAF, Matroska, WMA, 3GP, 3G2 or AMR recording is taken, where the form and the upload's check refused it. A method added before keeps the list it was written with.
+- **The command-line template reads a method whose file inputs state their formats**: the template moves from `pipelex-sdk` 0.80.0 and `mthds` 0.30.1 to 0.90.0 and 0.33.0, whose models know `file_formats`, where the older ones refused the contracts of a method stating that a document input takes `pdf` and `md`, for instance. The formats are not checked by the command: the API judges the file when the run reads it.
+
 ## [v0.90.0] - 2026-12-19
 
 ### Fixed

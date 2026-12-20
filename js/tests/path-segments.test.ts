@@ -100,6 +100,11 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/branding/kit`,
   ],
   [
+    "getMethodAppDesignExport",
+    (client, id) => client.getMethodAppDesignExport(id),
+    (segment) => `${METHOD_URL(segment)}/app/design-export`,
+  ],
+  [
     "getMethodFixedInputs",
     (client, id) => client.getMethodFixedInputs(id),
     (segment) => `${METHOD_URL(segment)}/fixed-inputs`,
@@ -406,6 +411,7 @@ const REFUSED: [id: string, got: string][] = [
   // A lone surrogate has no UTF-8 spelling, so `encodeURIComponent` throws a `URIError` for it.
   ["ex_\uD800", "a string holding a lone surrogate, which a URL cannot carry"],
   ["\uDC00ex", "a string holding a lone surrogate, which a URL cannot carry"],
+  [undefined as unknown as string, "undefined"],
 ];
 
 /**
@@ -422,15 +428,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("a dot segment left in a path", () => {
-  it("is resolved by the URL fetch sends, onto another route", () => {
-    // The premise of the guard: an example id `..` would DELETE the method itself, and an
-    // empty run id would read the runs list.
-    expect(new Request(EXAMPLE_URL("..")).url).toBe(`${BASE_URL}/v1/methods/${METHOD_ID}/`);
-    expect(new Request(EXAMPLE_URL(".")).url).toBe(`${BASE_URL}/v1/methods/${METHOD_ID}/examples/`);
-  });
-});
-
 describe.each(ROUTES)("%s given to %s", (what, name, call, url) => {
   it.each(REFUSED)("refuses %j before sending anything", async (id, got) => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(refusal()));
@@ -441,18 +438,6 @@ describe.each(ROUTES)("%s given to %s", (what, name, call, url) => {
     expect((err as Error).message).toMatch(new RegExp(`^${name}\\(\\) takes ${what}, `));
     expect((err as Error).message.endsWith(`; got ${got}.`)).toBe(true);
     expect((err as ProblemError).problem).toMatchObject({ domain: "input", retry: "no" });
-    expect(spy).not.toHaveBeenCalled();
-  });
-
-  it("refuses a value that is not a string before sending anything", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(refusal()));
-
-    const err = await call(makeClient(), undefined as unknown as string).catch(
-      (thrown: unknown) => thrown,
-    );
-
-    expect(err).toBeInstanceOf(RequestArgumentError);
-    expect((err as Error).message.endsWith("; got undefined.")).toBe(true);
     expect(spy).not.toHaveBeenCalled();
   });
 

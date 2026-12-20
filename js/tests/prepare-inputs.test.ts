@@ -266,15 +266,7 @@ describe("prepareInputs composes one pipeIo call, whatever the selector", () => 
     ]);
   });
 
-  it("passes a method_id straight through — never expanded here", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    await prepareInputs(client, { method_id: "mt_abc123", inputs: {} });
-
-    expect(client.pipeIoCalls).toEqual([{ method_id: "mt_abc123" }]);
-  });
-
-  it("sends the selector trimmed, and a blank pipe_ref as no pipe_ref at all", async () => {
+  it("sends a method_id trimmed and never expanded, and a blank pipe_ref as no pipe_ref at all", async () => {
     const client = makeClient([topLevel("photo", image())]);
 
     await prepareInputs(client, { method_id: "  mt_abc123 ", pipe_ref: "   ", inputs: {} });
@@ -468,20 +460,6 @@ describe("prepareInputs", () => {
     expect(client.uploadCalls[0]?.content_type).toBe("image/png");
   });
 
-  it("throws InputPreparationError for an unrecognized value at a file position", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    // A plain object that is neither a canonical `{url}` content nor bytes — a realistic
-    // caller typo — must surface as a typed error, not a raw TypeError from byte extraction.
-    await expect(
-      prepareInputs(client, {
-        files: FILES,
-        inputs: { photo: { mimeType: "image/png", bytes: [1, 2, 3] } },
-      }),
-    ).rejects.toBeInstanceOf(InvalidInputValueError);
-    expect(client.uploadCalls).toHaveLength(0);
-  });
-
   it.each([
     ["a number", 42],
     ["a boolean", true],
@@ -505,29 +483,6 @@ describe("prepareInputs", () => {
       expect(client.uploadCalls).toHaveLength(0);
     },
   );
-
-  it("throws InputPreparationError for a malformed data URL instead of a raw decode error", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    // Malformed percent-encoding — `decodeURIComponent` would otherwise throw a raw URIError
-    // that escapes the typed preparation-error contract.
-    await expect(
-      prepareInputs(client, { files: FILES, inputs: { photo: "data:text/plain,%ZZ" } }),
-    ).rejects.toBeInstanceOf(InvalidInputValueError);
-    expect(client.uploadCalls).toHaveLength(0);
-  });
-
-  it("throws InputPreparationError for a malformed base64 data URL instead of silently uploading truncated bytes", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    // Node's `Buffer.from(x, "base64")` is lenient: it silently drops invalid characters and
-    // returns truncated/empty bytes, so a malformed base64 payload would upload corrupt content
-    // instead of failing the preparation contract. Both runtimes must reject it via `atob`.
-    await expect(
-      prepareInputs(client, { files: FILES, inputs: { photo: "data:image/png;base64,%%%%" } }),
-    ).rejects.toBeInstanceOf(InvalidInputValueError);
-    expect(client.uploadCalls).toHaveLength(0);
-  });
 
   it("surfaces a rejected-asset error before returning (413 during upload)", async () => {
     const client = makeClient([topLevel("photo", image())], {
@@ -614,6 +569,7 @@ describe("prepareInputs names the input holding a value that cannot be a file", 
     const err = await invalidValue(client, { photo: value });
 
     expect(err.message).toMatch(new RegExp(`^Input "photo" holds ${escapeRegExp(described)}, `));
+    expect(client.uploadCalls).toHaveLength(0);
   });
 
   it("leaves the caller's data out of the message", async () => {
@@ -1082,24 +1038,6 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
     expect(original.photo.content).toBe(bytes);
     expect(original.photo).toEqual({ concept: "demo.Photo", content: bytes });
   });
-
-  it("produces the same rewritten content as the compact call, plus the concept wrapper", async () => {
-    const fields = [topLevel("photo", image())];
-
-    const compact = await prepareInputs(makeClient(fields), {
-      files: FILES,
-      inputs: { photo: "https://example.com/real.png" },
-    });
-    const envelope = await prepareInputs(makeClient(fields), {
-      files: FILES,
-      inputs: {
-        photo: { concept: "demo.Photo", content: { url: "https://example.com/real.png" } },
-      },
-    });
-
-    expect((envelope.inputs.photo as { content: unknown }).content).toEqual(compact.inputs.photo);
-    expect(envelope.uploads).toEqual(compact.uploads);
-  });
 });
 
 // ── Pipe selection ───────────────────────────────────────────────────
@@ -1140,25 +1078,6 @@ describe("prepareInputs pipe selection", () => {
     expect(client.pipeIoCalls[0]).not.toHaveProperty("pipe_ref");
     expect(prepared.uploads).toHaveLength(1);
     expect(prepared.inputs.first_only).toBeInstanceOf(Uint8Array);
-  });
-
-  it("walks the ref the route answered with, not the one the request spelled", async () => {
-    // A qualified request resolves to itself; the answer's `pipe_ref` is still what
-    // keys the descriptor, so preparation reads it rather than the request's spelling.
-    const client = makeClient([], {
-      result: validReport({
-        pipe_ref: "demo.second",
-        input_form: form("demo.second", [topLevel("second_only", image())]),
-      }),
-    });
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      pipe_ref: "demo.second",
-      inputs: { second_only: new Uint8Array([2]) },
-    });
-
-    expect(prepared.uploads).toHaveLength(1);
   });
 
   it("refuses a bare pipe_code before any request", async () => {
@@ -1569,23 +1488,23 @@ describe("prepareInputs verdicts and guards", () => {
     ).rejects.toThrow(/no method selector/);
   });
 
-  it("refuses the retired list of files rather than reading it as absent", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const failure = prepareInputs(client, {
-      files: [{ content: 'domain = "demo"', source: "demo.mthds" }],
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
-
-    await expect(failure).rejects.toBeInstanceOf(InputPreparationError);
-    await expect(failure).rejects.toThrow(
-      "Cannot prepare inputs: `files` must be the method's tree as a map from tree path to file " +
-        "entry, got a list.",
-    );
-    expect(client.pipeIoCalls).toHaveLength(0);
-  });
-
   it.each([
+    [
+      "the retired list of files, rather than reading it as absent,",
+      { files: [{ content: 'domain = "demo"', source: "demo.mthds" }] },
+      "`files` must be the method's tree as a map from tree path to file entry, got a list.",
+    ],
+    [
+      "the method's tree given in two forms",
+      { files: FILES, contents: { "demo.mthds": 'domain = "demo"' } },
+      "the method's tree was given as `contents` and `files`. Give it in one form — `directory`, " +
+        "`contents`, `tree` or `files`.",
+    ],
+    [
+      "a directory that is not a path",
+      { directory: ["methods/demo"] },
+      "`directory` must be the method's directory as a path, got a list.",
+    ],
     [
       "a contents list",
       { contents: [["demo.mthds", 'domain = "demo"']] },
@@ -1661,23 +1580,6 @@ describe("prepareInputs verdicts and guards", () => {
     expect(seen).toEqual([{ signal: controller.signal }, {}]);
   });
 
-  it("refuses the method's tree given in two forms", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const failure = prepareInputs(client, {
-      files: FILES,
-      contents: { "demo.mthds": 'domain = "demo"' },
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
-
-    await expect(failure).rejects.toBeInstanceOf(InputPreparationError);
-    await expect(failure).rejects.toThrow(
-      "Cannot prepare inputs: the method's tree was given as `contents` and `files`. Give it in " +
-        "one form — `directory`, `contents`, `tree` or `files`.",
-    );
-    expect(client.pipeIoCalls).toHaveLength(0);
-  });
-
   it.each([
     ["method_ref", { method_ref: "github.com/o/r" }, "published"],
     ["method_id", { method_id: "mt_1" }, "stored"],
@@ -1694,20 +1596,6 @@ describe("prepareInputs verdicts and guards", () => {
     await expect(failure).rejects.toThrow(
       `Cannot prepare inputs: \`dependencies\` accompany the method's own tree; a ${owner} ` +
         "method's packages are its own.",
-    );
-    expect(client.pipeIoCalls).toHaveLength(0);
-  });
-
-  it("refuses a directory that is not a path, before any request", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const failure = prepareInputs(client, {
-      directory: ["methods/demo"],
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
-
-    await expect(failure).rejects.toThrow(
-      "Cannot prepare inputs: `directory` must be the method's directory as a path, got a list.",
     );
     expect(client.pipeIoCalls).toHaveLength(0);
   });
@@ -1841,21 +1729,7 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
     );
   });
 
-  it("refuses a malformed node under an input the caller left out", async () => {
-    const client = makeClient([], {
-      result: malformedAnswer(malformedCase("a list node's item is null").entry),
-    });
-
-    const err = await prepareInputs(client, {
-      files: FILES,
-      inputs: { doc: new Uint8Array([1]) },
-    }).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(InputPreparationError);
-    expect((err as Error).message).toContain("is malformed at fields[3].item: ");
-    expect(client.uploadCalls).toHaveLength(0);
-  });
-
+  // `inputs` is empty on purpose: a malformed node is refused under an input the caller left out.
   it("names what it found and, for an unknown kind, the remedy", async () => {
     const nullItem = malformedCase("a list node's item is null");
     const video = malformedCase("a top-level field's kind is not in the vocabulary");

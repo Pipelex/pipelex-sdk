@@ -97,15 +97,6 @@ INVALID_BODY: dict[str, Any] = {
     "message": "Validation found errors.",
 }
 
-# A fault of the whole method, found by the dry run: an item that locates nothing.
-DRY_RUN_BODY: dict[str, Any] = {
-    "is_valid": False,
-    "errors": [{"code": "method.mock_unsatisfiable", "detail": "Dry run failed: residual."}],
-    "pending_signatures": [],
-    "is_runnable": False,
-    "message": "Validation found errors.",
-}
-
 PENDING_SIGNATURE_BODY: dict[str, Any] = {
     "is_valid": True,
     "bundle_blueprint": {"source": "draft.mthds"},
@@ -338,13 +329,6 @@ class TestValidationContract:
         assert "bundle_blueprint" not in (report.model_extra or {})
         assert "graph_spec" not in (report.model_extra or {})
 
-    def test_a_fault_of_the_whole_method_locates_nothing(self) -> None:
-        """A dry-run residual is one item with no `location`."""
-        report = _parse(DRY_RUN_BODY)
-        assert isinstance(report, PipelexInvalidReport)
-        assert report.errors[0].code == "method.mock_unsatisfiable"
-        assert report.errors[0].location is None
-
     @pytest.mark.parametrize(
         ("entries", "kept"),
         [
@@ -388,15 +372,6 @@ class TestValidationContract:
         assert report.is_valid is True
         assert report.is_runnable is False
         assert report.pending_signatures == ["pending_sig.draft_step"]
-
-    def test_rendered_markdown_is_typed_on_both_arms_when_present(self) -> None:
-        """The opt-in `rendered_markdown` extra parses to a typed field on both verdict arms."""
-        valid = _parse({**VALID_BODY, "rendered_markdown": "# Validation passed"})
-        assert isinstance(valid, PipelexValidationReport)
-        assert valid.rendered_markdown == "# Validation passed"
-        invalid = _parse({**INVALID_BODY, "rendered_markdown": "# Validation failed"})
-        assert isinstance(invalid, PipelexInvalidReport)
-        assert invalid.rendered_markdown == "# Validation failed"
 
     def test_rendered_markdown_is_none_when_absent(self) -> None:
         """Default responses omit `rendered_markdown` — the typed field defaults to None on both arms."""

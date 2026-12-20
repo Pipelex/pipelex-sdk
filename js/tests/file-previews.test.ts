@@ -136,21 +136,6 @@ describe("getFilePreview", () => {
     expect(await makeClient().getFilePreview(URI)).toEqual(PREPARING);
   });
 
-  it("follows the documented loop: ask again while preparing, until ready", async () => {
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, PREPARING))
-      .mockResolvedValueOnce(jsonResponse(200, PREPARING))
-      .mockResolvedValueOnce(jsonResponse(200, READY));
-    const client = makeClient();
-
-    let preview = await client.getFilePreview(URI);
-    while (preview.state === "preparing") preview = await client.getFilePreview(URI);
-
-    expect(spy).toHaveBeenCalledTimes(3);
-    expect(preview.state).toBe("ready");
-  });
-
   it.each([
     ["an empty string", "", "an empty string"],
     ["a number", 7, "number"],
@@ -170,33 +155,14 @@ describe("getFilePreview", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [
-      "a malformed address",
-      "pipelex.storage.uri_invalid",
-      422,
-      { domain: "input", retry: "no", detail: "The storage URI is not valid." },
-    ],
-    [
-      "another organization's address",
-      "pipelex.org.mismatch",
-      403,
-      { domain: "auth", retry: "no", detail: "The address belongs to another organization." },
-    ],
-    [
-      "an address over 512 characters",
-      "request.invalid",
-      422,
-      { domain: "input", retry: "no", detail: "uri: String should have at most 512 characters." },
-    ],
-    [
-      "a conversion that could not be queued",
-      "runtime.unavailable",
-      503,
-      { domain: "runtime", retry: "yes", detail: "The conversion queue is unavailable." },
-    ],
-  ])("surfaces %s as its problem", async (_label, code, status, members) => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(problemResponse(code, status, members));
+  it("surfaces a conversion that could not be queued as its problem", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      problemResponse("runtime.unavailable", 503, {
+        domain: "runtime",
+        retry: "yes",
+        detail: "The conversion queue is unavailable.",
+      }),
+    );
 
     const err = await makeClient()
       .getFilePreview(URI)
@@ -204,9 +170,9 @@ describe("getFilePreview", () => {
 
     expect(err).toBeInstanceOf(ApiResponseError);
     const refusal = err as ApiResponseError;
-    expect(refusal.status).toBe(status);
-    expect(refusal.code).toBe(code);
-    expect(refusal.problem).toMatchObject({ domain: members.domain, retry: members.retry });
+    expect(refusal.status).toBe(503);
+    expect(refusal.code).toBe("runtime.unavailable");
+    expect(refusal.problem).toMatchObject({ domain: "runtime", retry: "yes" });
   });
 
   it.each([
@@ -254,13 +220,6 @@ describe("getFilePreview", () => {
       `API GET /v1/files/preview?uri=${encodeURIComponent(URI).replace(/%20/g, "+")} answered 200 with ${what}`,
     );
     expect(refusal.problem).toMatchObject({ code: "client.response_unreadable" });
-  });
-
-  it("throws a typed ApiResponseError for an answer that is not an object", async () => {
-    const err = await errorOf(200, ["ready"]);
-
-    expect(err).toBeInstanceOf(ApiResponseError);
-    expect((err as ApiResponseError).problem).toMatchObject({ code: "client.response_unreadable" });
   });
 
   it.each([

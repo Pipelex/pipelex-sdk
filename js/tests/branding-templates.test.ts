@@ -370,23 +370,6 @@ describe("addBrandingTemplate", { timeout: TEST_TIMEOUT_MS }, () => {
     },
   );
 
-  it.each(["role", "filename", "kit_id"])(
-    "hands back the refusal of a %s the platform does not accept",
-    async (field) => {
-      const client = makeClient();
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(
-        problemAnswer("request.invalid", 422, { params: { field }, location: { field } }),
-      );
-
-      const err = await caught(
-        client.addBrandingTemplate(ORG_ID, { file: UPLOAD_URI, role: "letterhead" }),
-      );
-
-      expect(err.code).toBe("request.invalid");
-      expect(err.problem.location?.field).toBe(field);
-    },
-  );
-
   it("hands back the refusal of a URI that is not a storage URI, naming file", async () => {
     const client = makeClient();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

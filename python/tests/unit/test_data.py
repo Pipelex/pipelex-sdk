@@ -1514,3 +1514,82 @@ class MethodFixedInputBodies:
 
     #: The map of a method nobody ever fixed anything on.
     EMPTY_MAP: ClassVar[dict[str, Any]] = {"method_id": METHOD_ID, "fixed": {}, "updated_at": None}
+
+
+class DesignExportBodies:
+    """The platform's answers to `GET /v1/methods/{method_id}/app/design-export`, one per status, and the document of schema version 1."""
+
+    METHOD_ID: ClassVar[str] = "mt_3f2c9a"
+    APP_ID: ClassVar[str] = "app_7d1e4b"
+
+    DOCUMENT: ClassVar[dict[str, Any]] = {
+        "schema_version": 1,
+        "brand_name": "Newsroom",
+        "shell": {
+            "id": "masthead",
+            "compose": {
+                "tag": "div",
+                "attrs": {"data-app-shell": "masthead"},
+                "class_name": "flex flex-1 flex-col bg-canvas",
+                "children": [
+                    {
+                        "tag": "div",
+                        "attrs": {"data-shell-band": True},
+                        "class_name": "bg-shell-band text-on-shell-band",
+                        "children": [
+                            {"slot": "header"},
+                            {"tag": "h1", "attrs": {}, "class_name": "shell-display", "children": [{"slot": "title"}]},
+                        ],
+                    },
+                    {"slot": "content"},
+                ],
+            },
+            "run": {
+                "tag": "div",
+                "attrs": {"data-app-shell": "masthead"},
+                "class_name": "flex flex-1 flex-col bg-canvas",
+                "children": [None, {"slot": "content"}],
+            },
+            "composer": {
+                "tag": "div",
+                "attrs": {"data-shell-card": True},
+                "class_name": "rounded-panel style-panel",
+                "children": [{"slot": "composer"}],
+            },
+        },
+        "stylesheet": "html[data-design] { --canvas: #ffffff; }",
+        "fonts": ["https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;700&display=swap"],
+        "logos": {
+            "light": {
+                "uri": "pipelex-storage://org_1/ws_1/pj_1/design-exports/app_7d1e4b/logo.svg",
+                "sha256": "6f9d41a64d803298f385e057126dc0ae0876537dfe6c87ea640a5b24f6e5a305",
+                "content_type": "image/svg+xml",
+                "width": 200.5,
+                "height": 48.0,
+            },
+            "dark": None,
+            "tile_in_dark": True,
+        },
+        "layouts": {
+            "composer": {"root": "form", "elements": {"form": {"type": "Composer", "props": {"headline": "Write"}, "children": []}}},
+            "result": None,
+        },
+    }
+
+    AVAILABLE: ClassVar[dict[str, Any]] = {
+        "method_id": METHOD_ID,
+        "status": "available",
+        "app_id": APP_ID,
+        "method_version": 4,
+        "published_at": "2026-12-20T09:12:03.000000+00:00",
+        "design_export": DOCUMENT,
+    }
+    NO_APP: ClassVar[dict[str, Any]] = {
+        "method_id": METHOD_ID,
+        "status": "no_app",
+        "app_id": None,
+        "method_version": None,
+        "published_at": None,
+        "design_export": None,
+    }
+    NOT_EXPORTED: ClassVar[dict[str, Any]] = {**NO_APP, "status": "not_exported", "app_id": APP_ID}

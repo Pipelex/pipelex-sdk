@@ -53,6 +53,9 @@ function statusLabel(status: string): string {
  * whatever colour an organization picked, so every line keeps the one ink and
  * none is faded. An unbranded app, or a team that set neither an accent nor a
  * button colour, shows the neutral muted fill with the button colour as ink.
+ *
+ * `data-style-panel` says the card has a fill of its own, so a design that
+ * recolours the text lying on its backdrop leaves this text alone.
  */
 export function RunStatus({ status, elapsedMs, health, runId }: RunStatusProps) {
   const seconds = (elapsedMs / 1000).toFixed(1);
@@ -60,6 +63,7 @@ export function RunStatus({ status, elapsedMs, health, runId }: RunStatusProps) 
     <div
       role="status"
       aria-live="polite"
+      data-style-panel
       className="flex items-center gap-3 rounded-lg border border-link/25 bg-selected p-4 text-sm text-link"
     >
       <span

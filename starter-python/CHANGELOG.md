@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.90.1] - 2026-12-20
+
+### Changed
+
+- **`make validate`, `make lint` and `make format` run `plxt` from `pipelex-tools` 0.16.0**: moved from 0.7.2. Its schema is that of MTHDS `11.2.0`, so it accepts what the standard added since, such as a `PipeTranscribe` step, a pipe's `action` and `hints` or an input's `file_formats`, and refuses what the standard no longer allows, such as a `PipeFunc` whose `function_name` is not an import path. `plxt` now also sends anonymous usage statistics, never a method, a file name or a path, and says so on its first run: turn them off with `plxt usage-stats disable`, `DO_NOT_TRACK=1` or `PIPELEX_USAGE_STATS=0`.
+
+### Fixed
+
+- **`make add-method` reads a method whose file inputs state their formats**: the starter moves from `pipelex-sdk` 0.80.0 and `mthds` 0.30.1 to 0.90.0 and 0.33.0, whose models know `file_formats`, where the older ones refused the answer of the API for such a method. `widget attended` also runs against an open-source runner that declines asynchronous execution: the SDK then sends the method in one request, where the command failed. On the hosted API nothing changes.
+
 ## [v0.89.1] - 2026-12-17
 
 ### Fixed

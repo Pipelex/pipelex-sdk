@@ -27,22 +27,19 @@ const WHO_ACTS: Record<ProblemDomain, string> = {
  * The tone of the card, by who must act. A fault on the caller's side (the
  * inputs, the method, the account) is something someone can fix, shown as a
  * caution; a fault in the service or its deployment, or one that carries no
- * domain, is shown as an error. The class names are whole literals so
- * Tailwind finds them.
+ * domain, is shown as an error. The card sets the one text colour of its tone,
+ * which every line inherits. The class names are whole literals so Tailwind
+ * finds them.
  */
 const CAUTION = {
-  card: "border-amber-200 bg-amber-50 text-amber-950",
-  muted: "text-amber-800",
-  faint: "text-amber-700",
-  rule: "border-amber-200",
-  quote: "border-amber-300",
+  card: "border-warning/20 bg-warning-subtle text-warning",
+  rule: "border-warning/20",
+  quote: "border-warning/30",
 };
 const ALARM = {
-  card: "border-red-200 bg-red-50 text-red-900",
-  muted: "text-red-800",
-  faint: "text-red-700",
-  rule: "border-red-200",
-  quote: "border-red-300",
+  card: "border-danger/20 bg-danger-subtle text-danger",
+  rule: "border-danger/20",
+  quote: "border-danger/30",
 };
 
 function toneOf(domain: ProblemDomain | undefined) {
@@ -65,6 +62,9 @@ function supportLine(error: PipelineError, runId: string | null | undefined): st
  * who must act, the next step, whether running it again can help, and what to
  * quote to support — the run's id alone, or the error's own support line when
  * it has one, which names the run with what failed, when, and the request's id.
+ *
+ * `data-style-panel` says the card has a fill of its own, so a design that
+ * recolours the text lying on its backdrop leaves this text alone.
  */
 export function ErrorDisplay({ error, runId }: ErrorDisplayProps) {
   const tone = toneOf(error.domain);
@@ -74,31 +74,32 @@ export function ErrorDisplay({ error, runId }: ErrorDisplayProps) {
       role="alert"
       aria-live="polite"
       data-domain={error.domain}
+      data-style-panel
       className={`space-y-3 rounded-lg border p-5 text-sm ${tone.card}`}
     >
       <div>
         <h2 className="text-base font-semibold">{error.title}</h2>
-        <p className={`mt-1 ${tone.muted}`}>{error.message}</p>
-        {error.domain && <p className={`mt-1 ${tone.muted}`}>{WHO_ACTS[error.domain]}</p>}
+        <p className="mt-1">{error.message}</p>
+        {error.domain && <p className="mt-1">{WHO_ACTS[error.domain]}</p>}
       </div>
 
       {error.apiMessage && (
-        <figure className={`rounded-md border bg-white/70 p-3 ${tone.rule}`}>
-          <figcaption className={`text-xs font-medium uppercase tracking-wide ${tone.faint}`}>
+        <figure className={`rounded-md border bg-surface/70 p-3 ${tone.rule}`}>
+          <figcaption className="text-xs font-medium uppercase tracking-wide">
             What {error.apiName ?? "the Pipelex API"} returned
           </figcaption>
-          <blockquote className={`mt-1 border-l-2 pl-3 italic ${tone.quote} ${tone.muted}`}>
+          <blockquote className={`mt-1 border-l-2 pl-3 italic ${tone.quote}`}>
             {error.apiMessage}
           </blockquote>
         </figure>
       )}
 
       {error.hint && (
-        <div className={`rounded-md border bg-white p-3 ${tone.rule}`}>
-          <p className="font-medium text-slate-800">{error.hint.summary}</p>
+        <div className={`rounded-md border bg-surface p-3 ${tone.rule}`}>
+          <p className="font-medium text-ink">{error.hint.summary}</p>
           {error.hint.code && (
             <pre
-              className="mt-2 overflow-x-auto rounded bg-slate-900 p-3 text-xs leading-relaxed text-slate-100"
+              className="mt-2 overflow-x-auto rounded bg-ink p-3 text-xs leading-relaxed text-surface dark:bg-subtle dark:text-ink"
               data-language={error.hint.codeLanguage}
             >
               <code>{error.hint.code}</code>
@@ -109,7 +110,7 @@ export function ErrorDisplay({ error, runId }: ErrorDisplayProps) {
               href={error.hint.docs.href}
               target="_blank"
               rel="noreferrer noopener"
-              className="mt-2 inline-block text-xs font-medium text-blue-700 underline"
+              className="mt-2 inline-block text-xs font-medium text-doc-link underline"
             >
               {error.hint.docs.label} →
             </a>
@@ -118,26 +119,26 @@ export function ErrorDisplay({ error, runId }: ErrorDisplayProps) {
       )}
 
       {error.retry && (
-        <p className={error.retry.verdict === "no" ? tone.muted : "font-medium"}>
+        <p className={error.retry.verdict === "no" ? undefined : "font-medium"}>
           {error.retry.summary}
         </p>
       )}
 
       {support ? (
-        <p className={`text-xs ${tone.faint}`}>
+        <p className="text-xs">
           For support: <span className="select-all font-mono">{support}</span>
         </p>
       ) : (
         runId && (
-          <p className={`text-xs ${tone.faint}`}>
+          <p className="text-xs">
             Run <span className="select-all font-mono">{runId}</span>
           </p>
         )
       )}
 
-      <details className={`text-xs ${tone.faint}`}>
+      <details className="text-xs">
         <summary className="cursor-pointer select-none font-medium">Technical details</summary>
-        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-white p-2 font-mono">
+        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-surface p-2 font-mono">
           {error.details}
         </pre>
       </details>

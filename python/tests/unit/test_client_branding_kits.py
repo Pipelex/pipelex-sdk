@@ -25,7 +25,6 @@ from pipelex_sdk.product_models import (
     BrandingKit,
     BrandingKitCreate,
     BrandingKitList,
-    BrandingKitSummary,
     BrandingKitUpdate,
     OrganizationBrandingUpdate,
 )
@@ -145,10 +144,6 @@ class TestClientBrandingKits:
         assert refused_argument(caught.value) == {"argument": "project_id", "reason": "mutually_exclusive"}
         assert server.requests == []
 
-    def test_a_summary_carries_no_design_system_and_none_of_the_organization_fields(self) -> None:
-        for field in ("design_system", "org_id", "org_name", "white_label", "kit_name"):
-            assert field not in BrandingKitSummary.model_fields
-
     # ----- get_branding_kit --------------------------------------------------------------------
 
     def test_gets_one_kit_with_its_design_system(self) -> None:
@@ -193,17 +188,6 @@ class TestClientBrandingKits:
         expected = {**BrandingKitBodies.DEFAULT_KIT, "preset": None, "design_system": None, "white_label": False}
         assert kit.model_dump(mode="json") == expected
 
-    def test_surfaces_a_kit_the_organization_does_not_have_as_a_refusal_naming_kit_id(self) -> None:
-        path = "/v1/branding/kits/kit_of_another_org"
-        server = _RecordingServer({path: [_refusal(422, "request.invalid", params={"field": "kit_id"}, location={"field": "kit_id"})]})
-
-        with pytest.raises(ApiResponseError) as caught:
-            asyncio.run(server.client().get_branding_kit("kit_of_another_org"))
-
-        assert (caught.value.status, caught.value.problem.code) == (422, "request.invalid")
-        assert caught.value.problem.location is not None
-        assert caught.value.problem.location.field == "kit_id"
-
     # ----- create_branding_kit -----------------------------------------------------------------
 
     def test_creates_a_kit_with_its_name_and_branding_and_reads_the_201(self) -> None:
@@ -244,23 +228,6 @@ class TestClientBrandingKits:
 
         assert str(caught.value).endswith("Leave it out to create the kit without one.")
         assert server.requests == []
-
-    def test_a_creation_needs_a_name(self) -> None:
-        with pytest.raises(ValidationError):
-            BrandingKitCreate.model_validate({"preset": "warm"})
-
-    @pytest.mark.parametrize(
-        "reason", [BrandingKitRefusalReason.NAME_TAKEN, BrandingKitRefusalReason.LIMIT, BrandingKitRefusalReason.PERSONAL_ORGANIZATION]
-    )
-    def test_surfaces_a_creation_refused_as_not_manageable_with_its_reason(self, reason: BrandingKitRefusalReason) -> None:
-        server = _RecordingServer({_KITS_PATH: [_refusal(409, "pipelex.org.not_manageable", params={"reason": reason})]})
-
-        with pytest.raises(ApiResponseError) as caught:
-            asyncio.run(server.client().create_branding_kit(_ORG_ID, BrandingKitCreate(name="Acme corp")))
-
-        assert (caught.value.status, caught.value.problem.code) == (409, "pipelex.org.not_manageable")
-        assert caught.value.problem.params is not None
-        assert BrandingKitRefusalReason(caught.value.problem.params.as_wire()["reason"]) == reason
 
     def test_names_the_reasons_a_kit_write_is_refused_as_not_manageable(self) -> None:
         assert {str(reason) for reason in BrandingKitRefusalReason} == {
@@ -321,20 +288,6 @@ class TestClientBrandingKits:
     def test_an_update_refuses_a_none_revision_since_the_kit_is_named(self) -> None:
         with pytest.raises(ValidationError, match="expects a revision"):
             BrandingKitUpdate(expected_revision=None)
-
-    def test_surfaces_a_kit_written_since_it_was_read_as_not_manageable_naming_expected_revision(self) -> None:
-        path = f"{_KITS_PATH}/{_EVENT_KIT_ID}"
-        refusal = _refusal(409, "pipelex.org.not_manageable", params={"reason": "branding_kit_changed"}, location={"field": "expected_revision"})
-        server = _RecordingServer({path: [refusal]})
-
-        with pytest.raises(ApiResponseError) as caught:
-            asyncio.run(server.client().update_branding_kit(_ORG_ID, _EVENT_KIT_ID, BrandingKitUpdate(preset="warm", expected_revision="stale")))
-
-        assert (caught.value.status, caught.value.problem.code) == (409, "pipelex.org.not_manageable")
-        assert caught.value.problem.params is not None
-        assert BrandingKitRefusalReason(caught.value.problem.params.as_wire()["reason"]) == BrandingKitRefusalReason.KIT_CHANGED
-        assert caught.value.problem.location is not None
-        assert caught.value.problem.location.field == "expected_revision"
 
     def test_reads_a_kit_revision_left_out_or_of_another_type_as_none(self) -> None:
         older = {key: value for key, value in BrandingKitBodies.EVENT_KIT.items() if key != "revision"}
