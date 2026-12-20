@@ -1,0 +1,336 @@
+// @vitest-environment node
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import process from "node:process";
+
+import { ApiResponseError } from "@pipelex/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { readFirstMethod, runDesign, wearDesign, type DesignDeps } from "./design.mts";
+import { FORM_LAYOUT, RESULT_LAYOUT, sampleExport, sampleLogo } from "./fixtures/design/sample.mts";
+import PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
+
+const METHOD_ID = "mt_00000000-0000-0000-0000-000000000000";
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+const STORED_ENTRY = `{ id: "receipt-review", label: "Receipts", Component: Form, catalogId: manifest.method_id },`;
+const registry = (entries: string) => `import manifest from "@methods/receipt-review/method.json";
+export interface RegisteredMethod { id: string }
+export const METHODS: readonly RegisteredMethod[] = [
+  ${entries}
+  // add-method:tabs
+];
+`;
+
+let root: string;
+
+async function put(file: string, content: string): Promise<void> {
+  const target = path.join(root, file);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, content);
+}
+const read = (name: string) => readFile(path.join(root, "src/design", name), "utf-8");
+const designFiles = async () => (await readdir(path.join(root, "src/design"))).sort();
+
+/** The contracts the project holds, describing the recorded method's pipe under `ref` too. */
+const contracts = (ref = "receipt_review.review_receipts") => {
+  const of = (record: Record<string, unknown>) =>
+    JSON.stringify({ ...record, [ref]: record["receipt_review.review_receipts"] });
+  return `import type { InputForm } from "@pipelex/mthds-form";
+export const PIPE_IO_CONTRACTS = ${of(PIPE_IO.pipe_io_contracts)};
+export const INPUT_FORM = ${of(PIPE_IO.input_form)} as unknown as InputForm;
+export const OUTPUT_FORM = ${of(PIPE_IO.output_form)};
+`;
+};
+
+beforeEach(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "design-"));
+  await put("src/methods.ts", registry(STORED_ENTRY));
+  await put("methods/receipt-review/method.json", JSON.stringify({ method_id: `${METHOD_ID}@3` }));
+  await put("src/generated/receipt-review/contracts.ts", contracts());
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await rm(root, { recursive: true, force: true });
+});
+
+const available = (design: unknown) => ({
+  status: "available",
+  method_id: METHOD_ID,
+  app_id: "app_1",
+  method_version: 3,
+  published_at: "2026-12-18T10:00:00Z",
+  design_export: design,
+});
+
+/** The command's deps, with the API answering `answer`, or throwing it when it is an error. */
+function api(answer: unknown, logo: Buffer = SVG) {
+  const getMethodAppDesignExport = vi.fn(async () => {
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  const fetchArtifact = vi.fn(async () => new Response(new Uint8Array(logo)));
+  return {
+    repoRoot: root,
+    baseUrl: "https://api.example",
+    client: { getMethodAppDesignExport, fetchArtifact } as unknown as DesignDeps["client"],
+    getMethodAppDesignExport,
+  };
+}
+
+function refusal(status: number, code: string): ApiResponseError {
+  const body = {
+    type: `https://mthds.ai/errors/${code}`,
+    title: code,
+    status,
+    code,
+    detail: code,
+    domain: "input",
+    retry: "no",
+    next_step: { kind: "none", detail: code },
+    request_id: "req_1",
+  };
+  return new ApiResponseError(code, "https://api.example", status, "", JSON.stringify(body));
+}
+
+describe("wearDesign", () => {
+  it("writes the stylesheet, the shell, the logo and the two layouts, and says so", async () => {
+    const design = sampleExport();
+    design.logos = { light: sampleLogo(sha256(SVG)), dark: null, tile_in_dark: false };
+    design.layouts = { composer: FORM_LAYOUT, result: RESULT_LAYOUT };
+    const deps = api(available(design));
+    const outcome = await wearDesign(deps);
+
+    expect(outcome.status, outcome.lines.join("\n")).toBe("worn");
+    // The id is asked for without the version the project holds.
+    expect(deps.getMethodAppDesignExport).toHaveBeenCalledWith(METHOD_ID);
+    expect(await designFiles()).toEqual([
+      "Shell.tsx",
+      "design.css",
+      "design.ts",
+      "form-layout.json",
+      "logo-light.svg",
+      "result-layout.json",
+      "written.json",
+    ]);
+    expect(await read("design.css")).toContain("html[data-design]");
+    expect(JSON.parse(await read("form-layout.json"))).toEqual(FORM_LAYOUT);
+    expect(await read("logo-light.svg")).toBe(SVG.toString());
+    expect(JSON.parse(await read("written.json"))).toMatchObject({
+      method_id: METHOD_ID,
+      method_version: 3,
+      published_at: "2026-12-18T10:00:00Z",
+    });
+  });
+
+  it("replaces what it wrote, and removes what the new design has no use for", async () => {
+    const first = sampleExport();
+    first.logos = { light: sampleLogo(sha256(SVG)), dark: null, tile_in_dark: false };
+    await wearDesign(api(available(first)));
+    const second = sampleExport();
+    second.brand_name = "Second Press";
+    const outcome = await wearDesign(api(available(second)));
+
+    expect(await read("design.ts")).toContain("Second Press");
+    expect(await designFiles()).not.toContain("logo-light.svg");
+    expect(outcome.lines.join("\n")).toContain("Removed from src/design/: logo-light.svg.");
+  });
+
+  it("leaves an edited file alone, names it, and replaces it only when told to", async () => {
+    await wearDesign(api(available(sampleExport())));
+    await put("src/design/Shell.tsx", "// mine\n");
+    const outcome = await wearDesign(api(available(sampleExport())));
+    expect(await read("Shell.tsx")).toBe("// mine\n");
+    expect(outcome.lines.join("\n")).toMatch(
+      /Left as edited in src\/design\/: Shell\.tsx\..*--overwrite/,
+    );
+
+    // Still known as edited on the run after, then replaced on request.
+    await wearDesign(api(available(sampleExport())));
+    expect(await read("Shell.tsx")).toBe("// mine\n");
+    await wearDesign(api(available(sampleExport())), { overwrite: true });
+    expect(await read("Shell.tsx")).toContain('data-app-shell="masthead"');
+  });
+
+  it("takes a file it never wrote for an edited one", async () => {
+    await put("src/design/design.css", ".mine{}\n");
+    await wearDesign(api(available(sampleExport())));
+    expect(await read("design.css")).toBe(".mine{}\n");
+  });
+
+  it("does not take a checkout's line endings for an edit", async () => {
+    await wearDesign(api(available(sampleExport())));
+    await put("src/design/Shell.tsx", (await read("Shell.tsx")).replaceAll("\n", "\r\n"));
+    const outcome = await wearDesign(api(available(sampleExport())));
+    expect(outcome.lines.join("\n")).not.toContain("Left as edited");
+  });
+
+  it("keeps the logo an edited design.ts still names", async () => {
+    const first = sampleExport();
+    first.logos = { light: sampleLogo(sha256(SVG)), dark: null, tile_in_dark: false };
+    await wearDesign(api(available(first)));
+    await put("src/design/design.ts", `${await read("design.ts")}// mine\n`);
+    await wearDesign(api(available(sampleExport())));
+    expect(await designFiles()).toContain("logo-light.svg");
+  });
+
+  it("touches no file that a tampered record names outside the design's own", async () => {
+    await wearDesign(api(available(sampleExport())));
+    const written = JSON.parse(await read("written.json"));
+    written.files["../methods.ts"] = "0".repeat(64);
+    await put("src/design/written.json", JSON.stringify(written));
+    await wearDesign(api(available(sampleExport())), { overwrite: true });
+    expect(existsSync(path.join(root, "src/methods.ts"))).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("writes through no symbolic link", async () => {
+    const outside = await mkdtemp(path.join(tmpdir(), "outside-"));
+    await symlink(outside, path.join(root, "src/design"));
+    const outcome = await wearDesign(api(available(sampleExport())));
+    expect(outcome.status).toBe("failed");
+    expect(outcome.lines[0]).toContain("src/design is a symbolic link");
+    expect(await readdir(outside)).toEqual([]);
+    await rm(outside, { recursive: true });
+  });
+
+  it("leaves the plain page in place of a layout that does not fit, and says why", async () => {
+    const design = sampleExport();
+    const form = structuredClone(FORM_LAYOUT);
+    form.elements.a.props.path = "/inputs/invoices";
+    design.layouts = { composer: form, result: RESULT_LAYOUT };
+    const { status, lines } = await wearDesign(api(available(design)));
+    expect(status).toBe("worn");
+    expect(lines.join("\n")).toMatch(
+      /The designed form does not fit .*plain one is shown: .*invoices/,
+    );
+    expect(await designFiles()).not.toContain("form-layout.json");
+    expect(await read("design.ts")).toContain("form: null");
+    expect(await designFiles()).toContain("result-layout.json");
+  });
+
+  it("checks a layout against the pipe the method's form runs, when the form says which", async () => {
+    await put("src/generated/receipt-review/contracts.ts", contracts("receipt_review.other"));
+    const named = (code: string) =>
+      put(
+        "src/components/ReceiptReviewForm.tsx",
+        `const DESCRIPTOR = requireInputForm(INPUT_FORM, "receipt_review", "${code}");`,
+      );
+    const design = sampleExport();
+    design.layouts = { composer: FORM_LAYOUT, result: null };
+    await named("other");
+    const fits = await wearDesign(api(available(design)));
+    expect(fits.lines.join("\n")).not.toContain("does not fit");
+    await named("missing");
+    const misfits = await wearDesign(api(available(design)));
+    expect(misfits.lines.join("\n")).toContain("does not fit");
+  });
+
+  it.each([
+    [
+      "bytes that are not the ones described",
+      sampleLogo("0".repeat(64)),
+      "not the ones it describes",
+    ],
+    ["bytes of another type", sampleLogo(sha256(SVG), "image/png"), "not image/png"],
+  ])("writes nothing for a logo with %s", async (_, light, reason) => {
+    const design = sampleExport();
+    design.logos = { light, dark: null, tile_in_dark: false };
+    const { status, lines } = await wearDesign(api(available(design)));
+    expect(status).toBe("failed");
+    expect(lines[0]).toContain(reason);
+    expect(existsSync(path.join(root, "src/design"))).toBe(false);
+  });
+
+  it("writes nothing of a refused export", async () => {
+    const design = sampleExport();
+    design.shell.compose.children[0].tag = "script";
+    const { status, lines } = await wearDesign(api(available(design)));
+    expect(status).toBe("failed");
+    expect(lines[0]).toMatch(/was refused, and nothing of it was written.*plain look/);
+    expect(existsSync(path.join(root, "src/design"))).toBe(false);
+  });
+
+  const nothing = { method_id: METHOD_ID, method_version: null, published_at: null };
+  it.each([
+    ["no app", { ...nothing, status: "no_app" }, "plain", "has no published app"],
+    ["no design", { ...nothing, status: "not_exported" }, "plain", "published without its design"],
+    ["a later schema", available({ schema_version: 2 }), "failed", "in version 2 of its format"],
+    ["an unknown method", refusal(404, "pipelex.catalog.not_found"), "failed", "does not know"],
+    ["one being erased", refusal(409, "pipelex.catalog.being_deleted"), "failed", "being deleted"],
+    [
+      "a key that may only run",
+      refusal(403, "auth.forbidden"),
+      "failed",
+      "may run methods but not",
+    ],
+    ["an API without the route", refusal(404, "request.not_found"), "failed", "does not serve"],
+    ["an API out of reach", new Error("no route to host"), "failed", "could not be read"],
+  ] as const)("keeps the plain look for %s, saying why and what to do", async (...given) => {
+    const [, answer, status, reason] = given;
+    const outcome = await wearDesign(api(answer));
+    expect(outcome.status).toBe(status);
+    expect(outcome.lines[0]).toContain(reason);
+    expect(outcome.lines[0]).toContain("so the app keeps the template's plain look.");
+    expect(outcome.lines.length).toBeGreaterThan(1);
+    expect(existsSync(path.join(root, "src/design"))).toBe(false);
+  });
+
+  it("says a design already worn is kept when the next one cannot be read", async () => {
+    await wearDesign(api(available(sampleExport())));
+    const { lines } = await wearDesign(api(new Error("down")));
+    expect(lines[0]).toContain("so the app keeps the design it already wears.");
+  });
+
+  it.each([
+    [{ method_ref: "github.com/example/methods/receipts" }, "published package address"],
+    [null, "bundle kept in this project"],
+  ])("asks nothing of the API for a method the catalog does not hold", async (manifest, reason) => {
+    await put("src/methods.ts", registry(`{ id: "receipt-review", label: "R", Component: Form },`));
+    if (manifest === null) await rm(path.join(root, "methods/receipt-review/method.json"));
+    else await put("methods/receipt-review/method.json", JSON.stringify(manifest));
+    const deps = api(available(sampleExport()));
+    const { status, lines } = await wearDesign(deps);
+    expect(status).toBe("plain");
+    expect(lines[0]).toContain(reason);
+    expect(deps.getMethodAppDesignExport).not.toHaveBeenCalled();
+  });
+
+  it("says a key is missing", async () => {
+    const { status, lines } = await wearDesign({ ...api(null), client: null });
+    expect(status).toBe("failed");
+    expect(lines.join("\n")).toMatch(/needs an API key[^]*PIPELEX_API_KEY in \.env\.local/);
+  });
+});
+
+describe("readFirstMethod", () => {
+  it("reads a catalog id written in the registry, and the first entry alone", async () => {
+    const first = `{ id: "a", catalogId: "${METHOD_ID.replace("mt_0", "mt_1")}@2", Component: A },`;
+    await put("src/methods.ts", registry(`${first} ${STORED_ENTRY}`));
+    expect(await readFirstMethod(root)).toEqual({
+      slug: "a",
+      methodId: METHOD_ID.replace("mt_0", "mt_1"),
+    });
+  });
+
+  it("stops at an app with no method", async () => {
+    await put("src/methods.ts", registry(""));
+    await expect(readFirstMethod(root)).rejects.toThrow("has no method yet");
+  });
+});
+
+describe("runDesign", () => {
+  it("exits 0 when there is no design to wear, 1 when one could not be had", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await runDesign([], api({ status: "no_app", method_id: METHOD_ID }))).toBe(0);
+    expect(error).not.toHaveBeenCalled();
+    expect(await runDesign([], api(new Error("down")))).toBe(1);
+    expect(await runDesign(["--nope"], api(null))).toBe(1);
+    expect(error.mock.calls.at(-1)![0]).toContain("usage: npm run design [-- --overwrite]");
+  });
+});

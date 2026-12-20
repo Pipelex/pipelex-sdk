@@ -109,6 +109,18 @@ describe.skipIf(!HAS_MAKE)("the Makefile's gesture arguments", SPAWNS, () => {
     }
   });
 
+  it("passes OVERWRITE to design when it is given on the command line, and nothing without it", () => {
+    for (const [vars, line] of [
+      [["OVERWRITE=1"], "npm run design -- --overwrite"],
+      [["OVERWRITE=0"], "npm run design"],
+      [[], "npm run design"],
+    ] as const) {
+      const { status, stdout } = make(["-n", "design", ...vars], { OVERWRITE: "1" });
+      expect(status).toBe(0);
+      expect(stdout.trim()).toBe(line);
+    }
+  });
+
   it("refuses a missing or blank METHOD before running anything", () => {
     for (const vars of [[], ["METHOD="], ["METHOD=  "]]) {
       const { status, stdout } = make(["add-method", ...vars]);

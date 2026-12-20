@@ -20,7 +20,7 @@
 // rest.
 
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -29,8 +29,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { PipelexApiClient } from "@pipelex/sdk";
 
-import { runAddMethod } from "./add-method.mts";
+import { formatEmitted, runAddMethod } from "./add-method.mts";
 import { checkMethod, EXIT_CURRENT } from "./check.mts";
+import { checkDesignExport } from "./design-export.mts";
+import {
+  FORM_LAYOUT_FILE,
+  renderDesign,
+  renderShell,
+  renderStylesheet,
+  RESULT_LAYOUT_FILE,
+} from "./design-render.mts";
+import { FORM_LAYOUT, RESULT_LAYOUT, sampleExport, sampleLogo } from "./fixtures/design/sample.mts";
 import { discoverMethods, REPO_ROOT } from "./shared.mts";
 import RECEIPT_REVIEW_CODEGEN from "./fixtures/recorded/receipt-review.codegen.json" with { type: "json" };
 import RECEIPT_REVIEW_PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
@@ -166,6 +175,24 @@ describe("a scaffolded slice, in a copy of this tree", () => {
       if (code !== 0) throw new Error(`add-method failed for ${slice.kind}`);
     }
     vi.restoreAllMocks();
+
+    // The files `npm run design` writes are compiled and linted with the rest, with
+    // everything a design can bring: both logos and both designed pages.
+    const design = sampleExport();
+    const logo = (type: string) => sampleLogo("0".repeat(64), type);
+    design.logos = { light: logo("image/svg+xml"), dark: logo("image/png"), tile_in_dark: true };
+    const checked = checkDesignExport(design);
+    const written: Record<string, string> = {
+      "Shell.tsx": renderShell(checked),
+      "design.css": renderStylesheet(checked),
+      "design.ts": renderDesign(checked, "mt_fixture", { form: true, result: true }),
+      [FORM_LAYOUT_FILE]: JSON.stringify(FORM_LAYOUT),
+      [RESULT_LAYOUT_FILE]: JSON.stringify(RESULT_LAYOUT),
+    };
+    for (const [name, source] of Object.entries(written)) {
+      const file = path.join(tree, "src", "design", name);
+      await writeFile(file, await formatEmitted(file, source));
+    }
   }, 60_000);
 
   afterAll(async () => {
@@ -180,7 +207,7 @@ describe("a scaffolded slice, in a copy of this tree", () => {
     expect(registry).toMatch(
       /id: "fixture-stored",[^}]*catalogId: fixtureStoredManifest\.method_id/,
     );
-    // A published address and a bundle have no catalog id: the app reads its default kit for
+    // A published address and a bundle have no catalog id, so no design is published with
     // them. Read off their own entries, since a project created from a catalog method has a
     // catalog id of its own in the copied registry.
     for (const slug of ["fixture-text-stats", "fixture-receipt-review"]) {
@@ -206,7 +233,7 @@ describe("a scaffolded slice, in a copy of this tree", () => {
         ? [`src/types/${slice.pascal.charAt(0).toLowerCase()}${slice.pascal.slice(1)}Uploads.ts`]
         : []),
       "src/methods.ts",
-    ]);
+    ]).concat("src/design/Shell.tsx", "src/design/design.ts");
     const results = await new ESLint({ cwd: tree }).lintFiles(files);
     const problems = results.flatMap((result) =>
       result.messages.map(

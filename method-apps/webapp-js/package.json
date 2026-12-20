@@ -17,6 +17,7 @@
     "codegen:check": "node --experimental-strip-types scripts/codegen-check.mts",
     "codegen:verify": "node --experimental-strip-types scripts/codegen-verify.mts",
     "add-method": "node --experimental-strip-types scripts/add-method.mts",
+    "design": "node --experimental-strip-types scripts/design.mts",
     "create": "node --experimental-strip-types scripts/create.mts",
     "serve": "node --experimental-strip-types scripts/serve.mts",
     "test": "vitest run",
@@ -38,6 +39,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@csstools/css-tokenizer": "^4.0.3",
     "@playwright/test": "^1.58.2",
     "@tailwindcss/cli": "^4.3.5",
     "@tailwindcss/postcss": "^4.3.5",

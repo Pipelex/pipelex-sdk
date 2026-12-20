@@ -47,9 +47,11 @@ import {
   titleFromName,
   type CreateDeps,
 } from "./create.mts";
+import type { DesignClient } from "./design.mts";
+import { sampleExport } from "./fixtures/design/sample.mts";
 import { devCredentials, displayPath, loginCommand } from "./login.mts";
 import { npmCommand } from "./npm.mts";
-import { REPO_ROOT } from "./shared.mts";
+import { hashSource, REPO_ROOT } from "./shared.mts";
 import RECEIPT_REVIEW_CODEGEN from "./fixtures/recorded/receipt-review.codegen.json" with { type: "json" };
 import RECEIPT_REVIEW_SNAPSHOT from "./fixtures/recorded/receipt-review.snapshot.json" with { type: "json" };
 import RECEIPT_REVIEW_PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
@@ -809,6 +811,7 @@ describe("runCreate", () => {
         client: apiClient,
         baseUrl: shell.baseUrl ?? "https://api.example",
       },
+      design: null,
       npm: { command: "npm", args: [] },
       run: (command, args) => {
         calls.push({
@@ -874,6 +877,62 @@ describe("runCreate", () => {
     expect(existsSync(path.join(root, BOOTSTRAP_DIR))).toBe(false);
     expect(existsSync(path.join(root, "methods/receipt-review/main.mthds"))).toBe(true);
     expect(output.join("\n")).toContain("create: done");
+  });
+
+  it("ships the plain look as the files `npm run design` last wrote, so the first design replaces it", async () => {
+    const dir = path.join(REPO_ROOT, "src", "design");
+    const written = JSON.parse(await readFile(path.join(dir, "written.json"), "utf-8")) as {
+      files: Record<string, string>;
+    };
+    const names = (await readdir(dir)).filter((name) => name !== "written.json");
+    expect(Object.keys(written.files).sort()).toEqual(names.sort());
+    for (const name of names) {
+      expect(written.files[name], name).toBe(
+        hashSource(await readFile(path.join(dir, name), "utf-8")),
+      );
+    }
+  });
+
+  it("writes the design the app was published with before the checks run", async () => {
+    const d = deps();
+    const getMethodAppDesignExport = vi.fn().mockResolvedValueOnce({
+      status: "available",
+      method_id: STORED_ID,
+      app_id: "app_1",
+      method_version: 3,
+      published_at: "2026-12-18T10:00:00Z",
+      design_export: sampleExport(),
+    });
+    d.design = { getMethodAppDesignExport, fetchArtifact: vi.fn() } as unknown as DesignClient;
+    expect(await runCreate([STORED_ID], d), output.join("\n")).toBe(0);
+
+    expect(getMethodAppDesignExport).toHaveBeenCalledWith(STORED_ID);
+    const shell = await readFile(path.join(root, "src/design/Shell.tsx"), "utf-8");
+    expect(shell).toContain('data-app-shell="masthead"');
+    expect(output.join("\n")).toContain("The app wears the design published on 2026-12-18");
+  });
+
+  it("makes the app with the plain look when its design cannot be read, and says why", async () => {
+    const d = deps();
+    const getMethodAppDesignExport = vi.fn().mockRejectedValueOnce(new Error("no route to host"));
+    d.design = { getMethodAppDesignExport, fetchArtifact: vi.fn() } as unknown as DesignClient;
+    const before = await readFile(path.join(root, "src/design/Shell.tsx"), "utf-8");
+    expect(await runCreate([STORED_ID], d)).toBe(0);
+
+    expect(await readFile(path.join(root, "src/design/Shell.tsx"), "utf-8")).toBe(before);
+    expect(output.join("\n")).toMatch(
+      /The published design could not be read[^]*keeps the template's plain look/,
+    );
+    expect(output.join("\n")).toContain("create: done");
+  });
+
+  it("writes nothing of a design in a dry run", async () => {
+    const d = deps();
+    const getMethodAppDesignExport = vi.fn();
+    d.design = { getMethodAppDesignExport, fetchArtifact: vi.fn() } as unknown as DesignClient;
+    expect(await runCreate([STORED_ID, "--dry-run"], d)).toBe(0);
+    expect(getMethodAppDesignExport).not.toHaveBeenCalled();
+    expect(output.join("\n")).toContain("write the design the app was published with");
   });
 
   describe("from a method snapshot", () => {
