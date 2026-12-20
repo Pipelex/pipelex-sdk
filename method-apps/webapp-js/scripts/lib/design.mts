@@ -567,7 +567,7 @@ async function readPublishedDesign(methodId: string, deps: DesignDeps): Promise<
       "failed",
       `The design was published in version ${String(version)} of its format, and this project reads version 1`,
       "Take scripts/design.mts and scripts/lib/design*.mts from the newest release of the template " +
-        `(https://github.com/Pipelex/pipelex-sdk, method-apps/webapp-js), then ${again()}.`,
+        `(https://github.com/Pipelex/pipelex-sdk), then ${again()}.`,
     );
   }
   try {
