@@ -100,6 +100,11 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/branding/kit`,
   ],
   [
+    "getMethodAppDesignExport",
+    (client, id) => client.getMethodAppDesignExport(id),
+    (segment) => `${METHOD_URL(segment)}/app/design-export`,
+  ],
+  [
     "getMethodFixedInputs",
     (client, id) => client.getMethodFixedInputs(id),
     (segment) => `${METHOD_URL(segment)}/fixed-inputs`,

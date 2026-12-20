@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The design export of a method app: `get_method_app_design_export`**: reads `GET /v1/methods/{id}/app/design-export`, the design a method app was last published with, as data. The answer, a `MethodAppDesignExport`, is discriminated on `status`: `MethodAppDesignExportAvailable` with the `design_export`, the method version and the date it was published with, `MethodAppDesignExportNoApp`, or `MethodAppDesignExportNotExported`. A document of schema version 1 reads as a `DesignExport` (the shell's trees, the stylesheet, the fonts, the logos and the designed pages), and one of another version as an `UnknownDesignExport`. A logo's bytes are read with `fetch_artifact`. It needs a release of the hosted platform that serves the route (`docs/method-app-design-export.md`).
+
 ## [v0.90.0] - 2026-12-19
 
 ### Fixed

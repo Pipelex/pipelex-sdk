@@ -347,6 +347,12 @@ _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
         lambda seg: f"{_METHODS_URL}/{seg}/branding/kit",
     ),
     (
+        _A_METHOD_ID,
+        "get_method_app_design_export",
+        lambda client, id_: client.get_method_app_design_export(id_),
+        lambda seg: f"{_METHODS_URL}/{seg}/app/design-export",
+    ),
+    (
         "an organization id",
         "get_webhook_secret",
         lambda client, id_: client.get_webhook_secret(id_),
