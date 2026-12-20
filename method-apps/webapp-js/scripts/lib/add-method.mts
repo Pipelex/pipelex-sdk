@@ -893,7 +893,7 @@ export interface RegistryEntry {
  * Register a scaffolded method in `src/methods.ts` — one import line above the
  * imports anchor, one array entry above the entries anchor. A method in the
  * catalog also gets its manifest's import, which its entry's `catalogId` reads:
- * the app wears the branding kit its first method's app wears on the platform.
+ * `npm run design` reads the design the app was published with by that id.
  *
  * Pure over the source text: the orchestration does this in memory during its
  * read-only half, so a missing anchor or a duplicate id is a refusal before
@@ -1698,6 +1698,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     ...(hasFiles ? [`  request${names.pascal}Upload,`] : []),
     `  start${names.pascal}Run,`,
     `} from "@/actions/run${names.pascal}Pipeline";`,
+    'import { ComposerFrame } from "@/design/Shell";',
     `import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
     ...(hasFiles ? ['import { useFileInputs } from "@/hooks/useFileInputs";'] : []),
     'import { useRun } from "@/hooks/useRun";',
@@ -1707,6 +1708,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     ...(hasFiles ? ['import { resolveStoredFile } from "@/lib/storageAsset";'] : []),
     ...(hasFiles ? [`import { ALLOWED_MIMES } from "@/types/${names.camel}Uploads";`] : []),
     'import { ErrorDisplay } from "./ErrorDisplay";',
+    'import { useRunStarted } from "./MethodSlot";',
     'import { RunDetails } from "./RunDetails";',
     'import { RunInputsForm } from "./RunInputsForm";',
     'import { RunResult } from "./RunResult";',
@@ -1759,7 +1761,12 @@ export function renderForm(plan: ScaffoldPlan): string {
     );
   }
 
-  imports.push('  const running = state.phase === "running";', "");
+  imports.push(
+    '  const running = state.phase === "running";',
+    "  // The page's shell may draw the form and what follows a run differently.",
+    '  useRunStarted(state.phase !== "idle");',
+    "",
+  );
 
   const submit = [
     "  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {",
@@ -1774,43 +1781,47 @@ export function renderForm(plan: ScaffoldPlan): string {
 
   const formProps = hasFiles
     ? [
-        "        <RunInputsForm",
-        "          fields={fields}",
-        "          values={values}",
-        "          onValuesChange={(next) => {",
-        "            // A rejection belongs to the value that caused it: the kernel's",
-        '            // "Paste a link instead" writes straight through this setter.',
-        "            clearError();",
-        "            setValues(next);",
-        "          }}",
-        "          disabled={running}",
-        "          env={{ onDropFile: dropFile, uploadingIds, resolveUrl: resolveStoredFile }}",
-        "        />",
+        "          <RunInputsForm",
+        "            fields={fields}",
+        "            values={values}",
+        "            onValuesChange={(next) => {",
+        "              // A rejection belongs to the value that caused it: the kernel's",
+        '              // "Paste a link instead" writes straight through this setter.',
+        "              clearError();",
+        "              setValues(next);",
+        "            }}",
+        "            disabled={running}",
+        "            env={{ onDropFile: dropFile, uploadingIds, resolveUrl: resolveStoredFile }}",
+        "          />",
       ]
     : [
-        "        <RunInputsForm",
-        "          fields={fields}",
-        "          values={values}",
-        "          onValuesChange={setValues}",
-        "          disabled={running}",
-        "        />",
+        "          <RunInputsForm",
+        "            fields={fields}",
+        "            values={values}",
+        "            onValuesChange={setValues}",
+        "            disabled={running}",
+        "          />",
       ];
 
   const jsx = [
     "  return (",
     '    <div className="space-y-6">',
-    '      <form onSubmit={handleSubmit} className="space-y-4">',
+    "      {/* What the shell draws around a form, in a page that has one: a card, or",
+    "          nothing. The run and its result stand outside it. */}",
+    "      <ComposerFrame>",
+    '        <form onSubmit={handleSubmit} className="space-y-4">',
     ...formProps,
-    "        {/* The button colour is a token, so the organization's brand reaches it:",
-    "            `--primary`, with black or white on it as `--primary-foreground`. */}",
-    "        <button",
-    '          type="submit"',
-    `          disabled={${busy} || !ready}`,
-    '          className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"',
-    "        >",
-    `          {running ? "Running…" : ${JSON.stringify(`Run ${inSentence(names.label)}`)}}`,
-    "        </button>",
-    "      </form>",
+    "          {/* The button colour is a token, so the design the app wears reaches it:",
+    "              `--primary`, with `--primary-foreground` on it. */}",
+    "          <button",
+    '            type="submit"',
+    `            disabled={${busy} || !ready}`,
+    '            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"',
+    "          >",
+    `            {running ? "Running…" : ${JSON.stringify(`Run ${inSentence(names.label)}`)}}`,
+    "          </button>",
+    "        </form>",
+    "      </ComposerFrame>",
     "",
     "      {running && (",
     "        <RunStatus",
@@ -1988,7 +1999,7 @@ async function exists(filePath: string): Promise<boolean> {
  * a Prettier that loads and then throws is a broken template, and it propagates
  * — from the read-only half, before anything is written.
  */
-async function formatEmitted(filePath: string, content: string): Promise<string> {
+export async function formatEmitted(filePath: string, content: string): Promise<string> {
   let prettier: typeof import("prettier");
   try {
     prettier = await import("prettier");

@@ -1,4 +1,4 @@
-.PHONY: help run dev serve stop build start port-check lint format format-check typecheck codegen codegen-check codegen-verify add-method test test-watch test-e2e test-e2e-ui confirm-live-e2e agent-test agent-check install-if-needed install-locked check clean install lock all use-local use-local-form use-published use-published-form local-status ul un
+.PHONY: help run dev serve stop build start port-check lint format format-check typecheck codegen codegen-check codegen-verify add-method design test test-watch test-e2e test-e2e-ui confirm-live-e2e agent-test agent-check install-if-needed install-locked check clean install lock all use-local use-local-form use-published use-published-form local-status ul un
 
 # ── Arguments ──────────────────────────────────────────────────────────────
 # The gestures take their values as make variables (`make add-method
@@ -193,6 +193,12 @@ codegen-verify: ## Ask the engine whether the committed crates are still current
 add-method: ## Scaffold a method into the app from METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> (needs PIPELEX_API_KEY), or from SNAPSHOT=<link or file> (no key)
 	$(call require_either,METHOD,SNAPSHOT,usage: make add-method METHOD=<path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/pkg][@tag]> | SNAPSHOT=<link or file> [PIPE=<pipe_code>] [NAME=<dir-name>] [LABEL=<label>] [MISTRAL_WORKFLOW=<name>] [DRY_RUN=1])
 	npm run add-method -- $(call arg,METHOD) $(call opt,SNAPSHOT,--snapshot) $(call opt,PIPE,--pipe) $(call opt,NAME,--name) $(call opt,LABEL,--label) $(call opt,MISTRAL_WORKFLOW,--mistral-workflow) $(call flag,DRY_RUN,--dry-run)
+
+# Writes the design the app was published with into src/design/, from the first method's app on the
+# platform (see docs/branding.md). A file edited since the last run is left alone, unless
+# OVERWRITE=1 says to replace it. Keyed and online, so it stays out of `make all`.
+design: ## Write the design the app was published with into src/design/ (needs PIPELEX_API_KEY); OVERWRITE=1 replaces edited files too
+	npm run design$(if $(call flag,OVERWRITE,1), -- --overwrite)
 
 # template-only:begin — the bootstrap removes this block, with the gesture it runs.
 # Turns this template into the app for one method, in one go: scaffolds the

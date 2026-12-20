@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
-import { contrastRatio } from "@/lib/brandRoles";
 
 /**
  * The stylesheet is the one artifact in this repo whose failures are silent.
@@ -58,19 +57,22 @@ function tokensOf(selector: ":root" | ".dark"): Record<string, string> {
   return tokens;
 }
 
-/** The contrast of two tokens, which must both be `#rrggbb`. */
+/** The WCAG 2 contrast of two tokens, which must both be `#rrggbb`. */
 function contrastOf(tokens: Record<string, string>, text: string, fill: string): number {
-  const color = (name: string) => {
+  const luminance = (name: string) => {
     const hex = tokens[name]?.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/);
     if (!hex) throw new Error(`${name} is not a hex colour`);
-    const [r, g, b] = hex.slice(1).map((channel) => parseInt(channel, 16) / 255);
-    return {
-      colorSpace: "srgb" as const,
-      components: [r, g, b] as [number, number, number],
-      alpha: 1,
-    };
+    const [r, g, b] = hex.slice(1).map((channel) => {
+      const value = parseInt(channel, 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  return contrastRatio(color(text), color(fill));
+  const [light, dark] = [luminance(text), luminance(fill)].sort((a, b) => b - a) as [
+    number,
+    number,
+  ];
+  return (light + 0.05) / (dark + 0.05);
 }
 
 describe("globals.css", () => {
@@ -131,7 +133,7 @@ describe("globals.css", () => {
   it("emits the brand utilities the band, the tabs and the run status paint with", async () => {
     const css = await build(SOURCE);
 
-    // An organization's colours reach the page only through these. A mapping
+    // A design's colours reach the app's own chrome only through these. A mapping
     // dropped from the `@theme inline` block is a class Tailwind does not
     // know, and the band or the run status would render uncoloured.
     const required: ReadonlyArray<[string, string]> = [
@@ -150,13 +152,12 @@ describe("globals.css", () => {
     expect(missing.map(([cls]) => cls)).toEqual([]);
   });
 
-  it("falls each brand token back to what an unbranded app shows", async () => {
+  it("falls each of a design's tokens back to what the plain look shows", async () => {
     const css = await build(SOURCE);
 
-    // Only a branded app's page defines the brand tokens, and only for the
-    // colours its team set, so an unbranded one, or a team that set no accent
-    // and no button colour, reads these fallbacks: the button colour for the
-    // ink, the neutral muted fill for the selected fill, the page for the band.
+    // Only a design defines these tokens, so an app that wears none reads the
+    // fallbacks: the button colour for the ink, the neutral muted fill for the
+    // selected fill, the page for the band.
     expect(css).toMatch(/\.border-link\s*\{\s*border-color:\s*var\(--link,\s*var\(--primary\)\)/);
     expect(css).toMatch(/\.text-link\s*\{\s*color:\s*var\(--link,\s*var\(--primary\)\)/);
     // A plain fallback, so no browser is handed the `color-mix()`-less
@@ -218,6 +219,12 @@ describe("globals.css", () => {
       /html,\s*body\s*\{\s*background-color:\s*var\(--page\);\s*color:\s*var\(--page-foreground\)/,
     );
     expect(css).toMatch(/\.dark\s*\{\s*--page:\s*#09090b;/);
+  });
+
+  it("has the browser draw its own parts in the theme of an app that wears a design", async () => {
+    const css = await build(SOURCE);
+    expect(css).toMatch(/html\[data-design\]\s*\{\s*color-scheme:\s*light;/);
+    expect(css).toMatch(/html\[data-design\]\.dark\s*\{\s*color-scheme:\s*dark;/);
   });
 
   it("scans the form kernel's bundle, which only the @source directive reaches", async () => {

@@ -2,7 +2,7 @@
 export const PIPELEX_URL = "https://pipelex.com";
 
 /**
- * The discreet credit a branded app carries at the end of its page, since the
+ * The discreet credit an app that wears a design carries at the end of its page, since the
  * organization's logo takes its top: meta text, never a fixed bar. It opens
  * pipelex.com in a new tab, because the app owns its window and a same-tab
  * link clicked mid-run would leave it, and its accessible name says so.

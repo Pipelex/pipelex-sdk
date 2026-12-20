@@ -1,0 +1,11 @@
+{
+  "comment": "What `npm run design` last wrote here. It compares these digests with the files to leave alone one that was edited since. Commit it, and do not edit it.",
+  "method_id": null,
+  "method_version": null,
+  "published_at": null,
+  "files": {
+    "Shell.tsx": "3d72b3d871738af95f8b0b04e3c20de62277d5fa34445b88777a6c255b93e881",
+    "design.css": "8e46d8041d41941086b6958b8164853e1ea59abdfff1a32520156d0b4ffac15d",
+    "design.ts": "c2c56ec4aff8b76ce764799a50e38373198b3a3458f4c83faccb0ebeb0a3acfe"
+  }
+}

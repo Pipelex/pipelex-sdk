@@ -1184,10 +1184,27 @@ describe("renderForm", () => {
     expect(source).toContain("<ErrorDisplay error={state.error} runId={state.runId} />");
   });
 
+  it("frames the form alone, and tells the page when a run has started", () => {
+    for (const plan of [TEXT_STATS_PLAN, DOCUMENTS_PLAN, RECEIPTS_PLAN]) {
+      const source = renderForm(plan);
+      const frame = source.slice(
+        source.indexOf("<ComposerFrame>"),
+        source.indexOf("</ComposerFrame>"),
+      );
+      expect(frame).toContain("<form onSubmit");
+      expect(frame).toContain("</form>");
+      for (const after of ["<RunStatus", "<RunResult", "<ErrorDisplay error={state.error}"]) {
+        expect(source).toContain(after);
+        expect(frame).not.toContain(after);
+      }
+      expect(source).toContain('useRunStarted(state.phase !== "idle");');
+    }
+  });
+
   it("paints the Run button with the button colour's tokens, never a hard-coded colour", () => {
-    // The organization's brand reaches the button only through `--primary` and
+    // A design reaches the button only through `--primary` and
     // `--primary-foreground`: a literal colour would keep every scaffolded app
-    // in the template's slate whatever its organization set.
+    // in the template's slate whatever design it wears.
     for (const plan of [TEXT_STATS_PLAN, DOCUMENTS_PLAN, RECEIPTS_PLAN]) {
       const source = renderForm(plan);
       const button = source.slice(source.indexOf("<button"), source.indexOf("</button>"));

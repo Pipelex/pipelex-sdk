@@ -33,9 +33,23 @@ const nextConfig = {
         // response asks for.
         source: "/((?!api/assets/).*)",
         headers: [
+          // No site may frame the app. docs/branding.md says how to allow one by
+          // name, "An app inside another site".
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+      {
+        // An SVG is a document that can carry a script. A design's logo is drawn
+        // by an <img>, which runs none, but its file has an address of its own on
+        // this origin, and opening it there must run none either.
+        source: "/_next/static/media/:file(.*\\.svg)",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          },
         ],
       },
     ];

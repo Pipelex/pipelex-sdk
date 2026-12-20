@@ -29,9 +29,10 @@
 @source "../../node_modules/@pipelex/mthds-form/dist/**/*.js";
 
 /* Dark mode is the `.dark` class convention, matching the kernel's theme.css.
- * The app sets no dark class itself. What a consumer who adds one gets is the
- * whole page in dark: the kernel's controls, the page and panel colours below,
- * and the organization's dark colour set (`src/lib/brandStyle.ts`). */
+ * An app that wears a design follows the device's theme: the root layout sets the
+ * class then (`src/components/DeviceTheme.tsx`). An app with the template's plain
+ * look sets none, and what a project that adds one gets is the whole page in dark,
+ * from the kernel's controls to the page and panel colours below. */
 @custom-variant dark (&:is(.dark *));
 
 /*
@@ -91,21 +92,17 @@
   --radius-md: var(--radius-control, calc(var(--radius) - 2px));
   --radius-sm: var(--radius-control, calc(var(--radius) - 4px));
 
-  /* The organization's colours, beyond the button colour (`--primary`), each
-   * named after the role it paints. A branded app sets these in the `<style>`
-   * its page renders (`src/lib/brandStyle.ts`), only for the colours its team
-   * set, and none of them is defined anywhere else, so each falls back to what
-   * an unbranded app shows: the button colour for the link ink, the neutral
+  /* The colours a design sets beyond the button colour (`--primary`), each named
+   * after the role it paints. The design the app wears sets them in
+   * `src/design/design.css`, and nothing else defines them, so each falls back to
+   * what the plain look shows: the button colour for the link ink, the neutral
    * muted fill for the selected fill, and the page for the header band.
    *
-   * `--link` is the accent's INK, the accent darkened or lightened until it
-   * reads as text on the page and on the selected fill, never the raw accent:
-   * `text-link` always reads, on the page and on `bg-selected`. `--selected`
-   * is the pale accent fill of something selected or in progress. The
-   * kernel's own controls read the same two tokens through arbitrary values
-   * that need no mapping here, and draw their focus in `--ring`, which the
-   * branded sheet sets to the same ink. `--app-header` is the band behind the
-   * logo, with `--app-header-foreground` on it.
+   * `--link` is the accent's INK, which reads as text on the page and on the
+   * selected fill, never the raw accent. `--selected` is the pale accent fill of
+   * something selected or in progress. The kernel's own controls read the same
+   * two tokens through arbitrary values that need no mapping here. `--app-header`
+   * is the band behind the logo, with `--app-header-foreground` on it.
    *
    * The selected fill falls back to `--muted`, never to a `color-mix()` of the
    * button colour as the kernel's own classes do: Tailwind compiles a theme
@@ -130,9 +127,7 @@
   --color-doc-link: var(--doc-link);
 }
 
-/* The page colour of each theme, which the organization's colours are derived
- * against: `PAGE_COLORS` in `src/lib/brandStyle.ts` holds the same two values,
- * and `brandStyle.test.ts` holds the two to each other. The dark one is the
+/* The page colour of each theme, with the text on it. The dark one is the
  * kernel's own dark background. */
 :root {
   --page: #f8fafc;
@@ -179,6 +174,16 @@
   --warning: #ffd230;
   --warning-subtle: #2a1f0c;
   --doc-link: #8ec5ff;
+}
+
+/* A design sets a theme's colours, and the browser draws the rest of it: the
+ * scrollbars, a date picker, an autofilled field. */
+html[data-design] {
+  color-scheme: light;
+}
+
+html[data-design].dark {
+  color-scheme: dark;
 }
 
 @layer base {

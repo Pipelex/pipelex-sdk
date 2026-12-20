@@ -50,9 +50,8 @@ function statusLabel(status: string): string {
  *
  * Progress wears the accent: the card is the pale accent fill (`--selected`)
  * and its text the accent's ink (`--link`), which reads at 4.5:1 there
- * whatever colour an organization picked, so every line keeps the one ink and
- * none is faded. An unbranded app, or a team that set neither an accent nor a
- * button colour, shows the neutral muted fill with the button colour as ink.
+ * in any design, so every line keeps the one ink and none is faded. An app with
+ * the plain look shows the neutral muted fill with the button colour as ink.
  *
  * `data-style-panel` says the card has a fill of its own, so a design that
  * recolours the text lying on its backdrop leaves this text alone.

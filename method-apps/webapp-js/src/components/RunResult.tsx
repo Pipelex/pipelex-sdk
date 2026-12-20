@@ -7,6 +7,7 @@ import {
   StuffViewer,
   type StuffViewerView,
 } from "@pipelex/mthds-form/react";
+import { useMethodSlot } from "./MethodSlot";
 
 /**
  * Both views, named rather than left to the kernel's default: under
@@ -77,17 +78,29 @@ interface RunResultProps {
  * presigned link per click — a same-origin path is useless on a clipboard.
  * Nothing about that is threaded through here, which is the point of a
  * provider high in the tree.
+ *
+ * An app that wears a design may have a designed result page for the method,
+ * which is then drawn in the same region over the same value, with this view as
+ * its fallback (`docs/branding.md`, "The designed form and result").
  */
 export function RunResult({ field, value, name }: RunResultProps) {
+  const { result } = useMethodSlot();
+  const plain = (
+    <FieldPresentationProvider presentation="app">
+      <StuffViewer field={field} value={value} name={name} views={RESULT_VIEWS} />
+    </FieldPresentationProvider>
+  );
   return (
     // A labelled region rather than a bare wrapper: the kernel's header is a
     // styled span, not a heading, so without this the result is a stretch of
     // content a screen reader cannot jump to or name. One per screen — a hidden
     // tab panel is out of the accessibility tree, so the tabs cannot collide.
     <section aria-label={humanizeFieldName(name)}>
-      <FieldPresentationProvider presentation="app">
-        <StuffViewer field={field} value={value} name={name} views={RESULT_VIEWS} />
-      </FieldPresentationProvider>
+      {result === null ? (
+        plain
+      ) : (
+        <result.Page layout={result.layout} field={field} value={value} fallback={plain} />
+      )}
     </section>
   );
 }

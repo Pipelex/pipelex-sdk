@@ -1,26 +1,74 @@
 "use client";
 
-import { useState } from "react";
-import { METHODS, type RegisteredMethod } from "@/methods";
+import { useMemo } from "react";
+import type { AppDesign } from "@/lib/design";
+import type { RegisteredMethod } from "@/methods";
+import { designedPagesOf, MethodSlotProvider, type MethodSlot } from "./MethodSlot";
+import { panelId, tabId } from "./MethodTabs";
 
 interface MethodPageProps {
-  /** The registry to render. Defaults to the app's own; tests pass their own. */
-  methods?: readonly RegisteredMethod[];
+  /** The methods to render, the app's registry. */
+  methods: readonly RegisteredMethod[];
+  /** The id of the method on screen; the others stay mounted and hidden. */
+  active: string | undefined;
+  /** The design the app wears, whose designed pages are for one of the methods. */
+  design: AppDesign | null;
+  /** Told when a method's run starts, and when its form is being filled in again. */
+  onRunStarted: (id: string, started: boolean) => void;
+  /** Told when a method's designed result page, which has the page's heading, comes and goes. */
+  onResultTitled: (id: string, titled: boolean) => void;
 }
 
 /**
  * The app's page body, rendered from the method registry in `src/methods.ts`.
  *
  * - No method registered: an empty state naming the gesture that adds one.
- * - One method: its form and result view are the page. There is no tab bar and
- *   no label, because the page heading already names the app.
- * - Two or more: a tab per method, the first selected.
+ * - One method: its form and result view are the page. There are no tabs and no
+ *   label, because the page heading already names the app.
+ * - Two or more: a panel per method, with the active one shown. `<AppPage>` puts
+ *   the tabs in the page's header. Every panel stays mounted (toggled with
+ *   `hidden`), so a run in flight is not aborted when the user switches to
+ *   another method.
  */
-export function MethodPage({ methods = METHODS }: MethodPageProps) {
+export function MethodPage({ methods, active, design, ...told }: MethodPageProps) {
   const [only] = methods;
   if (only === undefined) return <EmptyState />;
-  if (methods.length === 1) return <only.Component />;
-  return <MethodTabs methods={methods} />;
+  if (methods.length === 1) {
+    return <MethodPanel method={only} design={design} {...told} />;
+  }
+  return methods.map((method) => (
+    <div
+      key={method.id}
+      role="tabpanel"
+      id={panelId(method.id)}
+      aria-labelledby={tabId(method.id)}
+      hidden={method.id !== active}
+    >
+      <MethodPanel method={method} design={design} {...told} />
+    </div>
+  ));
+}
+
+/** One method, in the place that hands it its designed pages and hears of its runs. */
+function MethodPanel({
+  method: { id, catalogId, Component },
+  design,
+  onRunStarted,
+  onResultTitled,
+}: { method: RegisteredMethod } & Omit<MethodPageProps, "methods" | "active">) {
+  const slot = useMemo<MethodSlot>(
+    () => ({
+      ...designedPagesOf(design, catalogId),
+      onRunStarted: (started) => onRunStarted(id, started),
+      onResultTitled: (titled) => onResultTitled(id, titled),
+    }),
+    [design, catalogId, id, onRunStarted, onResultTitled],
+  );
+  return (
+    <MethodSlotProvider slot={slot}>
+      <Component />
+    </MethodSlotProvider>
+  );
 }
 
 function EmptyState() {
@@ -45,69 +93,5 @@ function EmptyState() {
         the forms a method can take.
       </p>
     </section>
-  );
-}
-
-/**
- * A tab per method. Every panel stays mounted (toggled with `hidden`), so a run
- * in flight is not aborted when the user switches to another method.
- */
-function MethodTabs({ methods }: { methods: readonly RegisteredMethod[] }) {
-  // The first entry is the default, so adding a method never has to touch this
-  // line and removing the first one cannot leave a dangling id behind.
-  const [active, setActive] = useState<string>(methods[0]!.id);
-
-  return (
-    // A column with `gap` rather than `space-y-*`: a `hidden` panel is out of the
-    // flow entirely, so the gap does not depend on which tab is open. Under
-    // Tailwind v4 `space-y-*` is `:where(& > :not(:last-child))`, which drops v3's
-    // `:not([hidden])` guard and would give the active panel a trailing margin on
-    // every tab but the last.
-    <div className="flex flex-col gap-6">
-      {/* The tabs read the kernel's tokens, so an organization's brand reaches
-          them: the selected tab is underlined in the accent's ink (`--link`),
-          which reads against the page whatever accent was picked, and in the
-          button colour when the app is unbranded or its team set neither an
-          accent nor a button colour. */}
-      <div
-        role="tablist"
-        aria-label="Methods"
-        className="flex flex-wrap gap-1 border-b border-border"
-      >
-        {methods.map((method) => {
-          const selected = method.id === active;
-          return (
-            <button
-              key={method.id}
-              type="button"
-              role="tab"
-              id={`tab-${method.id}`}
-              aria-selected={selected}
-              aria-controls={`panel-${method.id}`}
-              onClick={() => setActive(method.id)}
-              className={
-                selected
-                  ? "border-b-2 border-link px-3 py-2 text-sm font-medium text-foreground"
-                  : "border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground"
-              }
-            >
-              {method.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {methods.map(({ id, Component }) => (
-        <div
-          key={id}
-          role="tabpanel"
-          id={`panel-${id}`}
-          aria-labelledby={`tab-${id}`}
-          hidden={id !== active}
-        >
-          <Component />
-        </div>
-      ))}
-    </div>
   );
 }
