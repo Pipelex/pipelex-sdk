@@ -35,6 +35,11 @@ const MIXED: UsageReport = {
   assemblyError: null,
 };
 
+/** The report has a fill of its own, which a design must know its text lies on. */
+function expectPanelMarker(): void {
+  expect(screen.getByRole("region", { name: "Cost report" })).toHaveAttribute("data-style-panel");
+}
+
 describe("CostReport", () => {
   it("renders a per-call table with model, pipe, tokens, and cost, plus a total when every call was priced", () => {
     render(<CostReport usage={ALL_PRICED} />);
@@ -47,6 +52,7 @@ describe("CostReport", () => {
     expect(screen.getByText("$0.0052")).toBeInTheDocument();
     expect(screen.getByText("Total")).toBeInTheDocument();
     expect(screen.queryByText(/partial cost/i)).not.toBeInTheDocument();
+    expectPanelMarker();
   });
 
   it("renders an unpriced call's cost as an em dash (not $0.00)", () => {
@@ -95,6 +101,7 @@ describe("CostReport", () => {
       />,
     );
     expect(screen.getByText(/no billable inference/i)).toBeInTheDocument();
+    expectPanelMarker();
   });
 
   it("renders nothing when usage is unavailable and assembly did not break", () => {
@@ -126,5 +133,6 @@ describe("CostReport", () => {
     );
     expect(screen.getByText(/usage reporting is unavailable/i)).toBeInTheDocument();
     expect(screen.getByText("assembler exploded")).toBeInTheDocument();
+    expectPanelMarker();
   });
 });

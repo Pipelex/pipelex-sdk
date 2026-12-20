@@ -183,7 +183,11 @@ describe("globals.css", () => {
       ["text-doc-link", "color"],
     ];
     const missing = required.filter(
-      ([cls, prop]) => !new RegExp(`\\.${cls}\\s*\\{\\s*${prop}:\\s*var\\(--`).test(css),
+      // The panel's own token and nothing before it: the contrast below is checked on that one.
+      ([cls, prop]) =>
+        !new RegExp(
+          `\\.${cls}\\s*\\{\\s*${prop}:\\s*var\\(--${cls.replace(/^(?:text|bg)-/, "")}\\)`,
+        ).test(css),
     );
     expect(missing.map(([cls]) => cls)).toEqual([]);
   });

@@ -46,19 +46,19 @@ The two page colours, `#f8fafc` in light and the kernel's `#09090b` in dark, are
 
 ## The colours of the app's own panels
 
-The page heading, the run's details and cost, a failure's card and the empty state paint with tokens of the app's own, which `src/app/globals.css` sets once per theme. They are kept apart from the form kernel's tokens, so setting one never moves a control, and the organization's colours above never touch them, but for the documentation link.
+The page heading, the run's details and cost, a failure's card and the empty state paint with tokens of the app's own, which `src/app/globals.css` sets once per theme. They are kept apart from the form kernel's tokens, so setting one never moves a control, and the organization's colours above never touch them.
 
-| Variable                        | Where it shows                                                                                 |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `--ink`, `--ink-muted`          | Text and secondary text, on the page and on the two fills below                                |
-| `--surface`, `--subtle`         | A panel's fill, and a quieter fill inside one                                                  |
-| `--danger`, `--danger-subtle`   | The text and the fill of a failure in the service or its deployment, or one that names nobody  |
-| `--warning`, `--warning-subtle` | The text and the fill of a failure someone can fix: the inputs, the method or the account      |
-| `--doc-link`                    | The documentation link of a failure's next step, when no accent or button colour sets `--link` |
+| Variable                        | Where it shows                                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `--ink`, `--ink-muted`          | Text and secondary text, on the page and on the two fills below                               |
+| `--surface`, `--subtle`         | A panel's fill, and a quieter fill inside one                                                 |
+| `--danger`, `--danger-subtle`   | The text and the fill of a failure in the service or its deployment, or one that names nobody |
+| `--warning`, `--warning-subtle` | The text and the fill of a failure someone can fix: the inputs, the method or the account     |
+| `--doc-link`                    | The documentation link of a failure's next step                                               |
 
 **To restyle the panels, set these variables**, in both themes. Every text reads at 4.5:1 or more on the fills it is drawn on, which `src/app/globals.test.ts` checks for both themes, so a colour that does not read fails the tests. Borders use the kernel's `--border`, or a share of the text's colour.
 
-**A panel with a fill of its own that is not `--surface` carries `data-style-panel`**: the run's status and a failure's card. The attribute tells a design that the text lies on the panel and not on the page behind it, so a design that recolours text for a coloured backdrop leaves the panel's text alone. Give it to any panel you add with such a fill.
+**A panel with a fill of its own that is not `--surface` carries `data-style-panel`**: the run's status, a failure's card and the cost report. The attribute tells a design that the text lies on the panel and not on the page behind it, so a design that recolours text for a coloured backdrop leaves the panel's text alone. Give it to any panel you add with such a fill.
 
 **`--radius-control`, when set, is the corner of the fields and buttons**, through Tailwind's `rounded-md` and `rounded-sm`. Nothing sets it by default, and the corners then follow `--radius` as they do in the form kernel.
 

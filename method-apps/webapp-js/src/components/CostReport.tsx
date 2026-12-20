@@ -47,6 +47,7 @@ export function CostReport({ usage }: CostReportProps) {
     return (
       <section
         aria-label="Cost report"
+        data-style-panel
         className="space-y-2 rounded-lg border border-border bg-subtle p-4 text-sm text-ink-muted"
       >
         <p className="font-medium text-ink">Usage reporting is unavailable for this run.</p>
@@ -64,6 +65,7 @@ export function CostReport({ usage }: CostReportProps) {
     return (
       <section
         aria-label="Cost report"
+        data-style-panel
         className="rounded-lg border border-border bg-subtle p-4 text-sm text-ink-muted"
       >
         <p>No billable inference in this run.</p>
@@ -76,6 +78,7 @@ export function CostReport({ usage }: CostReportProps) {
   return (
     <section
       aria-label="Cost report"
+      data-style-panel
       className="space-y-3 rounded-lg border border-border bg-subtle p-4 text-sm text-ink"
     >
       <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">

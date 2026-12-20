@@ -127,12 +127,12 @@
   --color-danger-subtle: var(--danger-subtle);
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
-  --color-doc-link: var(--link, var(--doc-link));
+  --color-doc-link: var(--doc-link);
 }
 
 /* The page colour of each theme, which the organization's colours are derived
  * against: `PAGE_COLORS` in `src/lib/brandStyle.ts` holds the same two values,
- * and `globals.test.ts` holds the two to each other. The dark one is the
+ * and `brandStyle.test.ts` holds the two to each other. The dark one is the
  * kernel's own dark background. */
 :root {
   --page: #f8fafc;
@@ -152,7 +152,8 @@
  * - `--surface`, a panel's fill, and `--subtle`, a quieter fill inside one;
  * - `--danger` and `--warning`, the text of a failure, each on its own
  *   `-subtle` fill and on `--surface`;
- * - `--doc-link`, a link to the documentation, when no accent sets `--link`.
+ * - `--doc-link`, a link to the documentation, on `--surface`. It never takes
+ *   the accent's `--link`, which is checked against the page and not a panel.
  *
  * Every text reads at 4.5:1 or more on the fills named with it, in both
  * themes, and `globals.test.ts` checks it. */
