@@ -1,6 +1,6 @@
 # The design export of a method app
 
-A method app published from the Pipelex Studio has a design: a style, a page shell, a name, logos, fonts and, for some, designed form and result pages. Publishing the method app stores that design as a **design export**, a document that is data and never code, so that a project outside the Studio can wear the same look. `getMethodAppDesignExport` reads it. The types are in `src/product-models.ts`, exported from the package's root. It is the twin of `pipelex-sdk`'s `get_method_app_design_export`.
+A method app published from the Pipelex Studio has a design: a style, a page shell, a name, logos, fonts and, for some, designed form and result pages. Publishing the method app stores that design as a **design export**, a document that is data and never code, so that a project outside the Studio can wear the same look. `getMethodAppDesignExport` reads it. The types are in `src/method-app-design-export.ts`, exported from the package's root. It is the twin of `pipelex-sdk`'s `get_method_app_design_export`.
 
 | Method | Route | Who may call it | Answer |
 |---|---|---|---|
@@ -9,14 +9,14 @@ A method app published from the Pipelex Studio has a design: a style, a page she
 The call takes the method's bare catalog id, since a project made from a method knows that id and nothing of its method app. The export is the design as it was last published: a design changed since, or a branding kit changed since, shows only after the next publish. The kit the method app wears now is a separate read ([organization-branding.md](./organization-branding.md#several-kits)).
 
 ```ts
-import { PipelexApiClient } from "@pipelex/sdk";
+import { PipelexApiClient, isDesignExport } from "@pipelex/sdk";
 
 const client = new PipelexApiClient();
 
 const answer = await client.getMethodAppDesignExport("mt_abc123");
 switch (answer.status) {
   case "available":
-    if (answer.design_export.schema_version !== 1) {
+    if (!isDesignExport(answer.design_export)) {
       throw new Error("This design needs a newer release of this program.");
     }
     console.log(answer.design_export.brand_name, answer.design_export.shell.id);
@@ -44,7 +44,7 @@ Every answer also carries `method_id`. A member the SDK does not know is kept. A
 
 ## The document
 
-**The platform serves the document as it was stored, whatever its version.** `DesignExport` describes schema version 1, and a later platform may serve another. The client checks only that the document is an object with an integer `schema_version` and hands it back unchanged, so **check that `schema_version` is `1` before reading any other member**.
+**The platform serves the document as it was stored, whatever its version.** A document of schema version 1 is a `DesignExport`, and one of any other version an `UnknownDesignExport`, which types its `schema_version` alone. **Check which of the two you hold with `isDesignExport` before reading the design**: it narrows the type, which a test of `schema_version` itself does not. The guard proves the version and not the shape, since the client checks only that the document is an object with an integer `schema_version` and hands it back unchanged.
 
 Members of schema version 1:
 
@@ -70,12 +70,14 @@ Each logo is the export's own copy, described by its `uri`, `sha256`, `content_t
 
 ```ts
 import { createHash } from "node:crypto";
+import { isDesignExport } from "@pipelex/sdk";
 
-const { logos } = answer.design_export; // an available answer of schema version 1
-if (logos !== null) {
-  const response = await client.fetchArtifact(logos.light.uri, { maxBytes: 1024 * 1024 });
+const design = answer.design_export; // of an available answer
+if (isDesignExport(design) && design.logos !== null) {
+  const { light } = design.logos;
+  const response = await client.fetchArtifact(light.uri, { maxBytes: 1024 * 1024 });
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (createHash("sha256").update(bytes).digest("hex") !== logos.light.sha256) {
+  if (createHash("sha256").update(bytes).digest("hex") !== light.sha256) {
     throw new Error("The logo's bytes are not the ones its export describes.");
   }
 }

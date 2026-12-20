@@ -9,12 +9,14 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { PipelexApiClient } from "../src/client.js";
 import { ApiResponseError, RequestArgumentError } from "../src/errors.js";
+import { isDesignExport } from "../src/index.js";
 import { problemResponse } from "./helpers/problems.js";
 import type {
   DesignExport,
   MethodAppDesignExport,
   MethodAppDesignExportAvailable,
   MethodAppDesignExportNotExported,
+  UnknownDesignExport,
 } from "../src/index.js";
 
 const BASE_URL = "http://localhost:8081";
@@ -152,7 +154,9 @@ describe("getMethodAppDesignExport", () => {
       MethodAppDesignExport,
       { status: S }
     >;
-    expectTypeOf<Arm<"available">["design_export"]>().toEqualTypeOf<DesignExport>();
+    expectTypeOf<Arm<"available">["design_export"]>().toEqualTypeOf<
+      DesignExport | UnknownDesignExport
+    >();
     expectTypeOf<Arm<"no_app">["app_id"]>().toEqualTypeOf<null>();
     expectTypeOf<Arm<"not_exported">>().toEqualTypeOf<MethodAppDesignExportNotExported>();
   });
@@ -173,7 +177,28 @@ describe("getMethodAppDesignExport", () => {
   it("hands back a document of another schema version as it was stored", async () => {
     const body = { ...AVAILABLE, design_export: { schema_version: 2, shells: [] } };
 
-    expect(await readAnswer(body)).toStrictEqual(body);
+    const answer = await readAnswer(body);
+
+    expect(answer).toStrictEqual(body);
+    if (answer.status !== "available") expect.fail("expected the answer to be available");
+    const document = answer.design_export;
+    expect(isDesignExport(document)).toBe(false);
+    if (!isDesignExport(document)) {
+      expectTypeOf(document).toEqualTypeOf<UnknownDesignExport>();
+      // Reading version 1 off a document of another version does not compile.
+      // @ts-expect-error -- `shell` is unknown here
+      expect(() => document.shell.id).toThrow(TypeError);
+    }
+  });
+
+  it("narrows a document of schema version 1 to the design it types", async () => {
+    const answer = await readAnswer(AVAILABLE);
+
+    if (answer.status !== "available" || !isDesignExport(answer.design_export)) {
+      expect.fail("expected a document of schema version 1");
+    }
+    expectTypeOf(answer.design_export).toEqualTypeOf<DesignExport>();
+    expect(answer.design_export.shell.id).toBe("masthead");
   });
 
   it.each([

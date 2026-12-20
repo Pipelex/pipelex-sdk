@@ -58,6 +58,14 @@ import type {
   MethodShowcaseInput,
   MethodShowcaseList,
 } from "./method-showcases.js";
+import { methodAppDesignExportFault } from "./method-app-design-export.js";
+import type {
+  MethodAppDesignExport,
+  MethodAppDesignExportAvailable,
+  MethodAppDesignExportNoApp,
+  MethodAppDesignExportNotExported,
+  MethodAppDesignExportStatus,
+} from "./method-app-design-export.js";
 import { methodFixedInputsFault, readMethodFixedInputs } from "./method-fixed-inputs.js";
 import type { FixedInputValue, MethodFixedInputs } from "./method-fixed-inputs.js";
 import {
@@ -122,11 +130,6 @@ import type {
   DocumentTemplateDeletion,
   DocumentTemplateList,
   DocumentTemplateUpdate,
-  MethodAppDesignExport,
-  MethodAppDesignExportAvailable,
-  MethodAppDesignExportNoApp,
-  MethodAppDesignExportNotExported,
-  MethodAppDesignExportStatus,
   MethodBrandingKit,
   ListFilesQuery,
   ListMethodExamplesQuery,
@@ -1436,31 +1439,6 @@ function methodPath(methodId: string, call: string): string {
     );
   }
   return `methods/${segment}`;
-}
-
-/**
- * What keeps an answer from reading as a `MethodAppDesignExport`, worded to follow the answer's
- * name, or `null` when it reads: its `method_id`, a `status` that is one of the three, and what that
- * status brings. Of the document itself only the `schema_version` is checked, since the platform
- * serves it as it was stored and another version may have another shape.
- */
-function methodAppDesignExportFault(answer: Record<string, unknown>): string | null {
-  if (typeof answer.method_id !== "string") return "whose `method_id` is not a string";
-  const { status, design_export: document } = answer;
-  if (status === "no_app") return null;
-  if (status !== "available" && status !== "not_exported") {
-    return "whose `status` is not `available`, `no_app` or `not_exported`";
-  }
-  if (typeof answer.app_id !== "string") return "whose `app_id` is not a string";
-  if (status === "not_exported") return null;
-  if (!Number.isSafeInteger(answer.method_version)) {
-    return "whose `method_version` is not an integer";
-  }
-  if (typeof answer.published_at !== "string") return "whose `published_at` is not a string";
-  if (!isPlainObject(document) || !Number.isSafeInteger(document.schema_version)) {
-    return "whose `design_export` is not an object with an integer `schema_version`";
-  }
-  return null;
 }
 
 /**
@@ -6059,8 +6037,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * design, or never published since its creation. A Builder of the method's workspace reads it, by
    * web session or API key. Takes a bare catalog id, as `getMethod` does.
    *
-   * The document is served as it was stored, so a later platform may answer another schema: check
-   * that its `schema_version` is `1` before reading its other members. A logo's `uri` is a
+   * The document is served as it was stored, so a later platform may answer another schema:
+   * `isDesignExport` tells a `DesignExport`, schema version 1, from an `UnknownDesignExport`, any
+   * other, and narrows to it. A logo's `uri` is a
    * `pipelex-storage://` reference, whose bytes `fetchArtifact` reads. See
    * `docs/method-app-design-export.md`.
    *

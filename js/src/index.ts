@@ -254,6 +254,30 @@ export type {
   MethodFixedInputs,
 } from "./method-fixed-inputs.js";
 
+// ── The design export of a method's app ──
+// `getMethodAppDesignExport` is a client method; `isDesignExport` tells whether the document it
+// answers is in the schema version this SDK types.
+export { isDesignExport } from "./method-app-design-export.js";
+export type {
+  DesignExport,
+  DesignExportElement,
+  DesignExportLayout,
+  DesignExportLayouts,
+  DesignExportLogo,
+  DesignExportLogos,
+  DesignExportNode,
+  DesignExportShell,
+  DesignExportSlot,
+  DesignExportSlotName,
+  DesignExportTag,
+  MethodAppDesignExport,
+  MethodAppDesignExportAvailable,
+  MethodAppDesignExportNoApp,
+  MethodAppDesignExportNotExported,
+  MethodAppDesignExportStatus,
+  UnknownDesignExport,
+} from "./method-app-design-export.js";
+
 // ── Offline codegen drift check (pure — no filesystem, no network, no key) ──
 // The CI half of the codegen trust chain: hand it a committed tree plus its
 // `codegen.lock` and it returns the structured drift verdict. Regeneration needs
@@ -353,23 +377,7 @@ export type {
   DocumentTemplateList,
   DocumentTemplateRole,
   DocumentTemplateUpdate,
-  DesignExport,
-  DesignExportElement,
-  DesignExportLayout,
-  DesignExportLayouts,
-  DesignExportLogo,
-  DesignExportLogos,
-  DesignExportNode,
-  DesignExportShell,
-  DesignExportSlot,
-  DesignExportSlotName,
-  DesignExportTag,
   LogoDescriptor,
-  MethodAppDesignExport,
-  MethodAppDesignExportAvailable,
-  MethodAppDesignExportNoApp,
-  MethodAppDesignExportNotExported,
-  MethodAppDesignExportStatus,
   MethodBrandingKit,
   OrganizationBranding,
   OrganizationBrandingUpdate,
