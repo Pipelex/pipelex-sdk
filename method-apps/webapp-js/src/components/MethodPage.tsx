@@ -27,21 +27,21 @@ function EmptyState() {
   return (
     <section
       aria-labelledby="no-method-title"
-      className="rounded-lg border border-dashed border-slate-300 bg-white p-6"
+      className="rounded-lg border border-dashed border-ink/20 bg-surface p-6"
     >
-      <h2 id="no-method-title" className="text-base font-medium text-slate-900">
+      <h2 id="no-method-title" className="text-base font-medium text-ink">
         No method yet
       </h2>
-      <p className="mt-2 text-sm text-slate-600">
+      <p className="mt-2 text-sm text-ink-muted">
         This app renders the methods registered in{" "}
-        <code className="rounded bg-slate-200 px-1.5 py-0.5 text-xs">src/methods.ts</code>, and none
+        <code className="rounded bg-subtle px-1.5 py-0.5 text-xs">src/methods.ts</code>, and none
         is. Add one from your shell, then reload this page:
       </p>
-      <pre className="mt-3 overflow-x-auto rounded bg-slate-900 px-3 py-2 text-xs text-slate-100">
+      <pre className="mt-3 overflow-x-auto rounded bg-ink px-3 py-2 text-xs text-surface dark:bg-subtle dark:text-ink">
         <code>npm run add-method -- &lt;your method&gt;</code>
       </pre>
-      <p className="mt-3 text-sm text-slate-600">
-        <code className="rounded bg-slate-200 px-1.5 py-0.5 text-xs">docs/add-method.md</code> lists
+      <p className="mt-3 text-sm text-ink-muted">
+        <code className="rounded bg-subtle px-1.5 py-0.5 text-xs">docs/add-method.md</code> lists
         the forms a method can take.
       </p>
     </section>

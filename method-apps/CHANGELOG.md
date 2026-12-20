@@ -5,6 +5,8 @@
 ### Changed
 
 - **The web app template runs on `@pipelex/sdk` 0.90.0 and `@pipelex/mthds-form` 0.56.1, with one copy of `mthds`**: both packages now share `mthds` 0.48, where `npm ls mthds` listed two copies. Nothing changes in how an app looks or runs.
+- **The web app template's own panels read theme colours, in light and in dark**: the run's details and cost, a failure's card, the page heading and the empty state read CSS variables that `src/app/globals.css` sets for each theme, where they carried fixed light colours. A project that adds the `dark` class now gets every panel in dark, with every text at 4.5:1 or more. The light theme keeps its look, with slight differences: one text colour for the whole of a failure's card, borders tinted from it, and slightly darker secondary text. `docs/branding.md` lists the variables.
+- **Fields and buttons of the web app template follow `--radius-control` when a stylesheet sets it**, and `--radius` otherwise, as before.
 
 ### Fixed
 

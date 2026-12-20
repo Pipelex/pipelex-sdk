@@ -49,10 +49,8 @@ export function AppPage({ branding }: AppPageProps) {
         }
       >
         <header className="mb-8">
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-            {SITE.title}
-          </h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{SITE.description}</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">{SITE.title}</h1>
+          <p className="mt-2 text-sm text-ink-muted">{SITE.description}</p>
         </header>
         <MethodPage />
         {branding !== null && <MadeWithPipelex />}

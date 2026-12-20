@@ -89,6 +89,8 @@ describe("the brand", () => {
     // The pale accent fill with the accent's ink on it, which reads there at
     // 4.5:1 whatever accent was picked, on every line.
     expect(region).toHaveClass("bg-selected", "text-link");
+    // It has a fill of its own, which a design has to know (docs/branding.md).
+    expect(region).toHaveAttribute("data-style-panel");
     const classes = [region, ...region.querySelectorAll("*")].map((el) => el.className).join(" ");
     expect(classes).not.toMatch(/\b(?:bg|text|border)(?:-t)?-(?:blue|slate|gray|zinc)-\d+/);
   });
