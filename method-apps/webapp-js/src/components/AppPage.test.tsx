@@ -1,79 +1,141 @@
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { AppPage } from "./AppPage";
-import { brandingFromApi } from "@/lib/branding";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { AppDesign, ShellProps } from "@/lib/design";
+import type { RegisteredMethod } from "@/methods";
 import { SITE } from "@/site";
-import { BRANDED, UNBRANDED, WIDE_LOGO, branding } from "@/test/fixtures/branding";
+import { AppPage } from "./AppPage";
+import { useMethodSlot, useRunStarted } from "./MethodSlot";
 
-// The page's registry is replaced by one stand-in, so the page renders without
-// importing a method's form and Server Actions.
-vi.mock("@/methods", () => ({
-  METHODS: [{ id: "registered", label: "Registered", Component: () => <form aria-label="Form" /> }],
+// The app's own registry, design and shell are whatever this checkout holds, so
+// each is replaced: the page is what is tested here.
+vi.mock("@/methods", () => ({ METHODS: [] }));
+vi.mock("@/design/design", () => ({ DESIGN: null }));
+vi.mock("@/design/Shell", () => ({
+  Shell: ({ composing, header, title, description, children }: ShellProps) => (
+    <div data-testid="shell" data-composing={composing}>
+      <div data-testid="header">{header}</div>
+      {composing ? (
+        <div>
+          <h1>{title}</h1>
+          <p>{description}</p>
+        </div>
+      ) : null}
+      {children}
+    </div>
+  ),
 }));
 
-function brandStyle(container: HTMLElement): HTMLStyleElement | null {
-  return container.querySelector("style");
+/** A method whose run starts on a click, and which says whether it was handed a designed form. */
+function method(id: string, catalogId?: string): RegisteredMethod {
+  function Component() {
+    const [started, setStarted] = useState(false);
+    const { form } = useMethodSlot();
+    useRunStarted(started);
+    return (
+      <form aria-label={id} data-designed={form !== null}>
+        <input aria-label={`${id} text`} />
+        <button type="button" onClick={() => setStarted((was) => !was)}>
+          {`Run ${id}`}
+        </button>
+      </form>
+    );
+  }
+  return { id, label: id, Component, ...(catalogId === undefined ? {} : { catalogId }) };
 }
+const FIRST = method("first", "mt_one@3");
+const SECOND = method("second", "mt_two");
 
-/**
- * The page's banner landmark. A `<header>` inside `<main>` is no landmark in a
- * browser's accessibility tree, but Testing Library maps every `<header>` to
- * `banner`, so the app's own heading block is told apart by that rule here.
- */
-function band(): HTMLElement | null {
-  return screen.queryAllByRole("banner").find((header) => header.closest("main") === null) ?? null;
-}
+const DESIGN: AppDesign = {
+  methodId: "mt_one",
+  shell: "masthead",
+  shellPlacesTitle: true,
+  brandName: "Acme",
+  logos: null,
+  fonts: [],
+  form: { Page: () => null, layout: {} },
+  result: null,
+};
+
+const composing = () => screen.getByTestId("shell").dataset.composing;
 
 describe("AppPage", () => {
-  it("renders an unbranded app exactly as before: no band, no colours, no credit", () => {
-    const { container } = render(<AppPage branding={brandingFromApi(UNBRANDED)} />);
+  it("shows the template's plain page in an app that wears no design: no band, no credit", () => {
+    render(<AppPage methods={[FIRST]} />);
     expect(screen.getByRole("heading", { level: 1, name: SITE.title })).toBeVisible();
-    expect(screen.getByRole("form", { name: "Form" })).toBeInTheDocument();
-    expect(band()).toBeNull();
+    expect(screen.getByRole("form", { name: "first" })).toBeInTheDocument();
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Made with Pipelex/ })).not.toBeInTheDocument();
-    expect(brandStyle(container)).toBeNull();
   });
 
-  it("renders a failed read unbranded", () => {
-    const { container } = render(<AppPage branding={brandingFromApi(null)} />);
-    expect(band()).toBeNull();
-    expect(brandStyle(container)).toBeNull();
+  it("puts the organization's band above the methods' tabs, in the shell's header", () => {
+    render(<AppPage design={DESIGN} methods={[FIRST, SECOND]} />);
+    const header = screen.getByTestId("header");
+    const band = screen.getByRole("banner");
+    const tabs = screen.getByRole("tablist");
+    expect(header).toContainElement(band);
+    expect(header).toContainElement(tabs);
+    expect(band.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("wears a branded team's band above the app's own heading", () => {
-    render(<AppPage branding={brandingFromApi(BRANDED)} />);
-    const banner = band()!;
-    expect(banner).not.toBeNull();
-    expect(screen.getByRole("img", { name: "Acme Corporation" })).toHaveAttribute(
-      "src",
-      `/api/branding/logo/${WIDE_LOGO.sha256}`,
+  it("has no band in an embed, which lies on someone else's page", () => {
+    render(<AppPage design={{ ...DESIGN, shell: "embed" }} methods={[FIRST]} />);
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+  });
+
+  it("tells the shell when a run starts, keeping what was typed in the form", () => {
+    render(<AppPage design={DESIGN} methods={[FIRST]} />);
+    const field = screen.getByRole("textbox", { name: "first text" });
+    fireEvent.change(field, { target: { value: "typed" } });
+    expect(composing()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Run first" }));
+    expect(composing()).toBe("false");
+    expect(screen.getByRole("textbox", { name: "first text" })).toBe(field);
+    expect(field).toHaveValue("typed");
+    // The shell's heading is gone, and the page keeps one for assistive technology.
+    expect(screen.getByRole("heading", { level: 1, name: SITE.title })).toHaveClass("sr-only");
+
+    fireEvent.click(screen.getByRole("button", { name: "Run first" }));
+    expect(composing()).toBe("true");
+  });
+
+  it("draws the shell for the method on screen, not for one running behind another tab", () => {
+    render(<AppPage design={DESIGN} methods={[FIRST, SECOND]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run first" }));
+    expect(composing()).toBe("false");
+    fireEvent.click(screen.getByRole("tab", { name: "second" }));
+    expect(composing()).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "first" }));
+    expect(composing()).toBe("false");
+  });
+
+  it("shows the name above the form when the shell leaves no place for it", () => {
+    render(<AppPage design={{ ...DESIGN, shellPlacesTitle: false }} methods={[FIRST]} />);
+    const main = screen.getByRole("main");
+    const headings = screen.getAllByRole("heading", { level: 1, name: SITE.title });
+    expect(main).toContainElement(headings.at(-1)!);
+    expect(main).toHaveTextContent(SITE.description);
+  });
+
+  it("hands the designed pages to the method the design was published with, and to no other", () => {
+    render(<AppPage design={DESIGN} methods={[FIRST, SECOND]} />);
+    expect(document.querySelector("form[aria-label=first]")).toHaveAttribute(
+      "data-designed",
+      "true",
     );
-    const heading = screen.getByRole("heading", { level: 1, name: SITE.title });
-    expect(banner.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("sets the colours at the document's root, light under :root and dark under .dark", () => {
-    const { container } = render(<AppPage branding={brandingFromApi(BRANDED)} />);
-    const sheet = brandStyle(container)?.textContent ?? "";
-    expect(sheet).toMatch(/^:root\{[^}]*--primary:#14213d;/m);
-    expect(sheet).toMatch(/^\.dark\{[^}]*--app-header:#14213d;/m);
-  });
-
-  it("keeps the template's colours for a team that set logos and no colour", () => {
-    const { container } = render(
-      <AppPage branding={brandingFromApi(branding({ wide_logo: WIDE_LOGO }))} />,
+    expect(document.querySelector("form[aria-label=second]")).toHaveAttribute(
+      "data-designed",
+      "false",
     );
-    expect(band()).not.toBeNull();
-    expect(brandStyle(container)).toBeNull();
   });
 
   it("credits Pipelex at the end of the page, opening pipelex.com in a new tab", () => {
-    render(<AppPage branding={brandingFromApi(branding({ wide_logo: WIDE_LOGO }))} />);
+    render(<AppPage design={DESIGN} methods={[FIRST]} />);
     const credit = screen.getByRole("link", { name: "Made with Pipelex (opens in a new tab)" });
     expect(credit).toHaveAttribute("href", "https://pipelex.com");
     expect(credit).toHaveAttribute("target", "_blank");
     expect(credit.getAttribute("rel")?.split(" ")).toContain("noopener");
-    // Inside the page, after the methods: meta text, never a fixed bar.
     expect(screen.getByRole("main")).toContainElement(credit);
     expect(credit.closest("footer")).toHaveClass("text-muted-foreground");
   });

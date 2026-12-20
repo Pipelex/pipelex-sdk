@@ -38,6 +38,18 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
       },
+      {
+        // An SVG is a document that can carry a script. A design's logo is drawn
+        // by an <img>, which runs none, but its file has an address of its own on
+        // this origin, and opening it there must run none either.
+        source: "/_next/static/media/:file(.*\\.svg)",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          },
+        ],
+      },
     ];
   },
 };
