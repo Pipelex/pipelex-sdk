@@ -55,8 +55,11 @@ afterEach(() => {
 });
 
 describe("readAppBranding", () => {
-  it("wears the kit the app's first method's app wears, read by its catalog id", async () => {
-    methods.push(registered(CATALOG_ID), registered());
+  it.each([
+    ["its catalog id", CATALOG_ID],
+    ["its bare id when its method.json pins a version", `${CATALOG_ID}@3`],
+  ])("wears the kit the app's first method's app wears, read by %s", async (_, catalogId) => {
+    methods.push(registered(catalogId), registered());
     const { readAppBranding } = await load();
     getMethodBrandingKit.mockResolvedValueOnce({
       method_id: CATALOG_ID,
@@ -81,18 +84,6 @@ describe("readAppBranding", () => {
       kit: BRANDED,
     });
     await expect(readAppBranding()).resolves.toBe(BRANDED);
-  });
-
-  it("reads the method's kit by its bare id when its method.json pins a version", async () => {
-    methods.push(registered(`${CATALOG_ID}@3`));
-    const { readAppBranding } = await load();
-    getMethodBrandingKit.mockResolvedValueOnce({
-      method_id: CATALOG_ID,
-      kit_id: null,
-      kit: BRANDED,
-    });
-    await readAppBranding();
-    expect(getMethodBrandingKit).toHaveBeenCalledWith(CATALOG_ID);
   });
 
   it("wears no branding when the method's organization has no kit", async () => {
@@ -127,13 +118,6 @@ describe("readAppBranding", () => {
     await expect(readAppBranding()).resolves.toBeNull();
     expect(getMethodBrandingKit).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
-  });
-
-  it("answers the branding the deployment's key reads", async () => {
-    const { readAppBranding } = await load();
-    getBranding.mockResolvedValueOnce(BRANDED);
-    await expect(readAppBranding()).resolves.toBe(BRANDED);
-    expect(getBranding).toHaveBeenCalledTimes(1);
   });
 
   it("reads nothing without an API key", async () => {

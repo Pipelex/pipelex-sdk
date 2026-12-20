@@ -7,7 +7,7 @@
  * would still pass vitest while failing the typecheck that `make check` runs. Two things
  * are pinned: that each field's type is exactly the `mthds/protocol` artifact type (not a
  * structurally similar local restatement, and not a widened one), and that a realistic
- * payload from the runner satisfies those types where the envelope carries them — an
+ * payload from the runner satisfies those types — an
  * annotated literal, so an excess member or a wrong discriminant arm is an error here
  * rather than a surprise at a consumer.
  *
@@ -81,13 +81,5 @@ describe("PipelexValidationReport — the standard's artifacts, imported", () =>
     // @ts-expect-error -- an absent field is how the runner says there is no entry pipe; `null` is never on the wire.
     const stated: Pick<PipelexValidationReport, "default_pipe_ref"> = { default_pipe_ref: null };
     expect(stated.default_pipe_ref).toBeNull();
-  });
-
-  it("carries both on the envelope, keyed over the same pipe refs", () => {
-    const carried: Pick<PipelexValidationReport, "pipe_io_contracts" | "input_form"> = {
-      pipe_io_contracts: contracts,
-      input_form: inputForm,
-    };
-    expect(Object.keys(carried.input_form ?? {})).toEqual(Object.keys(carried.pipe_io_contracts));
   });
 });

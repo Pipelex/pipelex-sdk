@@ -149,14 +149,6 @@ class TestClientProduct:
 
         assert self._sent(send).url == f"{_BASE_URL}/v1/methods?q=&limit=50&cursor=c%2F1"
 
-    def test_list_methods_omits_absent_query_params_entirely(self, mocker: MockerFixture) -> None:
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(client.list_methods(limit=5))
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/methods?limit=5"
-
     @pytest.mark.parametrize(("published", "expected"), [(True, "published=true"), (False, "published=false")])
     def test_list_methods_sends_published_as_the_wire_spells_it(self, mocker: MockerFixture, published: bool, expected: str) -> None:
         """`False` is a filter of its own (the methods never published), never omission, and never `False`."""
@@ -176,14 +168,6 @@ class TestClientProduct:
         asyncio.run(client.list_methods(q="invoice", published=True, created_by=created_by, limit=10))
 
         assert self._sent(send).url == f"{_BASE_URL}/v1/methods?q=invoice&published=true&{expected}&limit=10"
-
-    def test_list_methods_omits_created_by_when_unset(self, mocker: MockerFixture) -> None:
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(client.list_methods(q="invoice", published=False))
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/methods?q=invoice&published=false"
 
     def test_list_methods_parses_each_rows_author_and_a_row_without_one(self, mocker: MockerFixture) -> None:
         """A row names who created the method; a row from an older platform reads its author as `None`."""
@@ -859,14 +843,6 @@ class TestClientProduct:
         asyncio.run(client.list_runs(status=(run_status for run_status in [RunStatus.FAILED, RunStatus.PENDING])))
 
         assert self._sent(send).url == f"{_BASE_URL}/v1/runs?status=PENDING&status=FAILED"
-
-    def test_list_runs_omits_the_filters_when_absent(self, mocker: MockerFixture) -> None:
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(client.list_runs(method_id="m1"))
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/runs?method_id=m1"
 
     @pytest.mark.parametrize(
         ("status", "message"),

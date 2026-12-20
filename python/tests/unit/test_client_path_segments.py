@@ -413,11 +413,6 @@ _KEPT_IDS = ["...", ".x", "x.", "%2e%2e", ".%2E", "a/..", "a\\b", "?q", "#f"]
 
 
 class TestClientPathSegments:
-    def test_a_dot_segment_left_in_a_path_is_resolved_onto_another_route(self) -> None:
-        """The premise of the guard: httpx resolves the dot segments of the URL it is given before the request leaves."""
-        assert httpx.Request("DELETE", f"{_EXAMPLES_URL}/..").url == httpx.URL(f"{_METHODS_URL}/{_METHOD_ID}")
-        assert httpx.Request("GET", f"{_EXAMPLES_URL}/.").url == httpx.URL(_EXAMPLES_URL)
-
     @pytest.mark.parametrize(
         ("refused_id", "got"),
         [

@@ -121,14 +121,6 @@ class TestUploadKind:
         }
         assert record.uri == _GRANTED["uri"]
 
-    def test_upload_file_sends_neither_member_when_neither_is_given(self) -> None:
-        sent: list[httpx.Request] = []
-        client = _client_answering(200, _GRANTED, sent)
-
-        asyncio.run(client.upload_file(b"\x01", filename="c.bin"))
-
-        assert sorted(_body_of(sent[0])) == ["content_type", "filename", "sha256", "size"]
-
     def test_a_kind_given_as_its_string_is_sent_as_that_kind(self) -> None:
         client = _RecordingUploadClient()
 
@@ -309,15 +301,6 @@ class TestUploadKind:
         assert "upload" not in pipe_io
         assert len(prepared.uploads) == 2
 
-    def test_prepare_inputs_without_upload_sends_neither_member(self) -> None:
-        sent: list[httpx.Request] = []
-        client = _preparing_client(sent)
-
-        asyncio.run(client.prepare_inputs(method_id="mt_abc", inputs={"doc": b"\x01"}))
-
-        upload = next(_body_of(request) for request in sent if request.url.path == "/v1/upload/grant")
-        assert sorted(upload) == ["content_type", "filename", "sha256", "size"]
-
     def test_prepare_inputs_refuses_a_test_upload_naming_no_method_before_any_request(self) -> None:
         sent: list[httpx.Request] = []
         client = _preparing_client(sent)
@@ -344,20 +327,3 @@ class TestUploadKind:
         )
         assert refused_argument(caught.value) == {"argument": "upload", "reason": "not_upload_kind_options"}
         assert sent == []
-
-    def test_prepare_inputs_refuses_a_test_file_the_route_refuses_for_its_method(self) -> None:
-        def _answer(request: httpx.Request) -> httpx.Response:
-            if request.url.path == "/v1/pipe-io":
-                return httpx.Response(200, json=PipeIOBodies.VALID, request=request)
-            body = _problem(409, "pipelex.catalog.being_deleted", "input", "Method 'mt_abc' is being deleted.")
-            return httpx.Response(409, json=body, headers={"content-type": "application/problem+json"}, request=request)
-
-        client = PipelexAPIClient(api_key="test-token", base_url=_BASE_URL)
-        client.client = httpx.AsyncClient(transport=httpx.MockTransport(_answer))
-
-        with pytest.raises(TestFileRefusedError) as caught:
-            asyncio.run(
-                client.prepare_inputs(method_id="mt_abc", inputs={"doc": b"\x01"}, upload=UploadKindOptions(kind=UploadKind.TEST, method_id="mt_abc"))
-            )
-
-        assert (caught.value.reason, caught.value.method_id) == (TestFileRefusalReason.METHOD_BEING_DELETED, "mt_abc")

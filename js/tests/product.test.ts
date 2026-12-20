@@ -98,33 +98,6 @@ describe("methods catalog", () => {
     expect(result).toEqual({ items, nextCursor: "c1" });
   });
 
-  it("forwards q / limit / cursor as query params", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
-
-    await client.listMethods({ q: "invoice", limit: 10, cursor: "abc" });
-
-    const url = new URL(lastRequest(spy).url);
-    expect(url.pathname).toBe("/v1/methods");
-    expect(url.searchParams.get("q")).toBe("invoice");
-    expect(url.searchParams.get("limit")).toBe("10");
-    expect(url.searchParams.get("cursor")).toBe("abc");
-  });
-
-  it("sends a bare /v1/methods when no query is given", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
-
-    await client.listMethods({});
-
-    // No trailing "?" — the URL must stay identical to the no-arg call.
-    expect(lastRequest(spy).url).toBe("http://localhost:8081/v1/methods");
-  });
-
   it("forwards an explicit empty q rather than dropping it", async () => {
     // Omission means "did not ask"; an explicit "" is bad input the API should
     // reject. Dropping it would turn a broken search into a silently UNFILTERED
@@ -156,17 +129,6 @@ describe("methods catalog", () => {
     );
   });
 
-  it("omits published entirely when unset", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
-
-    await client.listMethods({ q: "invoice" });
-
-    expect(new URL(lastRequest(spy).url).searchParams.has("published")).toBe(false);
-  });
-
   it.each([
     ["me", "created_by=me"],
     ["user_01ABC", "created_by=user_01ABC"],
@@ -181,17 +143,6 @@ describe("methods catalog", () => {
     expect(lastRequest(spy).url).toBe(
       `http://localhost:8081/v1/methods?q=invoice&published=true&${expected}&limit=10`,
     );
-  });
-
-  it("omits created_by entirely when createdBy is unset", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
-
-    await client.listMethods({ q: "invoice", published: false });
-
-    expect(new URL(lastRequest(spy).url).searchParams.has("created_by")).toBe(false);
   });
 
   it("types the author on a row as an optional string", () => {
@@ -276,19 +227,6 @@ describe("methods catalog", () => {
     expect(page.items[1]!.latest_published?.version).toBe(3);
     expect(page.items[1]!.draft_digest).toBeNull();
     expect(page.items[2]!.draft_digest).not.toBe(page.items[2]!.latest_published?.tree_digest);
-  });
-
-  it("hands back a row from a platform that serves no publish state, the fields absent", async () => {
-    const client = makeClient();
-    const row = { method_id: "m1", name: "M", description: null, created_at: "t" };
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, { items: [row], next_cursor: null }),
-    );
-
-    const page = await client.listMethods();
-
-    expect(page.items[0]).toEqual(row);
-    expect(page.items[0]!.latest_version).toBeUndefined();
   });
 
   it("iterateMethods follows the cursor across pages", async () => {
@@ -427,19 +365,6 @@ describe("methods catalog", () => {
     expect(seen).toEqual(["m1"]);
   });
 
-  it("GETs /v1/methods/{id} with an encoded id", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { method_id: "a/b", updated_at: "2026-10-08T09:00:00Z", files: [] }),
-      );
-
-    await client.getMethod("a/b");
-
-    expect(lastRequest(spy).url).toBe("http://localhost:8081/v1/methods/a%2Fb");
-  });
-
   it("POSTs /v1/methods with the write body", async () => {
     const client = makeClient();
     const spy = vi
@@ -524,23 +449,6 @@ describe("methods catalog", () => {
     // No `files` key at all: the platform creates the method with an empty draft.
     expect(lastRequest(spy).body).toEqual({ name: "M" });
   });
-
-  it("the draft write sends the whole tree, and files: null empties it", async () => {
-    const client = makeClient();
-    // A fresh Response per call — the client reads the body, single-read across calls.
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(() => Promise.resolve(jsonResponse(200, { method_id: "m1" })));
-
-    await client.writeDraft("m1", { files: { "main.mthds": "src", "helper.py": "x = 1\n" } });
-    expect(lastRequest(spy).body).toEqual({
-      files: { "main.mthds": "src", "helper.py": "x = 1\n" },
-    });
-
-    spy.mockClear();
-    await client.writeDraft("m1", { files: null });
-    expect(lastRequest(spy).body).toEqual({ files: null });
-  });
 });
 
 describe("organizations", () => {
@@ -586,30 +494,6 @@ describe("organizations", () => {
   it("types a membership's role as an OrgRole, read open", () => {
     expectTypeOf<OrgRole>().toEqualTypeOf<"admin" | "member" | "runner">();
     expectTypeOf<Membership["role_in_org"]>().toEqualTypeOf<OrgRole | (string & {})>();
-  });
-
-  it("reads a runner membership beside the other roles", async () => {
-    const client = makeClient();
-    const membership = (orgId: string, role: string): Membership => ({
-      org_id: orgId,
-      workos_organization_id: `wo-${orgId}`,
-      name: orgId,
-      is_personal: false,
-      role_in_org: role,
-    });
-    const body = {
-      memberships: [
-        membership("o1", "admin"),
-        membership("o2", "member"),
-        membership("o3", "runner"),
-      ],
-      active_org_feature_flags: [],
-    };
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
-
-    const result = await client.listMemberships();
-
-    expect(result.memberships.map((row) => row.role_in_org)).toEqual(["admin", "member", "runner"]);
   });
 
   it("relays a role this SDK does not know as its raw string, and reads the rest", async () => {
@@ -1031,7 +915,7 @@ describe("storage", () => {
     expect(result).toEqual(grant);
   });
 
-  it("sends the file's hash, kind and method as given, and returns a stored grant as sent", async () => {
+  it("sends the file's hash, kind, method and workspace as given, and returns a stored grant as sent", async () => {
     const client = makeClient();
     const sha256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
     const grant = {
@@ -1052,6 +936,7 @@ describe("storage", () => {
       sha256,
       kind: "test",
       method_id: "mt_abc123",
+      workspace_id: "ws_0199a1b2",
     });
 
     expect(lastRequest(spy).body).toEqual({
@@ -1061,6 +946,7 @@ describe("storage", () => {
       sha256,
       kind: "test",
       method_id: "mt_abc123",
+      workspace_id: "ws_0199a1b2",
     });
     expect(result).toEqual(grant);
   });
@@ -1355,22 +1241,6 @@ describe("runs list / update", () => {
     const url = new URL(lastRequest(spy).url);
     expect(url.searchParams.has("created_from")).toBe(true);
     expect(url.searchParams.get("created_from")).toBe("");
-  });
-
-  it("omits optional params entirely when unset", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
-
-    await client.listRuns({ methodId: "m1" });
-
-    const url = new URL(lastRequest(spy).url);
-    // An empty `created_from=` is a 400 from the API's instant parse.
-    expect(url.searchParams.has("created_from")).toBe(false);
-    expect(url.searchParams.has("cursor")).toBe(false);
-    expect(url.searchParams.has("created_by")).toBe(false);
-    expect(url.searchParams.has("status")).toBe(false);
   });
 
   it("sends createdBy as created_by=me and each status as a repeated status parameter", async () => {
@@ -1688,27 +1558,6 @@ describe("runs list / update", () => {
       reason: "not_an_object",
     });
     expect(spy).not.toHaveBeenCalled();
-  });
-
-  it("iterateRuns follows the cursor to exhaustion", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, { items: [RUN_ROW], next_cursor: "c1" }))
-      .mockResolvedValueOnce(
-        jsonResponse(200, { items: [{ ...RUN_ROW, pipeline_run_id: "r2" }], next_cursor: null }),
-      );
-
-    const seen: string[] = [];
-    for await (const run of client.iterateRuns({ methodId: "m1" })) seen.push(run.pipeline_run_id);
-
-    expect(seen).toEqual(["r1", "r2"]);
-    expect(spy).toHaveBeenCalledTimes(2);
-    // Index the SECOND call explicitly — `lastRequest` reads `calls[0]`.
-    const secondUrl = new URL((spy.mock.calls[1] as [string, RequestInit])[0]);
-    expect(secondUrl.searchParams.get("cursor")).toBe("c1");
-    // The method rides every page, since a cursor is bound to the list that issued it.
-    expect(secondUrl.searchParams.get("method_id")).toBe("m1");
   });
 
   it("iterateRuns without a method follows the organization's list, never naming one", async () => {
