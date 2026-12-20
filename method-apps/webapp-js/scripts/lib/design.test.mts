@@ -74,12 +74,15 @@ function api(answer: unknown, logo: Buffer = SVG) {
     if (answer instanceof Error) throw answer;
     return answer;
   });
-  const fetchArtifact = vi.fn(async () => new Response(new Uint8Array(logo)));
+  const fetchArtifact = vi.fn(
+    async (_uri: string, _options: object) => new Response(new Uint8Array(logo)),
+  );
   return {
     repoRoot: root,
     baseUrl: "https://api.example",
     client: { getMethodAppDesignExport, fetchArtifact } as unknown as DesignDeps["client"],
     getMethodAppDesignExport,
+    fetchArtifact,
   };
 }
 
@@ -244,6 +247,20 @@ describe("wearDesign", () => {
     expect(status).toBe("failed");
     expect(lines[0]).toContain(reason);
     expect(existsSync(path.join(root, "src/design"))).toBe(false);
+  });
+
+  it.each([
+    ["http://localhost:8081", true],
+    ["http://127.0.0.1:8081", true],
+    ["https://localhost:8081", false],
+    ["https://api.example", false],
+    ["http://api.example", false],
+  ])("asks %s for a logo, taking a plain http link: %s", async (baseUrl, allowHttp) => {
+    const design = sampleExport();
+    design.logos = { light: sampleLogo(sha256(SVG)), dark: null, tile_in_dark: false };
+    const deps = { ...api(available(design)), baseUrl };
+    await wearDesign(deps);
+    expect(deps.fetchArtifact.mock.calls[0]![1]).toMatchObject({ allowHttp });
   });
 
   it("writes nothing of a refused export", async () => {

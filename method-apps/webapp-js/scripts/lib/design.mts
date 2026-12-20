@@ -70,7 +70,13 @@ import {
   type Homedir,
 } from "./login.mts";
 import { npmCommand } from "./npm.mts";
-import { assertSecureBaseUrl, hashSource, MANIFEST_FILENAME, REPO_ROOT } from "./shared.mts";
+import {
+  assertSecureBaseUrl,
+  hashSource,
+  isLoopbackHost,
+  MANIFEST_FILENAME,
+  REPO_ROOT,
+} from "./shared.mts";
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -462,8 +468,22 @@ function isOfType(bytes: Buffer, type: CheckedLogo["content_type"]): boolean {
   }
 }
 
-async function readLogo(client: DesignClient, logo: CheckedLogo): Promise<Buffer> {
-  const response = await client.fetchArtifact(logo.uri, { maxBytes: MAX_LOGO_BYTES });
+/**
+ * Whether a stored file may be fetched over plain `http:`. Only the local stack
+ * hands such links out, whose API and file store both run without TLS on this
+ * machine, so it takes an `http:` API on a loopback address.
+ */
+function allowsHttp(baseUrl: string): boolean {
+  const { protocol, hostname } = new URL(baseUrl);
+  return protocol === "http:" && isLoopbackHost(hostname);
+}
+
+async function readLogo(
+  client: DesignClient,
+  logo: CheckedLogo,
+  allowHttp: boolean,
+): Promise<Buffer> {
+  const response = await client.fetchArtifact(logo.uri, { maxBytes: MAX_LOGO_BYTES, allowHttp });
   const bytes = Buffer.from(await response.arrayBuffer());
   if (bytes.byteLength > MAX_LOGO_BYTES) {
     throw new DesignExportError("design_export.logos", "hold a logo larger than 1 MB");
@@ -575,7 +595,11 @@ async function readPublishedDesign(methodId: string, deps: DesignDeps): Promise<
     const logos = new Map<string, Buffer>();
     for (const theme of ["light", "dark"] as const) {
       const logo = design.logos?.[theme] ?? null;
-      if (logo !== null) logos.set(logoFilename(theme, logo), await readLogo(client, logo));
+      if (logo !== null)
+        logos.set(
+          logoFilename(theme, logo),
+          await readLogo(client, logo, allowsHttp(deps.baseUrl)),
+        );
     }
     return { design, logos, version: answer.method_version, publishedAt: answer.published_at };
   } catch (error) {
