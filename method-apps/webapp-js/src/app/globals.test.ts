@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
+import { contrastRatio } from "@/lib/brandRoles";
 
 /**
  * The stylesheet is the one artifact in this repo whose failures are silent.
@@ -44,6 +45,32 @@ function withoutSource(css: string): string {
 function selectors(css: string): Set<string> {
   const matches = css.match(/^\s*([.:[][^{\n]*)\{/gm) ?? [];
   return new Set(matches.map((m) => m.trim().replace(/\s*\{$/, "")));
+}
+
+/** The hex tokens one theme's rules set in `globals.css`, the later rule winning. */
+function tokensOf(selector: ":root" | ".dark"): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  postcss.parse(SOURCE).walkRules(selector, (rule) => {
+    rule.walkDecls(/^--/, (decl) => {
+      tokens[decl.prop] = decl.value;
+    });
+  });
+  return tokens;
+}
+
+/** The contrast of two tokens, which must both be `#rrggbb`. */
+function contrastOf(tokens: Record<string, string>, text: string, fill: string): number {
+  const color = (name: string) => {
+    const hex = tokens[name]?.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/);
+    if (!hex) throw new Error(`${name} is not a hex colour`);
+    const [r, g, b] = hex.slice(1).map((channel) => parseInt(channel, 16) / 255);
+    return {
+      colorSpace: "srgb" as const,
+      components: [r, g, b] as [number, number, number],
+      alpha: 1,
+    };
+  };
+  return contrastRatio(color(text), color(fill));
 }
 
 describe("globals.css", () => {
@@ -90,7 +117,14 @@ describe("globals.css", () => {
 
     // The radius half of the mirror, which the retired config carried under a
     // separate `theme.extend.borderRadius` key.
-    expect(css).toMatch(/\.rounded-md\s*\{\s*border-radius:\s*calc\(var\(--radius\)/);
+    // A design's own control radius comes first, and the kernel's arithmetic
+    // on `--radius` stands without one.
+    expect(css).toMatch(
+      /\.rounded-md\s*\{\s*border-radius:\s*var\(--radius-control,\s*calc\(var\(--radius\) - 2px\)\)/,
+    );
+    expect(css).toMatch(
+      /\.rounded-sm\s*\{\s*border-radius:\s*var\(--radius-control,\s*calc\(var\(--radius\) - 4px\)\)/,
+    );
     expect(css).toMatch(/\.rounded-lg\s*\{\s*border-radius:\s*var\(--radius\)/);
   });
 
@@ -134,6 +168,45 @@ describe("globals.css", () => {
       /\.bg-app-header\s*\{\s*background-color:\s*var\(--app-header,\s*var\(--page\)\)/,
     );
   });
+
+  it("emits the utilities the app's own panels paint with", async () => {
+    const css = await build(SOURCE);
+    const required: ReadonlyArray<[string, string]> = [
+      ["text-ink", "color"],
+      ["text-ink-muted", "color"],
+      ["bg-surface", "background-color"],
+      ["bg-subtle", "background-color"],
+      ["text-danger", "color"],
+      ["bg-danger-subtle", "background-color"],
+      ["text-warning", "color"],
+      ["bg-warning-subtle", "background-color"],
+      ["text-doc-link", "color"],
+    ];
+    const missing = required.filter(
+      ([cls, prop]) => !new RegExp(`\\.${cls}\\s*\\{\\s*${prop}:\\s*var\\(--`).test(css),
+    );
+    expect(missing.map(([cls]) => cls)).toEqual([]);
+  });
+
+  it.each([":root", ".dark"] as const)(
+    "keeps every panel text readable on the fills it is drawn on, under %s",
+    (theme) => {
+      const tokens = tokensOf(theme);
+      const pairs: ReadonlyArray<[string, readonly string[]]> = [
+        ["--ink", ["--page", "--surface", "--subtle"]],
+        ["--ink-muted", ["--page", "--surface", "--subtle"]],
+        ["--danger", ["--danger-subtle", "--surface"]],
+        ["--warning", ["--warning-subtle", "--surface"]],
+        ["--doc-link", ["--surface"]],
+      ];
+      const unreadable = pairs.flatMap(([text, fills]) =>
+        fills
+          .filter((fill) => contrastOf(tokens, text, fill) < 4.5)
+          .map((fill) => `${text} on ${fill}`),
+      );
+      expect(unreadable).toEqual([]);
+    },
+  );
 
   it("paints the page with the page token, which .dark redefines", async () => {
     const css = await build(SOURCE);

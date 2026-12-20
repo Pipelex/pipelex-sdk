@@ -29,11 +29,9 @@
 @source "../../node_modules/@pipelex/mthds-form/dist/**/*.js";
 
 /* Dark mode is the `.dark` class convention, matching the kernel's theme.css.
- * The app sets no dark class itself. What a consumer who adds one gets: the
- * kernel's controls, the page colour below, the page heading, the
- * organization's band and credit, the Run button, the tabs, the run status and
- * the organization's dark colour set (`src/lib/brandStyle.ts`). The panels
- * under a finished or failed run are still light-only. */
+ * The app sets no dark class itself. What a consumer who adds one gets is the
+ * whole page in dark: the kernel's controls, the page and panel colours below,
+ * and the organization's dark colour set (`src/lib/brandStyle.ts`). */
 @custom-variant dark (&:is(.dark *));
 
 /*
@@ -88,8 +86,10 @@
   --color-card-foreground: var(--card-foreground);
 
   --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-sm: calc(var(--radius) - 4px);
+  /* A field's and a button's corner. A design may set it on its own, as
+   * `--radius-control`; without one it follows `--radius`. */
+  --radius-md: var(--radius-control, calc(var(--radius) - 2px));
+  --radius-sm: var(--radius-control, calc(var(--radius) - 4px));
 
   /* The organization's colours, beyond the button colour (`--primary`), each
    * named after the role it paints. A branded app sets these in the `<style>`
@@ -116,6 +116,18 @@
   --color-selected: var(--selected, var(--muted));
   --color-app-header: var(--app-header, var(--page));
   --color-app-header-foreground: var(--app-header-foreground, var(--page-foreground));
+
+  /* The app's own panels (the run's details, its cost, a failure, the empty
+   * state) and the page heading. Their values are below, one set per theme. */
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-doc-link: var(--link, var(--doc-link));
 }
 
 /* The page colour of each theme, which the organization's colours are derived
@@ -130,6 +142,42 @@
 .dark {
   --page: #09090b;
   --page-foreground: #fafafa;
+}
+
+/* What the app's own panels paint with, kept apart from the kernel's tokens so
+ * that setting one never moves a control:
+ *
+ * - `--ink` and `--ink-muted`, text and secondary text, on the page, on
+ *   `--surface` and on `--subtle`;
+ * - `--surface`, a panel's fill, and `--subtle`, a quieter fill inside one;
+ * - `--danger` and `--warning`, the text of a failure, each on its own
+ *   `-subtle` fill and on `--surface`;
+ * - `--doc-link`, a link to the documentation, when no accent sets `--link`.
+ *
+ * Every text reads at 4.5:1 or more on the fills named with it, in both
+ * themes, and `globals.test.ts` checks it. */
+:root {
+  --ink: #0f172a;
+  --ink-muted: #475569;
+  --surface: #ffffff;
+  --subtle: #f1f5f9;
+  --danger: #9f0712;
+  --danger-subtle: #fef2f2;
+  --warning: #973c00;
+  --warning-subtle: #fffbeb;
+  --doc-link: #1447e6;
+}
+
+.dark {
+  --ink: #fafafa;
+  --ink-muted: #a1a1aa;
+  --surface: #18181b;
+  --subtle: #27272a;
+  --danger: #ffa2a2;
+  --danger-subtle: #2c1517;
+  --warning: #ffd230;
+  --warning-subtle: #2a1f0c;
+  --doc-link: #8ec5ff;
 }
 
 @layer base {

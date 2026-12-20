@@ -49,24 +49,24 @@ export function RunDetails({ runId, usage }: RunDetailsProps) {
 
   return (
     <div className="space-y-3">
-      <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+      <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         <span>Run</span>
-        <span className="select-all font-mono text-slate-700">{runId}</span>
+        <span className="select-all font-mono text-ink">{runId}</span>
         <button
           type="button"
           onClick={() => void copyRunId()}
           aria-label={copied ? "Run id copied" : "Copy the run id"}
-          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+          className="rounded border border-ink/20 bg-surface px-2 py-0.5 text-xs font-medium text-ink-muted hover:text-ink"
         >
           {copied ? "Copied" : "Copy"}
         </button>
       </p>
       {hasUsageToShow(usage) && (
-        <details className="rounded-lg border border-slate-200 bg-white">
-          <summary className="cursor-pointer select-none px-4 py-2 text-xs font-medium text-slate-600">
+        <details className="rounded-lg border border-border bg-surface">
+          <summary className="cursor-pointer select-none px-4 py-2 text-xs font-medium text-ink-muted">
             Usage and cost
           </summary>
-          <div className="border-t border-slate-200 p-2">
+          <div className="border-t border-border p-2">
             <CostReport usage={usage} />
           </div>
         </details>

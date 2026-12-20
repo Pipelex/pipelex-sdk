@@ -50,7 +50,9 @@ describe("ErrorDisplay — a failed run", () => {
     expect(alert).toHaveTextContent(/For support:/);
     // A fault on the caller's side is a caution, not an alarm.
     expect(alert).toHaveAttribute("data-domain", "input");
-    expect(alert.className).toMatch(/amber/);
+    expect(alert).toHaveClass("bg-warning-subtle", "text-warning");
+    // It has a fill of its own, which a design has to know (docs/branding.md).
+    expect(alert).toHaveAttribute("data-style-panel");
   });
 
   it("offers a re-run, after the delay, for a failure in the service", () => {
@@ -62,7 +64,7 @@ describe("ErrorDisplay — a failed run", () => {
     expect(
       screen.getByText("The service failed on its side; nothing you entered caused it."),
     ).toBeInTheDocument();
-    expect(alert.className).toMatch(/red/);
+    expect(alert).toHaveClass("bg-danger-subtle", "text-danger");
   });
 
   it("never shows the provider's raw text, even under the technical details", () => {
