@@ -11,6 +11,7 @@
 ### Changed
 
 - **Breaking: an app no longer reads the organization's branding kit while it serves.** The logo, the colours and the credit came from the API on each page view, and a change to the kit reached a running app within a minute; they now come with the published design and change when `npm run design` is run again. An app whose method is a bundle or a published address, and one whose app was never published with its design, shows the plain look where it wore the organization's default kit. `src/lib/brandingRead.ts`, the colour derivation and the `/api/branding/logo` route are gone, and the page is rendered at build time.
+- **The web app template runs on `@pipelex/sdk` 0.90.1**, the first release that reads a published design.
 - **The form `npm run add-method` writes tells the page when a run starts, and stands in the page shell's card**: it calls `useRunStarted` and wraps its `<form>` in `<ComposerFrame>`.
 
 ## [v0.90.1] - 2026-12-20
