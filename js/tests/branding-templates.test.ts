@@ -370,6 +370,20 @@ describe("addBrandingTemplate", { timeout: TEST_TIMEOUT_MS }, () => {
     },
   );
 
+  it("hands back the refusal of a URI that is not a storage URI, naming file", async () => {
+    const client = makeClient();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      problemAnswer("pipelex.storage.uri_invalid", 422, { location: { field: "file" } }),
+    );
+
+    const err = await caught(
+      client.addBrandingTemplate(ORG_ID, { file: "https://example.com/a.docx", role: "report" }),
+    );
+
+    expect(err.code).toBe("pipelex.storage.uri_invalid");
+    expect(err.problem.location?.field).toBe("file");
+  });
+
   it("types the body as a required file and role, and an optional name and kit", () => {
     expectTypeOf<DocumentTemplateCreate["file"]>().toEqualTypeOf<string>();
     expectTypeOf<DocumentTemplateCreate["filename"]>().toEqualTypeOf<string | undefined>();
