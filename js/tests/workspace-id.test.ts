@@ -1,7 +1,7 @@
 /**
- * The workspace a caller names, `workspace_id`: on an upload, through `requestUploadGrant`,
- * `uploadFile` and `prepareInputs`, and on a run, through `start`, `execute` and
- * `startAndWaitForResult` with its blocking fallback. Each sends it when given and leaves it out of
+ * The workspace a caller names, `workspace_id`: on an upload, through `uploadFile` and
+ * `prepareInputs` (`product.test.ts` holds `requestUploadGrant` to it), and on a run, through
+ * `start`, `execute` and `startAndWaitForResult` with its blocking fallback. Each sends it when given and leaves it out of
  * the body when not, refuses a value that names no workspace before anything is sent, and never
  * counts it as something to run. The Python SDK holds the same requests to the same tests in
  * `tests/unit/test_workspace_id.py`.
@@ -131,19 +131,6 @@ describe("an upload's workspace_id", () => {
     expectTypeOf<PipelexStartOptions["workspace_id"]>().toEqualTypeOf<string | null | undefined>();
   });
 
-  it("requestUploadGrant sends it as given, and nothing when it is not", async () => {
-    const spy = serve({ "/v1/upload/grant": stored });
-    const client = makeClient();
-
-    await client.requestUploadGrant({ filename: "a.png", size: 3, workspace_id: WORKSPACE_ID });
-    await client.requestUploadGrant({ filename: "a.png", size: 3 });
-
-    expect(bodiesSentTo(spy, "/v1/upload/grant")).toEqual([
-      { filename: "a.png", size: 3, workspace_id: WORKSPACE_ID },
-      { filename: "a.png", size: 3 },
-    ]);
-  });
-
   it("uploadFile sends it, and nothing when it is absent or null", async () => {
     const spy = serve({ "/v1/upload/grant": stored });
     const client = makeClient();
@@ -269,6 +256,7 @@ describe("a run's workspace_id", () => {
     ["the method's tree", { files: FILES }],
     ["a published address", { method_ref: METHOD_REF }],
     ["a bundle riding extra", { extra: { mthds_contents: ["bundle"] } }],
+    ["a saved method", { method_id: "mt_abc" }],
   ])("start sends it beside %s, and nothing when it is not given", async (_topic, source) => {
     const spy = serve({ "/v1/start": acknowledged });
 
@@ -280,16 +268,6 @@ describe("a run's workspace_id", () => {
     expect(named).toEqual({ ...absent, workspace_id: WORKSPACE_ID });
     expect(absent).not.toHaveProperty("workspace_id");
     expect(nulled).toEqual(absent);
-  });
-
-  it("start sends it beside a saved method, whose workspace the platform holds it to", async () => {
-    const spy = serve({ "/v1/start": acknowledged });
-
-    await makeClient().start({ method_id: "mt_abc", workspace_id: WORKSPACE_ID });
-
-    expect(bodiesSentTo(spy, "/v1/start")).toEqual([
-      { method_id: "mt_abc", workspace_id: WORKSPACE_ID },
-    ]);
   });
 
   it("execute sends it, and nothing when it is absent or null", async () => {

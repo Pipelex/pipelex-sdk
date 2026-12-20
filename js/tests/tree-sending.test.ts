@@ -321,32 +321,25 @@ describe("the budget of a request carrying a tree", () => {
     expect(lastTimer(timer)).toBe(POLL_BUDGET_MS);
   });
 
-  it("gives the blocking ceiling to a crate request sending a large tree inline", async () => {
-    playApi({ version: () => ({ blob_store: false }) });
-    const timer = vi.spyOn(globalThis, "setTimeout");
-    await makeClient().pipeIo({ contents: { "main.mthds": MAIN, "data/big.bin": LARGE } });
-    expect(lastTimer(timer)).toBe(BLOCKING_CEILING_MS);
-  });
+  const LARGE_TREE = { contents: { "main.mthds": MAIN, "data/big.bin": LARGE } };
+  const LARGE_FILES_MAP = { files: { "data/big.txt": "x".repeat(LARGE.length) } };
 
-  it("gives the blocking ceiling to a crate request sending a large files map inline", async () => {
-    playApi({ version: () => ({ blob_store: false }) });
+  it.each([
+    ["the blocking ceiling", "a large tree inline", false, LARGE_TREE, BLOCKING_CEILING_MS],
+    [
+      "the blocking ceiling",
+      "a large files map inline",
+      false,
+      LARGE_FILES_MAP,
+      BLOCKING_CEILING_MS,
+    ],
+    ["the static-route budget", "a large tree by hash", true, LARGE_TREE, POLL_BUDGET_MS],
+    ["the static-route budget", "a large files map by hash", true, LARGE_FILES_MAP, POLL_BUDGET_MS],
+  ])("gives %s to a crate request sending %s", async (_, __, blobStore, source, budget) => {
+    playApi(blobStore ? {} : { version: () => ({ blob_store: false }) });
     const timer = vi.spyOn(globalThis, "setTimeout");
-    await makeClient().pipeIo({ files: { "data/big.txt": "x".repeat(LARGE.length) } });
-    expect(lastTimer(timer)).toBe(BLOCKING_CEILING_MS);
-  });
-
-  it("keeps the static-route budget for a crate request whose large files map went by hash", async () => {
-    playApi();
-    const timer = vi.spyOn(globalThis, "setTimeout");
-    await makeClient().pipeIo({ files: { "data/big.txt": "x".repeat(LARGE.length) } });
-    expect(lastTimer(timer)).toBe(POLL_BUDGET_MS);
-  });
-
-  it("keeps the static-route budget for a crate request whose tree went by hash", async () => {
-    playApi();
-    const timer = vi.spyOn(globalThis, "setTimeout");
-    await makeClient().pipeIo({ contents: { "main.mthds": MAIN, "data/big.bin": LARGE } });
-    expect(lastTimer(timer)).toBe(POLL_BUDGET_MS);
+    await makeClient().pipeIo(source);
+    expect(lastTimer(timer)).toBe(budget);
   });
 });
 

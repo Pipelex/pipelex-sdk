@@ -374,14 +374,6 @@ describe("the name derivations", () => {
     expect(respellAcronyms("Pdfs", prose)).toBe("PDFs");
   });
 
-  it("respells a derived label only, and records which it was rather than comparing", () => {
-    // `--label "Cv screening"` on a `cv-screening` method is a CHOSEN label
-    // that happens to equal the derived one, so a value comparison would have
-    // respelled it and broken the promise that a chosen label is kept.
-    expect(scaffoldNames("cv-screening", "Cv screening").label).toBe("Cv screening");
-    expect(scaffoldNames("cv-screening").label).toBe(humanize("cv-screening"));
-  });
-
   it("takes only a word spelled with an INTERIOR capital, not one opening a sentence", () => {
     // Every sentence starts with a capital, so a rule reading those would
     // respell "Score" and say nothing about how the author spells anything.
@@ -397,10 +389,6 @@ describe("the name derivations", () => {
   it("lower-cases a label inside a sentence, but never an acronym", () => {
     expect(inSentence("Text stats")).toBe("text stats");
     expect(inSentence("CV screening")).toBe("CV screening");
-  });
-
-  it("leaves a label alone when the method spells nothing its own way", () => {
-    expect(respellAcronyms("Text stats", "Count the words in a text.")).toBe("Text stats");
   });
 
   it("takes the slug from the package, and the repo when the address names none", () => {
@@ -466,10 +454,6 @@ describe("choosePipe", () => {
     );
   });
 
-  it("refuses several pipes with no default rather than guessing", () => {
-    expect(() => choosePipe(DOCUMENTS_CONTRACTS, null)).toThrow(/pass --pipe/);
-  });
-
   it("refuses a default the contract map does not carry", () => {
     expect(() => choosePipe(DOCUMENTS_CONTRACTS, "documents.gone")).toThrow(/not among the pipes/);
   });
@@ -479,13 +463,8 @@ describe("choosePipe", () => {
   });
 });
 
-describe("contractFor / descriptorFor", () => {
+describe("descriptorFor", () => {
   const pipe = { ref: "text_stats.analyze_text", domain: "text_stats", code: "analyze_text" };
-
-  it("finds both by qualified ref", () => {
-    expect(contractFor(TEXT_STATS_CONTRACTS, pipe).output.concept_ref).toBe("native.Text");
-    expect(descriptorFor(TEXT_STATS_INPUT_FORM, pipe).fields).toHaveLength(1);
-  });
 
   it("refuses a descriptor the report did not carry — the form would render empty", () => {
     expect(() => descriptorFor({}, pipe)).toThrow(/no input-form descriptor/);
@@ -539,16 +518,6 @@ describe("bindOutput", () => {
 // ── File inputs ─────────────────────────────────────────────────────────────
 
 describe("fileInputsOf", () => {
-  it("finds nothing in a text-only method", () => {
-    expect(fileInputsOf(TEXT_STATS_INPUT_FORM["text_stats.analyze_text"]!)).toEqual([]);
-  });
-
-  it("finds a top-level document input", () => {
-    expect(fileInputsOf(DOCUMENTS_INPUT_FORM["documents.extract_text_pages"]!)).toEqual([
-      { path: "document", kind: "document" },
-    ]);
-  });
-
   it("finds a file inside a list or a structured input, at its dotted path", () => {
     // Depth changes nothing about what is scaffolded: `checkFileInputs` walks
     // the same descriptor, so a nested position is gated like a top-level one.

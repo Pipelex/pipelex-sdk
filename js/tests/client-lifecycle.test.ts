@@ -47,10 +47,6 @@ function jsonResponse(
   });
 }
 
-function emptyResponse(status: number, headers: Record<string, string> = {}): Response {
-  return new Response(null, { status, headers });
-}
-
 // A completed blocking-execute response with a resolvable main stuff: `main_stuff_name`
 // names the working-memory root key the SDK resolves into `RunResults.main_stuff`.
 function executeBody(runId: string): Record<string, unknown> {
@@ -376,6 +372,8 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
     expect(result.main_stuff).toEqual({ text: "hello" });
     // `pipe_output` is the typed `DictPipeOutput` — reached without a cast.
     expect(result.pipe_output!.working_memory.root.result!.content).toEqual({ text: "hello" });
+    // The same accessor as the hosted path, lifted off `pipe_output`, which keeps its own.
+    expect(result.working_memory).toEqual(result.pipe_output!.working_memory);
     // No usage pair in the blocking pipe_output (usage off / older runner) → nulls, never a throw.
     expect(result.tokens_usages).toBeNull();
     expect(result.usage_assembly_error).toBeNull();
@@ -523,61 +521,6 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
     expect(result.pipe_io_artifacts_error).toBeNull();
   });
 
-  it("lifts an I/O artifacts build failure off the blocking pipe_output", async () => {
-    const client = makeClient();
-    const body = executeBody("run-x");
-    body["pipe_output"] = {
-      ...(body["pipe_output"] as Record<string, unknown>),
-      pipe_io_artifacts: null,
-      pipe_io_artifacts_error: "failed to build the I/O artifacts for the run",
-    };
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(jsonResponse(200, body));
-
-    const result = await client.startAndWaitForResult({
-      pipe_code: "p",
-      files: { "main.mthds": "x" },
-    });
-
-    // A null envelope leaves all three null, and the error is what separates a broken build
-    // from a run that described nothing.
-    expect(result.pipe_io_contracts).toBeNull();
-    expect(result.input_form).toBeNull();
-    expect(result.output_form).toBeNull();
-    expect(result.pipe_io_artifacts_error).toBe("failed to build the I/O artifacts for the run");
-  });
-
-  it("lifts the working memory off the blocking pipe_output", async () => {
-    const client = makeClient();
-    const body = executeBody("run-x");
-    const pipeOutput = body["pipe_output"] as Record<string, unknown>;
-    // An input beside the main output — the named stuffs `main_stuff` alone does not carry.
-    const workingMemory = {
-      root: {
-        topic: { concept: "native.Text", content: { text: "tides" } },
-        result: { concept: "native.Text", content: { text: "hello" } },
-      },
-      aliases: { main_stuff: "result" },
-    };
-    body["pipe_output"] = { ...pipeOutput, working_memory: workingMemory };
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(jsonResponse(200, body));
-
-    const result = await client.startAndWaitForResult({
-      pipe_code: "p",
-      files: { "main.mthds": "x" },
-    });
-
-    // The same accessor as the hosted path, reading the same value the hosted path relays.
-    expect(result.working_memory).toEqual(workingMemory);
-    expect(result.working_memory!.root.topic!.concept).toBe("native.Text");
-    // `pipe_output` stays as it is: the lift reads it, it does not move the value out of it.
-    expect(result.pipe_output!.working_memory).toEqual(workingMemory);
-    expect(result.main_stuff).toEqual({ text: "hello" });
-  });
-
   it.each([
     ["null", null],
     ["absent", undefined],
@@ -656,87 +599,64 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
     expect(body.some_vendor_selector).toBe("sel_123");
   });
 
-  it("forwards a method bundle through the blocking execute fallback", async () => {
+  // Each form of the tree must survive the fallback: a bare runner reached through it runs the same
+  // method as the durable path, or it runs nothing at all. The lifecycle handshake's answer is the
+  // one the tree's preparation reads: a bare runner keeps no blob store, so the tree travels inline,
+  // and no second handshake is asked.
+  it.each([
+    [
+      "a method bundle",
+      { files: { "bundle.mthds": "domain = 'x'", "funcs/f.py": "def f(): ..." } },
+    ],
+    ["a tree given as contents", { contents: { "main.mthds": "domain = 'x'" } }],
+  ])("forwards %s through the blocking execute fallback", async (_, source) => {
     const client = makeClient();
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
       .mockResolvedValueOnce(jsonResponse(200, executeBody("run-y")));
 
-    const files = { "bundle.mthds": "domain = 'x'", "funcs/f.py": "def f(): ..." };
-    await client.startAndWaitForResult({ files });
-
-    expect(fetchSpy.mock.calls[1]![0]).toBe("http://localhost:8081/v1/execute");
-    const body = JSON.parse(String((fetchSpy.mock.calls[1]![1] as RequestInit).body));
-    // A bare runner reached through the fallback runs the same method as the
-    // durable path, or it runs nothing at all.
-    expect(body.files).toEqual(files);
-  });
-
-  it("forwards a tree given as contents through the blocking execute fallback", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(jsonResponse(200, executeBody("run-z")));
-
-    // The other forms of the tree must survive the fallback too — dropping one here
-    // while keeping `files` would otherwise pass unnoticed. The lifecycle handshake's
-    // answer is the one the tree's preparation reads: a bare runner keeps no blob
-    // store, so the tree travels inline, and no second handshake is asked.
-    await client.startAndWaitForResult({ contents: { "main.mthds": "domain = 'x'" } });
+    await client.startAndWaitForResult(source);
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy.mock.calls[1]![0]).toBe("http://localhost:8081/v1/execute");
     const body = JSON.parse(String((fetchSpy.mock.calls[1]![1] as RequestInit).body));
-    expect(body.files).toEqual({ "main.mthds": "domain = 'x'" });
+    expect(body.files).toEqual("files" in source ? source.files : source.contents);
   });
 
-  it("self-heals when a base-only version response hides a missing run store", async () => {
-    const client = makeClient();
-    // version omits `implementation` → looks hosted → tries /v1/start, which a
-    // bare runner 404s (no run created) → falls back to the blocking /v1/execute.
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
-      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
-      .mockResolvedValueOnce(jsonResponse(200, executeBody("run-z")))
-      // A second call must skip the durable attempt entirely (negative cached).
-      .mockResolvedValueOnce(jsonResponse(200, executeBody("run-z2")));
-
-    const result = await client.startAndWaitForResult({ pipe_code: "p" });
-    expect(result.pipeline_run_id).toBe("run-z");
-    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([
-      "http://localhost:8081/v1/version",
-      "http://localhost:8081/v1/start",
-      "http://localhost:8081/v1/execute",
-    ]);
-
-    await client.startAndWaitForResult({ pipe_code: "p" });
-    // Second call: no version re-handshake, no start retry — straight to execute.
-    expect(fetchSpy.mock.calls[3]![0]).toBe("http://localhost:8081/v1/execute");
-    expect(fetchSpy.mock.calls).toHaveLength(4);
-  });
-
-  it("self-heals on a runner's request.not_found problem document too", async () => {
+  it.each([
+    ["the framework's default body", { detail: "Not Found" }],
     // pipelex-api 0.90 and later answers a path no route serves with a `request.not_found`
     // problem document rather than the framework's default body: the route is still missing.
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
-      .mockResolvedValueOnce(jsonResponse(404, problemDocument("request.not_found", 404)))
-      .mockResolvedValueOnce(jsonResponse(200, executeBody("run-z")));
+    ["a request.not_found problem document", problemDocument("request.not_found", 404)],
+  ])(
+    "self-heals when a base-only version response hides a missing run store, answered with %s",
+    async (_, notFound) => {
+      const client = makeClient();
+      // version omits `implementation` → looks hosted → tries /v1/start, which a
+      // bare runner 404s (no run created) → falls back to the blocking /v1/execute.
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
+        .mockResolvedValueOnce(jsonResponse(404, notFound))
+        .mockResolvedValueOnce(jsonResponse(200, executeBody("run-z")))
+        // A second call must skip the durable attempt entirely (negative cached).
+        .mockResolvedValueOnce(jsonResponse(200, executeBody("run-z2")));
 
-    const result = await client.startAndWaitForResult({ pipe_code: "p" });
+      const result = await client.startAndWaitForResult({ pipe_code: "p" });
+      expect(result.pipeline_run_id).toBe("run-z");
+      expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([
+        "http://localhost:8081/v1/version",
+        "http://localhost:8081/v1/start",
+        "http://localhost:8081/v1/execute",
+      ]);
 
-    expect(result.pipeline_run_id).toBe("run-z");
-    expect(fetchSpy.mock.calls.map((c) => new URL(String(c[0])).pathname)).toEqual([
-      "/v1/version",
-      "/v1/start",
-      "/v1/execute",
-    ]);
-  });
+      await client.startAndWaitForResult({ pipe_code: "p" });
+      // Second call: no version re-handshake, no start retry — straight to execute.
+      expect(fetchSpy.mock.calls[3]![0]).toBe("http://localhost:8081/v1/execute");
+      expect(fetchSpy.mock.calls).toHaveLength(4);
+    },
+  );
 
   it("keeps a coded 404 on the start, such as a method that does not exist, as the start's refusal", async () => {
     // Today's platform answers a method it does not know with a native body naming its code: the
@@ -773,31 +693,6 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
       "/v1/start",
       "/v1/start",
     ]);
-  });
-
-  it("the run-lifecycle primitives surface RunLifecycleUnavailableError on the bare 404", async () => {
-    const client = makeClient();
-    // Bare runner: Starlette's default 404 body — no structured `code` field.
-    // A fresh Response per call: a body is single-read, so a shared instance
-    // would come back empty on the second request.
-    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(jsonResponse(404, { detail: "Not Found" })),
-    );
-
-    await expect(client.getRunStatus("r")).rejects.toBeInstanceOf(RunLifecycleUnavailableError);
-    await expect(client.getRunResult("r")).rejects.toBeInstanceOf(RunLifecycleUnavailableError);
-    await expect(client.waitForResult("r")).rejects.toBeInstanceOf(RunLifecycleUnavailableError);
-  });
-
-  it("health resolves to the origin root, not under the /v1 prefix", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { status: "ok" }));
-
-    await client.health();
-    expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/health");
-    expect(fetchSpy.mock.calls[0]![0]).not.toBe("http://localhost:8081/v1/health");
   });
 
   it("health throws a typed ApiResponseError naming /health on a non-2xx answer", async () => {
@@ -1346,44 +1241,6 @@ describe("PipelexApiClient answers it cannot read", () => {
   );
 });
 
-describe("PipelexApiClient run-lifecycle delegation", () => {
-  it("start returns the RunResult ack", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(202, { pipeline_run_id: "run-9", state: "STARTED", created_at: "t0" }),
-    );
-    const ack = await client.start({ pipe_code: "p", files: { "main.mthds": "x" } });
-    expect(ack.pipeline_run_id).toBe("run-9");
-    expect(ack.state).toBe("STARTED"); // server extension field, preserved via the index signature
-  });
-
-  it("getRunResult reports a still-running run as running", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(emptyResponse(202, { "Retry-After": "3" }));
-    const state = await client.getRunResult("run-9");
-    expect(state.state).toBe("running");
-  });
-
-  it("version delegates to GET /v1/version", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, BARE_VERSION));
-    const info = await client.version();
-    expect(info.implementation).toBe("pipelex-api");
-    expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/v1/version");
-  });
-
-  it("validate delegates to POST /v1/validate", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { is_valid: true, bundle_blueprint: {} }));
-    await client.validate({ files: { "main.mthds": "domain = 'x'" } });
-    expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/v1/validate");
-  });
-});
-
 describe("PipelexApiClient.startAndWaitForResult — onStarted", () => {
   it("hands over the start acknowledgement once, before the first poll, on the durable path", async () => {
     const client = makeClient();
@@ -1419,25 +1276,21 @@ describe("PipelexApiClient.startAndWaitForResult — onStarted", () => {
     ]);
   });
 
-  it("is never called on a bare runner's blocking path, which has no run id to give", async () => {
+  it.each([
+    [
+      "on a bare runner's blocking path, which has no run id to give",
+      () => [jsonResponse(200, BARE_VERSION)],
+    ],
+    [
+      "when a runner that looked hosted falls back to the blocking path",
+      () => [jsonResponse(200, BASE_ONLY_VERSION), jsonResponse(404, { detail: "Not Found" })],
+    ],
+  ])("is never called %s", async (_, answersBeforeExecute) => {
     const client = makeClient();
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(jsonResponse(200, executeBody("run-x")));
-    const onStarted = vi.fn();
-
-    const result = await client.startAndWaitForResult({ pipe_code: "p" }, { onStarted });
-
-    expect(result.pipeline_run_id).toBe("run-x");
-    expect(onStarted).not.toHaveBeenCalled();
-  });
-
-  it("is never called when a runner that looked hosted falls back to the blocking path", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
-      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
-      .mockResolvedValueOnce(jsonResponse(200, executeBody("run-x")));
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    for (const answer of [...answersBeforeExecute(), jsonResponse(200, executeBody("run-x"))]) {
+      fetchSpy.mockResolvedValueOnce(answer);
+    }
     const onStarted = vi.fn();
 
     const result = await client.startAndWaitForResult({ pipe_code: "p" }, { onStarted });

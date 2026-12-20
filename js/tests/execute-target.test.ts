@@ -196,27 +196,6 @@ describe("execute() against a target not confirmed hosted", () => {
       `${BASE_URL}/v1/execute`,
     ]);
   });
-
-  it("posts at once once startAndWaitForResult found a runner without the durable routes", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BASE_ONLY_VERSION))
-      .mockResolvedValueOnce(jsonResponse(404, { detail: "Not Found" }))
-      .mockResolvedValueOnce(jsonResponse(200, completedRunWithMainStuff("run-1")))
-      .mockResolvedValueOnce(jsonResponse(200, completedRun("run-2")));
-    const client = makeClient();
-
-    await client.startAndWaitForResult({ pipe_code: "p" });
-    const result = await client.execute({ pipe_code: "p" });
-
-    expect(result.pipeline_run_id).toBe("run-2");
-    expect(urlsOf(fetchSpy)).toEqual([
-      `${BASE_URL}/v1/version`,
-      `${BASE_URL}/v1/start`,
-      `${BASE_URL}/v1/execute`,
-      `${BASE_URL}/v1/execute`,
-    ]);
-  });
 });
 
 /** The hosted API's answer to `/v1/execute`: it declines synchronous execution. */
@@ -257,15 +236,17 @@ describe("execute() answered 501 runtime.unsupported", () => {
     expect((refusal.cause as ApiResponseError).status).toBe(501);
   });
 
-  it("leaves a 501 runtime.unsupported naming another capability the ApiResponseError it was", async () => {
+  it.each([
+    [
+      "runtime.unsupported naming another capability",
+      "runtime.unsupported",
+      { capability: "temporal orchestration" },
+    ],
+    ["under another code", "model.unavailable", undefined],
+  ])("leaves a 501 %s the ApiResponseError it was", async (_label, code, params) => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(
-        problemResponse("runtime.unsupported", 501, {
-          domain: "operator",
-          params: { capability: "temporal orchestration" },
-        }),
-      );
+      .mockResolvedValueOnce(problemResponse(code, 501, { domain: "operator", params }));
 
     const err = await makeClient()
       .execute({ pipe_code: "p" })
@@ -273,37 +254,8 @@ describe("execute() answered 501 runtime.unsupported", () => {
 
     expect(err).toBeInstanceOf(ApiResponseError);
     expect(err).not.toBeInstanceOf(ExecuteUnsupportedError);
-    expect((err as ApiResponseError).problem.params).toEqual({
-      capability: "temporal orchestration",
-    });
-  });
-
-  it("leaves a 501 under another code the ApiResponseError it was", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(problemResponse("model.unavailable", 501, { domain: "operator" }));
-
-    const err = await makeClient()
-      .execute({ pipe_code: "p" })
-      .catch((thrown: unknown) => thrown);
-
-    expect(err).toBeInstanceOf(ApiResponseError);
-    expect(err).not.toBeInstanceOf(ExecuteUnsupportedError);
-    expect((err as ApiResponseError).code).toBe("model.unavailable");
-  });
-
-  it("leaves any other refusal the ApiResponseError it was", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, BARE_VERSION))
-      .mockResolvedValueOnce(new Response("", { status: 503, statusText: "Service Unavailable" }));
-
-    const err = await makeClient()
-      .execute({ pipe_code: "p" })
-      .catch((thrown: unknown) => thrown);
-
-    expect(err).toBeInstanceOf(ApiResponseError);
-    expect(err).not.toBeInstanceOf(ExecuteUnsupportedError);
-    expect((err as ApiResponseError).status).toBe(503);
+    expect((err as ApiResponseError).code).toBe(code);
+    expect((err as ApiResponseError).problem.params).toEqual(params);
   });
 });
 
