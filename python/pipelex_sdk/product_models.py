@@ -37,10 +37,12 @@ from mthds.method_tree.models import MethodTree
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     StrictBool,
     StrictInt,
     StrictStr,
+    Tag,
     TypeAdapter,
     ValidationInfo,
     WrapValidator,
@@ -1505,6 +1507,280 @@ class BrandingKitUpdate(BrandingFieldsUpdate):
             msg = "A kit's write names its kit, so it expects a revision: set the one read, or leave `expected_revision` unset."
             raise ValueError(msg)
         return value
+
+
+# ── The design export of a method's app (`/v1/methods/{id}/app/design-export`) ──
+#
+# The design a method app was last published with, as data: its compiled stylesheet, its page shell as trees of
+# elements and named slots, its name, logos and fonts, and its designed pages. `get_method_app_design_export` reads
+# it. See `docs/method-app-design-export.md`.
+
+
+class MethodAppDesignExportStatus(StrEnum):
+    """What the read of a method app's design export found — the discriminant of `MethodAppDesignExport`."""
+
+    AVAILABLE = "available"
+    """The app was published with its design exported."""
+
+    NO_APP = "no_app"
+    """The method has no app."""
+
+    NOT_EXPORTED = "not_exported"
+    """The app was last published without its design, or was created and never published since."""
+
+
+class DesignExportTag(StrEnum):
+    """The elements a shell is made of."""
+
+    DIV = "div"
+    HEADING = "h1"
+    PARAGRAPH = "p"
+
+
+class DesignExportSlotName(StrEnum):
+    """The places of a shell the page fills: the page's parts and, in the form's card alone, `COMPOSER`."""
+
+    HEADER = "header"
+    TITLE = "title"
+    DESCRIPTION = "description"
+    COVER = "cover"
+    CONTENT = "content"
+    COMPOSER = "composer"
+
+
+class DesignExportSlot(BaseModel):
+    """A place of a shell that the page fills."""
+
+    model_config = ConfigDict(extra="allow")
+
+    slot: Annotated[DesignExportSlotName | str, Field(union_mode="left_to_right")]
+    """Which part of the page goes there: the `DesignExportSlotName` member when this SDK knows it, else its raw string."""
+
+
+class DesignExportElement(BaseModel):
+    """An element of a shell, with its classes and what it holds."""
+
+    model_config = ConfigDict(extra="allow")
+
+    tag: Annotated[DesignExportTag | str, Field(union_mode="left_to_right")]
+    """The element's name: the `DesignExportTag` member when this SDK knows it, else its raw string."""
+
+    attrs: dict[str, str | Literal[True]]
+    """Its attributes: `data-app-shell`, whose value is the shell's id, and the shell's markers, each `True`."""
+
+    class_name: str
+    """Its classes, separated by spaces: Tailwind's, and those the export's stylesheet defines."""
+
+    children: list[DesignExportElement | DesignExportSlot | None]
+    """What it holds, in order; `None` is an empty place, kept so that its neighbours never change position."""
+
+
+DesignExportNode: TypeAlias = DesignExportElement | DesignExportSlot | None
+"""A node of a shell's tree: an element, a place the page fills, or `None`, an empty place kept so that its neighbours
+never change position."""
+
+
+class DesignExportShell(BaseModel):
+    """The one page shell the method app wears."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    """The shell's id: `desk`, `masthead`, `split`, `spotlight`, `letterhead`, `console` or `embed`."""
+
+    compose: DesignExportElement
+    """The page while the person fills in the form."""
+
+    run: DesignExportElement
+    """The page from the moment a run starts: while it runs, then its result or its failure."""
+
+    composer: DesignExportElement | None
+    """The card the shell draws around the form; `None` when it draws none."""
+
+
+class DesignExportLogo(BaseModel):
+    """A logo of a design export: the export's own copy, described from its bytes."""
+
+    model_config = ConfigDict(extra="allow")
+
+    uri: str
+    """The copy's `pipelex-storage://` address, which is opaque. `fetch_artifact` reads its bytes, and
+    `resolve_storage_url` turns it into a short-lived link to them. The next publish erases the copy."""
+
+    sha256: str
+    """The SHA-256 of its bytes, 64 lower-case hexadecimal digits."""
+
+    content_type: str
+    """The type read from its bytes: `image/png`, `image/jpeg`, `image/webp` or `image/svg+xml`."""
+
+    width: float
+    """Its width in pixels, which may be fractional for an SVG."""
+
+    height: float
+    """Its height in pixels, which may be fractional for an SVG."""
+
+
+class DesignExportLogos(BaseModel):
+    """The logos of a design export."""
+
+    model_config = ConfigDict(extra="allow")
+
+    light: DesignExportLogo
+    """The logo of the light theme."""
+
+    dark: DesignExportLogo | None
+    """The logo of the dark theme; `None` when the light one serves both."""
+
+    tile_in_dark: bool
+    """Whether the logo stands on a white tile in the dark theme."""
+
+
+class DesignExportLayout(BaseModel):
+    """A designed page, as the specification the public form renderer reads.
+
+    The platform checks only its shape, so check it against the method it is drawn for.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    root: str
+    """The key, in `elements`, of the element the page starts from."""
+
+    elements: dict[str, dict[str, Any]]
+    """The page's elements by key, as the renderer's catalog defines them."""
+
+
+class DesignExportLayouts(BaseModel):
+    """The designed pages of a method app."""
+
+    model_config = ConfigDict(extra="allow")
+
+    composer: DesignExportLayout | None
+    """The designed form; `None` for the plain one."""
+
+    result: DesignExportLayout | None
+    """The designed result; `None` for the plain one."""
+
+
+class DesignExport(BaseModel):
+    """The design a method app was last published with, as data and never as code, in schema version 1."""
+
+    model_config = ConfigDict(extra="allow")
+
+    schema_version: Literal[1]
+    """The version of the schema the document follows."""
+
+    brand_name: str
+    """What the header band shows without a logo, and a logo's alternative text."""
+
+    shell: DesignExportShell
+    """The page shell the method app wears."""
+
+    stylesheet: str
+    """The design compiled to CSS for both themes, with the classes of its shell."""
+
+    fonts: list[str]
+    """The Google Fonts stylesheets the page links to."""
+
+    logos: DesignExportLogos | None
+    """The logos; `None` when the header band shows the name."""
+
+    layouts: DesignExportLayouts | None
+    """The designed pages; `None` when there are none."""
+
+
+class UnknownDesignExport(BaseModel):
+    """A design export in a schema version this SDK does not type, every other member riding `model_extra`.
+
+    The platform serves a document as it was stored, whatever its version, so a newer schema is an answer to read and
+    not a failure: say that a newer release is needed, or read the members yourself.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    schema_version: StrictInt
+    """The version of the schema the document follows, never `1`."""
+
+
+def _design_export_kind(value: Any) -> str:
+    """Which model reads a design export, so a malformed document of schema version 1 is refused and never read as unknown."""
+    version = cast("dict[str, Any]", value).get("schema_version") if isinstance(value, dict) else getattr(value, "schema_version", None)
+    return "known" if type(version) is int and version == 1 else "unknown"
+
+
+class MethodAppDesignExportAvailable(BaseModel):
+    """The method's app was published with its design exported, and `design_export` is that export."""
+
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal[MethodAppDesignExportStatus.AVAILABLE]
+
+    method_id: str
+    """The method."""
+
+    app_id: str
+    """The method's app."""
+
+    method_version: StrictInt
+    """The version of the method the export was published with."""
+
+    published_at: str
+    """When it was published, ISO 8601 in UTC."""
+
+    design_export: Annotated[
+        Annotated[DesignExport, Tag("known")] | Annotated[UnknownDesignExport, Tag("unknown")],
+        Discriminator(_design_export_kind),
+    ]
+    """The export: a `DesignExport` in schema version 1, an `UnknownDesignExport` in any other."""
+
+
+class MethodAppDesignExportNoApp(BaseModel):
+    """The method has no app, so there is no design to read."""
+
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal[MethodAppDesignExportStatus.NO_APP]
+
+    method_id: str
+    """The method."""
+
+    app_id: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+    method_version: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+    published_at: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+    design_export: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+
+
+class MethodAppDesignExportNotExported(BaseModel):
+    """The method's app was last published without its design, or was created and never published since.
+
+    Publishing it again from the Studio exports its design.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal[MethodAppDesignExportStatus.NOT_EXPORTED]
+
+    method_id: str
+    """The method."""
+
+    app_id: str
+    """The method's app."""
+
+    method_version: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+    published_at: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+    design_export: Annotated[None, WrapValidator(none_when_it_does_not_fit)] = None
+
+
+MethodAppDesignExport: TypeAlias = Annotated[
+    MethodAppDesignExportAvailable | MethodAppDesignExportNoApp | MethodAppDesignExportNotExported,
+    Field(discriminator="status"),
+]
+"""The answer of `get_method_app_design_export`, a `200` discriminated on `status`. A method with no app, or an app
+published without its design, is an answer and not an error. Branch on `status` (`match answer:` over its classes),
+never on the HTTP status."""
+
+MethodAppDesignExportAdapter: TypeAdapter[MethodAppDesignExport] = TypeAdapter(MethodAppDesignExport)  # pylint: disable=invalid-name
+"""The single parse path for a design export's answer — built once at import (TypeAdapter construction is expensive)."""
 
 
 # ── A kit's document templates (`/v1/branding/templates`, `/v1/organizations/{id}/branding/templates`) ──

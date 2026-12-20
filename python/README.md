@@ -223,6 +223,15 @@ async with PipelexAPIClient() as client:
     print([showcase.name for showcase in showcases.items])
 ```
 
+### Read the design a method app was published with
+
+A method app published from the Studio has a design, which the platform keeps as data: its page shell, stylesheet, fonts, logos and designed pages ([`docs/method-app-design-export.md`](docs/method-app-design-export.md)):
+
+```python
+answer = await client.get_method_app_design_export("mt_123")
+print(answer.status)  # available, no_app or not_exported
+```
+
 ### Fix an app's inputs
 
 A builder fixes the value of an input once, on the method's app, and the host shows the app's runners only the other inputs, merging the fixed values into every run it starts under the person's own; every route answers the whole map ([`docs/method-fixed-inputs.md`](docs/method-fixed-inputs.md)):

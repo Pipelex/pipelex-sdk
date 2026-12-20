@@ -158,6 +158,8 @@ from pipelex_sdk.product_models import (
     InvoiceView,
     Membership,
     MembershipsResponse,
+    MethodAppDesignExport,
+    MethodAppDesignExportAdapter,
     MethodBrandingKit,
     MethodCategoryList,
     MethodCopyResultAdapter,
@@ -4568,6 +4570,32 @@ class PipelexAPIClient(MthdsAPIClient):
         """
         endpoint = f"{_method_path(method_id, call='get_method_branding_kit')}/branding/kit"
         return await self._request_product("GET", endpoint, read=MethodBrandingKit.model_validate)
+
+    async def get_method_app_design_export(self, method_id: str) -> MethodAppDesignExport:
+        """The design a method's app was last published with, as data — `GET /v1/methods/{id}/app/design-export`.
+
+        Its compiled stylesheet, its page shell, its name, logos and fonts, and its designed pages. Branch on the
+        answer's class or its `status` (`MethodAppDesignExport`): `available` with the `design_export`, the version of
+        the method it was published with and when; `no_app` when the method has no app; `not_exported`, with the
+        `app_id`, when the app was last published without its design, or never published since its creation. A Builder
+        of the method's workspace reads it, by web session or API key.
+
+        The document is served as it was stored, so a later platform may answer another schema: it reads as a
+        `DesignExport` when its `schema_version` is `1`, and as an `UnknownDesignExport` otherwise. A logo's `uri` is a
+        `pipelex-storage://` reference, whose bytes `fetch_artifact` reads. See `docs/method-app-design-export.md`.
+
+        Args:
+            method_id: The method's bare catalog id.
+
+        Raises:
+            RequestArgumentError: `method_id` is empty, `.` or `..`, holds a lone surrogate, carries a version suffix,
+                or is not a `str`; nothing is sent.
+            ApiResponseError: `403` `auth.forbidden` for a `runner`, `404` `pipelex.catalog.not_found` for a method
+                the organization does not hold, and an answer that is not a design export's, one whose `status` is
+                none of the three included.
+        """
+        endpoint = f"{_method_path(method_id, call='get_method_app_design_export')}/app/design-export"
+        return await self._request_product("GET", endpoint, read=MethodAppDesignExportAdapter.validate_python)
 
     async def list_branding_templates(
         self, *, kit_id: str | None = None, workspace_id: str | None = None, project_id: str | None = None

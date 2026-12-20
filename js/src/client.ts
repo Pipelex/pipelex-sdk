@@ -122,6 +122,11 @@ import type {
   DocumentTemplateDeletion,
   DocumentTemplateList,
   DocumentTemplateUpdate,
+  MethodAppDesignExport,
+  MethodAppDesignExportAvailable,
+  MethodAppDesignExportNoApp,
+  MethodAppDesignExportNotExported,
+  MethodAppDesignExportStatus,
   MethodBrandingKit,
   ListFilesQuery,
   ListMethodExamplesQuery,
@@ -1431,6 +1436,31 @@ function methodPath(methodId: string, call: string): string {
     );
   }
   return `methods/${segment}`;
+}
+
+/**
+ * What keeps an answer from reading as a `MethodAppDesignExport`, worded to follow the answer's
+ * name, or `null` when it reads: its `method_id`, a `status` that is one of the three, and what that
+ * status brings. Of the document itself only the `schema_version` is checked, since the platform
+ * serves it as it was stored and another version may have another shape.
+ */
+function methodAppDesignExportFault(answer: Record<string, unknown>): string | null {
+  if (typeof answer.method_id !== "string") return "whose `method_id` is not a string";
+  const { status, design_export: document } = answer;
+  if (status === "no_app") return null;
+  if (status !== "available" && status !== "not_exported") {
+    return "whose `status` is not `available`, `no_app` or `not_exported`";
+  }
+  if (typeof answer.app_id !== "string") return "whose `app_id` is not a string";
+  if (status === "not_exported") return null;
+  if (!Number.isSafeInteger(answer.method_version)) {
+    return "whose `method_version` is not an integer";
+  }
+  if (typeof answer.published_at !== "string") return "whose `published_at` is not a string";
+  if (!isPlainObject(document) || !Number.isSafeInteger(document.schema_version)) {
+    return "whose `design_export` is not an object with an integer `schema_version`";
+  }
+  return null;
 }
 
 /**
@@ -6018,6 +6048,46 @@ export class PipelexApiClient implements HostedProtocolSurface {
       kit_id: typeof answer.kit_id === "string" ? answer.kit_id : null,
       kit: kit === null ? null : withCheckedKitChoices(kit),
     } as MethodBrandingKit;
+  }
+
+  /**
+   * The design a method's app was last published with, as data — `GET
+   * /v1/methods/{id}/app/design-export` (`MethodAppDesignExport`): its compiled stylesheet, its page
+   * shell, its name, logos and fonts, and its designed pages. Branch on `status`: `available` with
+   * the `design_export`, the version of the method it was published with and when; `no_app` when the
+   * method has no app; `not_exported`, with the `app_id`, when the app was last published without its
+   * design, or never published since its creation. A Builder of the method's workspace reads it, by
+   * web session or API key. Takes a bare catalog id, as `getMethod` does.
+   *
+   * The document is served as it was stored, so a later platform may answer another schema: check
+   * that its `schema_version` is `1` before reading its other members. A logo's `uri` is a
+   * `pipelex-storage://` reference, whose bytes `fetchArtifact` reads. See
+   * `docs/method-app-design-export.md`.
+   *
+   * Throws `RequestArgumentError` for a method id that is empty, `.` or `..`, or carries a version
+   * suffix, before any request. Throws `ApiResponseError`: `403` `auth.forbidden` for a `runner`,
+   * `404` `pipelex.catalog.not_found` for a method the organization does not hold, and an answer
+   * that is not a JSON object, whose `status` is none of the three, or that lacks what its `status`
+   * brings.
+   */
+  async getMethodAppDesignExport(methodId: string): Promise<MethodAppDesignExport> {
+    const endpoint = `${methodPath(methodId, "getMethodAppDesignExport")}/app/design-export`;
+    const res = await this.requestProductAnswer("GET", endpoint, undefined);
+    const answer = this.readObjectAnswer<Record<string, unknown>>("GET", endpoint, res);
+    const fault = methodAppDesignExportFault(answer);
+    if (fault !== null) {
+      const what = `a method app's design export ${fault}`;
+      throw this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, what);
+    }
+    const unset = { method_version: null, published_at: null, design_export: null };
+    switch (answer.status as MethodAppDesignExportStatus) {
+      case "available":
+        return answer as unknown as MethodAppDesignExportAvailable;
+      case "no_app":
+        return { ...answer, app_id: null, ...unset } as MethodAppDesignExportNoApp;
+      case "not_exported":
+        return { ...answer, ...unset } as MethodAppDesignExportNotExported;
+    }
   }
 
   /**
