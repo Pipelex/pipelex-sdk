@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { fieldsForContract, type RunField } from "@pipelex/mthds-form";
 import type { FieldEnv } from "@pipelex/mthds-form/react";
+import { useFileInputs } from "@/hooks/useFileInputs";
 import type { AppDesign } from "@/lib/design";
+import { buildFilePreparationError } from "@/lib/errors";
 import { requireContract, requireInputForm } from "@/lib/runInputs";
 import { INPUT_FORM, PIPE_IO_CONTRACTS } from "@/test/fixtures/contracts/summarize-pdf";
 import { DesignedForm } from "./DesignedForm";
@@ -85,6 +87,33 @@ function Form({ layout, disabled, env }: { layout: object; disabled?: boolean; e
     </Slot>
   );
 }
+
+/** The form as `npm run add-method` writes it for a method that takes a file. */
+function UploadingForm({ designed, maxBytes }: { designed: boolean; maxBytes?: number }) {
+  const [values, setValues] = useState<Record<string, unknown>>({ subject: "first" });
+  const { dropFile, uploadingIds, fileError, clearError } = useFileInputs({
+    setValues,
+    requestUpload: async () => ({
+      ok: false,
+      error: buildFilePreparationError(new Error("refused")),
+    }),
+    maxBytes,
+  });
+  return (
+    <Slot form={designed ? { Page: DesignedForm, layout: formLayout() } : null}>
+      <RunInputsForm
+        fields={FIELDS}
+        values={values}
+        onValuesChange={(next) => {
+          clearError();
+          setValues(next);
+        }}
+        env={{ onDropFile: dropFile, uploadingIds }}
+      />
+      {fileError && <p role="alert">{fileError.message}</p>}
+    </Slot>
+  );
+}
 const subject = () => screen.getByRole("textbox", { name: /subject/i });
 
 describe("a designed form", () => {
@@ -118,6 +147,28 @@ describe("a designed form", () => {
     });
     expect(onDropFile).toHaveBeenCalledWith("report", file);
   });
+
+  it.each([
+    ["a refused grant", "designed", {}],
+    ["a file that is too large", "designed", { maxBytes: 1 }],
+    ["a refused grant", "plain", {}],
+    ["a file that is too large", "plain", { maxBytes: 1 }],
+  ] as const)(
+    "keeps the error of %s on screen in the %s form, until a value changes",
+    async (_, drawn, options) => {
+      const { container } = render(<UploadingForm designed={drawn === "designed"} {...options} />);
+      const file = new File(["%PDF"], "a.pdf", { type: "application/pdf" });
+      await act(async () => {
+        fireEvent.change(container.querySelector('input[type="file"]')!, {
+          target: { files: [file] },
+        });
+      });
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      fireEvent.change(subject(), { target: { value: "typed" } });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(subject()).toHaveValue("typed");
+    },
+  );
 
   it("holds every control while a run is going", () => {
     render(<Form layout={formLayout()} disabled />);

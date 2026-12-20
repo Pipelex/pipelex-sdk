@@ -14,6 +14,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -103,12 +104,15 @@ function Inputs({ spec, fields, values, onValuesChange, disabled, env, onFailed 
   );
 
   // The layout writes to its store and the form holds the values, so each change
-  // is handed to the other. A change that came from the other side is the very
-  // object it already holds, which is what ends the exchange.
+  // is handed to the other. The store also tells of the changes the form hands it,
+  // which are not the form's to hear of again: it takes any change of its values
+  // for a person's, and would clear the error of an upload that has just failed.
+  const held = useRef(values);
   useEffect(
     () =>
       store.subscribe(() => {
         const inputs = store.get(INPUTS) as Record<string, unknown>;
+        if (inputs === held.current) return;
         onValuesChange((current) => (current === inputs ? current : inputs));
       }),
     [store, onValuesChange],
@@ -119,6 +123,7 @@ function Inputs({ spec, fields, values, onValuesChange, disabled, env, onFailed 
   // So the ids travel with the values, through the store.
   const uploadingIds = env?.uploadingIds;
   useLayoutEffect(() => {
+    held.current = values;
     if (store.get(INPUTS) !== values || store.get(UPLOADING) !== uploadingIds) {
       store.update({ [INPUTS]: values, [UPLOADING]: uploadingIds });
     }
