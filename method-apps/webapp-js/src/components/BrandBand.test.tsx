@@ -1,59 +1,53 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { BrandBand } from "./BrandBand";
-import type { BandLogo } from "@/lib/branding";
 
-const WIDE: BandLogo = { src: "/api/branding/logo/wide", width: 400, height: 100 };
-const SQUARE: BandLogo = { src: "/api/branding/logo/square", width: 100, height: 100 };
+const LIGHT = { src: "/light.svg", width: 400, height: 100 };
+const DARK = { src: "/dark.svg", width: 400, height: 100 };
 
 describe("BrandBand", () => {
-  it("is the page's banner, with the wide logo named after the organization", () => {
-    render(<BrandBand orgName="Acme" logos={[WIDE, SQUARE]} tileInDark={false} />);
+  it("is the page's banner, with the logo named after the organization", () => {
+    render(<BrandBand brandName="Acme" logos={{ light: LIGHT, dark: null, tileInDark: false }} />);
     const banner = screen.getByRole("banner");
     const logo = screen.getByRole("img", { name: "Acme" });
     expect(banner).toContainElement(logo);
-    expect(logo).toHaveAttribute("src", WIDE.src);
+    // How a design's stylesheet knows the band, to lay it on a shell's own.
+    expect(banner).toHaveAttribute("data-brand-band");
+    expect(logo).toHaveAttribute("src", "/light.svg");
     // The box is sized from the recorded shape, so the band does not shift on load.
     expect(logo).toHaveAttribute("width", "400");
     expect(logo).toHaveAttribute("height", "100");
+    expect(logo).not.toHaveClass("dark:hidden");
   });
 
-  it("falls to the square logo, then to the name, as each logo fails to load", () => {
-    render(<BrandBand orgName="Acme" logos={[WIDE, SQUARE]} tileInDark={false} />);
-    fireEvent.error(screen.getByRole("img", { name: "Acme" }));
-    expect(screen.getByRole("img", { name: "Acme" })).toHaveAttribute("src", SQUARE.src);
-
-    fireEvent.error(screen.getByRole("img", { name: "Acme" }));
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
-    expect(screen.getByRole("banner")).toHaveTextContent("Acme");
+  it("gives the dark theme its own logo when there is one", () => {
+    render(<BrandBand brandName="Acme" logos={{ light: LIGHT, dark: DARK, tileInDark: false }} />);
+    const [light, dark] = screen.getAllByRole("img", { name: "Acme" });
+    expect(light).toHaveClass("block", "dark:hidden");
+    expect(dark).toHaveClass("hidden", "dark:block");
+    expect(dark).toHaveAttribute("src", "/dark.svg");
   });
 
   it("sets the name as a one-line wordmark when there is no logo", () => {
-    render(
-      <BrandBand orgName="A very long organization name that will not fit" logos={[]} tileInDark />,
-    );
-    const wordmark = screen.getByText("A very long organization name that will not fit");
-    expect(wordmark).toHaveClass("truncate", "text-lg", "font-semibold");
+    render(<BrandBand brandName="A very long organization name" logos={null} />);
+    expect(screen.getByText("A very long organization name")).toHaveClass("truncate", "text-lg");
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("puts the logo on a white tile in the dark theme only when asked", () => {
-    const { rerender } = render(<BrandBand orgName="Acme" logos={[WIDE]} tileInDark />);
+    const logos = { light: LIGHT, dark: null, tileInDark: true };
+    const { rerender } = render(<BrandBand brandName="Acme" logos={logos} />);
     const tile = () => screen.getByRole("img", { name: "Acme" }).parentElement!;
     expect(tile()).toHaveClass("dark:bg-white", "dark:rounded", "dark:p-1.5");
     // Never in light: the tile is a dark-variant class alone.
     expect(tile().className).not.toMatch(/(?:^|\s)bg-white/);
 
-    rerender(<BrandBand orgName="Acme" logos={[WIDE]} tileInDark={false} />);
+    rerender(<BrandBand brandName="Acme" logos={{ ...logos, tileInDark: false }} />);
     expect(tile().className).not.toContain("bg-white");
   });
 
   it("paints the band with the header tokens", () => {
-    render(<BrandBand orgName="Acme" logos={[]} tileInDark={false} />);
-    expect(screen.getByRole("banner")).toHaveClass(
-      "h-14",
-      "bg-app-header",
-      "text-app-header-foreground",
-    );
+    render(<BrandBand brandName="Acme" logos={null} />);
+    expect(screen.getByRole("banner")).toHaveClass("bg-app-header", "text-app-header-foreground");
   });
 });

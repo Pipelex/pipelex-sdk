@@ -46,7 +46,7 @@ The command refuses rather than overwriting a slice that already exists, and `--
 4. A narrower validates the main output against the zod schema generated from the method's contract.
 5. `<RunResult>` renders the validated output from the method's output-form descriptor, or `<ErrorDisplay>` shows a classified error. A file the run produced is streamed from the app's own origin through `/api/assets/…`, so the store's signed link is never what the browser fetches (the run's JSON receipt still carries it for a reader who opens that view), and `<RunDetails>` shows the run's id with a Copy button, and what the run consumed behind a closed "Usage and cost" disclosure.
 
-The page wears the branding kit of its first method, the one the app was made for, when that method is in the catalog of the organization the API key belongs to, and otherwise that organization's default kit, when an admin has set one: its logo in a band across the top, its colours on the Run button, the tabs and the run status, and a "Made with Pipelex" credit at the end. The server reads it per request, served from memory for a minute, and a read that fails keeps the branding read before it, or renders the page unbranded when there is none ([`docs/branding.md`](docs/branding.md)).
+The page wears the design its app was published with in Pipelex Studio: its colours, its fonts, its page layout, the organization's logo, and the form and result page designed for the method. `npm run design` reads it from the Pipelex API with your key, checks it, and writes it under `src/design/` as files of the project, which you may edit and the command never overwrites unless told to. A method with no published app, such as a bundle kept in the project, has no design, and the app shows the template's plain page. [`docs/branding.md`](docs/branding.md) is the reference.
 
 [`docs/input-form.md`](docs/input-form.md) covers the forms and result views, and [`docs/codegen.md`](docs/codegen.md) covers the generated types and the checks that keep them current.
 
@@ -111,6 +111,7 @@ Every target below that a person runs day to day is an npm script too, for a sys
 | `make build`              | Production build                                                                                                                    |
 | `make create`             | Turn the template into the app for one method — `METHOD=<bundle \| mt_… \| address>` (needs an API key)                             |
 | `make add-method`         | Scaffold a method into the app — `METHOD=<bundle \| mt_… \| address>` (needs an API key)                                            |
+| `make design`             | Write the design the app was published with into `src/design/` (needs an API key); `OVERWRITE=1` replaces edited files too          |
 | `make codegen`            | Regenerate `src/generated/` from `methods/` (needs an API key)                                                                      |
 | `make codegen-check`      | Prove `src/generated/` is current — offline, no key                                                                                 |
 | `make codegen-verify`     | Ask the API whether the committed types still match the methods (needs an API key)                                                  |
@@ -138,7 +139,7 @@ Next.js 16 (App Router), React 19, TypeScript 5 (strict), Tailwind CSS 4 (config
 - [`docs/codegen.md`](docs/codegen.md) — the generated types and the checks that keep them current.
 - [`docs/input-form.md`](docs/input-form.md) — how the input form and the result view are rendered from a method's contract.
 - [`docs/errors.md`](docs/errors.md) — what a person reads when something fails, and where a failed run's reason comes from.
-- [`docs/branding.md`](docs/branding.md) — how the app wears its organization's logo and colours, and how a project changes that.
+- [`docs/branding.md`](docs/branding.md) — how the app wears the design it was published with, and how a project changes it.
 - [`docs/ci.md`](docs/ci.md) — what the pull-request checks prove.
 - [`docs/chrome-lineage.md`](docs/chrome-lineage.md) — what this template took from the gallery, and what it changed.
 - [`CLAUDE.md`](CLAUDE.md) — the project guide for coding agents.

@@ -8,6 +8,7 @@ import {
   OptionalToggle,
   type FieldEnv,
 } from "@pipelex/mthds-form/react";
+import { useMethodSlot } from "./MethodSlot";
 
 interface RunInputsFormProps {
   /** The method's input descriptors, from `useRunInputs`. */
@@ -31,8 +32,25 @@ interface RunInputsFormProps {
  * committed beside the method. `presentation="app"` is the kernel's own seam for
  * a use-facing surface: humanized labels, no concept pills (`native.Text` is
  * implementation detail to somebody filling in a form).
+ *
+ * An app that wears a design may have a designed form for the method, which is
+ * then drawn over the same fields and values, with this one as its fallback
+ * (`docs/branding.md`, "The designed form and result").
  */
-export function RunInputsForm({
+export function RunInputsForm(props: RunInputsFormProps) {
+  const { form } = useMethodSlot();
+  if (form === null) return <PlainInputsForm {...props} />;
+  return (
+    <form.Page
+      {...props}
+      disabled={props.disabled ?? false}
+      layout={form.layout}
+      fallback={<PlainInputsForm {...props} />}
+    />
+  );
+}
+
+function PlainInputsForm({
   fields,
   values,
   onValuesChange,

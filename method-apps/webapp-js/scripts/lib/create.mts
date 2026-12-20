@@ -8,7 +8,8 @@
  * name. This gesture takes the method the person has — a bundle path, a catalog
  * id, a published address, or a method snapshot, which needs no key — and leaves the app for it: the method scaffolded
  * by `add-method`, the project named after the method by the bootstrap, an env
- * file naming the base URL the gesture ran against, and `npm run all` green. The
+ * file naming the base URL the gesture ran against, the design its app was published with, when
+ * there is one, and `npm run all` green. The
  * key the gesture runs with is never copied into a file. Everything is decided by
  * this script; nothing asks a question. A value that cannot be derived is a
  * refusal naming the flag that supplies it.
@@ -24,7 +25,8 @@
  *     `--dry-run` stops here.
  *  2. **Write.** `add-method`'s write half first — it removes what it wrote if
  *     it fails, so a failure there leaves the template exactly as it was and
- *     the gesture can simply be run again. Then the bootstrap, the env file,
+ *     the gesture can simply be run again. Then the published design
+ *     (`design.mts`), which never stops the gesture, the bootstrap, the env file,
  *     the lock file re-sync, `npm run all`, and last the bootstrap skill's own
  *     removal, which happens only once the checks are green.
  *
@@ -38,7 +40,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { DEFAULT_API_BASE_URL } from "@pipelex/sdk";
+import { DEFAULT_API_BASE_URL, PipelexApiClient } from "@pipelex/sdk";
 
 import {
   AddMethodError,
@@ -56,6 +58,7 @@ import {
   type ExplicitCredentials,
 } from "./add-method.mts";
 import type { CredentialSources } from "./api.mts";
+import { wearDesign, type DesignClient } from "./design.mts";
 import { methodVocabulary } from "./generate.mts";
 import {
   API_KEY_KEY,
@@ -770,6 +773,8 @@ export interface CreateDeps {
   snapshot?: SnapshotEnv;
   /** The client, base URL and bundle-path base `add-method` runs with. */
   addMethod: AddMethodDeps;
+  /** The API the published design is read from, or `null` when the run has no key to read it with. */
+  design: DesignClient | null;
   run: RunCommand;
   /** How to invoke npm, on every system: `npmInvocation`'s answer. */
   npm: NpmInvocation;
@@ -928,12 +933,14 @@ export function resolveCreateDeps(
     baseUrl: dev.baseUrl?.value ?? DEFAULT_API_BASE_URL,
   };
   const sources = credentialSources(shell, envFiles, login);
+  const addMethod = resolveDeps(repoRoot, credentials, sources);
   return {
     repoRoot,
     shell,
     envFiles,
     login,
-    addMethod: resolveDeps(repoRoot, credentials, sources),
+    addMethod,
+    design: new PipelexApiClient(credentials),
     run: runInherited,
     npm: npmInvocation(),
   };
@@ -998,6 +1005,7 @@ export async function resolveSnapshotCreateDeps(
     },
     snapshot: { origin, runsOn: dev.baseUrl, login: dev.savedLogin },
     addMethod: snapshotDeps(loaded, { repoRoot, baseUrl }),
+    design: null,
     run: runInherited,
     npm: npmInvocation(),
   };
@@ -1091,6 +1099,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
 
   const steps = [
     `scaffold the method (${plan.paths.methodDir}/, ${plan.paths.generatedDir}/, the app files, src/methods.ts)`,
+    "write the design the app was published with (npm run design)",
     "run the bootstrap with the values above",
     envPlan.action === "write" ? `write ${ENV_FILE}` : `leave ${ENV_FILE} as it is`,
     "re-sync package-lock.json (npm install --package-lock-only)",
@@ -1108,7 +1117,11 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
   console.log(`\ncreate: 1/${steps.length} ${steps[0]}`);
   await writeAddMethod(plan, deps.addMethod);
 
+  // A design is never what stops an app from being made: without one it wears the plain look.
   console.log(`\ncreate: 2/${steps.length} ${steps[1]}\n`);
+  for (const line of await designLines(deps)) console.log(`  ${line}`);
+
+  console.log(`\ncreate: 3/${steps.length} ${steps[2]}\n`);
   if (run(process.execPath, bootstrap, repoRoot) !== 0) {
     throw new CreateError(
       "the bootstrap failed after the method was added (see above). The slice is in place; " +
@@ -1117,7 +1130,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     );
   }
 
-  console.log(`\ncreate: 3/${steps.length} ${steps[2]}`);
+  console.log(`\ncreate: 4/${steps.length} ${steps[3]}`);
   if (envPlan.action === "write") {
     await writeFile(path.join(repoRoot, ENV_FILE), envPlan.content, {
       encoding: "utf-8",
@@ -1138,7 +1151,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
       .map((line) => `  ${line}`)
       .join("\n");
 
-  console.log(`\ncreate: 4/${steps.length} ${steps[3]}\n`);
+  console.log(`\ncreate: 5/${steps.length} ${steps[4]}\n`);
   if (run(deps.npm.command, [...deps.npm.args, "install", "--package-lock-only"], repoRoot) !== 0) {
     throw new CreateError(
       "re-syncing package-lock.json failed (see above). The project is created; finish with:\n" +
@@ -1146,7 +1159,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     );
   }
 
-  console.log(`\ncreate: 5/${steps.length} ${steps[4]}\n`);
+  console.log(`\ncreate: 6/${steps.length} ${steps[5]}\n`);
   if (run(deps.npm.command, [...deps.npm.args, "run", "all"], repoRoot) !== 0) {
     throw new CreateError(
       "npm run all is red (see above). The project is created and nothing is committed; fix the " +
@@ -1155,7 +1168,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     );
   }
 
-  console.log(`\ncreate: 6/${steps.length} ${steps[5]}`);
+  console.log(`\ncreate: 7/${steps.length} ${steps[6]}`);
   await rm(path.join(repoRoot, BOOTSTRAP_DIR), { recursive: true, force: true });
 
   console.log(
@@ -1173,6 +1186,25 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     ].join("\n"),
   );
   return EXIT_OK;
+}
+
+/** What became of the published design, in lines: one that cannot be written leaves the plain look. */
+async function designLines({ repoRoot, design, addMethod }: CreateDeps): Promise<string[]> {
+  const { baseUrl, sources } = addMethod;
+  try {
+    const worn = await wearDesign({
+      repoRoot,
+      client: design,
+      baseUrl,
+      ...(sources === undefined ? {} : { sources }),
+    });
+    return worn.lines;
+  } catch (error) {
+    return [
+      `The design the app was published with could not be written: ${error instanceof Error ? error.message : String(error)}`,
+      `Once that is settled, run \`${npmCommand()} run design\`.`,
+    ];
+  }
 }
 
 /**

@@ -12,7 +12,7 @@ export interface RegisteredMethod {
   /**
    * The method's form and result view, scaffolded by `make add-method`. It
    * carries its own `"use client"`, as the scaffolded form does: the server
-   * reads this registry too (`src/lib/brandingRead.ts`), so a component that
+   * reads this registry too (`src/lib/fileStore.ts`), so a component that
    * relied on `<MethodPage>`'s client boundary would fail the build there.
    */
   Component: ComponentType;
@@ -20,8 +20,8 @@ export interface RegisteredMethod {
    * The method's catalog id, `mt_…`, when it lives in the key's organization's
    * catalog: the scaffold reads it from the method's own `method.json`, never a
    * copy of it. A method shipped as a bundle, or named by a published address,
-   * has none. The app wears the branding kit its first method's app wears on
-   * the platform (`src/lib/brandingRead.ts`).
+   * has none. `npm run design` reads, by the first method's, the design the app
+   * was published with (`docs/branding.md`).
    */
   catalogId?: string;
   /**
@@ -29,15 +29,14 @@ export interface RegisteredMethod {
    * (`docs/mistral-workflows.md`): the scaffold reads it from the method's own
    * `workflow.json`. The method's files sit under that name in the bucket the
    * app shares with the workflow's worker (`src/lib/fileStore.ts`). An app whose
-   * methods all have one calls the Pipelex API for nothing, the branding it
-   * would wear included.
+   * methods all have one calls the Pipelex API for nothing while it serves.
    */
   workflow?: string;
 }
 
 /**
  * The methods this app runs, one entry each, and the entry is the whole
- * registration: `<MethodPage>` renders the page, and the tabs when there are
+ * registration: `<AppPage>` renders the page, and the tabs when there are
  * several, from this array alone.
  *
  * `make add-method` appends an entry at the anchor below, which is why nothing

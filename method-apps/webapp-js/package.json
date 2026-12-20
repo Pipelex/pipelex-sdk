@@ -1,6 +1,6 @@
 {
   "name": "pipelex-method-webapp-js",
-  "version": "0.90.1",
+  "version": "0.91.0",
   "private": true,
   "description": "A Next.js app that runs MTHDS methods through the Pipelex API, with each method's input form and result view generated from its own contract.",
   "scripts": {
@@ -17,6 +17,7 @@
     "codegen:check": "node --experimental-strip-types scripts/codegen-check.mts",
     "codegen:verify": "node --experimental-strip-types scripts/codegen-verify.mts",
     "add-method": "node --experimental-strip-types scripts/add-method.mts",
+    "design": "node --experimental-strip-types scripts/design.mts",
     "create": "node --experimental-strip-types scripts/create.mts",
     "serve": "node --experimental-strip-types scripts/serve.mts",
     "test": "vitest run",
@@ -29,7 +30,7 @@
   },
   "dependencies": {
     "@pipelex/mthds-form": "^0.56.1",
-    "@pipelex/sdk": "^0.90.0",
+    "@pipelex/sdk": "^0.90.1",
     "aws4fetch": "^1.0.20",
     "next": "^16.4.6",
     "react": "^19.2.4",
@@ -38,6 +39,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@csstools/css-tokenizer": "^4.0.3",
     "@playwright/test": "^1.58.2",
     "@tailwindcss/cli": "^4.3.5",
     "@tailwindcss/postcss": "^4.3.5",

@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.91.0] - 2026-12-20
+
+### Added
+
+- **An app made from the web app template wears the design its app was published with in Pipelex Studio**: the colours, the fonts, the page shell, the logo, and the form and result page designed for the method. The new `npm run design` (`make design`) reads the design with the app's key, checks it against a closed schema, and writes it under `src/design/` as files of the project; `npm run create` does the same when it makes the app. A file you edited is left alone unless you pass `--overwrite`. An SVG logo whose size the app's build cannot read is left out, and the organization's name is shown in its place. When there is no design to read, the app keeps the template's plain look, and the command says why and what to do. The template's `docs/branding.md` is the reference.
+- **An app that wears a design follows the device's light or dark theme**, with no flash of the other one. An app with the plain look stays light.
+- **The template's `docs/branding.md` says how to show an app inside another site**, which a design in the Embed shell is drawn for. The app still refuses to be framed until you name that site.
+
+### Changed
+
+- **An app no longer reads the organization's branding kit while it serves (Breaking)**: The logo, the colours and the credit came from the API on each page view, and a change to the kit reached a running app within a minute; they now come with the published design and change when `npm run design` is run again. An app whose method is a bundle or a published address, and one whose app was never published with its design, shows the plain look where it wore the organization's default kit. `src/lib/brandingRead.ts`, the colour derivation and the `/api/branding/logo` route are gone, and the page is rendered at build time.
+- **The web app template runs on `@pipelex/sdk` 0.90.1**, the first release that reads a published design.
+- **The form `npm run add-method` writes tells the page when a run starts, and stands in the page shell's card**: it calls `useRunStarted` and wraps its `<form>` in `<ComposerFrame>`.
+
 ## [v0.90.1] - 2026-12-20
 
 ### Changed
