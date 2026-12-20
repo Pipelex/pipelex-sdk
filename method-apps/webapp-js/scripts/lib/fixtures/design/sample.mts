@@ -1,7 +1,9 @@
 /**
  * A design export written for the tests: a small page shell whose two moments
- * differ, in the schema of `@pipelex/sdk`'s `DesignExport`, version 1. Each call
- * answers a fresh one, so a test can spoil it.
+ * differ, in the schema of `@pipelex/sdk`'s `DesignExport`, version 1, and in the
+ * shape Pipelex Studio writes: the tokens stand in unlayered rules, which is how
+ * they win over the template's own, and only the moment that fills in the form
+ * places the title. Each call answers a fresh one, so a test can spoil it.
  */
 export function sampleExport(): any {
   const band = (children: unknown[]) => ({
@@ -47,7 +49,7 @@ export function sampleExport(): any {
       },
     },
     stylesheet:
-      "@layer theme{html[data-design]{--canvas:#f4f6f9;--ink:#101828}}html[data-design] .bg-canvas{background-color:var(--canvas)}@media (min-width:40rem){html[data-design] .sm\\:px-14{padding-inline:3.5rem}}",
+      "html[data-design]{--radius-control:4px;color-scheme:light;--canvas:#f4f6f9;--ink:#101828}html[data-design].dark{color-scheme:dark;--canvas:#0c121c;--ink:#e6eaf2}@layer utilities{html[data-design] .bg-canvas{background-color:var(--canvas)}@media (min-width:40rem){html[data-design] .sm\\:px-14{padding-inline:3.5rem}}}",
     fonts: ["https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;700&display=swap"],
     logos: null,
     layouts: null,

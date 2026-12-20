@@ -33,6 +33,14 @@ describe("checkDesignExport", () => {
     });
   });
 
+  it("has a sample in the producer's shape: its tokens outside any layer, and a title in one moment", () => {
+    const { stylesheet, shell } = sampleExport();
+    expect(stylesheet.startsWith("html[data-design]{--")).toBe(true);
+    expect(stylesheet.slice(stylesheet.indexOf("@layer"))).not.toContain("--canvas:");
+    expect(JSON.stringify(shell.compose)).toContain('"slot":"title"');
+    expect(JSON.stringify(shell.run)).not.toContain('"slot":"title"');
+  });
+
   it("accepts the Console shell, whose trees are Desk's, and no other shell's trees", () => {
     expect(checkDesignExport(consoleExport()).shell.id).toBe("console");
     const design = consoleExport();
