@@ -1,52 +1,117 @@
-# The organization's branding
+# The app's design
 
-An app made from this template wears a branding kit of the organization its API key belongs to: the logo in a band across the top of the page, the kit's colours on the Run button, the tabs and the run status, and a "Made with Pipelex" credit at the end of the page. An organization keeps several kits, one of them its default, and an app on the Pipelex platform may be given another kit through its design draft; this app wears the kit its first method's app wears there, which falls back to the kit that method's own branding still names, then the workspace's default kit, then the organization's default. An admin sets the kits once, in the organization's settings on the Pipelex platform, and every app the team runs picks a change up within a minute, with nothing to configure in the app.
+An app made from this template can wear the design its app was published with in Pipelex Studio: the colours, the fonts, the shape of the page, the organization's logo, and the form and the result page designed for the method. `npm run design` (`make design`) reads that design from the Pipelex API, checks it, and writes it into the project as ordinary files under `src/design/`. An app is given its design once when it is made, and again whenever you run the command.
 
-## Which kit the app wears
+**From then on the design is the project's.** The app asks the API for nothing to draw itself, so it looks the same when the API is out of reach, and a design published later reaches it only when you run the command again and commit the result. Every file may be edited, and the command leaves an edited file alone.
 
-**The app wears the kit its first method's app wears.** A method scaffolded from a catalog id (`mt_…`) carries that id in its registration, `catalogId` in `src/methods.ts`, which the scaffold reads from the method's `method.json`; the app asks the platform for that method's kit with the SDK's `getMethodBrandingKit` (`GET /v1/methods/{id}/branding/kit`), whose `kit` is the kit the method's surfaces wear: the kit its app was given through its design draft, else the kit the method's own branding still names, else its workspace's default kit, else the organization's default. The step through the method's own branding goes away when the platform retires per-method branding. The app reads that `kit` and never the answer's top-level `kit_id`, a field the platform retires. The route takes a Builder of the method's workspace, so with a `runner`'s key the read is refused and the app renders unbranded. A version pinned in `method.json` (`mt_…@3`) is dropped, since the kit belongs to the method's app, whichever version runs. The first method is the one the app was made for; a method `make add-method` adds later never changes the kit, and the tabs of an app running several methods all wear the first one's. When the first method is a bundle or a published address, it has no catalog id to ask with, so the app reads the organization's default kit with `getBranding` (`GET /v1/branding`). An organization with no kit at all answers no kit, and the app renders unbranded.
+## `npm run design`
 
-An app is given its kit through its design draft on the Pipelex platform, and this app picks a change up within a minute, as it does a change to the kit itself.
+|            |                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| npm        | `npm run design [-- --overwrite]`                                                                                                                                        |
+| Make       | `make design [OVERWRITE=1]`                                                                                                                                              |
+| Needs      | `PIPELEX_API_KEY`, from your shell, an env file or the Pipelex login, as `npm run dev` finds it; the key must belong to a person who may build in the method's workspace |
+| Exit codes | `0` the app wears the published design, or there is none to wear; `1` the design could not be had, or was refused                                                        |
 
-## Branded or not
+**The design is the one published with the app's first method**, the first entry of `METHODS` in `src/methods.ts`, found by its `catalogId`. A version in that id (`mt_…@3`) is left out, since a design is published with the method's app, whichever version the project runs. A method added later never changes the design, and the tabs of an app running several methods are all drawn in the first one's.
 
-**An app is branded when its organization has set at least one logo or one colour**, in either colour set. The organization's name alone brands nothing, since every organization has one. An unbranded app renders no band, no colours of its own and no credit: its page is the template's page, with the Run button, the tabs and the run status in the form kernel's neutral colours.
+### When there is no design to write
 
-**Branding never stops the app.** A read that fails, that the API refuses, that cannot even start because the client is misconfigured, or that takes longer than three seconds keeps the branding the last successful read returned, so a brief outage of the API changes nothing a person sees, and the logos stay served. When no read has succeeded yet, the page renders unbranded. Either way the server logs the reason once, with a line starting `[pipelex] branding not read,`, rather than on every page view, and tries again after fifteen seconds. A deployment whose API serves no branding, such as a self-hosted runner, therefore runs exactly as it did, with that one line in its log. With no `PIPELEX_API_KEY` configured, nothing is read at all.
+The command says in one sentence why the app keeps the look it has, then what to do about it. It writes nothing in any of these cases.
 
-## Where it comes from
+| What the command finds                                                  | Exit code | What to do                                                                                      |
+| ----------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| The app has no method                                                   | `0`       | Add one, then run the command again                                                             |
+| The first method is a bundle in the project, or a published package     | `0`       | Only a method of the Pipelex catalog has a published app: add the method by its catalog id      |
+| The method has no published app                                         | `0`       | Publish its app in Pipelex Studio                                                               |
+| The app was published without its design, as one published long ago was | `0`       | Publish it again in Pipelex Studio                                                              |
+| No API key                                                              | `1`       | Put one in `.env.local`, or sign in with the Pipelex login                                      |
+| The key's organization holds no such method                             | `1`       | Use a key of the organization that holds it                                                     |
+| The method is being deleted                                             | `1`       | Its design goes with it                                                                         |
+| The API is out of reach, or serves no design                            | `1`       | Check `PIPELEX_BASE_URL`                                                                        |
+| The design is in a later version of its format                          | `1`       | Take `scripts/design.mts` and `scripts/lib/design*.mts` from the newest release of the template |
+| The design does not pass the check below                                | `1`       | Publish the app again in Pipelex Studio                                                         |
 
-`src/app/page.tsx` renders per request, never at build time, because the branding is read with the deployment's key, which a build does not have, and because a team that changes its logo should not need to redeploy. It reads the branding with `readAppBranding` (`src/lib/brandingRead.ts`), which calls the SDK's `getMethodBrandingKit(id)` for the first method's catalog id, or `getBranding()` when it has none ([above](#which-kit-the-app-wears)), and keeps the answer in the server's memory for a minute, and a failure for fifteen seconds, so one read serves every page view in that window and concurrent views share the read in flight. A read that outlasts the three-second wait still lands: the page that stopped waiting rendered without it, and the next one wears the answer. Only the newest read may keep its answer, so a read given up on that settles after a newer one never overwrites it.
+## The files
 
-`brandingFromApi` (`src/lib/branding.ts`) turns the kit into what the page paints, whichever route answered it, since both carry the same branding fields. It takes the answer as untrusted JSON and keeps only what it can use: a colour that is not `#rrggbb` counts as unset, and a logo whose description is incomplete (no `pipelex-storage://` reference, no digest, an unknown type or no positive size) is left out. The dark colour set is resolved colour by colour, each role taking its dark value and otherwise its light one.
+| File in `src/design/`                    | What it is                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `design.css`                             | The stylesheet: the design's colours, sizes and fonts for both themes, and the classes the page shell uses            |
+| `Shell.tsx`                              | The page shell as a React component, `Shell`, and the card it draws around a form, `ComposerFrame`                    |
+| `design.ts`                              | `DESIGN`, what the page reads beside them: the method, the name on the band, the logos, the fonts, the designed pages |
+| `logo-light.*`, `logo-dark.*`            | The organization's logos                                                                                              |
+| `form-layout.json`, `result-layout.json` | The designed form and the designed result page, as data                                                               |
+| `written.json`                           | What the command last wrote, described below                                                                          |
 
-## The colours
+An app that wears no design has the first three, holding the template's plain page, and `DESIGN` is `null`.
 
-An organization sets up to three colours per theme: the button colour (`action`), an accent, and a header colour. None of them is painted as given. Each theme's three seeds go through `deriveBrandRoles` (`src/lib/brandRoles.ts`), against that theme's page colour, and the roles it answers are written onto the template's CSS variables by `brandStyleSheet` (`src/lib/brandStyle.ts`), as a `<style>` the page renders once the team set any colour: the light set under `:root` and the dark set under `.dark`, a theme whose team set nothing getting no rule.
+### A file you edited is never overwritten
 
-**The derivation is the app's own copy.** `src/lib/brandRoles.ts` is the seed derivation the form kernel exported from its `./brand` entry up to `@pipelex/mthds-form` 0.42.3, narrowed to what this app calls; the kernel dropped that entry in 0.43.0 and leaves branding to its hosts, so the app carries it and `brandRoles.test.ts` pins its guarantees. The Pipelex Studio's own derivation has since diverged from it (neutrals tinted by the brand's hue and the design-system checker's repairs), which a template does not need.
+`written.json` holds the SHA-256 of each file as the command last wrote it, taken over LF line endings for a text. A file whose digest no longer matches was edited, and so counts a file the command never wrote: the command leaves it alone, names it, and writes the others. `npm run design -- --overwrite` replaces edited files too. A file you deleted is written again. A logo or a layout the new design does without is removed, unless you edited it or kept a `design.ts` of your own, which may still name it.
 
-| Role              | Variable                  | Where it shows                                                                                    | Written when                                        |
-| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| The button colour | `--primary`               | The Run button and the kernel's primary controls                                                  | The button colour is set                            |
-| Its text          | `--primary-foreground`    | Black or white, whichever reads on the button                                                     | The button colour is set                            |
-| The accent's ink  | `--link`                  | The selected tab's underline, the run status's text, spinner and border, the kernel's accent text | The accent, or the button colour it follows, is set |
-| The selected fill | `--selected`              | The run status's background, the kernel's selected pills and toggles                              | The accent, or the button colour it follows, is set |
-| The focus         | `--ring`                  | The focus every kernel control draws, in the accent's ink                                         | The accent, or the button colour it follows, is set |
-| The header colour | `--app-header`            | The band behind the logo                                                                          | The header colour is set                            |
-| Its text          | `--app-header-foreground` | The organization's name in the band, when no logo loads                                           | The header colour is set                            |
+Commit `written.json` with the files, and do not edit it. Prettier lays the files out as the command writes them, so `npm run format` changes nothing in them.
 
-**`--link` is the accent's ink, never the raw accent.** The derivation darkens or lightens the accent until it reads as text at 4.5:1 on the page and on the selected fill, so an amber accent on the light page becomes a deeper amber, and anything painted with `text-link` reads whatever accent the team picked, on the page and on `bg-selected` alike. `--ring` takes the same ink, so a focused control is outlined in the team's accent and its outline stands out from the page. The same holds for every text variable on its background, in both themes, which `src/lib/brandStyle.test.ts` checks across a sweep of seeds. An unset accent follows the button colour, so a team that set only a button colour gets links and a selected fill in that colour's hue. The shadcn `--accent` variable is never touched: in the kernel's contract it is the neutral hover fill, not a brand colour.
+## What the command checks
 
-**A colour the team did not set writes nothing**, so the template's own token stays there. A team that set no button colour keeps the template's `--primary`, the kernel's neutral one; a team that set neither an accent nor a button colour keeps the template's link ink, selected fill and focus ring; a team that set no header colour gets the page itself as the band; and a team that set logos and no colour at all renders no `<style>`. Each variable falls back, in `src/app/globals.css`, to what an unbranded app shows, so the utilities that read them (`text-link`, `border-link`, `bg-selected`, `bg-app-header` and the rest) work on a page that defines none, and `--ring` keeps the value the kernel's `theme.css` gives it.
+A design is data that comes over the network and becomes the app's own source, so nothing in it is trusted, though the platform checks it too. The command reads it against a closed list of what a design may say (`scripts/lib/design-export.mts`) and refuses the whole design for one fault, before it writes anything:
 
-The two page colours, `#f8fafc` in light and the kernel's `#09090b` in dark, are declared twice on purpose: as `--page` in `globals.css`, which paints the page, and as `PAGE_COLORS` in `brandStyle.ts`, which the derivation measures against. A test holds the two to each other.
+- **The page shell** is made of `div`, `h1` and `p`, with a fixed list of `data-` attributes and `aria-hidden`, and places for the header, the title, the description, the cover, the methods and the form. Its classes hold only the characters of a Tailwind class, and call no function that loads something. Its size and depth are bounded.
+- **The stylesheet** is read with a CSS tokenizer (`scripts/lib/design-css.mts`). It may use `@layer`, `@media` and `@container` and no other at-rule, it may not load anything (`url()`, `image-set()` and their kind), it holds no comment and no markup, a backslash may only spell a class name, every rule is complete, and it weighs at most 64 KB.
+- **The fonts** are links to Google Fonts' `css2` stylesheets, and nothing else.
+- **The logos** are PNG, JPEG, WebP or SVG files of at most 1 MB, whose bytes match the digest the design gives and begin as their type does.
+- **The designed pages** weigh at most 320 KB together, and each must fit the method, as the next section says.
 
-**The template sets no dark class itself.** A project that adds one, on `<html>`, gets the whole page in dark: the dark page colour, the dark colour set, the form kernel's controls and the app's own panels.
+What passes is written as data. Every text of the design goes into the source as a quoted string, every file name is a constant of the command, and the command refuses a `src/design` that is a symbolic link, so nothing in a design can run as code or reach a file outside that directory.
+
+The tokenizer is `@csstools/css-tokenizer`, a development dependency with none of its own. A browser reads a stylesheet as tokens and not as text, so a search for `url(` misses `\75rl(`, which a browser reads as the same thing.
+
+## How the page wears it
+
+`src/components/AppPage.tsx` puts the methods in the shell and fills the shell's places: the app's name and description from `src/site.ts`, and a header holding the organization's band and, from the second method, the tabs.
+
+**A shell draws two moments.** While a form is being filled in, most shells show the app's name large; once a run has started, they step back and leave the room to the result. Each method's form says which moment it is in with `useRunStarted(state.phase !== "idle")` (`src/components/MethodSlot.tsx`), and the page passes the moment of the method on screen to the shell as `composing`. A shell changes its classes and shows or hides its heading between the two, and never moves the methods, so what was typed stays. `<ComposerFrame>` wraps the form alone, and the run's status and the result stand outside it.
+
+**The app's name is always a heading of the page.** A shell that leaves no place for it has it above the form, and once a run has hidden a shell's heading the name stays for a screen reader alone.
+
+**The band** carries the organization's logo, or its name when it has no logo, across the top of every shell but `embed`, which is drawn to lie on someone else's page. It is `src/components/BrandBand.tsx`, marked `data-brand-band` so that a shell with a band of its own can lay it there. A logo drawn for white alone sits on a small white tile in the dark theme, when the design says so. The logos are files of the app, so no browser asks the platform for them, and `next.config.js` serves an SVG under a content policy that lets it run nothing.
+
+**The credit**, "Made with Pipelex", ends the page of an app that wears a design. An app with the plain look has neither band nor credit.
+
+**The fonts come from Google Fonts.** The page links to the stylesheets `DESIGN.fonts` names, so a visitor's browser asks Google for them. To keep every request on your own host, serve the fonts yourself, empty that list, and name the families in `design.css`.
+
+### The theme
+
+**An app that wears a design follows the device's theme**, light or dark. The root layout marks `<html>` with `data-design`, which every rule of the design's stylesheet is scoped to, and a one-line script in the document's head adds the `dark` class before the page is first painted, so nobody sees the other theme flash by. `<DeviceTheme>` (`src/components/DeviceTheme.tsx`) then follows the device as it changes. A content policy that forbids inline scripts must allow that one.
+
+An app with the plain look sets no theme class and stays light. A project that adds the `dark` class to `<html>` itself gets the whole page in dark.
+
+## The designed form and result
+
+A method's app may be published with a form laid out for its inputs and a result page laid out for its output. Each is a tree of the form kernel's components (`@pipelex/mthds-form/generative`), which binds to the method's inputs and output by name. `RunInputsForm` and `RunResult` draw them in place of the plain form and the plain result, over the same values, so the method is handed the same inputs either way.
+
+- **A designed form gives its inputs alone.** Its own headline, text, card and Run button are left out, because the shell, the card and the form around it already have them.
+- **A designed result page replaces the plain one**, its download control and its JSON view included.
+- **Both belong to the method the design was published with**, and the other methods of the app keep the plain ones.
+
+**A designed page is drawn only if it fits the method.** It was made for one version of the method, and the project may hold another. The command checks it with the form kernel's `layoutCheck` against the contracts in `src/generated/`, and one that does not fit is left out: the plain form or result is shown in its place, and the command says what did not match. Move the project to the published version and run `npm run design` again to wear it. The page makes the same check when it draws, so regenerating the method's types never breaks the app, and a designed page that fails while drawing gives way to the plain one too.
+
+## The colours a design sets
+
+`src/app/globals.css` gives each colour a design sets a utility, and a value for an app that wears none.
+
+| Variable                                  | Where it shows                                                                                    | Without a design                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `--primary`, `--primary-foreground`       | The Run button and the kernel's primary controls, and the text on them                            | The form kernel's neutral ones   |
+| `--link`                                  | The selected tab's underline, the run status's text, spinner and border, the kernel's accent text | `--primary`                      |
+| `--selected`                              | The run status's background, the kernel's selected pills and toggles                              | `--muted`                        |
+| `--app-header`, `--app-header-foreground` | The organization's band, and its name there                                                       | The page's own colours           |
+| `--page`, `--page-foreground`             | The page behind everything, and the text on it                                                    | `#f8fafc`, and `#09090b` in dark |
+
+`--link` is the accent as text, which reads on the page and on `--selected`. Never paint text in a raw accent colour.
 
 ## The colours of the app's own panels
 
-The page heading, the run's details and cost, a failure's card and the empty state paint with tokens of the app's own, which `src/app/globals.css` sets once per theme. They are kept apart from the form kernel's tokens, so setting one never moves a control, and the organization's colours above never touch them.
+The page heading, the run's details and cost, a failure's card and the empty state paint with tokens of the app's own, which `src/app/globals.css` sets once per theme. They are kept apart from the form kernel's tokens, so setting one never moves a control, and a design reaches them through the same names.
 
 | Variable                        | Where it shows                                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -62,22 +127,12 @@ The page heading, the run's details and cost, a failure's card and the empty sta
 
 **`--radius-control`, when set, is the corner of the fields and buttons**, through Tailwind's `rounded-md` and `rounded-sm`. Nothing sets it by default, and the corners then follow `--radius` as they do in the form kernel.
 
-## The logo
-
-The band tries the wide logo first, since it is the one drawn for a header, then the square one, then sets the organization's name as a one-line wordmark, or the app's own title when the organization's name is blank. A logo that fails to load falls to the next, so a broken image never shows. Its box is sized from the logo's recorded shape before the image arrives, so the band does not shift when it does. In the dark theme, when the organization has no header colour in either set, the band is the dark page and most logos are drawn for white, so the logo sits on a small white tile; with a header colour, it sits on that colour in both themes, undecorated.
-
-**The browser never sees the logo's storage link.** Each logo is served from the app's own origin at `/api/branding/logo/<sha256>` (`src/app/api/branding/logo/[sha256]/route.ts`), named by the SHA-256 of its bytes. The route serves only the current logos of the kit the app wears, read as the page reads it, and answers `404` for any other digest; it reads the bytes through the SDK's `fetchArtifact`, at most 1 MiB within fifteen seconds, checks them against the digest, and keeps them in the server's memory under it. A changed logo has a new digest and therefore a new URL, so the response is cached for a year as immutable, and a browser revalidating answers `304` against its tag. The type served is the one the platform read from the file's own bytes, never the store's, with `nosniff`, and an SVG is sandboxed by a content policy, as the assets route does for a document-capable type. A logo the route cannot fetch, or whose bytes do not match their digest, answers `502` with a code naming why, and the band falls back.
-
-Like the assets route, the logo route is unauthenticated, which fits a single-tenant app: it shows anyone who can reach the app the logos the app already shows them, and nothing else.
-
-## The credit
-
-A branded app ends its page with "Made with Pipelex", a link to pipelex.com that opens in a new tab and says so to a screen reader. It is meta text in the page's muted colour, after the methods, never a fixed bar. An unbranded app shows none.
-
 ## Changing it in a project
 
-The pieces are the project's own files once it is made, so a change is an edit: `src/components/AppPage.tsx` composes the page, `BrandBand.tsx` the band and `MadeWithPipelex.tsx` the credit. A project that wants none of it renders `<AppPage branding={null} />` in `src/app/page.tsx` in place of the read, which gives the unbranded page and calls nothing, and can then drop the `connection()` call so the page renders at build time again.
+Edit the files under `src/design/`: the colours and sizes in `design.css`, the structure in `Shell.tsx`, the logos and the fonts through `design.ts`. `src/lib/design.ts` says what each member of `DESIGN` does. To take the design off, set `DESIGN` to `null`, empty `design.css`, and write in `Shell.tsx` the page you want.
+
+A method added before the template had page shells has a form that neither wraps itself in `<ComposerFrame>` nor calls `useRunStarted`: add both, as `npm run add-method` writes them, for the shell to draw its card and its second moment.
 
 ## Testing
 
-`src/test/fixtures/branding.ts` holds an unbranded and a branded answer of `GET /v1/branding`, with two tiny logos whose digests are real, for the tests of the read (`brandingRead.test.ts`, mocking `@/lib/pipelexClient` and `@/methods`, so each test chooses whether the first method has a catalog id), of the logo route (`route.test.ts`), of the derivation and the stylesheet (`branding.test.ts`, `brandStyle.test.ts`) and of the page (`AppPage.test.tsx`, `BrandBand.test.tsx`).
+`scripts/lib/fixtures/design/sample.mts` holds a small design for the tests, with hostile variants in `design-export.test.mts` and `design-css.test.mts`. `design.test.mts` covers the command, its refusals and edited files, and `scaffold-tree.test.mts` compiles and lints what it writes. The page's own tests are `AppPage.test.tsx`, `DesignedPages.test.tsx`, `DeviceTheme.test.tsx` and `layout.test.tsx`, each with a design of its own, so they pass whatever design the app wears.

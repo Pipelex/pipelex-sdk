@@ -23,7 +23,7 @@ The last four are needed by a method that takes or produces a file, or that writ
 
 In local development, put them in `.env.local`. On a host, give them to the running container. The key is not called `MISTRAL_API_KEY` because Mistral's app hosting reserves that name and refuses to set it.
 
-**The Pipelex API is called for nothing while such an app serves.** When every method of the app runs as a workflow, the page wears no organization branding, which every other app reads there, and `npm run dev` and `npm run serve` give the server neither the key the Pipelex login saved nor one your shell exports. A `PIPELEX_API_KEY` in an env file or on the host changes nothing. `npm run codegen` and `npm run add-method` still call the Pipelex API, or read a [method snapshot](add-method.md#a-method-snapshot), because the types and the form are generated from the method there.
+**The Pipelex API is called for nothing while such an app serves.** When every method of the app runs as a workflow, `npm run dev` and `npm run serve` give the server neither the key the Pipelex login saved nor one your shell exports. A `PIPELEX_API_KEY` in an env file or on the host changes nothing. `npm run codegen` and `npm run add-method` still call the Pipelex API, or read a [method snapshot](add-method.md#a-method-snapshot), because the types and the form are generated from the method there, and `npm run design` reads the [design](branding.md) there of a method added by its catalog id.
 
 Nothing in the app signs its visitors in, so anyone who can reach it starts runs billed to its key. Keep it on loopback, or put a sign-in in front of it.
 

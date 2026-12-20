@@ -9,7 +9,7 @@ npm run dev   # http://127.0.0.1:4300
 
 The key may also come from an env file, or from the Pipelex login, `npx -y @pipelex/code-mcp@latest login` (`npx.cmd` on Windows), as [the login's key](#the-logins-key) says.
 
-When it finishes, the page is your method's input form and result view, the project is named after the method, `.env.local` points at the API the gesture ran against and waits for your own key (or the dev server runs on the login's), and `npm run all` is green. Nothing is committed: the whole result is a working-tree change for you to review.
+When it finishes, the page is your method's input form and result view, the project is named after the method, `.env.local` points at the API the gesture ran against and waits for your own key (or the dev server runs on the login's), the app wears [the design it was published with](branding.md) when it has one, and `npm run all` is green. Nothing is committed: the whole result is a working-tree change for you to review.
 
 This document is part of the template, not of the projects it creates: the gesture is one-shot, and the bootstrap removes it — with this document — once it has run.
 
@@ -34,12 +34,13 @@ npm run create -- --snapshot "https://api.pipelex.com/v1/public/method-snapshots
 npm run create -- --snapshot ./receipt-review.snapshot.json
 ```
 
-A method snapshot is one file holding what the API answers about a saved method at one version, so the gesture reads it in the API's place and **needs no key**: none is sought, and none is asked for. It is meant for a machine that has none, such as a coding agent's cloud environment. A file saved in the project's root is best named `<anything>.snapshot.json`: git and Prettier ignore that name there, so the file is neither committed nor checked. [`add-method.md`](add-method.md#a-method-snapshot) says where a link may point and what a refusal means. The app is the one the same answers would have made live, byte for byte.
+A method snapshot is one file holding what the API answers about a saved method at one version, so the gesture reads it in the API's place and **needs no key**: none is sought, and none is asked for. It is meant for a machine that has none, such as a coding agent's cloud environment. A file saved in the project's root is best named `<anything>.snapshot.json`: git and Prettier ignore that name there, so the file is neither committed nor checked. [`add-method.md`](add-method.md#a-method-snapshot) says where a link may point and what a refusal means. The app is the one the same answers would have made live, byte for byte, but for its design.
 
-Three things differ from a run with a key:
+Four things differ from a run with a key:
 
 - **The base URL `.env.local` gets is the API the link is on**, since the method is known to that API alone. A file does not say where it came from, so for one it is the base URL a run with a key would use.
 - **A setting that would run the app on another API is pointed out**, with the place to change it: your shell, an existing `.env.local`, or `.env.development.local`, which the dev server reads first. It wins over what the gesture writes, and the app would then look for its method where it does not exist.
+- **The app is made with the template's plain look**, since a snapshot holds no design and reading one takes a key. Run `npm run design` once you have one.
 - **The app still needs a key to run the method**, one of the organization that holds it. Put it in `.env.local` before `npm run dev`. A key [the login](#the-logins-key) saved for that same API serves the dev server as usual; one saved for another API is never sent to the link's, and the closing lines say so.
 
 ## For a method that runs on Mistral Workflows
@@ -107,11 +108,12 @@ The gesture runs in two halves, like `make add-method`, and nothing is written u
 **Write.**
 
 1. **Scaffold the method** with `add-method`'s write half. If it fails, it removes what it wrote, so the template is exactly as it was and the gesture can be run again.
-2. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the name in `mistral.json`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
-3. **Write `.env.local`**, unless it already exists (see below).
-4. **Re-sync `package-lock.json`** with `npm install --package-lock-only`, since the package was renamed and CI installs with `npm ci`.
-5. **Run `npm run all`**, the checks, the unit tests and the build, which `make all` runs too.
-6. **Remove the bootstrap skill**, only once `npm run all` is green.
+2. **Write the design the app was published with**, as [`npm run design`](branding.md#npm-run-design) does, when the method is in the catalog and its app was published with one. A design is never what stops the gesture: when there is none, or it cannot be read or is refused, the app is made with the template's plain look, and the output says why and what to do about it.
+3. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the name in `mistral.json`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
+4. **Write `.env.local`**, unless it already exists (see below).
+5. **Re-sync `package-lock.json`** with `npm install --package-lock-only`, since the package was renamed and CI installs with `npm ci`.
+6. **Run `npm run all`**, the checks, the unit tests and the build, which `make all` runs too.
+7. **Remove the bootstrap skill**, only once `npm run all` is green.
 
 A failure after step 1 cannot be undone by running the gesture again, because the template has become a project and the gesture refuses it. The message names the steps that are left, and they are ordinary commands: fix the cause (never by editing `src/generated/`), then `npm install --package-lock-only`, `npm run all`, and remove the `.claude/skills/bootstrap/` directory.
 

@@ -2,8 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **An app made from the web app template wears the design its app was published with in Pipelex Studio**: the colours, the fonts, the page shell, the logo, and the form and result page designed for the method. The new `npm run design` (`make design`) reads the design with the app's key, checks it against a closed schema, and writes it under `src/design/` as files of the project; `npm run create` does the same when it makes the app. A file you edited is left alone unless you pass `--overwrite`. When there is no design to read, the app keeps the template's plain look, and the command says why and what to do. The template's `docs/branding.md` is the reference.
+- **An app that wears a design follows the device's light or dark theme**, with no flash of the other one. An app with the plain look stays light.
+
 ### Changed
 
+- **Breaking: an app no longer reads the organization's branding kit while it serves.** The logo, the colours and the credit came from the API on each page view, and a change to the kit reached a running app within a minute; they now come with the published design and change when `npm run design` is run again. An app whose method is a bundle or a published address, and one whose app was never published with its design, shows the plain look where it wore the organization's default kit. `src/lib/brandingRead.ts`, the colour derivation and the `/api/branding/logo` route are gone, and the page is rendered at build time.
+- **The form `npm run add-method` writes tells the page when a run starts, and stands in the page shell's card**: it calls `useRunStarted` and wraps its `<form>` in `<ComposerFrame>`.
 - **The web app template runs on `@pipelex/sdk` 0.90.0 and `@pipelex/mthds-form` 0.56.1, with one copy of `mthds`**: both packages now share `mthds` 0.48, where `npm ls mthds` listed two copies. Nothing changes in how an app looks or runs.
 - **The web app template's own panels read theme colours, in light and in dark**: the run's details and cost, a failure's card, the page heading and the empty state read CSS variables that `src/app/globals.css` sets for each theme, where they carried fixed light colours. A project that adds the `dark` class now gets every panel in dark, with every text at 4.5:1 or more. The light theme keeps its look, with slight differences: one text colour for the whole of a failure's card, borders tinted from it, and slightly darker secondary text. `docs/branding.md` lists the variables.
 - **Fields and buttons of the web app template follow `--radius-control` when a stylesheet sets it**, and `--radius` otherwise, as before.
