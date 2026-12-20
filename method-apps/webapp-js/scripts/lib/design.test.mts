@@ -19,6 +19,28 @@ import {
 import { FORM_LAYOUT, RESULT_LAYOUT, sampleExport, sampleLogo } from "./fixtures/design/sample.mts";
 import PIPE_IO from "./fixtures/recorded/receipt-review.pipe-io.json" with { type: "json" };
 
+// The disk, with one write that can be made to fail: a run interrupted there.
+const disk = vi.hoisted(() => ({ failsAt: null as string | null }));
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  const guard = (target: unknown) => {
+    if (disk.failsAt !== null && path.basename(String(target)) === disk.failsAt) {
+      throw new Error(`the disk is full at ${disk.failsAt}`);
+    }
+  };
+  return {
+    ...real,
+    writeFile: async (...args: Parameters<typeof real.writeFile>) => {
+      guard(args[0]);
+      return real.writeFile(...args);
+    },
+    rename: async (...args: Parameters<typeof real.rename>) => {
+      guard(args[1]);
+      return real.rename(...args);
+    },
+  };
+});
+
 const METHOD_ID = "mt_00000000-0000-0000-0000-000000000000";
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 48"/>');
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -62,6 +84,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  disk.failsAt = null;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -186,6 +209,56 @@ describe("wearDesign", () => {
     await put("src/design/design.ts", `${await read("design.ts")}// mine\n`);
     await wearDesign(api(available(sampleExport())));
     expect(await designFiles()).toContain("logo-light.svg");
+  });
+
+  describe("interrupted while it writes", () => {
+    /** A design with a logo, worn; then one without, whose writing stops at `name`. */
+    async function interruptedAt(name: string): Promise<void> {
+      const first = sampleExport();
+      first.logos = { light: sampleLogo(sha256(SVG)), dark: null, tile_in_dark: false };
+      await wearDesign(api(available(first)));
+      const second = sampleExport();
+      second.shell.id = "split";
+      for (const tree of ["compose", "run"]) {
+        second.shell[tree].attrs["data-app-shell"] = "split";
+      }
+      disk.failsAt = name;
+      await expect(wearDesign(api(available(second)))).rejects.toThrow("the disk is full");
+      disk.failsAt = null;
+    }
+
+    it("leaves no file naming one that is gone", async () => {
+      await interruptedAt("design.ts");
+      expect(await read("design.ts")).toContain("./logo-light.svg");
+      expect(await designFiles()).toContain("logo-light.svg");
+      expect((await designFiles()).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    it.each(["design.css", "design.ts", "written.json"])(
+      "knows its own files on the next run, of a later design, when stopped at %s",
+      async (name) => {
+        await interruptedAt(name);
+        const { status, lines } = await wearDesign(api(available(sampleExport())));
+        expect(status).toBe("worn");
+        expect(lines.join("\n")).not.toContain("Left as edited");
+        expect(await read("Shell.tsx")).toContain('data-app-shell="masthead"');
+        expect(await designFiles()).toEqual([
+          "Shell.tsx",
+          "design.css",
+          "design.ts",
+          "written.json",
+        ]);
+        expect(JSON.parse(await read("written.json"))).not.toHaveProperty("writing");
+      },
+    );
+
+    it("still knows a person's edit from a file of its own", async () => {
+      await interruptedAt("design.ts");
+      await put("src/design/Shell.tsx", "// mine\n");
+      const { lines } = await wearDesign(api(available(sampleExport())));
+      expect(lines.join("\n")).toContain("Left as edited in src/design/: Shell.tsx.");
+      expect(await read("Shell.tsx")).toBe("// mine\n");
+    });
   });
 
   it("touches no file that a tampered record names outside the design's own", async () => {

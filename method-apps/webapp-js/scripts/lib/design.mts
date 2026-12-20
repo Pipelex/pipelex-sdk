@@ -18,7 +18,7 @@
  * `docs/branding.md` is the reference.
  */
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -338,6 +338,11 @@ interface Written {
   published_at: string | null;
   /** File name → SHA-256 of what the command wrote there. */
   files: Record<string, string>;
+  /**
+   * The same, of the files a run set out to write. It is there only while a run
+   * writes, so a record that still holds it is of a run that was interrupted.
+   */
+  writing?: Record<string, string>;
 }
 
 const WRITTEN_COMMENT =
@@ -387,13 +392,38 @@ async function refuseLinks(repoRoot: string): Promise<void> {
   }
 }
 
+/**
+ * Replace one file whole. The new one is written beside it and takes its name at
+ * the end, so a run interrupted here leaves the old file or the new one, never a
+ * part of one, which the next run would take for an edit.
+ */
+async function replaceFile(dir: string, name: string, content: string | Buffer): Promise<void> {
+  const beside = path.join(dir, `${name}.tmp`);
+  // What an interrupted run left there; a link goes too, rather than being followed.
+  await rm(beside, { force: true });
+  try {
+    await writeFile(beside, content, { flag: "wx" });
+    await rename(beside, path.join(dir, name));
+  } catch (error) {
+    await rm(beside, { force: true });
+    throw error;
+  }
+}
+
 interface WriteReport {
   wrote: string[];
   removed: string[];
   kept: string[];
 }
 
-/** Write the files, leaving alone each one edited since the command last wrote it. */
+/**
+ * Write the files, leaving alone each one edited since the command last wrote it.
+ *
+ * A run can be interrupted between any two steps, so each leaves a project that
+ * builds and a record that knows the command's own files: the record first says
+ * what is about to be written, `design.ts` follows the files it names, and a
+ * file is removed only once no `design.ts` of the command's names it.
+ */
 async function writeFiles(
   repoRoot: string,
   files: ReadonlyMap<string, Buffer>,
@@ -403,49 +433,57 @@ async function writeFiles(
   const dir = path.join(repoRoot, DESIGN_DIR);
   const before = await readWritten(dir);
   const report: WriteReport = { wrote: [], removed: [], kept: [] };
-  const digests: Record<string, string> = {};
   await mkdir(dir, { recursive: true });
 
-  const standing = new Map<string, Buffer>();
+  const standing = new Map<string, string>();
   for (const name of DESIGN_FILES) {
     const content = await readFile(path.join(dir, name)).catch(() => null);
-    if (content !== null) standing.set(name, content);
+    if (content !== null) standing.set(name, digestOf(name, content));
   }
+  /** The digests the command may itself have left a file with. */
+  const own = (name: string): string[] =>
+    [before.files, before.writing ?? {}].flatMap((digests) =>
+      Object.hasOwn(digests, name) ? [digests[name]!] : [],
+    );
+  const next = new Map([...files].map(([name, content]) => [name, digestOf(name, content)]));
   const edited = (name: string): boolean => {
-    const content = standing.get(name);
-    const next = files.get(name);
-    if (content === undefined || overwrite) return false;
-    const digest = digestOf(name, content);
-    if (next !== undefined && digest === digestOf(name, next)) return false;
-    return !Object.hasOwn(before.files, name) || before.files[name] !== digest;
+    const digest = standing.get(name);
+    if (digest === undefined || overwrite || digest === next.get(name)) return false;
+    return !own(name).includes(digest);
   };
-  // Asked before anything is written: an edited `design.ts` may name a file the
-  // new design has no use for.
-  const designKept = files.has("design.ts") && edited("design.ts");
 
-  for (const name of DESIGN_FILES) {
-    const next = files.get(name);
-    const keep = edited(name);
-    if (next !== undefined && !keep) {
-      await writeFile(path.join(dir, name), next);
-      digests[name] = digestOf(name, next);
-      report.wrote.push(name);
-    } else if (next !== undefined) {
-      if (Object.hasOwn(before.files, name)) digests[name] = before.files[name]!;
-      report.kept.push(name);
-    } else if (standing.has(name) && Object.hasOwn(before.files, name)) {
-      // A file of the last design that this one does without.
-      if (keep || designKept) {
-        digests[name] = before.files[name]!;
-        if (keep) report.kept.push(name);
-      } else {
-        await rm(path.join(dir, name));
-        report.removed.push(name);
-      }
-    }
+  const writes = DESIGN_FILES.filter((name) => files.has(name) && !edited(name));
+  report.kept = DESIGN_FILES.filter((name) => edited(name) && (files.has(name) || own(name)[0]));
+  // Files of the last design that this one does without. An edited `design.ts` may
+  // still name one.
+  const designKept = report.kept.includes("design.ts");
+  const removes = DESIGN_FILES.filter(
+    (name) =>
+      !files.has(name) && standing.has(name) && own(name)[0] && !edited(name) && !designKept,
+  );
+
+  // What each standing file was last written as: itself, unless it was edited since.
+  const digests: Record<string, string> = {};
+  for (const [name, digest] of standing) {
+    const last = own(name).includes(digest) ? digest : own(name)[0];
+    if (last !== undefined) digests[name] = last;
   }
-  const record = renderWritten({ ...facts, files: digests });
-  await writeFile(path.join(dir, WRITTEN_FILE), record, "utf-8");
+  const record = (written: Written) => replaceFile(dir, WRITTEN_FILE, renderWritten(written));
+  const writing = Object.fromEntries(writes.map((name) => [name, next.get(name)!]));
+  const { method_id, method_version, published_at } = before;
+  await record({ method_id, method_version, published_at, files: digests, writing });
+
+  for (const name of writes) {
+    await replaceFile(dir, name, files.get(name)!);
+    digests[name] = writing[name]!;
+    report.wrote.push(name);
+  }
+  for (const name of removes) {
+    await rm(path.join(dir, name));
+    delete digests[name];
+    report.removed.push(name);
+  }
+  await record({ ...facts, files: digests });
   return report;
 }
 
