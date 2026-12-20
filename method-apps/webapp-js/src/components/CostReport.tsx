@@ -47,12 +47,13 @@ export function CostReport({ usage }: CostReportProps) {
     return (
       <section
         aria-label="Cost report"
-        className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"
+        data-style-panel
+        className="space-y-2 rounded-lg border border-border bg-subtle p-4 text-sm text-ink-muted"
       >
-        <p className="font-medium text-slate-700">Usage reporting is unavailable for this run.</p>
-        <details className="text-xs text-slate-500">
+        <p className="font-medium text-ink">Usage reporting is unavailable for this run.</p>
+        <details className="text-xs text-ink-muted">
           <summary className="cursor-pointer select-none font-medium">Technical details</summary>
-          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-white p-2 font-mono">
+          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-surface p-2 font-mono">
             {usage.assemblyError}
           </pre>
         </details>
@@ -64,7 +65,8 @@ export function CostReport({ usage }: CostReportProps) {
     return (
       <section
         aria-label="Cost report"
-        className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"
+        data-style-panel
+        className="rounded-lg border border-border bg-subtle p-4 text-sm text-ink-muted"
       >
         <p>No billable inference in this run.</p>
       </section>
@@ -76,15 +78,16 @@ export function CostReport({ usage }: CostReportProps) {
   return (
     <section
       aria-label="Cost report"
-      className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700"
+      data-style-panel
+      className="space-y-3 rounded-lg border border-border bg-subtle p-4 text-sm text-ink"
     >
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+      <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">
         Token usage &amp; cost
       </h3>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 text-slate-500">
+            <tr className="border-b border-border text-ink-muted">
               <th className="py-1 pr-3 font-medium">Model</th>
               <th className="py-1 pr-3 font-medium">Pipe</th>
               <th className="py-1 pr-3 font-medium">Tokens</th>
@@ -95,17 +98,17 @@ export function CostReport({ usage }: CostReportProps) {
             {usage.calls.map((call, index) => (
               <tr
                 key={`${call.pipeCode ?? "?"}-${call.modelName ?? "?"}-${index}`}
-                className="border-b border-slate-100"
+                className="border-b border-border"
               >
                 <td className="py-1 pr-3 font-mono">{call.modelName ?? "—"}</td>
                 <td className="py-1 pr-3">{call.pipeCode ?? "—"}</td>
-                <td className="py-1 pr-3 text-slate-500">{formatTokens(call.tokensByCategory)}</td>
+                <td className="py-1 pr-3 text-ink-muted">{formatTokens(call.tokensByCategory)}</td>
                 <td className="py-1 text-right tabular-nums">{formatCost(call.costUsd)}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr className="font-medium text-slate-800">
+            <tr className="font-medium text-ink">
               <td className="py-1 pr-3" colSpan={3}>
                 {usage.costPartial ? "Priced calls only" : "Total"}
               </td>
@@ -117,13 +120,13 @@ export function CostReport({ usage }: CostReportProps) {
         </table>
       </div>
       {usage.costPartial && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-muted">
           Partial cost: {unpricedCalls} of {usage.calls.length} calls had no rate table (e.g.
           own-GPU, mock, or dry run), so the sum covers the priced calls only and is a lower bound.
         </p>
       )}
       {usage.totalCostUsd === null && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-muted">
           No model in this run had a rate table (e.g. own-GPU, mock, or dry run), so cost is not
           priced.
         </p>
