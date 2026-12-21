@@ -55,6 +55,9 @@ describe("RunTimelineView", () => {
     expect(container).toBeEmptyDOMElement();
     rerender(<RunTimelineView {...start} entryPipeRef="check_claims.other" />);
     expect(container).toBeEmptyDOMElement();
+    // Nor are steps listed as still to come once the run no longer goes.
+    rerender(<RunTimelineView {...start} live={false} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("draws the timeline once the snapshot has one", async () => {
@@ -128,6 +131,18 @@ describe("RunTimelineView", () => {
     expect(timeline.props.at(-1)?.live).toBe(false);
   });
 
+  it("shows its fallback or the timeline with its footer, never both", async () => {
+    const extras = { live: true, fallback: <p>The status card</p>, footer: <p>The run id</p> };
+    const { rerender } = render(<RunTimelineView snapshot={null} {...extras} />);
+    expect(screen.getByText("The status card")).toBeInTheDocument();
+    expect(screen.queryByText("The run id")).not.toBeInTheDocument();
+
+    rerender(<RunTimelineView snapshot={claimsMidRun()} {...extras} />);
+    await screen.findByRole("region", { name: "Run progress" });
+    expect(screen.queryByText("The status card")).not.toBeInTheDocument();
+    expect(screen.getByText("The run id")).toBeInTheDocument();
+  });
+
   it("takes down only the timeline when it cannot draw a snapshot, and tries the next one", async () => {
     // React reports what a boundary caught; keep it out of the test's output.
     const reported = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -135,18 +150,23 @@ describe("RunTimelineView", () => {
     timeline.failFor = broken.summary;
     const { rerender } = render(
       <div>
-        <p>The status card</p>
-        <RunTimelineView snapshot={broken} live />
+        <p>The form</p>
+        <RunTimelineView snapshot={broken} live fallback={<p>The status card</p>} />
       </div>,
     );
     await vi.waitFor(() => expect(timeline.props.length).toBeGreaterThan(0));
+    expect(screen.getByText("The form")).toBeInTheDocument();
     expect(screen.getByText("The status card")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Run progress" })).not.toBeInTheDocument();
 
     rerender(
       <div>
-        <p>The status card</p>
-        <RunTimelineView snapshot={claimsMidRun(undefined, 8)} live />
+        <p>The form</p>
+        <RunTimelineView
+          snapshot={claimsMidRun(undefined, 8)}
+          live
+          fallback={<p>The status card</p>}
+        />
       </div>,
     );
     expect(await screen.findByRole("region", { name: "Run progress" })).toBeInTheDocument();

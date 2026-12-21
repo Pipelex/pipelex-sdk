@@ -12,7 +12,6 @@ import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
 import { RunResult } from "./RunResult";
-import { RunStatus } from "./RunStatus";
 
 // Scaffolded by `make add-method` — yours to edit from here on.
 //
@@ -59,14 +58,6 @@ export function CheckClaimsForm() {
         </button>
       </form>
 
-      {running && (
-        <RunStatus
-          status={state.status}
-          elapsedMs={state.elapsedMs}
-          health={state.health}
-          runId={state.runId}
-        />
-      )}
       {state.phase === "error" && <ErrorDisplay error={state.error} runId={state.runId} />}
       {state.phase === "done" && (
         <>
@@ -81,10 +72,14 @@ export function CheckClaimsForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      {/* A durable run's live timeline, last in every phase, so it stays under
-          the result once the run ends. It draws nothing on a base
-          URL that serves no progress. */}
-      <RunProgressPanel state={state} method={TIMELINE_METHOD} />
+      {/* The run as it goes, from the submit on: its timeline, or a status card
+          on a base URL that serves no progress. Last in every phase, so the
+          timeline stays under the result once the run ends. */}
+      <RunProgressPanel
+        state={state}
+        method={TIMELINE_METHOD}
+        entryPipeRef="check_claims.check_claims"
+      />
     </div>
   );
 }
