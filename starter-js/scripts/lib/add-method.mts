@@ -1471,6 +1471,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     `  start${names.pascal}Run,`,
     `} from "@/actions/run${names.pascal}Pipeline";`,
     `import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
+    `import { TIMELINE_METHOD } from "@/generated/${names.slug}/timeline";`,
     ...(hasFiles ? ['import { useFileInputs } from "@/hooks/useFileInputs";'] : []),
     'import { useRun } from "@/hooks/useRun";',
     'import { useRunInputs } from "@/hooks/useRunInputs";',
@@ -1616,7 +1617,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     "      {/* A durable run's live timeline, last in every phase, so it stays under",
     "          the result once the run ends. It draws nothing on a base URL that",
     "          serves no progress. */}",
-    "      <RunProgressPanel state={state} />",
+    "      <RunProgressPanel state={state} method={TIMELINE_METHOD} />",
     "    </div>",
     "  );",
     "}",
@@ -2091,7 +2092,7 @@ function plannedPaths(plan: AddMethodPlan): string[] {
   const { paths } = plan;
   return [
     ...plan.methodFiles.map((file) => file.relative),
-    `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, codegen.lock, sources.json)`,
+    `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, timeline.ts, codegen.lock, sources.json)`,
     ...plan.emitted.map(
       (file) =>
         `${file.relative}${file.relative === paths.registry ? "  (one import, one entry)" : ""}`,

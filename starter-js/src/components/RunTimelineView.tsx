@@ -1,7 +1,13 @@
 "use client";
 
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import type { ProgressSnapshot } from "@pipelex/mthds-ui/timeline";
+import {
+  TIMELINE_STYLE,
+  type ProgressSnapshot,
+  type ReadingsByPipe,
+  type TimelinePipeRegistry,
+  type TimelineStyleId,
+} from "@pipelex/mthds-ui/timeline";
 
 /*
  * The run timeline's drawing: `@pipelex/mthds-ui`'s `RunTimeline` over one
@@ -40,9 +46,25 @@ const GALLERY_PALETTE: Record<string, string> = {
   "--text-muted": "var(--muted-foreground)",
 };
 
-/** Whether a snapshot has anything to draw: it has reached at least one invocation. */
-function hasProgressToDraw(snapshot: ProgressSnapshot | null): snapshot is ProgressSnapshot {
-  return snapshot !== null && snapshot.invocations.length > 0;
+/** The styles the timeline's switch offers, in its order. */
+const STYLE_MENU: readonly TimelineStyleId[] = [
+  TIMELINE_STYLE.SIMPLE,
+  TIMELINE_STYLE.GUIDED,
+  TIMELINE_STYLE.DETAILED,
+];
+
+/**
+ * Whether there is anything to draw: the run has reached an invocation, or the
+ * style lists the method's steps and the host said which pipe they start from.
+ */
+function hasSomethingToDraw(
+  { snapshot, pipeRegistry, entryPipeRef }: RunTimelineViewProps,
+  timelineStyle: TimelineStyleId,
+): boolean {
+  if (snapshot === null) return false;
+  if (snapshot.invocations.length > 0) return true;
+  if (timelineStyle === TIMELINE_STYLE.DETAILED || entryPipeRef === undefined) return false;
+  return pipeRegistry?.[entryPipeRef] !== undefined;
 }
 
 interface BoundaryProps {
@@ -98,28 +120,66 @@ export interface RunTimelineViewProps {
    * run has ended, before the final snapshot arrives.
    */
   live: boolean;
+  /** The theme the page is in, whose status colours the timeline takes: `light` unless the host says otherwise. */
+  theme?: "light" | "dark";
+  /**
+   * The style to draw the run in. `guided` unless the host says otherwise: the
+   * run's steps in the method's own words, laid out by the method's stages.
+   */
+  timelineStyle?: TimelineStyleId;
+  /**
+   * Called when the person picks another style. The timeline shows its style
+   * switch only to a host that passes this, since the host keeps the choice.
+   */
+  onTimelineStyleChange?: (style: TimelineStyleId) => void;
+  /**
+   * The method's pipes, keyed by `pipe_ref`. The simple and guided styles title
+   * the steps from their words and list the ones still to come. Without it each
+   * step is titled by its pipe code.
+   */
+  pipeRegistry?: TimelinePipeRegistry;
+  /**
+   * How each pipe reads: its stage, task, focus and stakes. The guided style draws
+   * the method's stages from it, and without it draws the steps alone.
+   */
+  readingsByPipe?: ReadingsByPipe;
+  /**
+   * The `pipe_ref` the run starts from. With `pipeRegistry`, the simple and
+   * guided styles list the run's steps before the first one has started.
+   */
+  entryPipeRef?: string;
 }
 
 /**
- * A run's progress as a timeline: one row per invocation the run has reached,
+ * A run's progress as a timeline, in one of three styles: `guided`, its steps in
+ * the method's own words under the method's stages; `simple`, the same steps as
+ * one checklist; and `detailed`, one row per invocation the run has reached,
  * nested under the controller that ran it, with a bar on a shared time axis.
- * It draws nothing without an invocation, while it loads, or when the timeline
- * cannot draw the snapshot, so its host keeps showing what it shows without
- * it. It adds no live region of its own: the host's status card announces the
+ * It draws nothing without an invocation, unless `entryPipeRef` tells it the
+ * steps to come, nor while it loads, nor when the timeline cannot draw the
+ * snapshot, so its host keeps showing what it shows without it. It adds no live region of its own: the host's status card announces the
  * run, and a timeline announced on every repaint would drown a screen reader.
  * The timeline itself announces only its one-line summary, politely, when it
  * changes.
  */
-export function RunTimelineView({ snapshot, live }: RunTimelineViewProps) {
-  if (!hasProgressToDraw(snapshot)) return null;
+export function RunTimelineView(props: RunTimelineViewProps) {
+  const { snapshot, live, pipeRegistry, readingsByPipe, entryPipeRef } = props;
+  const { theme = "light", timelineStyle = TIMELINE_STYLE.GUIDED, onTimelineStyleChange } = props;
+  if (snapshot === null || !hasSomethingToDraw(props, timelineStyle)) return null;
   return (
     <TimelineBoundary resetKey={snapshot}>
       <Suspense fallback={null}>
         <RunTimeline
           snapshot={snapshot}
-          theme="light"
+          theme={theme}
           paletteColors={GALLERY_PALETTE}
           live={live}
+          timelineStyle={timelineStyle}
+          styleMenu={onTimelineStyleChange === undefined ? false : STYLE_MENU}
+          onTimelineStyleChange={onTimelineStyleChange}
+          pipeRegistry={pipeRegistry}
+          readingsByPipe={readingsByPipe}
+          entryPipeRef={entryPipeRef}
         />
       </Suspense>
     </TimelineBoundary>

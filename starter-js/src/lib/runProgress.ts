@@ -105,19 +105,19 @@ function invocationOf(invocation: SdkProgressInvocation): ProgressInvocation {
     status: invocation.status,
     started_at: invocation.started_at,
     ended_at: invocation.ended_at,
-    ...(invocation.step_count !== undefined && { step_count: invocation.step_count }),
-    ...(invocation.branch_count !== undefined && { branch_count: invocation.branch_count }),
-    ...(invocation.skip_reason !== undefined && { skip_reason: invocation.skip_reason }),
-    ...(invocation.batch !== undefined && { batch: batchOf(invocation.batch) }),
-    ...(invocation.condition !== undefined && { condition: conditionOf(invocation.condition) }),
-    ...(invocation.attempts !== undefined && { attempts: invocation.attempts }),
-    ...(invocation.last_failure !== undefined && {
+    ...(invocation.step_count != null && { step_count: invocation.step_count }),
+    ...(invocation.branch_count != null && { branch_count: invocation.branch_count }),
+    ...(invocation.skip_reason != null && { skip_reason: invocation.skip_reason }),
+    ...(invocation.batch != null && { batch: batchOf(invocation.batch) }),
+    ...(invocation.condition != null && { condition: conditionOf(invocation.condition) }),
+    ...(invocation.attempts != null && { attempts: invocation.attempts }),
+    ...(invocation.last_failure != null && {
       last_failure: {
         problem: failureProblemShown(),
-        ...(invocation.last_failure.at !== undefined && { at: invocation.last_failure.at }),
+        ...(invocation.last_failure.at != null && { at: invocation.last_failure.at }),
       },
     }),
-    ...(invocation.degradation !== undefined && {
+    ...(invocation.degradation != null && {
       degradation: degradationOf(invocation.degradation),
     }),
   };
@@ -128,7 +128,8 @@ function invocationOf(invocation: SdkProgressInvocation): ProgressInvocation {
  * contract names is picked, never spread, at every level, so a member a later
  * platform adds does not reach the browser unread; each failure's own text is
  * replaced by `failureProblemShown()`; and each degradation gets every member the
- * timeline types, its sentence worded here from its reason.
+ * timeline types, its sentence worded here from its reason. An optional member
+ * sent as `null` is left out, as an absent one is.
  */
 export function toProgressSnapshot(progress: RunProgress): ProgressSnapshot {
   return {
@@ -138,9 +139,9 @@ export function toProgressSnapshot(progress: RunProgress): ProgressSnapshot {
     version: progress.version,
     assembled_at: progress.assembled_at,
     summary: progress.summary,
-    ...(progress.root_path !== undefined && { root_path: progress.root_path }),
-    ...(progress.chain !== undefined && { chain: progress.chain.map(attemptOf) }),
-    ...(progress.degradation !== undefined && {
+    ...(progress.root_path != null && { root_path: progress.root_path }),
+    ...(progress.chain != null && { chain: progress.chain.map(attemptOf) }),
+    ...(progress.degradation != null && {
       degradation: degradationOf(progress.degradation),
     }),
     invocations: progress.invocations.map(invocationOf),

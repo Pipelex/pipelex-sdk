@@ -42,6 +42,28 @@ function progress(overrides: Partial<RunProgress> = {}): RunProgress {
 }
 
 describe("toProgressSnapshot", () => {
+  it("leaves out an optional member sent as null, as it does an absent one", () => {
+    // The SDK relays an optional member as the platform sent it.
+    const NULLS = {
+      ...ROOT,
+      step_count: null,
+      skip_reason: null,
+      batch: null,
+      condition: null,
+      last_failure: null,
+      degradation: null,
+    } as unknown as ProgressInvocation;
+    expect(toProgressSnapshot(progress({ invocations: [NULLS] })).invocations[0]).toEqual({
+      path: ROOT.path,
+      pipe_code: ROOT.pipe_code,
+      pipe_ref: ROOT.pipe_ref,
+      pipe_type: ROOT.pipe_type,
+      status: ROOT.status,
+      started_at: ROOT.started_at,
+      ended_at: ROOT.ended_at,
+    });
+  });
+
   it("picks the contract's members of the snapshot and of each invocation", () => {
     const snapshot = toProgressSnapshot(progress());
     expect(snapshot).toEqual({

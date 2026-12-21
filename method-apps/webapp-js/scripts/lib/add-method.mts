@@ -1689,6 +1689,9 @@ export function renderForm(plan: ScaffoldPlan): string {
   // for the inputs the gate refuses empty — so a form holding an optional or
   // non-gating file input must wait for the upload, or it runs without it.
   const busy = hasFiles ? "running || uploadingIds.size > 0" : "running";
+  // The run timeline reads the progress the Pipelex API keeps of a run, and it
+  // keeps none of one a Mistral workflow makes.
+  const timeline = plan.workflow === undefined;
 
   const imports = [
     '"use client";',
@@ -1700,6 +1703,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     `} from "@/actions/run${names.pascal}Pipeline";`,
     'import { ComposerFrame } from "@/design/Shell";',
     `import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
+    ...(timeline ? [`import { TIMELINE_METHOD } from "@/generated/${names.slug}/timeline";`] : []),
     ...(hasFiles ? ['import { useFileInputs } from "@/hooks/useFileInputs";'] : []),
     'import { useRun } from "@/hooks/useRun";',
     'import { useRunInputs } from "@/hooks/useRunInputs";',
@@ -1711,6 +1715,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     'import { useRunStarted } from "./MethodSlot";',
     'import { RunDetails } from "./RunDetails";',
     'import { RunInputsForm } from "./RunInputsForm";',
+    ...(timeline ? ['import { RunProgressPanel } from "./RunProgressPanel";'] : []),
     'import { RunResult } from "./RunResult";',
     'import { RunStatus } from "./RunStatus";',
     "",
@@ -1856,6 +1861,14 @@ export function renderForm(plan: ScaffoldPlan): string {
     "          <RunDetails runId={state.runId} usage={state.usage} />",
     "        </>",
     "      )}",
+    ...(timeline
+      ? [
+          "      {/* A run's live timeline, last in every phase, so it stays under the",
+          "          result once the run ends. It draws nothing on a base URL that",
+          "          serves no progress. */}",
+          "      <RunProgressPanel state={state} method={TIMELINE_METHOD} />",
+        ]
+      : []),
     "    </div>",
     "  );",
     "}",
@@ -2423,7 +2436,7 @@ function plannedPaths(plan: AddMethodPlan): string[] {
   const { paths } = plan;
   return [
     ...plan.methodFiles.map((file) => file.relative),
-    `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, codegen.lock, sources.json)`,
+    `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, timeline.ts, codegen.lock, sources.json)`,
     ...plan.emitted.map(
       (file) => `${file.relative}${file.relative === paths.registry ? registryNote(plan) : ""}`,
     ),

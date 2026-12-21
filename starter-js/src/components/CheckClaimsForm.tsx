@@ -2,6 +2,7 @@
 
 import { pollCheckClaimsRun, startCheckClaimsRun } from "@/actions/runCheckClaimsPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/check-claims/contracts";
+import { TIMELINE_METHOD } from "@/generated/check-claims/timeline";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
@@ -83,7 +84,7 @@ export function CheckClaimsForm() {
       {/* A durable run's live timeline, last in every phase, so it stays under
           the result once the run ends. It draws nothing on a base
           URL that serves no progress. */}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel state={state} method={TIMELINE_METHOD} />
     </div>
   );
 }

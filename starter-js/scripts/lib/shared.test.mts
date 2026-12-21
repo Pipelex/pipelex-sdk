@@ -29,6 +29,7 @@ import {
   readTextFile,
   renderContracts,
   SOURCES_SIDECAR,
+  TIMELINE_FILENAME,
   SymlinkRefusedError,
   walk,
 } from "./shared.mts";
@@ -180,6 +181,7 @@ describe("findOrphanTrees", () => {
 describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
   const HASH_B = hashSource("b = 2\n");
+  const TIMELINE = "export const TIMELINE_METHOD = {};\n";
   const CONTRACTS = renderContracts(
     {
       "d.p": {
@@ -202,17 +204,20 @@ describe("compareSidecar", () => {
   );
 
   /**
-   * Write a sidecar plus a matching `contracts.ts`, so a test that is about the
+   * Write a sidecar plus matching derived artifacts, so a test that is about the
    * `sources` half is not tripped by the `derived` half it does not care about.
+   * `derived` says what is recorded of `contracts.ts`; `timeline.ts` always matches.
    */
   async function writeSidecar(
     sources: Record<string, string>,
     derived: Record<string, string> = { [CONTRACTS_FILENAME]: hashSource(CONTRACTS) },
   ): Promise<void> {
     await writeFile(path.join(fixtureDir, CONTRACTS_FILENAME), CONTRACTS);
+    await writeFile(path.join(fixtureDir, TIMELINE_FILENAME), TIMELINE);
+    const recorded = { [TIMELINE_FILENAME]: hashSource(TIMELINE), ...derived };
     await writeFile(
       path.join(fixtureDir, SOURCES_SIDECAR),
-      JSON.stringify({ comment: "test", sources, derived }, null, 2),
+      JSON.stringify({ comment: "test", sources, derived: recorded }, null, 2),
     );
   }
 

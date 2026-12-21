@@ -186,6 +186,14 @@ html[data-design].dark {
   color-scheme: dark;
 }
 
+/* The run timeline's "Running" pill, its detailed style's, writes its word in the
+ * accent over a tint of it. A design's accent is checked against the page and not
+ * a panel, so the word takes the panels' own ink and the tint keeps the accent.
+ * Two classes, to win over the package's one whichever stylesheet loads last. */
+.mthds-run-timeline .mthds-run-timeline-pill {
+  color: var(--ink);
+}
+
 @layer base {
   /* v4's preflight gives a button `cursor: default`, where v3's left it a
    * pointer. The kernel's controls (copy, download, the list row toggles, the

@@ -6,6 +6,7 @@ import {
   startSummarizePdfRun,
 } from "@/actions/runSummarizePdfPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/summarize-pdf/contracts";
+import { TIMELINE_METHOD } from "@/generated/summarize-pdf/timeline";
 import { useFileInputs } from "@/hooks/useFileInputs";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
@@ -166,7 +167,7 @@ export function PdfForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel state={state} method={TIMELINE_METHOD} />
     </div>
   );
 }

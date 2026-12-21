@@ -2,6 +2,7 @@
 
 import { pollGenerateImageRun, startGenerateImageRun } from "@/actions/runGenerateImagePipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/generate-image/contracts";
+import { TIMELINE_METHOD } from "@/generated/generate-image/timeline";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
@@ -71,7 +72,7 @@ export function ImageForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel state={state} method={TIMELINE_METHOD} />
     </div>
   );
 }

@@ -1203,7 +1203,10 @@ describe("renderForm", () => {
       const source = renderForm(plan);
       expect(source).toContain('import { RunProgressPanel } from "./RunProgressPanel";');
       expect(source).toMatch(
-        /\n {6}<RunProgressPanel state=\{state\} \/>\n {4}<\/div>\n {2}\);\n\}\n$/,
+        /import \{ TIMELINE_METHOD \} from "@\/generated\/[a-z0-9-]+\/timeline";/,
+      );
+      expect(source).toMatch(
+        /\n {6}<RunProgressPanel state=\{state\} method=\{TIMELINE_METHOD\} \/>\n {4}<\/div>\n {2}\);\n\}\n$/,
       );
     }
   });
@@ -1332,6 +1335,7 @@ describe("runAddMethod", () => {
       "src/generated/text-stats/codegen.lock",
       "src/generated/text-stats/contracts.ts",
       "src/generated/text-stats/sources.json",
+      "src/generated/text-stats/timeline.ts",
       "src/generated/text-stats/types.ts",
       "src/types/textStatsPipeline.ts",
     ]);
@@ -1575,6 +1579,7 @@ describe("runAddMethod", () => {
       "src/generated/receipt-review/codegen.lock",
       "src/generated/receipt-review/contracts.ts",
       "src/generated/receipt-review/sources.json",
+      "src/generated/receipt-review/timeline.ts",
       "src/generated/receipt-review/types.ts",
       "src/types/receiptReviewPipeline.ts",
       "src/types/receiptReviewUploads.ts",
