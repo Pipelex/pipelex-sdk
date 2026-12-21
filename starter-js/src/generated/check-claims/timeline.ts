@@ -18,7 +18,15 @@ const PIPE_REGISTRY: unknown = {
     "code": "check_claims",
     "domain_code": "check_claims",
     "description": "Split the text into claims, check each one, then word the overall verdict",
-    "inputs": {},
+    "inputs": {
+      "text": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "FactCheck",
@@ -48,10 +56,15 @@ const PIPE_REGISTRY: unknown = {
     "activity": "Listing the claims the text makes",
     "action": "List the claims the text makes",
     "description": "List the distinct factual claims the text makes",
-    "hints": {
-      "stage": "analysis"
+    "inputs": {
+      "text": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
     },
-    "inputs": {},
     "output": {
       "concept": {
         "code": "Claim",
@@ -65,7 +78,15 @@ const PIPE_REGISTRY: unknown = {
     "code": "check_each_claim",
     "domain_code": "check_claims",
     "description": "Check every claim, each on its own",
-    "inputs": {},
+    "inputs": {
+      "claims": {
+        "concept": {
+          "code": "Claim",
+          "domain_code": "check_claims",
+          "refines": "native.Text"
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "ClaimCheck",
@@ -86,10 +107,15 @@ const PIPE_REGISTRY: unknown = {
     "activity": "Checking each claim",
     "action": "Check a claim",
     "description": "Judge whether one claim holds up against well-established knowledge",
-    "hints": {
-      "stage": "judgment"
+    "inputs": {
+      "claim": {
+        "concept": {
+          "code": "Claim",
+          "domain_code": "check_claims",
+          "refines": "native.Text"
+        }
+      }
     },
-    "inputs": {},
     "output": {
       "concept": {
         "code": "ClaimCheck",
@@ -105,10 +131,15 @@ const PIPE_REGISTRY: unknown = {
     "activity": "Wording the verdict",
     "action": "Word the verdict",
     "description": "Word the overall verdict one way when every claim holds, another when any is doubtful",
-    "hints": {
-      "stage": "drafting"
+    "inputs": {
+      "checks": {
+        "concept": {
+          "code": "ClaimCheck",
+          "domain_code": "check_claims",
+          "refines": null
+        }
+      }
     },
-    "inputs": {},
     "output": {
       "concept": {
         "code": "Verdict",
@@ -129,10 +160,15 @@ const PIPE_REGISTRY: unknown = {
     "activity": "Writing the verdict",
     "action": "Say that the claims hold",
     "description": "Word the verdict on a text whose every claim holds",
-    "hints": {
-      "stage": "drafting"
+    "inputs": {
+      "checks": {
+        "concept": {
+          "code": "ClaimCheck",
+          "domain_code": "check_claims",
+          "refines": null
+        }
+      }
     },
-    "inputs": {},
     "output": {
       "concept": {
         "code": "Verdict",
@@ -148,10 +184,15 @@ const PIPE_REGISTRY: unknown = {
     "activity": "Writing the verdict",
     "action": "Say which claims are doubtful",
     "description": "Word the verdict on a text with at least one doubtful claim",
-    "hints": {
-      "stage": "drafting"
+    "inputs": {
+      "checks": {
+        "concept": {
+          "code": "ClaimCheck",
+          "domain_code": "check_claims",
+          "refines": null
+        }
+      }
     },
-    "inputs": {},
     "output": {
       "concept": {
         "code": "Verdict",
@@ -165,7 +206,22 @@ const PIPE_REGISTRY: unknown = {
     "code": "assemble_fact_check",
     "domain_code": "check_claims",
     "description": "Put the overall verdict and the checked claims together",
-    "inputs": {},
+    "inputs": {
+      "verdict": {
+        "concept": {
+          "code": "Verdict",
+          "domain_code": "check_claims",
+          "refines": "native.Text"
+        }
+      },
+      "checks": {
+        "concept": {
+          "code": "ClaimCheck",
+          "domain_code": "check_claims",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "FactCheck",

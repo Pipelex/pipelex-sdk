@@ -18,7 +18,15 @@ const PIPE_REGISTRY: unknown = {
     "code": "generate_image",
     "domain_code": "generate_image",
     "description": "Generate an image from a user-provided text prompt",
-    "inputs": {},
+    "inputs": {
+      "image_prompt": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "Image",

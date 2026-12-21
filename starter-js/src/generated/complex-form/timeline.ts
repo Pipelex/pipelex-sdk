@@ -18,7 +18,29 @@ const PIPE_REGISTRY: unknown = {
     "code": "extract_brief",
     "domain_code": "complex_form",
     "description": "Extract named entities and summarize them for the requested audience.",
-    "inputs": {},
+    "inputs": {
+      "text": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      },
+      "focus": {
+        "concept": {
+          "code": "ExtractionFocus",
+          "domain_code": "complex_form",
+          "refines": null
+        }
+      },
+      "must_include": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "ExtractionBrief",

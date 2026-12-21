@@ -18,7 +18,15 @@ const PIPE_REGISTRY: unknown = {
     "code": "analyze_text",
     "domain_code": "text_stats",
     "description": "Compute deterministic statistics about the input text (counts, averages, top words, reading time) and format them as a Markdown report.",
-    "inputs": {},
+    "inputs": {
+      "text": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "Text",

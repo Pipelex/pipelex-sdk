@@ -18,7 +18,15 @@ const PIPE_REGISTRY: unknown = {
     "code": "extract_entities",
     "domain_code": "extract_entities",
     "description": "Extract people, organizations, and dates from the input text.",
-    "inputs": {},
+    "inputs": {
+      "text": {
+        "concept": {
+          "code": "Text",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "ExtractedEntities",

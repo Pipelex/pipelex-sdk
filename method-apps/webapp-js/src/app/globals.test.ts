@@ -213,6 +213,24 @@ describe("globals.css", () => {
     },
   );
 
+  it("writes the timeline's running pill in the panels' ink, never in the accent", async () => {
+    const css = await build(SOURCE);
+    expect(css).toMatch(
+      /\.mthds-run-timeline \.mthds-run-timeline-pill\s*\{\s*color:\s*var\(--ink\)/,
+    );
+    // The package names those classes, so a release that renames them shows here.
+    const packageCss = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "node_modules/@pipelex/mthds-ui/dist/timeline/react/RunTimeline.css",
+      ),
+      "utf8",
+    );
+    expect(packageCss).toMatch(
+      /^\.mthds-run-timeline-pill\s*\{[^}]*color:\s*var\(--color-accent\)/m,
+    );
+  });
+
   it("paints the page with the page token, which .dark redefines", async () => {
     const css = await build(SOURCE);
     expect(css).toMatch(

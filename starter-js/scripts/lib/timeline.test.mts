@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { isPlumbingRef, type TimelinePipeRegistry } from "@pipelex/mthds-ui/timeline";
 import { describe, expect, it } from "vitest";
 
 import { METHODS_DIR } from "./shared.mts";
@@ -38,7 +39,7 @@ prompt = "SECRET prompt @ticket"
 [pipe.route_ticket]
 type = "PipeCondition"
 description = "Choose who answers"
-hints = { stage = "judgment", stakes = "high" }
+hints = { stage = "judgment", stakes = "high", note = "SECRET note" }
 inputs = { facts = "Text" }
 output = "Text"
 expression_template = "SECRET {{ facts.text }}"
@@ -69,6 +70,44 @@ hints = { stage = "delivery" }
 inputs = { ticket = "Text" }
 output = "Text"
 prompt = "SECRET archive @ticket"
+`;
+
+/** A function whose output refines a concept only its input names. */
+const REFINING_METHOD = `
+domain = "filing"
+main_pipe = "file_it"
+
+[concept.Letter]
+description = "A letter"
+refines = "Text"
+
+[concept.CleanLetter]
+description = "A letter with its spacing normalized"
+refines = "Letter"
+
+[pipe.file_it]
+type = "PipeSequence"
+description = "File a letter"
+inputs = { letter = "Letter" }
+output = "Text"
+steps = [
+  { pipe = "normalize", result = "clean" },
+  { pipe = "summarize", result = "summary" },
+]
+
+[pipe.normalize]
+type = "PipeFunc"
+description = "Normalize the spacing"
+inputs = { letter = "Letter" }
+output = "CleanLetter"
+function_name = "normalize_letter"
+
+[pipe.summarize]
+type = "PipeLLM"
+description = "Summarize the letter"
+inputs = { clean = "CleanLetter" }
+output = "Text"
+prompt = "Summarize @clean"
 `;
 
 describe("timelineMethodOf", () => {
@@ -102,7 +141,16 @@ describe("timelineMethodOf", () => {
     });
   });
 
-  it("holds no prompt, template or expression", () => {
+  it("keeps the concepts a function's output refines, so a value passed between steps stays hidden", () => {
+    const { pipeRegistry } = timelineMethodOf({ "main.mthds": REFINING_METHOD }, "filing.file_it");
+    expect(
+      isPlumbingRef(pipeRegistry as TimelinePipeRegistry, "filing.normalize", "PipeFunc"),
+    ).toBe(true);
+  });
+
+  it("holds no prompt, template, expression or hint the timeline does not read", () => {
+    expect(method.pipeRegistry["triage.route_ticket"]).toMatchObject({ hints: { stakes: "high" } });
+    expect(method.pipeRegistry["triage.read_ticket"]).not.toHaveProperty("hints");
     expect(renderTimeline(method)).not.toContain("SECRET");
   });
 

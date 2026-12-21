@@ -18,7 +18,15 @@ const PIPE_REGISTRY: unknown = {
     "code": "summarize_pdf",
     "domain_code": "summarize_pdf",
     "description": "Read a PDF document and produce a structured summary",
-    "inputs": {},
+    "inputs": {
+      "document": {
+        "concept": {
+          "code": "Document",
+          "domain_code": "native",
+          "refines": null
+        }
+      }
+    },
     "output": {
       "concept": {
         "code": "DocumentSummary",

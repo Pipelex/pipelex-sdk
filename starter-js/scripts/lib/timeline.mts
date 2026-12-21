@@ -40,7 +40,11 @@ function stated(values: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value != null));
 }
 
-/** What the timeline reads of a concept: its name, and what it refines, which says whether it is a file. */
+/**
+ * What the timeline reads of a concept: its name, and what it refines. The chain
+ * says whether a function's output is a file, which the timeline lists, or a value
+ * passed between steps, which it hides.
+ */
 function registryConcept({ code, domain_code, refines }: PipeConcept): object {
   return { code, domain_code, refines: refines ?? null };
 }
@@ -79,7 +83,23 @@ function structureOf(pipe: RegistryPipe): Record<string, unknown> {
   }
 }
 
-/** One pipe as the timeline reads it: its words, its hints, what it returns and the steps under it. */
+/** The two hints the timeline reads of a pipe; its stage and task are in the readings. */
+function registryHints(pipe: RegistryPipe): object | undefined {
+  const hints = stated({ focus: pipe.hints?.focus, stakes: pipe.hints?.stakes });
+  return Object.keys(hints).length === 0 ? undefined : hints;
+}
+
+/** The concepts a pipe takes, by input name: one may be the only pipe to name a concept another refines. */
+function registryInputs(pipe: RegistryPipe): object {
+  return Object.fromEntries(
+    Object.entries(pipe.inputs).map(([name, { concept }]) => [
+      name,
+      { concept: registryConcept(concept) },
+    ]),
+  );
+}
+
+/** One pipe as the timeline reads it: its words, its hints, its concepts and the steps under it. */
 function registryPipe(pipe: RegistryPipe): object {
   return {
     type: pipe.type,
@@ -89,9 +109,9 @@ function registryPipe(pipe: RegistryPipe): object {
       activity: pipe.activity,
       action: pipe.action,
       description: pipe.description,
-      hints: pipe.hints,
+      hints: registryHints(pipe),
     }),
-    inputs: {},
+    inputs: registryInputs(pipe),
     output: { concept: registryConcept(pipe.output.concept) },
     ...structureOf(pipe),
   };

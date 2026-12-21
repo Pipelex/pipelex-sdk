@@ -2,7 +2,7 @@
 
 lock_version = 1
 crate_fingerprint = "9b3d91070e229ef159d4069468767c9e3ee03360d8b45d3cfad367d29256b0e7"
-engine_version = "0.143.0"
+engine_version = "0.144.0"
 
 [[artifacts]]
 path = "binder.ts"
