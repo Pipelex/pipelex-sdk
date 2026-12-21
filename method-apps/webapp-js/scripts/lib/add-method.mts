@@ -1717,7 +1717,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     'import { RunInputsForm } from "./RunInputsForm";',
     ...(timeline ? ['import { RunProgressPanel } from "./RunProgressPanel";'] : []),
     'import { RunResult } from "./RunResult";',
-    'import { RunStatus } from "./RunStatus";',
+    ...(timeline ? [] : ['import { RunStatus } from "./RunStatus";']),
     "",
     "// Scaffolded by `make add-method` — yours to edit from here on.",
     "//",
@@ -1828,14 +1828,18 @@ export function renderForm(plan: ScaffoldPlan): string {
     "        </form>",
     "      </ComposerFrame>",
     "",
-    "      {running && (",
-    "        <RunStatus",
-    "          status={state.status}",
-    "          elapsedMs={state.elapsedMs}",
-    "          health={state.health}",
-    "          runId={state.runId}",
-    "        />",
-    "      )}",
+    ...(timeline
+      ? []
+      : [
+          "      {running && (",
+          "        <RunStatus",
+          "          status={state.status}",
+          "          elapsedMs={state.elapsedMs}",
+          "          health={state.health}",
+          "          runId={state.runId}",
+          "        />",
+          "      )}",
+        ]),
     ...(hasFiles
       ? [
           "      {fileError && <ErrorDisplay error={fileError} />}",
@@ -1863,10 +1867,10 @@ export function renderForm(plan: ScaffoldPlan): string {
     "      )}",
     ...(timeline
       ? [
-          "      {/* A run's live timeline, last in every phase, so it stays under the",
-          "          result once the run ends. It draws nothing on a base URL that",
-          "          serves no progress. */}",
-          "      <RunProgressPanel state={state} method={TIMELINE_METHOD} />",
+          "      {/* The run as it goes, from the submit on: its timeline, or a status card",
+          "          on a base URL that serves no progress. Last in every phase, so the",
+          "          timeline stays under the result once the run ends. */}",
+          `      <RunProgressPanel state={state} method={TIMELINE_METHOD} entryPipeRef=${JSON.stringify(`${pipe.domain}.${pipe.code}`)} />`,
         ]
       : []),
     "    </div>",

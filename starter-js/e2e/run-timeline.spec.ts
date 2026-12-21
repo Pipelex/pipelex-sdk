@@ -62,6 +62,10 @@ test.describe("the run timeline", () => {
     const timeline = panel.getByRole("region", { name: "Run progress" });
     const rows = timeline.getByRole("listitem");
 
+    // The steps to come stand from the submit on, then the run reaches them.
+    await expect(timeline.getByRole("list", { name: "Stages of the method" })).toBeVisible();
+    await expect(timeline.getByText("Waiting to start")).toHaveCount(0, { timeout: 90_000 });
+
     // At least one row while the run still goes: the submit button says so
     // until the status poll sees the run end.
     const going = panel.getByRole("button", { name: "Running…" });

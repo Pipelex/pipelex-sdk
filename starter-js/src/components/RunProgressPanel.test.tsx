@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { RunProgressPanel as Panel } from "./RunProgressPanel";
+import { JUST_SUBMITTED_MS, RunProgressPanel as Panel } from "./RunProgressPanel";
 import { TIMELINE_METHOD } from "@/generated/check-claims/timeline";
-import type { RunState } from "@/hooks/useRun";
+import type { RunHealth, RunState } from "@/hooks/useRun";
 import { chooseTimelineStyle, TIMELINE_STYLE_KEY } from "@/hooks/useTimelineStyle";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 import type { ProgressRead } from "@/lib/progressReader";
@@ -16,7 +16,7 @@ const read = vi.mocked(fetchRunProgress);
 
 /** The panel as the "Check claims" form renders it. */
 function RunProgressPanel({ state }: { state: RunState<unknown> }) {
-  return <Panel state={state} method={TIMELINE_METHOD} />;
+  return <Panel state={state} method={TIMELINE_METHOD} entryPipeRef="check_claims.check_claims" />;
 }
 
 let answers: Record<string, ProgressRead[]> = {};
@@ -37,12 +37,15 @@ const USAGE: UsageReport = {
   assemblyError: null,
 };
 
-function running(runId: string | null): RunState<unknown> {
+function running(
+  runId: string | null,
+  { elapsedMs = 0, health = null }: { elapsedMs?: number; health?: RunHealth | null } = {},
+): RunState<unknown> {
   return {
     phase: "running",
     status: runId === null ? null : "RUNNING",
-    elapsedMs: 0,
-    health: null,
+    elapsedMs,
+    health,
     runId,
   };
 }
@@ -64,7 +67,74 @@ function timeline() {
   return screen.queryByRole("region", { name: "Run progress" });
 }
 
+/** The status card, whose elapsed time the timeline never shows. */
+function statusCard() {
+  return screen.queryByText(/^Running…$/);
+}
+
+/** A mounted panel whose timeline's code has loaded, as it has by the time a person submits. */
+async function mounted() {
+  const view = render(<RunProgressPanel state={{ phase: "idle" }} />);
+  await act(async () => {
+    await import("@pipelex/mthds-ui/timeline/react");
+  });
+  return view;
+}
+
 describe("RunProgressPanel", () => {
+  it("lists the steps to come at the submit, before the run has an id, and shows no status card", async () => {
+    const { rerender } = await mounted();
+    rerender(<RunProgressPanel state={running(null)} />);
+    expect(timeline()).toHaveTextContent("Listing the claims the text makes");
+    expect(timeline()).toHaveTextContent("Waiting to start");
+    expect(statusCard()).not.toBeInTheDocument();
+
+    // The same steps while the run has reached none, then the run's own.
+    answers["run-1"] = [{ kind: "snapshot", snapshot: claimsPending("run-1") }];
+    rerender(<RunProgressPanel state={running("run-1")} />);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(timeline()).toHaveTextContent("Listing the claims the text makes");
+    expect(statusCard()).not.toBeInTheDocument();
+  });
+
+  it("keeps under the timeline what only the status card said: the run's id, and trouble polling it", async () => {
+    answers["run-1"] = [{ kind: "snapshot", snapshot: claimsMidRun("run-1") }];
+    const { rerender } = await mounted();
+    rerender(<RunProgressPanel state={running("run-1")} />);
+    expect(screen.getByText("run-1")).toHaveClass("select-all");
+    await vi.waitFor(() => expect(timeline()).toHaveTextContent("Checking each claim"));
+    await vi.waitFor(() => expect(timeline()).not.toHaveTextContent("Waiting to start"));
+    rerender(<RunProgressPanel state={running("run-1", { health: "retrying" })} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Your run is still going.");
+    expect(timeline()).toBeInTheDocument();
+
+    // Once the run ends, the form's own result or error carries the id.
+    rerender(<RunProgressPanel state={failed("run-1")} />);
+    expect(timeline()).toBeInTheDocument();
+    expect(screen.queryByText("run-1")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the status card when no snapshot comes, and takes the timeline once one does", async () => {
+    const { rerender } = await mounted();
+    rerender(<RunProgressPanel state={running("run-1", { elapsedMs: JUST_SUBMITTED_MS })} />);
+    expect(statusCard()).toBeInTheDocument();
+    expect(screen.getByText("run-1")).toBeInTheDocument();
+    expect(timeline()).toBeNull();
+
+    answers["run-2"] = [{ kind: "snapshot", snapshot: claimsMidRun("run-2") }];
+    rerender(<RunProgressPanel state={running("run-2", { elapsedMs: JUST_SUBMITTED_MS })} />);
+    await vi.waitFor(() => expect(timeline()).toBeInTheDocument());
+    expect(statusCard()).not.toBeInTheDocument();
+  });
+
+  it("shows the status card in the detailed style until the run has reached a step", async () => {
+    act(() => chooseTimelineStyle("detailed"));
+    const { rerender } = await mounted();
+    rerender(<RunProgressPanel state={running(null)} />);
+    expect(statusCard()).toBeInTheDocument();
+    expect(timeline()).toBeNull();
+  });
+
   it("follows a durable run while it goes, and draws its timeline", async () => {
     answers["run-1"] = [{ kind: "snapshot", snapshot: claimsMidRun("run-1") }];
     render(<RunProgressPanel state={running("run-1")} />);
@@ -76,10 +146,12 @@ describe("RunProgressPanel", () => {
   });
 
   it("never follows a run seen with no id, even once it ends with one", async () => {
-    const { rerender } = render(<RunProgressPanel state={running(null)} />);
+    const { container, rerender } = await mounted();
+    rerender(<RunProgressPanel state={running(null)} />);
     rerender(<RunProgressPanel state={done("run-b")} />);
+    expect(container).toBeEmptyDOMElement();
     rerender(<RunProgressPanel state={failed("run-b")} />);
-    await vi.waitFor(() => expect(timeline()).toBeNull());
+    expect(container).toBeEmptyDOMElement();
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -114,7 +186,7 @@ describe("RunProgressPanel", () => {
 
     // The submit, before `start` has answered with the new run's id.
     rerender(<RunProgressPanel state={running(null)} />);
-    expect(timeline()).toBeNull();
+    expect(timeline()).toHaveTextContent("Waiting to start");
 
     rerender(<RunProgressPanel state={running("run-2")} />);
     await vi.waitFor(() => expect(timeline()).toHaveTextContent("Wording the verdict"));
@@ -152,19 +224,21 @@ describe("RunProgressPanel", () => {
     expect(window.localStorage.getItem(TIMELINE_STYLE_KEY)).toBe("detailed");
   });
 
-  it("draws nothing before the run reaches an invocation, nor where no progress is served", async () => {
-    answers["run-1"] = [{ kind: "snapshot", snapshot: claimsPending("run-1") }];
-    answers["run-2"] = [{ kind: "unavailable" }];
-    const { container, rerender } = render(<RunProgressPanel state={running("run-1")} />);
-    await vi.waitFor(() => expect(read).toHaveBeenCalledWith("run-1", expect.any(AbortSignal)));
-    // Nothing at all in the page, so the form's column keeps no empty region or gap.
-    expect(container).toBeEmptyDOMElement();
+  it("shows the status card where no progress is served, from the submit on once it knows", async () => {
+    answers["run-1"] = [{ kind: "unavailable" }];
+    const { container, rerender } = await mounted();
+    rerender(<RunProgressPanel state={running("run-1")} />);
+    await vi.waitFor(() => expect(statusCard()).toBeInTheDocument());
+    expect(timeline()).toBeNull();
 
-    rerender(<RunProgressPanel state={running("run-2")} />);
-    await vi.waitFor(() => expect(read).toHaveBeenCalledWith("run-2", expect.any(AbortSignal)));
-    rerender(<RunProgressPanel state={done("run-2")} />);
+    // Nothing at all once the run ends, so the form's column keeps no empty region or gap.
+    rerender(<RunProgressPanel state={done("run-1")} />);
     expect(container).toBeEmptyDOMElement();
     // `unavailable` stops the reading: not even the final reads.
-    expect(read.mock.calls.filter(([runId]) => runId === "run-2")).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    rerender(<RunProgressPanel state={running(null)} />);
+    expect(statusCard()).toBeInTheDocument();
+    expect(timeline()).toBeNull();
   });
 });

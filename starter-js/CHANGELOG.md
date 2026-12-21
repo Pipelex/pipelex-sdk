@@ -10,7 +10,8 @@
 ### Changed
 
 - **A run's timeline opens in the guided style**: the run's steps in the method's own words, laid out by the method's stages, with the steps still to come, where it opened on one row per pipe labelled by its code. The "Check claims" method now says each step's stage and words its steps for a person following the run, so its tab shows an analysis, a judgment and a drafting stage.
-- **`<RunProgressPanel>` takes the method's `TIMELINE_METHOD` (Breaking)**: a form renders `<RunProgressPanel state={state} method={TIMELINE_METHOD} />`, importing it from `@/generated/<method>/timeline`. `make add-method` writes the line. `<RunTimelineView>` takes the page's `theme`, the style with `timelineStyle` and `onTimelineStyleChange`, and the method's `pipeRegistry`, `readingsByPipe` and `entryPipeRef`, all optional.
+- **A run shows from the click, in one display**: the timeline appears as soon as a form is submitted, with the method's steps listed as still to come, where it came seconds later under a status card that said the same thing. The run's id and the note shown when polling is in trouble now stand under the timeline. The status card shows only where there is no timeline to draw, as on an API that serves no progress.
+- **`<RunProgressPanel>` takes the method's `TIMELINE_METHOD` and the pipe the form runs, and shows the status card itself (Breaking)**: a form renders `<RunProgressPanel state={state} method={TIMELINE_METHOD} entryPipeRef="<domain>.<pipe_code>" />`, importing `TIMELINE_METHOD` from `@/generated/<method>/timeline`, and no `<RunStatus>` beside it. `make add-method` writes it. `<RunTimelineView>` takes the page's `theme`, the style with `timelineStyle` and `onTimelineStyleChange`, and the method's `pipeRegistry`, `readingsByPipe` and `entryPipeRef`, with a `fallback` and a `footer`, all optional. `useRunProgress` answers `{ snapshot, unavailable }`, where it answered the snapshot alone.
 
 ### Fixed
 

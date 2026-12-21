@@ -1138,11 +1138,10 @@ describe("renderForm", () => {
     expect(source).not.toMatch(/ModeToggle|EXECUTION_MODE|Blocking|useState/);
   });
 
-  it("hands the run id to the status card and the error display", () => {
+  it("hands the run id to the error display", () => {
     // A durable run's id is the only handle on it once the page is closed, and
     // the scaffold writes every form, so the chrome gets it here or nowhere.
     const source = renderForm(TEXT_STATS_PLAN);
-    expect(source).toContain("runId={state.runId}");
     expect(source).toContain("<ErrorDisplay error={state.error} runId={state.runId} />");
   });
 
@@ -1196,9 +1195,10 @@ describe("renderForm", () => {
     expect(source).not.toContain("CostReport");
   });
 
-  it("draws a durable run's live timeline last in the column, in every phase", () => {
-    // Outside every phase's branch and after the result, so the timeline never
-    // jumps between the status card and the result, and a file form gets it too.
+  it("shows a run through its timeline alone, last in the column, in every phase", () => {
+    // Outside every phase's branch and after the result, so a finished run's
+    // timeline stays under it, and a file form gets it too. The panel shows the
+    // status card itself where there is no timeline, so the form writes none.
     for (const plan of [TEXT_STATS_PLAN, DOCUMENTS_PLAN]) {
       const source = renderForm(plan);
       expect(source).toContain('import { RunProgressPanel } from "./RunProgressPanel";');
@@ -1206,8 +1206,10 @@ describe("renderForm", () => {
         /import \{ TIMELINE_METHOD \} from "@\/generated\/[a-z0-9-]+\/timeline";/,
       );
       expect(source).toMatch(
-        /\n {6}<RunProgressPanel state=\{state\} method=\{TIMELINE_METHOD\} \/>\n {4}<\/div>\n {2}\);\n\}\n$/,
+        /\n {6}<RunProgressPanel state=\{state\} method=\{TIMELINE_METHOD\} entryPipeRef="[^"]+" \/>\n {4}<\/div>\n {2}\);\n\}\n$/,
       );
+      expect(source).toContain(`entryPipeRef="${plan.pipe.domain}.${plan.pipe.code}"`);
+      expect(source).not.toContain("RunStatus");
     }
   });
 });
