@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@pipelex/mthds-form": "^0.56.1",
+    "@pipelex/mthds-ui": "^0.81.0",
     "@pipelex/sdk": "^0.90.1",
     "aws4fetch": "^1.0.20",
     "next": "^16.4.6",

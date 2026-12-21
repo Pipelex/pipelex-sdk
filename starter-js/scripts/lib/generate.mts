@@ -62,12 +62,15 @@ import {
   REPO_ROOT,
   SIDECAR_COMMENT,
   SOURCES_SIDECAR,
+  TIMELINE_FILENAME,
+  methodFilesOf,
   notRunnableReason,
   pipeIoRequest,
   type MethodSource,
   type SourcesSidecar,
   walk,
 } from "./shared.mts";
+import { renderTimeline, timelineMethodOf, type TimelineMethod } from "./timeline.mts";
 
 const { loadEnvConfig } = nextEnv;
 
@@ -110,7 +113,7 @@ async function writeIfChanged(filePath: string, content: string): Promise<boolea
  * construction, the same property the `lock_filename` guard below buys.
  *
  * `derived` (filename → content) carries the artifacts this repo emits itself,
- * `contracts.ts` today. They are written BEFORE the orphan pass, deliberately:
+ * `contracts.ts` and `timeline.ts`. They are written BEFORE the orphan pass, deliberately:
  * the writer and the checker then see the identical tree, so if the SDK's orphan
  * rule ever stopped exempting unstamped files, the writer would delete the file
  * and the failure would be visible here rather than only in a later check.
@@ -324,6 +327,8 @@ export interface PipeIoArtifacts {
   outputForm: OutputForm;
   /** The method's own prose, for a caller naming an app after it. Written into no artifact. */
   prose: MethodProse;
+  /** What the run timeline knows of the method, `timeline.ts`'s content. */
+  timeline: TimelineMethod;
   /**
    * The method's own entry pipe, carried through for the scaffold's pipe rule
    * (`make add-method`) and written into no artifact.
@@ -373,11 +378,13 @@ export async function fetchPipeIoArtifacts(
       console.error(`\n✗ ${source.name} — ${notRunnable}`);
       return null;
     }
+    const files = methodFilesOf(source, response);
     return {
       pipeIoContracts: response.pipe_io_contracts,
       inputForm: response.input_form,
       outputForm: response.output_form,
-      prose: methodProseOf(source.kind === "files" ? source.files : (response.files ?? {})),
+      prose: methodProseOf(files),
+      timeline: timelineMethodOf(files, response.default_pipe_ref),
       defaultPipeRef: response.default_pipe_ref,
     };
   } catch (error) {
@@ -508,7 +515,7 @@ export async function fetchGenerated(
   return { report, contracts };
 }
 
-/** The writing half: the artifact set, the lock, `contracts.ts`, and the sidecar. */
+/** The writing half: the artifact set, the lock, `contracts.ts`, `timeline.ts`, and the sidecar. */
 export async function writeGenerated(
   outDir: string,
   fetched: FetchedMethod,
@@ -520,6 +527,7 @@ export async function writeGenerated(
       fetched.contracts.inputForm,
       fetched.contracts.outputForm,
     ),
+    [TIMELINE_FILENAME]: renderTimeline(fetched.contracts.timeline),
   });
 }
 

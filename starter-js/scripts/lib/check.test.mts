@@ -30,6 +30,7 @@ import {
   renderContracts,
   SIDECAR_COMMENT,
   SOURCES_SIDECAR,
+  TIMELINE_FILENAME,
   type MethodSource,
 } from "./shared.mts";
 
@@ -221,7 +222,13 @@ describe("checkMethod over a tree carrying contracts.ts", () => {
     ].join("\n");
   }
 
-  /** A complete, genuinely current tree: locked artifact, contracts, sidecar. */
+  const TIMELINE = "export const TIMELINE_METHOD = {};\n";
+
+  /**
+   * A complete, genuinely current tree: locked artifact, contracts, timeline,
+   * sidecar. `derived` says what is recorded of `contracts.ts`; `timeline.ts`
+   * always matches.
+   */
   async function currentTree(
     contracts: string | null = CONTRACTS,
     derived: Record<string, string> = { [CONTRACTS_FILENAME]: hashSource(CONTRACTS) },
@@ -231,11 +238,16 @@ describe("checkMethod over a tree carrying contracts.ts", () => {
       [LOCK_FILENAME]: lock(),
       "types.ts": stamped(TYPES_BODY),
       [SOURCES_SIDECAR]: `${JSON.stringify(
-        { comment: SIDECAR_COMMENT, sources, derived },
+        {
+          comment: SIDECAR_COMMENT,
+          sources,
+          derived: { [TIMELINE_FILENAME]: hashSource(TIMELINE), ...derived },
+        },
         null,
         2,
       )}\n`,
     };
+    files[TIMELINE_FILENAME] = TIMELINE;
     if (contracts !== null) files[CONTRACTS_FILENAME] = contracts;
     return tree(files);
   }

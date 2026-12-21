@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The run timeline has a style switch, and remembers the choice**: three buttons in the timeline's corner offer the simple style, the run's steps as one checklist, the guided style, and the detailed style, the rows and time axis the timeline drew until now. The style a person picks is kept in their browser for every run.
+- **`npm run codegen` writes a `timeline.ts` in each generated tree**: the method's step titles and stages, which the run timeline draws, read off the method's `.mthds` files. It holds no prompt, template or expression. `npm run codegen:check` and `codegen:verify` cover it as they cover `contracts.ts`.
+
+### Changed
+
+- **A run's timeline opens in the guided style**: the run's steps in the method's own words, laid out by the method's stages, with the steps still to come, where it opened on one row per pipe labelled by its code. The "Check claims" method now says each step's stage and words its steps for a person following the run, so its tab shows an analysis, a judgment and a drafting stage.
+- **`<RunProgressPanel>` takes the method's `TIMELINE_METHOD` (Breaking)**: a form renders `<RunProgressPanel state={state} method={TIMELINE_METHOD} />`, importing it from `@/generated/<method>/timeline`. `make add-method` writes the line. `<RunTimelineView>` takes the page's `theme`, the style with `timelineStyle` and `onTimelineStyleChange`, and the method's `pipeRegistry` and `readingsByPipe`, all optional.
+
+### Fixed
+
+- **A progress snapshot whose optional members are `null` is drawn**: such a member is left out, as an absent one is, where the read failed.
+
 ## [v0.90.1] - 2026-12-20
 
 ### Changed

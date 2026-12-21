@@ -1,7 +1,13 @@
 "use client";
 
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import type { ProgressSnapshot } from "@pipelex/mthds-ui/timeline";
+import {
+  TIMELINE_STYLE,
+  type ProgressSnapshot,
+  type ReadingsByPipe,
+  type TimelinePipeRegistry,
+  type TimelineStyleId,
+} from "@pipelex/mthds-ui/timeline";
 
 /*
  * The run timeline's drawing: `@pipelex/mthds-ui`'s `RunTimeline` over one
@@ -39,6 +45,13 @@ const GALLERY_PALETTE: Record<string, string> = {
   "--text-secondary": "var(--muted-foreground)",
   "--text-muted": "var(--muted-foreground)",
 };
+
+/** The styles the timeline's switch offers, in its order. */
+const STYLE_MENU: readonly TimelineStyleId[] = [
+  TIMELINE_STYLE.SIMPLE,
+  TIMELINE_STYLE.GUIDED,
+  TIMELINE_STYLE.DETAILED,
+];
 
 /** Whether a snapshot has anything to draw: it has reached at least one invocation. */
 function hasProgressToDraw(snapshot: ProgressSnapshot | null): snapshot is ProgressSnapshot {
@@ -98,10 +111,35 @@ export interface RunTimelineViewProps {
    * run has ended, before the final snapshot arrives.
    */
   live: boolean;
+  /** The theme the page is in, whose status colours the timeline takes: `light` unless the host says otherwise. */
+  theme?: "light" | "dark";
+  /**
+   * The style to draw the run in. `guided` unless the host says otherwise: the
+   * run's steps in the method's own words, laid out by the method's stages.
+   */
+  timelineStyle?: TimelineStyleId;
+  /**
+   * Called when the person picks another style. The timeline shows its style
+   * switch only to a host that passes this, since the host keeps the choice.
+   */
+  onTimelineStyleChange?: (style: TimelineStyleId) => void;
+  /**
+   * The method's pipes, keyed by `pipe_ref`. The simple and guided styles title
+   * the steps from their words and list the ones still to come. Without it each
+   * step is titled by its pipe code.
+   */
+  pipeRegistry?: TimelinePipeRegistry;
+  /**
+   * How each pipe reads: its stage, task, focus and stakes. The guided style draws
+   * the method's stages from it, and without it draws the steps alone.
+   */
+  readingsByPipe?: ReadingsByPipe;
 }
 
 /**
- * A run's progress as a timeline: one row per invocation the run has reached,
+ * A run's progress as a timeline, in one of three styles: `guided`, its steps in
+ * the method's own words under the method's stages; `simple`, the same steps as
+ * one checklist; and `detailed`, one row per invocation the run has reached,
  * nested under the controller that ran it, with a bar on a shared time axis.
  * It draws nothing without an invocation, while it loads, or when the timeline
  * cannot draw the snapshot, so its host keeps showing what it shows without
@@ -110,16 +148,29 @@ export interface RunTimelineViewProps {
  * The timeline itself announces only its one-line summary, politely, when it
  * changes.
  */
-export function RunTimelineView({ snapshot, live }: RunTimelineViewProps) {
+export function RunTimelineView({
+  snapshot,
+  live,
+  theme = "light",
+  timelineStyle = TIMELINE_STYLE.GUIDED,
+  onTimelineStyleChange,
+  pipeRegistry,
+  readingsByPipe,
+}: RunTimelineViewProps) {
   if (!hasProgressToDraw(snapshot)) return null;
   return (
     <TimelineBoundary resetKey={snapshot}>
       <Suspense fallback={null}>
         <RunTimeline
           snapshot={snapshot}
-          theme="light"
+          theme={theme}
           paletteColors={GALLERY_PALETTE}
           live={live}
+          timelineStyle={timelineStyle}
+          styleMenu={onTimelineStyleChange === undefined ? false : STYLE_MENU}
+          onTimelineStyleChange={onTimelineStyleChange}
+          pipeRegistry={pipeRegistry}
+          readingsByPipe={readingsByPipe}
         />
       </Suspense>
     </TimelineBoundary>

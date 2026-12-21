@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { RunTimelineProps } from "@pipelex/mthds-ui/timeline/react";
 import { RunTimelineView } from "./RunTimelineView";
+import { TIMELINE_METHOD } from "@/generated/check-claims/timeline";
 import { claimsMidRun, claimsPending } from "@/test/fixtures/runProgress";
 
 // The real timeline, behind a wrapper that records what it was handed and can
@@ -35,12 +36,53 @@ describe("RunTimelineView", () => {
     expect(timeline.props).toEqual([]);
   });
 
-  it("draws the timeline, one row per invocation, once the snapshot has one", async () => {
+  it("draws the timeline once the snapshot has one", async () => {
     render(<RunTimelineView snapshot={claimsMidRun()} live />);
     const region = await screen.findByRole("region", { name: "Run progress" });
+    expect(region).toHaveTextContent("Split claims");
+  });
+
+  it("opens in the guided style, and shows its style switch only to a host that keeps the choice", async () => {
+    const { rerender } = render(<RunTimelineView snapshot={claimsMidRun()} live />);
+    await screen.findByRole("region", { name: "Run progress" });
+    expect(timeline.props.at(-1)).toMatchObject({ timelineStyle: "guided", styleMenu: false });
+
+    const onTimelineStyleChange = vi.fn();
+    rerender(
+      <RunTimelineView
+        snapshot={claimsMidRun()}
+        live
+        timelineStyle="detailed"
+        onTimelineStyleChange={onTimelineStyleChange}
+      />,
+    );
+    expect(timeline.props.at(-1)).toMatchObject({
+      timelineStyle: "detailed",
+      styleMenu: ["simple", "guided", "detailed"],
+    });
+    const region = screen.getByRole("region", { name: "Run progress" });
     expect(region).toHaveTextContent("Running check_each_claim (step 2 of 4)");
     expect(region).toHaveTextContent("split_claims");
-    expect(region).toHaveTextContent("check_each_claim");
+  });
+
+  it("draws the steps alone, in the guided style, for a method whose readings it was not given", async () => {
+    const { pipeRegistry, readingsByPipe } = TIMELINE_METHOD;
+    const { rerender } = render(
+      <RunTimelineView snapshot={claimsMidRun()} live pipeRegistry={pipeRegistry} />,
+    );
+    const region = await screen.findByRole("region", { name: "Run progress" });
+    expect(region).toHaveTextContent("Checking each claim");
+    expect(screen.queryByRole("list", { name: "Stages of the method" })).not.toBeInTheDocument();
+
+    rerender(
+      <RunTimelineView
+        snapshot={claimsMidRun()}
+        live
+        pipeRegistry={pipeRegistry}
+        readingsByPipe={readingsByPipe}
+      />,
+    );
+    expect(screen.getByRole("list", { name: "Stages of the method" })).toBeInTheDocument();
   });
 
   it("hands the timeline the light theme, the gallery's palette and the host's live flag", async () => {

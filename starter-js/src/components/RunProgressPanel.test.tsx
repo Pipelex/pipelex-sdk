@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { RunProgressPanel } from "./RunProgressPanel";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { RunProgressPanel as Panel } from "./RunProgressPanel";
+import { TIMELINE_METHOD } from "@/generated/check-claims/timeline";
 import type { RunState } from "@/hooks/useRun";
+import { chooseTimelineStyle, TIMELINE_STYLE_KEY } from "@/hooks/useTimelineStyle";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 import type { ProgressRead } from "@/lib/progressReader";
 import type { UsageReport } from "@/lib/usageReport";
@@ -12,10 +14,17 @@ import { claimsFinished, claimsMidRun, claimsPending } from "@/test/fixtures/run
 vi.mock("@/lib/fetchRunProgress", () => ({ fetchRunProgress: vi.fn() }));
 const read = vi.mocked(fetchRunProgress);
 
+/** The panel as the "Check claims" form renders it. */
+function RunProgressPanel({ state }: { state: RunState<unknown> }) {
+  return <Panel state={state} method={TIMELINE_METHOD} />;
+}
+
 let answers: Record<string, ProgressRead[]> = {};
 
 beforeEach(() => {
   answers = {};
+  act(() => chooseTimelineStyle("guided"));
+  window.localStorage.clear();
   read.mockReset();
   read.mockImplementation(async (runId) => answers[runId]?.shift() ?? { kind: "none" });
 });
@@ -61,7 +70,7 @@ describe("RunProgressPanel", () => {
     render(<RunProgressPanel state={running("run-1")} />);
     // The timeline's own region, once it has loaded, with no wrapper of the panel's.
     const drawn = await screen.findByRole("region", { name: "Run progress" });
-    expect(drawn).toHaveTextContent("check_each_claim");
+    expect(drawn).toHaveTextContent("Checking each claim");
     expect(screen.getAllByRole("region")).toEqual([drawn]);
     expect(read).toHaveBeenCalledWith("run-1", expect.any(AbortSignal));
   });
@@ -83,7 +92,7 @@ describe("RunProgressPanel", () => {
     await screen.findByRole("region", { name: "Run progress" });
 
     rerender(<RunProgressPanel state={done("run-1")} />);
-    await vi.waitFor(() => expect(timeline()).toHaveTextContent("word_verdict"));
+    await vi.waitFor(() => expect(timeline()).toHaveTextContent("Wording the verdict"));
     expect(read).toHaveBeenCalledTimes(2);
   });
 
@@ -93,7 +102,7 @@ describe("RunProgressPanel", () => {
     await screen.findByRole("region", { name: "Run progress" });
 
     rerender(<RunProgressPanel state={failed("run-1")} />);
-    expect(timeline()).toHaveTextContent("check_each_claim");
+    expect(timeline()).toHaveTextContent("Checking each claim");
   });
 
   it("starts afresh on a new submit, and follows the new run alone", async () => {
@@ -108,7 +117,7 @@ describe("RunProgressPanel", () => {
     expect(timeline()).toBeNull();
 
     rerender(<RunProgressPanel state={running("run-2")} />);
-    await vi.waitFor(() => expect(timeline()).toHaveTextContent("word_verdict"));
+    await vi.waitFor(() => expect(timeline()).toHaveTextContent("Wording the verdict"));
     expect(read).toHaveBeenLastCalledWith("run-2", expect.any(AbortSignal));
   });
 
@@ -118,6 +127,29 @@ describe("RunProgressPanel", () => {
     await screen.findByRole("region", { name: "Run progress" });
     rerender(<RunProgressPanel state={{ phase: "idle" }} />);
     expect(timeline()).toBeNull();
+  });
+
+  it("opens in the guided style, under the method's stages", async () => {
+    answers["run-1"] = [{ kind: "snapshot", snapshot: claimsMidRun("run-1") }];
+    render(<RunProgressPanel state={running("run-1")} />);
+    const drawn = await screen.findByRole("region", { name: "Run progress" });
+    const stages = within(drawn).getByRole("list", { name: "Stages of the method" });
+    expect(stages).toHaveTextContent(/Analysis.*Judgment.*Drafting/);
+    expect(within(drawn).getByRole("button", { name: /guided/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("switches style from the timeline's own menu, and keeps the choice", async () => {
+    answers["run-1"] = [{ kind: "snapshot", snapshot: claimsMidRun("run-1") }];
+    render(<RunProgressPanel state={running("run-1")} />);
+    const drawn = await screen.findByRole("region", { name: "Run progress" });
+    fireEvent.click(within(drawn).getByRole("button", { name: /detailed/i }));
+    // The detailed style labels its rows by pipe code, and has no stages.
+    expect(timeline()).toHaveTextContent("split_claims");
+    expect(screen.queryByRole("list", { name: "Stages of the method" })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(TIMELINE_STYLE_KEY)).toBe("detailed");
   });
 
   it("draws nothing before the run reaches an invocation, nor where no progress is served", async () => {

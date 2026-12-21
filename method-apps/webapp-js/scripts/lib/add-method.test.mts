@@ -1260,6 +1260,27 @@ describe("renderForm", () => {
     expect(source).toContain("requestUpload: requestReceiptReviewUpload,");
     expect(renderForm(TEXT_STATS_PLAN)).toContain("disabled={running || !ready}");
   });
+
+  it("draws a run's live timeline last in the column, in every phase", () => {
+    // Outside every phase's branch and after the result, so the timeline never
+    // jumps between the status card and the result, and a file form gets it too.
+    for (const plan of [TEXT_STATS_PLAN, DOCUMENTS_PLAN]) {
+      const source = renderForm(plan);
+      expect(source).toContain('import { RunProgressPanel } from "./RunProgressPanel";');
+      expect(source).toMatch(
+        /import \{ TIMELINE_METHOD \} from "@\/generated\/[a-z0-9-]+\/timeline";/,
+      );
+      expect(source).toMatch(
+        /\n {6}<RunProgressPanel state=\{state\} method=\{TIMELINE_METHOD\} \/>\n {4}<\/div>\n {2}\);\n\}\n$/,
+      );
+    }
+  });
+
+  it("draws no timeline for a method that runs as a Mistral workflow", () => {
+    // The Pipelex API keeps the progress of its own runs, and never sees this one.
+    const source = renderForm({ ...TEXT_STATS_PLAN, workflow: "stats" });
+    expect(source).not.toMatch(/RunProgressPanel|TIMELINE_METHOD/);
+  });
 });
 
 // ── The orchestration ───────────────────────────────────────────────────────
@@ -1430,6 +1451,7 @@ describe("runAddMethod", () => {
       "src/generated/text-stats/codegen.lock",
       "src/generated/text-stats/contracts.ts",
       "src/generated/text-stats/sources.json",
+      "src/generated/text-stats/timeline.ts",
       "src/generated/text-stats/types.ts",
       "src/methods.ts",
       "src/types/textStatsPipeline.ts",
@@ -1668,6 +1690,7 @@ describe("runAddMethod", () => {
       "src/generated/receipt-review/codegen.lock",
       "src/generated/receipt-review/contracts.ts",
       "src/generated/receipt-review/sources.json",
+      "src/generated/receipt-review/timeline.ts",
       "src/generated/receipt-review/types.ts",
       "src/methods.ts",
       "src/types/receiptReviewPipeline.ts",

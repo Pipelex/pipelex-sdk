@@ -2,6 +2,7 @@
 
 import { pollComplexFormRun, startComplexFormRun } from "@/actions/runComplexFormPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/complex-form/contracts";
+import { TIMELINE_METHOD } from "@/generated/complex-form/timeline";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
@@ -80,7 +81,7 @@ export function ComplexForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel state={state} method={TIMELINE_METHOD} />
     </div>
   );
 }

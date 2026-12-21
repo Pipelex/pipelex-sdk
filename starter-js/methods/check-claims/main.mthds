@@ -43,6 +43,9 @@ steps = [
 [pipe.split_claims]
 type = "PipeLLM"
 description = "List the distinct factual claims the text makes"
+activity = "Listing the claims the text makes"
+action = "List the claims the text makes"
+hints = { stage = "analysis" }
 inputs = { text = "Text" }
 output = "Claim[]"
 model = "$writing-factual-cheap"
@@ -64,6 +67,9 @@ input_item_name  = "claim"
 [pipe.check_claim]
 type = "PipeLLM"
 description = "Judge whether one claim holds up against well-established knowledge"
+activity = "Checking each claim"
+action = "Check a claim"
+hints = { stage = "judgment" }
 inputs = { claim = "Claim" }
 output = "ClaimCheck"
 model = "$writing-factual-cheap"
@@ -81,6 +87,9 @@ Return:
 [pipe.word_verdict]
 type                = "PipeCondition"
 description         = "Word the overall verdict one way when every claim holds, another when any is doubtful"
+activity            = "Wording the verdict"
+action              = "Word the verdict"
+hints               = { stage = "drafting" }
 inputs              = { checks = "ClaimCheck[]" }
 output              = "Verdict"
 expression_template = '{% if checks | rejectattr("verdict", "equalto", "holds") | list %}some_doubtful{% else %}all_hold{% endif %}'
@@ -93,6 +102,9 @@ some_doubtful = "word_doubtful_verdict"
 [pipe.word_reliable_verdict]
 type = "PipeLLM"
 description = "Word the verdict on a text whose every claim holds"
+activity = "Writing the verdict"
+action = "Say that the claims hold"
+hints = { stage = "drafting" }
 inputs = { checks = "ClaimCheck[]" }
 output = "Verdict"
 model = "$writing-factual-cheap"
@@ -105,6 +117,9 @@ Every claim checked below holds up. In one or two sentences, give the overall ve
 [pipe.word_doubtful_verdict]
 type = "PipeLLM"
 description = "Word the verdict on a text with at least one doubtful claim"
+activity = "Writing the verdict"
+action = "Say which claims are doubtful"
+hints = { stage = "drafting" }
 inputs = { checks = "ClaimCheck[]" }
 output = "Verdict"
 model = "$writing-factual-cheap"

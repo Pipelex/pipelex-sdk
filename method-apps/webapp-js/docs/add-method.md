@@ -58,11 +58,11 @@ For `METHOD=github.com/Pipelex/methods/text_stats@v0.2.0`, with no other argumen
 
 ```
 methods/text-stats/method.json          # { "method_ref": "github.com/Pipelex/methods/text_stats@v0.2.0" }
-src/generated/text-stats/               # types.ts, binder.ts, contracts.ts, codegen.lock, sources.json
+src/generated/text-stats/               # types.ts, binder.ts, contracts.ts, timeline.ts, codegen.lock, sources.json
 src/types/textStatsPipeline.ts          # the narrower over the generated binder
 src/actions/runTextStatsPipeline.ts     # the start + poll pair
 src/actions/runTextStatsPipeline.test.ts
-src/components/TextStatsForm.tsx        # useRunInputs + RunInputsForm + useRun + RunResult
+src/components/TextStatsForm.tsx        # useRunInputs + RunInputsForm + useRun + RunResult + RunProgressPanel
 src/methods.ts                          # one import line (two for a catalog id), one registry entry
 ```
 

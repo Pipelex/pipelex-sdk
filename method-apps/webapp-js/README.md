@@ -138,6 +138,7 @@ Next.js 16 (App Router), React 19, TypeScript 5 (strict), Tailwind CSS 4 (config
 - [`docs/mistral-workflows.md`](docs/mistral-workflows.md) — a method that runs as a workflow on Mistral.
 - [`docs/codegen.md`](docs/codegen.md) — the generated types and the checks that keep them current.
 - [`docs/input-form.md`](docs/input-form.md) — how the input form and the result view are rendered from a method's contract.
+- [`docs/run-timeline.md`](docs/run-timeline.md) — a run's live progress under its form: its styles, where its words and stages come from, and what leaves the server.
 - [`docs/errors.md`](docs/errors.md) — what a person reads when something fails, and where a failed run's reason comes from.
 - [`docs/branding.md`](docs/branding.md) — how the app wears the design it was published with, and how a project changes it.
 - [`docs/ci.md`](docs/ci.md) — what the pull-request checks prove.

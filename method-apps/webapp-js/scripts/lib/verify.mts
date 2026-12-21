@@ -8,8 +8,8 @@
  * This module closes that gap the way the SDK documents: re-run `codegen()` live
  * and compare its `crate_fingerprint` against the committed lock's.
  *
- * The same gap exists for `contracts.ts`, and for the same reason: it is projected
- * from `POST /v1/pipe-io` and nothing offline can tell whether that route would
+ * The same gap exists for `contracts.ts` and `timeline.ts`, and for the same reason:
+ * they come from what `POST /v1/pipe-io` answers and nothing offline can tell whether that route would
  * return the same payload today. So this module re-fetches it too, with the
  * request the writer sends (`pipeIoRequest`), and compares the rendered bytes
  * against the committed file. The re-fetch is close to free — the client and the
@@ -54,10 +54,13 @@ import {
   readTextFile,
   renderContracts,
   REPO_ROOT,
+  TIMELINE_FILENAME,
+  methodFilesOf,
   notRunnableReason,
   pipeIoRequest,
   type MethodSource,
 } from "./shared.mts";
+import { renderTimeline, timelineMethodOf } from "./timeline.mts";
 
 const { loadEnvConfig } = nextEnv;
 
@@ -229,15 +232,23 @@ async function runVerifyInner(): Promise<number> {
         failed = true;
         continue;
       }
-      const live = renderContracts(
-        response.pipe_io_contracts,
-        response.input_form,
-        response.output_form,
-      );
-      const committed = await readTextFile(path.join(outDir, CONTRACTS_FILENAME));
-      if (live !== committed) {
+      const live = {
+        [CONTRACTS_FILENAME]: renderContracts(
+          response.pipe_io_contracts,
+          response.input_form,
+          response.output_form,
+        ),
+        [TIMELINE_FILENAME]: renderTimeline(
+          timelineMethodOf(methodFilesOf(method, response), response.default_pipe_ref),
+        ),
+      };
+      const stale: string[] = [];
+      for (const [name, content] of Object.entries(live)) {
+        if (content !== (await readTextFile(path.join(outDir, name)))) stale.push(name);
+      }
+      if (stale.length > 0) {
         console.error(
-          `\n✗ ${method.name} — the committed ${CONTRACTS_FILENAME} is not what /v1/pipe-io returns.`,
+          `\n✗ ${method.name} — not what /v1/pipe-io's answer renders to today: ${stale.join(", ")}.`,
         );
         console.error("    Run `npm run codegen` and commit the result.");
         failed = true;
@@ -253,7 +264,7 @@ async function runVerifyInner(): Promise<number> {
 
     console.log(
       `\n✓ ${method.name} — crate ${committedFingerprint.slice(0, 12)} matches the engine, ` +
-        `${CONTRACTS_FILENAME} matches /v1/pipe-io`,
+        `${CONTRACTS_FILENAME} and ${TIMELINE_FILENAME} match /v1/pipe-io`,
     );
     if (liveEngine !== committedEngine) {
       // Not a failure. The stamp carries `engine_version`, so an engine bump

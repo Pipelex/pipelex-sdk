@@ -3,8 +3,9 @@
 import { useState } from "react";
 import type { RunState } from "@/hooks/useRun";
 import { useRunProgress } from "@/hooks/useRunProgress";
+import { chooseTimelineStyle, useTimelineStyle } from "@/hooks/useTimelineStyle";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
-import { RunTimelineView } from "./RunTimelineView";
+import { RunTimelineView, type RunTimelineViewProps } from "./RunTimelineView";
 
 /**
  * The run to follow, given the form's run state and the run followed so far:
@@ -24,6 +25,16 @@ function runToFollow(state: RunState<unknown>, followed: string | null): string 
   }
 }
 
+export interface RunProgressPanelProps {
+  /** The form's run, as `useRun` holds it. */
+  state: RunState<unknown>;
+  /**
+   * What the timeline knows of the method, `TIMELINE_METHOD` of the generated
+   * tree: the words it titles the steps with, and the stages it lays them out by.
+   */
+  method: Required<Pick<RunTimelineViewProps, "pipeRegistry" | "readingsByPipe">>;
+}
+
 /**
  * The gallery's glue between a form's run and the run timeline: it follows a
  * durable run while it goes, through this app's progress route, and keeps the
@@ -37,8 +48,12 @@ function runToFollow(state: RunState<unknown>, followed: string | null): string 
  * then shows exactly what it shows without it, with no empty region and no
  * stray gap in its column. Each form renders it last in its column, in every
  * phase, so the timeline never jumps between the status card and the result.
+ *
+ * It opens in the guided style, and the timeline's own switch offers the simple
+ * and detailed ones; the choice is kept for every run in this browser
+ * (`useTimelineStyle`).
  */
-export function RunProgressPanel({ state }: { state: RunState<unknown> }) {
+export function RunProgressPanel({ state, method }: RunProgressPanelProps) {
   // What the previous render followed, adjusted while rendering rather than in
   // an effect, so the timeline never draws a run the form has moved on from.
   const [followed, setFollowed] = useState<string | null>(null);
@@ -47,5 +62,14 @@ export function RunProgressPanel({ state }: { state: RunState<unknown> }) {
 
   const going = state.phase === "running";
   const snapshot = useRunProgress({ runId, going, read: fetchRunProgress });
-  return <RunTimelineView snapshot={snapshot} live={going} />;
+  const timelineStyle = useTimelineStyle();
+  return (
+    <RunTimelineView
+      snapshot={snapshot}
+      live={going}
+      timelineStyle={timelineStyle}
+      onTimelineStyleChange={chooseTimelineStyle}
+      {...method}
+    />
+  );
 }
