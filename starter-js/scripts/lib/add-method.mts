@@ -1471,6 +1471,7 @@ export function renderForm(plan: ScaffoldPlan): string {
     `  start${names.pascal}Run,`,
     `} from "@/actions/run${names.pascal}Pipeline";`,
     `import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/${names.slug}/contracts";`,
+    `import { TIMELINE_METHOD } from "@/generated/${names.slug}/timeline";`,
     ...(hasFiles ? ['import { useFileInputs } from "@/hooks/useFileInputs";'] : []),
     'import { useRun } from "@/hooks/useRun";',
     'import { useRunInputs } from "@/hooks/useRunInputs";',
@@ -1482,7 +1483,6 @@ export function renderForm(plan: ScaffoldPlan): string {
     'import { RunInputsForm } from "./RunInputsForm";',
     'import { RunProgressPanel } from "./RunProgressPanel";',
     'import { RunResult } from "./RunResult";',
-    'import { RunStatus } from "./RunStatus";',
     "",
     "// Scaffolded by `make add-method` — yours to edit from here on.",
     "//",
@@ -1580,14 +1580,6 @@ export function renderForm(plan: ScaffoldPlan): string {
     "        </button>",
     "      </form>",
     "",
-    "      {running && (",
-    "        <RunStatus",
-    "          status={state.status}",
-    "          elapsedMs={state.elapsedMs}",
-    "          health={state.health}",
-    "          runId={state.runId}",
-    "        />",
-    "      )}",
     ...(hasFiles
       ? [
           "      {fileError && <ErrorDisplay error={fileError} />}",
@@ -1613,10 +1605,10 @@ export function renderForm(plan: ScaffoldPlan): string {
     "          <RunDetails runId={state.runId} usage={state.usage} />",
     "        </>",
     "      )}",
-    "      {/* A durable run's live timeline, last in every phase, so it stays under",
-    "          the result once the run ends. It draws nothing on a base URL that",
-    "          serves no progress. */}",
-    "      <RunProgressPanel state={state} />",
+    "      {/* The run as it goes, from the submit on: its timeline, or a status card",
+    "          on a base URL that serves no progress. Last in every phase, so the",
+    "          timeline stays under the result once the run ends. */}",
+    `      <RunProgressPanel state={state} method={TIMELINE_METHOD} entryPipeRef=${JSON.stringify(`${pipe.domain}.${pipe.code}`)} />`,
     "    </div>",
     "  );",
     "}",
@@ -2091,7 +2083,7 @@ function plannedPaths(plan: AddMethodPlan): string[] {
   const { paths } = plan;
   return [
     ...plan.methodFiles.map((file) => file.relative),
-    `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, codegen.lock, sources.json)`,
+    `${paths.generatedDir}/  (types.ts, binder.ts, contracts.ts, timeline.ts, codegen.lock, sources.json)`,
     ...plan.emitted.map(
       (file) =>
         `${file.relative}${file.relative === paths.registry ? "  (one import, one entry)" : ""}`,

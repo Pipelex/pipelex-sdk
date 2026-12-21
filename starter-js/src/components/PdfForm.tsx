@@ -6,6 +6,7 @@ import {
   startSummarizePdfRun,
 } from "@/actions/runSummarizePdfPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/summarize-pdf/contracts";
+import { TIMELINE_METHOD } from "@/generated/summarize-pdf/timeline";
 import { useFileInputs } from "@/hooks/useFileInputs";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
@@ -17,7 +18,6 @@ import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
 import { RunResult } from "./RunResult";
-import { RunStatus } from "./RunStatus";
 
 const CONTRACT = requireContract(PIPE_IO_CONTRACTS, "summarize_pdf", "summarize_pdf");
 const DESCRIPTOR = requireInputForm(INPUT_FORM, "summarize_pdf", "summarize_pdf");
@@ -147,14 +147,6 @@ export function PdfForm() {
         </button>
       </form>
 
-      {running && (
-        <RunStatus
-          status={state.status}
-          elapsedMs={state.elapsedMs}
-          health={state.health}
-          runId={state.runId}
-        />
-      )}
       {fileError && <ErrorDisplay error={fileError} />}
       {!fileError && state.phase === "error" && (
         <ErrorDisplay error={state.error} runId={state.runId} />
@@ -166,7 +158,11 @@ export function PdfForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel
+        state={state}
+        method={TIMELINE_METHOD}
+        entryPipeRef="summarize_pdf.summarize_pdf"
+      />
     </div>
   );
 }

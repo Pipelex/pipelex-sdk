@@ -19,9 +19,11 @@ test("streams live status, then generates an image", async ({ page }) => {
     .fill("A simple red circle on a plain white background.");
   await page.getByRole("button", { name: /generate image/i }).click();
 
-  // The form streams a live-status card while it polls. Image gen is
-  // slow enough that this is reliably observable before the result.
-  await expect(page.getByRole("status")).toBeVisible({ timeout: 30_000 });
+  // The run shows from the submit on: its timeline, or the status card on a
+  // base URL that serves no progress. Image gen is slow enough that this is
+  // reliably observable before the result.
+  const running = page.getByRole("region", { name: "Run progress" });
+  await expect(running.or(page.getByText(/… \d+\.\ds$/))).toBeVisible({ timeout: 30_000 });
 
   const result = page.getByRole("region", { name: "Generated image" });
   await expect(result).toBeVisible({ timeout: 150_000 });

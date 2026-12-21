@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.92.0] - 2026-12-21
+
+### Added
+
+- **An app made from the web app template draws a run's live progress under its form**: the run's steps in the method's own words, laid out by the method's stages, with the steps still to come, how many items of a batch are done and how long each step took. It opens in this guided style, a switch offers a simple checklist and a detailed view with every pipe on a time axis, and the browser remembers the choice. The timeline is there from the click, takes the place of the status card, with the run's id under it, follows the app's theme and the colours of its design, and stays under the result once the run is done. It draws where the API serves a run's progress; elsewhere the page is as it was, status card included. The form of a method that runs as a Mistral workflow has none.
+- **`npm run codegen` writes a `timeline.ts` in each generated tree of the web app template**: the method's step titles and stages, which the run timeline draws, read off the method's `.mthds` files. It holds no prompt, template or expression. `npm run codegen:check` and `codegen:verify` cover it as they cover `contracts.ts`.
+- **The template's `docs/run-timeline.md`** says how to open a run in another style, how a method states its stages, and what of a run leaves the server.
+
 ## [v0.91.0] - 2026-12-20
 
 ### Added

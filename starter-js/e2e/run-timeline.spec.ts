@@ -57,9 +57,14 @@ test.describe("the run timeline", () => {
       );
     await panel.getByRole("button", { name: /run check claims/i }).click();
 
-    // The timeline's own region, one row per invocation the run has reached.
+    // The timeline's own region, in the guided style: the method's stages, and
+    // its steps in the method's own words.
     const timeline = panel.getByRole("region", { name: "Run progress" });
     const rows = timeline.getByRole("listitem");
+
+    // The steps to come stand from the submit on, then the run reaches them.
+    await expect(timeline.getByRole("list", { name: "Stages of the method" })).toBeVisible();
+    await expect(timeline.getByText("Waiting to start")).toHaveCount(0, { timeout: 90_000 });
 
     // At least one row while the run still goes: the submit button says so
     // until the status poll sees the run end.
@@ -70,6 +75,7 @@ test.describe("the run timeline", () => {
         intervals: [250],
       })
       .toBe(true);
+    await expect(timeline.getByRole("list", { name: "Stages of the method" })).toBeVisible();
     // Kept in the test's output directory, as the evidence of what the gallery drew.
     await panel.screenshot({ path: testInfo.outputPath("timeline-running.png") });
 
@@ -79,13 +85,17 @@ test.describe("the run timeline", () => {
     await expect(timeline).toBeVisible();
     expect(await rows.count()).toBeGreaterThan(0);
 
-    // The batch's items, each a row of the pipe the batch ran, once the final
-    // snapshot is in: the method splits the text into at least two claims.
+    await panel.screenshot({ path: testInfo.outputPath("timeline-after-result.png") });
+
+    // The detailed style, picked from the timeline's own switch: the batch's
+    // items, each a row of the pipe the batch ran, once the final snapshot is
+    // in, since the method splits the text into at least two claims.
+    await timeline.getByRole("button", { name: /detailed/i }).click();
     await expect
       .poll(() => timeline.getByText("check_claim", { exact: true }).count(), {
         timeout: 15_000,
       })
       .toBeGreaterThanOrEqual(2);
-    await panel.screenshot({ path: testInfo.outputPath("timeline-after-result.png") });
+    await panel.screenshot({ path: testInfo.outputPath("timeline-detailed.png") });
   });
 });

@@ -37,8 +37,10 @@ import {
   renderContracts,
   SOURCES_SIDECAR,
   SymlinkRefusedError,
+  TIMELINE_FILENAME,
   type MethodSource,
 } from "./shared.mts";
+import { renderTimeline, timelineMethodOf } from "./timeline.mts";
 import { methodNotFoundBody } from "./fixtures/problems.mts";
 
 vi.mock("@pipelex/sdk", async (importOriginal) => {
@@ -362,7 +364,7 @@ describe("generateMethod", () => {
       all_pipes: true,
     });
     expect((await readdir(outDir)).sort()).toEqual(
-      [CONTRACTS_FILENAME, LOCK_FILENAME, SOURCES_SIDECAR, "types.ts"].sort(),
+      [CONTRACTS_FILENAME, LOCK_FILENAME, SOURCES_SIDECAR, TIMELINE_FILENAME, "types.ts"].sort(),
     );
   });
 
@@ -395,6 +397,25 @@ describe("generateMethod", () => {
         VALID_PIPE_IO.output_form as OutputForm,
       ),
     );
+  });
+
+  it("writes timeline.ts from the files the route echoed for a selector", async () => {
+    noDrifts();
+    const files = {
+      "main.mthds":
+        'domain = "demo"\nmain_pipe = "demo"\n\n[pipe.demo]\ntype = "PipeLLM"\n' +
+        'description = "Demo"\nactivity = "Reading the demo"\noutput = "Text"\nprompt = "SECRET"\n',
+    };
+    const client = fakeClient({
+      pipeIo: vi.fn().mockResolvedValue({ ...VALID_PIPE_IO, files }),
+    });
+
+    await generateMethod(client, SELECTOR_SOURCE, outDir, "https://api.example");
+
+    const written = await readFile(path.join(outDir, TIMELINE_FILENAME), "utf-8");
+    expect(written).toBe(renderTimeline(timelineMethodOf(files, "demo.demo")));
+    expect(written).toContain("Reading the demo");
+    expect(written).not.toContain("SECRET");
   });
 
   it("records the manifest hash in the sidecar of a selector-sourced tree", async () => {
@@ -570,29 +591,32 @@ describe("generateMethod", () => {
   // server returned, so an artifact on one of those names would be overwritten
   // silently and the tree would fail its own check forever after. A contained
   // path that normalizes onto one of them is the same collision.
-  it.each([CONTRACTS_FILENAME, SOURCES_SIDECAR, LOCK_FILENAME, `nested/../${CONTRACTS_FILENAME}`])(
-    "refuses a server artifact that lands on %s, writing nothing",
-    async (artifactPath) => {
-      noDrifts();
-      const errors: string[] = [];
-      vi.spyOn(console, "error").mockImplementation((line: unknown) => {
-        errors.push(String(line));
-      });
-      const client = fakeClient({
-        codegen: vi.fn().mockResolvedValue({
-          ...VALID_REPORT,
-          artifacts: [...VALID_REPORT.artifacts, { path: artifactPath, content: "export {};\n" }],
-        }),
-      });
+  it.each([
+    CONTRACTS_FILENAME,
+    TIMELINE_FILENAME,
+    SOURCES_SIDECAR,
+    LOCK_FILENAME,
+    `nested/../${CONTRACTS_FILENAME}`,
+  ])("refuses a server artifact that lands on %s, writing nothing", async (artifactPath) => {
+    noDrifts();
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(String(line));
+    });
+    const client = fakeClient({
+      codegen: vi.fn().mockResolvedValue({
+        ...VALID_REPORT,
+        artifacts: [...VALID_REPORT.artifacts, { path: artifactPath, content: "export {};\n" }],
+      }),
+    });
 
-      expect(await generateMethod(client, FILES_SOURCE, outDir, "https://api.example")).toBe(
-        "failed",
-      );
-      expect(errors.join("\n")).toContain("land on a file this script writes itself");
-      expect(client.pipeIo).not.toHaveBeenCalled();
-      await expect(readdir(outDir)).rejects.toThrow();
-    },
-  );
+    expect(await generateMethod(client, FILES_SOURCE, outDir, "https://api.example")).toBe(
+      "failed",
+    );
+    expect(errors.join("\n")).toContain("land on a file this script writes itself");
+    expect(client.pipeIo).not.toHaveBeenCalled();
+    await expect(readdir(outDir)).rejects.toThrow();
+  });
 });
 
 describe("methodProseOf", () => {

@@ -1,11 +1,13 @@
 ---
 name: bump-mthds-form
-description: Bump the @pipelex/mthds-form dependency in pipelex-starter-js to a newer published version. Reads the form kernel's CHANGELOG.md for the versions in between, checks the changes against the seams this repo consumes (the gate, readiness, the wire format, the React controls, the Tailwind token mirror), applies mechanical renames, updates package.json/package-lock.json, runs the checks, and prepares a commit. Use when the user says "bump mthds-form", "bump the form kernel", "update @pipelex/mthds-form", "upgrade the form package", "is there a new mthds-form version", or asks to pull in a newer @pipelex/mthds-form release.
+description: Bump the @pipelex/mthds-form dependency in pipelex-starter-js to a newer published version, and with it the @pipelex/mthds-ui that draws the run timeline. Reads the form kernel's CHANGELOG.md for the versions in between, checks the changes against the seams this repo consumes (the gate, readiness, the wire format, the React controls, the Tailwind token mirror), applies mechanical renames, updates package.json/package-lock.json, runs the checks, and prepares a commit. Use when the user says "bump mthds-form", "bump the form kernel", "update @pipelex/mthds-form", "upgrade the form package", "is there a new mthds-form version", "bump mthds-ui", "update @pipelex/mthds-ui", or asks to pull in a newer release of either package.
 ---
 
 # Bump @pipelex/mthds-form
 
 `@pipelex/mthds-form` is pre-1.0, so its `^0.x.y` range in `package.json` only auto-resolves patch bumps (npm treats the leading `0` as the major for caret purposes) — a new minor like `0.2.0 → 0.3.0` needs this repo's `package.json` edited by hand. This skill does that deliberately: read what changed, apply what can be applied mechanically, verify, then hand the user a reviewable commit.
+
+`@pipelex/mthds-ui`, which draws the run timeline ([`docs/run-timeline.md`](../../../docs/run-timeline.md)), depends on the kernel by a pre-1.0 caret range of its own, so the two packages move together here. Raise the kernel alone past that range and npm installs a second copy of it for `@pipelex/mthds-ui`; nothing else moves the timeline onto a newer release.
 
 This repo is a **reference template** — treat it as if the sibling `../mthds-form` checkout this workspace happens to have might not exist for whoever runs this skill. Always have a working fallback that only needs the published npm package and the public GitHub repo.
 
@@ -19,6 +21,7 @@ Show the user:
 2. What's actually installed: `node -p "require('./node_modules/@pipelex/mthds-form/package.json').version"`
 3. The latest published version: `npm view @pipelex/mthds-form version`
 4. Working tree status (`git status --short`)
+5. The same three for `@pipelex/mthds-ui`, with the kernel range its latest version takes: `npm view @pipelex/mthds-ui version dependencies`
 
 **If the installed version doesn't match the `package.json` range**, this repo is very likely on a local tarball install from `make use-local`, which covers this package alongside the SDK (see the Makefile / this repo's `CLAUDE.md` § "Local package development"). A bump should target the _published_ package, not whatever's on disk from local development — tell the user and offer to run `make use-npm` first to get back to a clean baseline. Note that `make use-npm` restores **both** `@pipelex/mthds-form` and `@pipelex/sdk` to their latest published versions and re-pins `package.json` for both — if the user wants only this package restored, offer `npm install @pipelex/mthds-form@latest` instead. (`@latest` on purpose — the bare name would just re-resolve the stale caret range already in `package.json`.)
 
@@ -26,7 +29,7 @@ If the working tree is dirty, don't stop — this repo's checks (`make all`) don
 
 ## Step 2 — Determine Target Version
 
-If current already equals latest, tell the user there's nothing to bump and stop (unless they explicitly want to re-pin a specific older/newer version).
+If both packages already equal their latest, tell the user there's nothing to bump and stop (unless they explicitly want to re-pin a specific older/newer version).
 
 Otherwise use `AskUserQuestion` to confirm the target:
 
@@ -34,6 +37,8 @@ Otherwise use `AskUserQuestion` to confirm the target:
 - **A specific version** — let the user type one (e.g. pinning to a version between current and latest, or ahead of latest if they published something not yet indexed).
 
 Store the result as `TARGET_VERSION` (no `v` prefix, e.g. `0.3.0`). Warn if it's a downgrade from what's installed and confirm that's intended.
+
+`UI_VERSION` is the latest `@pipelex/mthds-ui` whose `@pipelex/mthds-form` range admits `TARGET_VERSION`. When none does yet, tell the user: waiting for that release keeps one kernel, while moving the kernel alone installs a second copy of it. When only `@pipelex/mthds-ui` is behind, it moves alone and `TARGET_VERSION` is the kernel already installed.
 
 ## Step 3 — Read What Changed
 
@@ -58,6 +63,8 @@ Extract the entries between `## [v{CURRENT}]` (exclusive) and `## [v{TARGET_VERS
 - **Theming and Tailwind** — `src/app/layout.tsx` imports `@pipelex/mthds-form/theme.css`, and `src/app/globals.css` (Tailwind v4 is configured in CSS; there is no `tailwind.config.ts`) keeps a **mirror of the kernel's own `src/styles/tailwind-entry.css` token block** as an `@theme inline` mapping (the shadcn semantic colors and radii) plus `@source "../../node_modules/@pipelex/mthds-form/dist"`. A release that adds tokens, changes the form a token value takes, or moves the CSS entry points needs that mirror re-synced by hand — nothing automated catches it. A release that moves the kernel's own Tailwind major is the loudest case: 0.8.0 did, and a host on the previous major compiles the renamed utilities to nothing rather than failing.
 - **The generated contracts type** — every `src/generated/*/contracts.ts` imports `type PipeIOContracts` from the kernel. Those files are generated and **never hand-edited** (see "Generated types" in this repo's `CLAUDE.md`): if a release renames or reshapes that type, the fix routes through the emitter upstream and `npm run codegen`, not through an edit to `src/generated/`.
 
+- **The run timeline** — the one seam `@pipelex/mthds-ui` reaches. Read its own changelog the same way, up to `UI_VERSION`: `../mthds-ui/CHANGELOG.md`, or `https://raw.githubusercontent.com/Pipelex/mthds-ui/main/CHANGELOG.md`. This repo imports three of its entries: `./timeline` and `./timeline/react`, in the files `docs/run-timeline.md` lists, and `./static-graph`, in `scripts/lib/timeline.mts`. Its graph and its form panel reach nothing here. An entry that changes how a step is titled, read or staged changes what `npm run codegen` writes to each `timeline.ts`.
+
 Everything else (internal refactors, non-breaking additions, docs) is FYI only — mention briefly, don't dwell.
 
 ## Step 4 — Apply What's Mechanical
@@ -73,9 +80,8 @@ Not every impactful change is a mechanical rename — most of this kernel's chan
 
 ## Step 5 — Apply the Version Bump
 
-1. Edit the `"@pipelex/mthds-form"` line in `package.json` to `"^{TARGET_VERSION}"` — keep the existing caret-pin style, don't switch to an exact pin.
-2. Run `npm install` (not `--package-lock-only` — this needs the actual new package contents in `node_modules`: the `@source` directive and the CSS imports read the installed `dist/`, not the manifest).
-3. Confirm it landed: `node -p "require('./node_modules/@pipelex/mthds-form/package.json').version"` should now read `TARGET_VERSION`.
+1. Run `npm install @pipelex/mthds-form@{TARGET_VERSION} @pipelex/mthds-ui@{UI_VERSION}`, both packages in the one command. It rewrites their lines in `package.json`, keeping the caret-pin style, and locks these versions themselves. Editing a range by hand and running a bare `npm install` would lock the highest release that range admits instead, which may be later than the changelog you read in Step 3. Don't add `--package-lock-only`: this needs the actual new package contents in `node_modules` (the `@source` directive and the CSS imports read the installed `dist/`, not the manifest).
+2. Confirm it landed: `node -p "require('./node_modules/@pipelex/mthds-form/package.json').version"` should now read `TARGET_VERSION`, and the same line for `@pipelex/mthds-ui` should read `UI_VERSION`.
 
 ## Step 6 — Run Checks
 
@@ -89,7 +95,8 @@ Then, conditionally:
 - **If any changelog entry is wire-visible or touches the gate**, offer `make test-e2e`. The wire shape a run submits only travels form → Server Action → live API on the e2e path; unit tests mock the SDK and can pass while the API rejects the new shape. It costs an LLM call per run and needs `PIPELEX_API_KEY`, so only run it with explicit user approval.
 - **If any changelog entry touches the controls, `styles.css`/`theme.css`, or Tailwind classes**, the deterministic purge check now runs in `make test` as `src/app/globals.test.ts` (it compiles the stylesheet with and without the `@source` lines and requires the difference; `docs/input-form.md` explains why a class-name grep cannot serve here). Confirm it passed, then offer `make dev` for a visual pass over every example form. A styling regression here is silent: the form still renders, just subtly unstyled.
 - **If any changelog entry renames or reshapes `PipeIOContracts`** (or anything else `contracts.ts` carries), run `npm run codegen` (needs `PIPELEX_API_KEY`) and commit the regenerated trees with the bump — never patch `src/generated/` by hand.
-- **If the bump changed the kernel's minor, run `npm ls mthds`** and read how many copies it reports. One deduped copy is the goal. Two copies mean the kernel and `@pipelex/sdk` sit on non-overlapping `mthds` ranges, which splits the shared protocol types — see the React-controls bullet in Step 3 — and a passing `make typecheck` does not settle it, since two copies can check clean. The fix is to move whichever package lags onto a release whose `mthds` range overlaps the other's: `@pipelex/sdk` alongside (the `bump-sdk` skill) when this kernel moved past it, or a later kernel when the SDK is the one ahead. When no published release of the lagging package covers the other's range yet, the two copies stay until it does: say so to the user, and never work around the type.
+- **If `@pipelex/mthds-ui` moved**, run `npm run codegen` (needs `PIPELEX_API_KEY`) and commit the `timeline.ts` files it changed with the bump. Offer `make dev` for a look at a run's timeline in its three styles.
+- **If the bump changed a minor, run `npm ls mthds @pipelex/mthds-form`** and read how many copies it reports of each. One deduped copy is the goal. Two copies of the kernel mean `@pipelex/mthds-ui` asks for another minor of it. Two copies of `mthds` mean the kernel, `@pipelex/sdk` and `@pipelex/mthds-ui` do not all sit on overlapping `mthds` ranges, which splits the shared protocol types — see the React-controls bullet in Step 3 — and a passing `make typecheck` does not settle it, since two copies can check clean. The fix is to move whichever package lags onto a release whose `mthds` range overlaps the other's: `@pipelex/sdk` alongside (the `bump-sdk` skill) when this kernel moved past it, a later kernel when the SDK is the one ahead, or a later `@pipelex/mthds-ui`. When no published release of the lagging package covers the other's range yet, the two copies stay until it does: say so to the user, and never work around the type.
 
 ## Step 7 — Update This Repo's CHANGELOG.md
 
@@ -97,6 +104,7 @@ This repo keeps an `## [Unreleased]` section at the top of `CHANGELOG.md` (see e
 
 ```markdown
 - Bumped `@pipelex/mthds-form` to `{TARGET_VERSION}` (was `{OLD_VERSION}`).
+- Bumped `@pipelex/mthds-ui` to `{UI_VERSION}` (was `{OLD_UI_VERSION}`).
 ```
 
 If the bump changes something a consumer of this template would notice — a form control rendering differently, a wire shape their own API logs would show, a token they may have overridden — add a bullet describing it in this repo's own terms. Don't copy the kernel's changelog wording verbatim; restate it for someone reading _this_ repo's changelog who has never looked at the kernel's.
@@ -106,6 +114,7 @@ If the bump changes something a consumer of this template would notice — a for
 Present a full summary:
 
 - `@pipelex/mthds-form`: `{OLD_VERSION} → {TARGET_VERSION}`
+- `@pipelex/mthds-ui`: `{OLD_UI_VERSION} → {UI_VERSION}`
 - Files changed: `package.json`, `package-lock.json`, `CHANGELOG.md`, plus any files touched by Step 4's migrations, plus any regenerated `src/generated/` trees from Step 6
 - Any unresolved "needs manual review" items from Step 4
 

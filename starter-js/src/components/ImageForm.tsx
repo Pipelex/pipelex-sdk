@@ -2,6 +2,7 @@
 
 import { pollGenerateImageRun, startGenerateImageRun } from "@/actions/runGenerateImagePipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/generate-image/contracts";
+import { TIMELINE_METHOD } from "@/generated/generate-image/timeline";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
@@ -11,7 +12,6 @@ import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
 import { RunResult } from "./RunResult";
-import { RunStatus } from "./RunStatus";
 
 const CONTRACT = requireContract(PIPE_IO_CONTRACTS, "generate_image", "generate_image");
 const DESCRIPTOR = requireInputForm(INPUT_FORM, "generate_image", "generate_image");
@@ -56,14 +56,6 @@ export function ImageForm() {
         </button>
       </form>
 
-      {running && (
-        <RunStatus
-          status={state.status}
-          elapsedMs={state.elapsedMs}
-          health={state.health}
-          runId={state.runId}
-        />
-      )}
       {state.phase === "error" && <ErrorDisplay error={state.error} runId={state.runId} />}
       {state.phase === "done" && (
         <>
@@ -71,7 +63,11 @@ export function ImageForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel
+        state={state}
+        method={TIMELINE_METHOD}
+        entryPipeRef="generate_image.generate_image"
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   startExtractEntitiesRun,
 } from "@/actions/runExtractEntitiesPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/extract-entities/contracts";
+import { TIMELINE_METHOD } from "@/generated/extract-entities/timeline";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
@@ -14,7 +15,6 @@ import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
 import { RunResult } from "./RunResult";
-import { RunStatus } from "./RunStatus";
 
 // Both halves are derived from the method's own contract, committed by
 // `npm run codegen`: the form from the input-form descriptor, the result view
@@ -67,14 +67,6 @@ export function EntityForm() {
         </button>
       </form>
 
-      {running && (
-        <RunStatus
-          status={state.status}
-          elapsedMs={state.elapsedMs}
-          health={state.health}
-          runId={state.runId}
-        />
-      )}
       {state.phase === "error" && <ErrorDisplay error={state.error} runId={state.runId} />}
       {state.phase === "done" && (
         <>
@@ -82,7 +74,11 @@ export function EntityForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel
+        state={state}
+        method={TIMELINE_METHOD}
+        entryPipeRef="extract_entities.extract_entities"
+      />
     </div>
   );
 }

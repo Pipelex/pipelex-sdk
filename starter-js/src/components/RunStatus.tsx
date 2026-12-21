@@ -88,3 +88,22 @@ export function RunStatus({ status, elapsedMs, health, runId }: RunStatusProps) 
     </div>
   );
 }
+
+/**
+ * The same two facts under a run's timeline, which stands in the card's place
+ * and says neither: the note when polling is in trouble, in a live region there
+ * from the start so that its text is announced when it arrives, and the run's
+ * id, one click from copied, for as long as the run goes.
+ */
+export function RunFootnote({ health, runId }: Pick<RunStatusProps, "health" | "runId">) {
+  return (
+    <div className="mt-2 space-y-0.5 text-xs text-slate-500">
+      <p role="status">{health && HEALTH_NOTES[health]}</p>
+      {runId && (
+        <p>
+          Run <span className="select-all font-mono">{runId}</span>
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,13 +1,13 @@
 # codegen.lock — generated artifact set (Pipelex codegen). Do not edit by hand.
 
 lock_version = 1
-crate_fingerprint = "ba867bee932c1eaf53530b69e220022eb87a5e6d55ad1634089efeb691940bf4"
-engine_version = "0.56.0"
+crate_fingerprint = "9e92a2ec3e9af05f18bd1722aeb251782bb67d18e85c846396e1d071809efcc7"
+engine_version = "0.144.0"
 
 [[artifacts]]
 path = "binder.ts"
-content_hash = "9a6cc98ddca54dc5276afc242d62f1c37189a8f3920b08fe64145852c16929c5"
+content_hash = "025c634c82863a2794d8388de90c42e19357a35f675727299972d50de8a85fb3"
 
 [[artifacts]]
 path = "types.ts"
-content_hash = "79858554ae96872447c3e7b8c4fe7c922b47e9cd59db85d1a38939d4ed4bc923"
+content_hash = "72ac75097debea8b9b3b7b0f807230a425b6bea08fe765c7b063c60cb3bd7f10"

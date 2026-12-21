@@ -7,11 +7,11 @@ Only one seam is Next.js-specific (env loading — step 3); everything else is f
 ## 1. Dependencies
 
 ```bash
-npm install @pipelex/sdk zod @pipelex/mthds-form
-npm install --save-dev @types/node   # skip if your app already has it
+npm install @pipelex/sdk zod @pipelex/mthds-form @pipelex/mthds-ui
+npm install --save-dev smol-toml @types/node   # skip @types/node if your app already has it
 ```
 
-`@pipelex/sdk` and `zod` are **runtime** dependencies: the SDK makes the API calls, and the generated binders validate run output with zod at request time. `@pipelex/mthds-form` is a runtime dependency too, and it is not optional even if you never render its controls: the codegen kit's writer emits `import type { InputForm, PipeIOContracts } from "@pipelex/mthds-form";` into every generated `contracts.ts`, so without it step 5's first codegen run produces a tree that does not typecheck. The headless core is all the codegen kit and the server gate need. Its React control set (`@pipelex/mthds-form/react`) is a separate, optional choice — if you want the rendered forms as well, [`docs/input-form.md`](input-form.md) covers the composition and the Tailwind setup they require — a **v4** build, and an `@source` directive pointing at the package's bundle. `@types/node` is dev-only, and the codegen kit needs it: `tsconfig.scripts.json` sets `"types": ["node"]` and the scripts import `node:` built-ins, so without it the script typecheck fails with TS2688. A Next.js app already ships it; a browser-only app typically does not.
+`@pipelex/sdk` and `zod` are **runtime** dependencies: the SDK makes the API calls, and the generated binders validate run output with zod at request time. `@pipelex/mthds-form` is a runtime dependency too, and it is not optional even if you never render its controls: the codegen kit's writer emits `import type { InputForm, PipeIOContracts } from "@pipelex/mthds-form";` into every generated `contracts.ts`, so without it step 5's first codegen run produces a tree that does not typecheck. The headless core is all the codegen kit and the server gate need. Its React control set (`@pipelex/mthds-form/react`) is a separate, optional choice — if you want the rendered forms as well, [`docs/input-form.md`](input-form.md) covers the composition and the Tailwind setup they require — a **v4** build, and an `@source` directive pointing at the package's bundle. `@pipelex/mthds-ui` is needed whether or not you draw the [run timeline](run-timeline.md): the kit reads each method's words and stages with it, and writes them to a `timeline.ts` beside each `contracts.ts`. `smol-toml` is dev-only: the generator reads each method's domain and main pipe descriptions off its `.mthds` files with it. `@types/node` is dev-only too, and the codegen kit needs it: `tsconfig.scripts.json` sets `"types": ["node"]` and the scripts import `node:` built-ins, so without it the script typecheck fails with TS2688. A Next.js app already ships it; a browser-only app typically does not.
 
 ## 2. Copy the codegen kit
 
@@ -22,6 +22,8 @@ Copy these files, keeping their relative arrangement:
 - `scripts/lib/check.mts` — the offline drift check (`npm run codegen:check`): no key, no network; proves the committed trees are current.
 - `scripts/lib/verify.mts` — the keyed semantic gate (`npm run codegen:verify`).
 - `scripts/lib/shared.mts` — the paths, tree walk, hashing, and sidecar logic the three share.
+- `scripts/lib/timeline.mts` — reads a method's words and stages off its `.mthds` files and renders `timeline.ts`, for the generator and the semantic gate.
+- `scripts/lib/api.mts` — what the generator and the semantic gate share about the API: whether a base URL can resolve a method selector, and the lines that explain a failure.
 - `scripts/lib/*.test.mts` — unit tests over the lib (optional, but they guard the hashing, the walk, the delete rule, and the exit-code contract).
 - `tsconfig.scripts.json` — type-checks `scripts/` with Node-flavored module resolution, without letting your app build chew on those files.
 

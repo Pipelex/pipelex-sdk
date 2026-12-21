@@ -2,6 +2,7 @@
 
 import { pollComplexFormRun, startComplexFormRun } from "@/actions/runComplexFormPipeline";
 import { INPUT_FORM, OUTPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/complex-form/contracts";
+import { TIMELINE_METHOD } from "@/generated/complex-form/timeline";
 import { useRun } from "@/hooks/useRun";
 import { useRunInputs } from "@/hooks/useRunInputs";
 import { requireResultField } from "@/lib/resultField";
@@ -11,7 +12,6 @@ import { RunDetails } from "./RunDetails";
 import { RunInputsForm } from "./RunInputsForm";
 import { RunProgressPanel } from "./RunProgressPanel";
 import { RunResult } from "./RunResult";
-import { RunStatus } from "./RunStatus";
 
 const CONTRACT = requireContract(PIPE_IO_CONTRACTS, "complex_form", "extract_brief");
 const DESCRIPTOR = requireInputForm(INPUT_FORM, "complex_form", "extract_brief");
@@ -65,14 +65,6 @@ export function ComplexForm() {
         </button>
       </form>
 
-      {running && (
-        <RunStatus
-          status={state.status}
-          elapsedMs={state.elapsedMs}
-          health={state.health}
-          runId={state.runId}
-        />
-      )}
       {state.phase === "error" && <ErrorDisplay error={state.error} runId={state.runId} />}
       {state.phase === "done" && (
         <>
@@ -80,7 +72,11 @@ export function ComplexForm() {
           <RunDetails runId={state.runId} usage={state.usage} />
         </>
       )}
-      <RunProgressPanel state={state} />
+      <RunProgressPanel
+        state={state}
+        method={TIMELINE_METHOD}
+        entryPipeRef="complex_form.extract_brief"
+      />
     </div>
   );
 }

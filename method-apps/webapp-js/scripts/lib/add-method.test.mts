@@ -1176,11 +1176,10 @@ describe("renderForm", () => {
     expect(source).toContain("allowedMimes: ALLOWED_MIMES,");
   });
 
-  it("hands the run id to the status card and the error display", () => {
+  it("hands the run id to the error display", () => {
     // A durable run's id is the only handle on it once the page is closed, and
     // the scaffold writes every form, so the chrome gets it here or nowhere.
     const source = renderForm(TEXT_STATS_PLAN);
-    expect(source).toContain("runId={state.runId}");
     expect(source).toContain("<ErrorDisplay error={state.error} runId={state.runId} />");
   });
 
@@ -1193,7 +1192,11 @@ describe("renderForm", () => {
       );
       expect(frame).toContain("<form onSubmit");
       expect(frame).toContain("</form>");
-      for (const after of ["<RunStatus", "<RunResult", "<ErrorDisplay error={state.error}"]) {
+      for (const after of [
+        "<RunProgressPanel",
+        "<RunResult",
+        "<ErrorDisplay error={state.error}",
+      ]) {
         expect(source).toContain(after);
         expect(frame).not.toContain(after);
       }
@@ -1259,6 +1262,33 @@ describe("renderForm", () => {
     // The file is stored through the method's own grant action before any run.
     expect(source).toContain("requestUpload: requestReceiptReviewUpload,");
     expect(renderForm(TEXT_STATS_PLAN)).toContain("disabled={running || !ready}");
+  });
+
+  it("shows a run through its timeline alone, last in the column, in every phase", () => {
+    // Outside every phase's branch and after the result, so a finished run's
+    // timeline stays under it, and a file form gets it too. The panel shows the
+    // status card itself where there is no timeline, so the form writes none.
+    for (const plan of [TEXT_STATS_PLAN, DOCUMENTS_PLAN]) {
+      const source = renderForm(plan);
+      expect(source).toContain('import { RunProgressPanel } from "./RunProgressPanel";');
+      expect(source).toMatch(
+        /import \{ TIMELINE_METHOD \} from "@\/generated\/[a-z0-9-]+\/timeline";/,
+      );
+      expect(source).toMatch(
+        /\n {6}<RunProgressPanel state=\{state\} method=\{TIMELINE_METHOD\} entryPipeRef="[^"]+" \/>\n {4}<\/div>\n {2}\);\n\}\n$/,
+      );
+      expect(source).toContain(`entryPipeRef="${plan.pipe.domain}.${plan.pipe.code}"`);
+      expect(source).not.toContain("RunStatus");
+    }
+  });
+
+  it("draws no timeline for a method that runs as a Mistral workflow", () => {
+    // The Pipelex API keeps the progress of its own runs, and never sees this one.
+    const source = renderForm({ ...TEXT_STATS_PLAN, workflow: "stats" });
+    expect(source).not.toMatch(/RunProgressPanel|TIMELINE_METHOD/);
+    // So its form shows the status card, with the run's id on it.
+    expect(source).toContain('import { RunStatus } from "./RunStatus";');
+    expect(source).toMatch(/\{running && \(\n\s+<RunStatus\n[^/]+runId=\{state\.runId\}\n\s+\/>/);
   });
 });
 
@@ -1430,6 +1460,7 @@ describe("runAddMethod", () => {
       "src/generated/text-stats/codegen.lock",
       "src/generated/text-stats/contracts.ts",
       "src/generated/text-stats/sources.json",
+      "src/generated/text-stats/timeline.ts",
       "src/generated/text-stats/types.ts",
       "src/methods.ts",
       "src/types/textStatsPipeline.ts",
@@ -1668,6 +1699,7 @@ describe("runAddMethod", () => {
       "src/generated/receipt-review/codegen.lock",
       "src/generated/receipt-review/contracts.ts",
       "src/generated/receipt-review/sources.json",
+      "src/generated/receipt-review/timeline.ts",
       "src/generated/receipt-review/types.ts",
       "src/methods.ts",
       "src/types/receiptReviewPipeline.ts",

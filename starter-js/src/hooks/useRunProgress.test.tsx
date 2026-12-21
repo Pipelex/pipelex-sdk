@@ -4,12 +4,14 @@ import type { ProgressSnapshot } from "@pipelex/mthds-ui/timeline";
 import {
   FINAL_PROGRESS_READ_GAP_MS,
   FINAL_PROGRESS_READS,
+  FIRST_STEP_POLL_MS,
   PROGRESS_POLL_MS,
+  STALE_AFTER_READS,
   useRunProgress,
   type UseRunProgressOptions,
 } from "./useRunProgress";
 import type { ProgressRead } from "@/lib/progressReader";
-import { claimsFinished, claimsMidRun } from "@/test/fixtures/runProgress";
+import { claimsFinished, claimsMidRun, claimsPending } from "@/test/fixtures/runProgress";
 
 const RUN = "run-1";
 
@@ -81,11 +83,11 @@ describe("while the run goes", () => {
     const reader = heldReader();
     const { result } = follow({ read: reader.read });
     expect(reader.read).toHaveBeenCalledExactlyOnceWith(RUN, expect.any(AbortSignal));
-    expect(result.current).toBeNull();
+    expect(result.current.snapshot).toBeNull();
 
     const first = claimsMidRun(RUN, 7);
     await reader.answer(snapshot(first));
-    expect(result.current).toBe(first);
+    expect(result.current.snapshot).toBe(first);
 
     // Never two reads at a time: the next waits for the answer and the pause.
     await advance(PROGRESS_POLL_MS - 1);
@@ -104,19 +106,19 @@ describe("while the run goes", () => {
 
     await advance(PROGRESS_POLL_MS);
     await reader.answer(snapshot(claimsMidRun(RUN, 8)));
-    expect(result.current).toBe(newer);
+    expect(result.current.snapshot).toBe(newer);
 
     await advance(PROGRESS_POLL_MS);
     const newest = claimsMidRun(RUN, 10);
     await reader.answer(snapshot(newest));
-    expect(result.current).toBe(newest);
+    expect(result.current.snapshot).toBe(newest);
   });
 
   it("drops an answer about another run", async () => {
     const reader = heldReader();
     const { result } = follow({ read: reader.read });
     await reader.answer(snapshot(claimsMidRun("run-2", 40)));
-    expect(result.current).toBeNull();
+    expect(result.current.snapshot).toBeNull();
   });
 
   it("reads again at the same pace while the source has no progress for the run yet", async () => {
@@ -127,7 +129,21 @@ describe("while the run goes", () => {
     expect(reader.read).toHaveBeenCalledTimes(2);
     const read = claimsMidRun();
     await reader.answer(snapshot(read));
-    expect(result.current).toBe(read);
+    expect(result.current.snapshot).toBe(read);
+  });
+
+  it("reads sooner while the run has reached no step yet, and at the usual pace from its first one", async () => {
+    const reader = heldReader();
+    follow({ read: reader.read });
+    await reader.answer(snapshot(claimsPending(RUN)));
+    await advance(FIRST_STEP_POLL_MS);
+    expect(reader.read).toHaveBeenCalledTimes(2);
+
+    await reader.answer(snapshot(claimsMidRun(RUN, 7)));
+    await advance(PROGRESS_POLL_MS - 1);
+    expect(reader.read).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(reader.read).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the held snapshot, and reads again, when a read fails or its reader rejects", async () => {
@@ -138,11 +154,11 @@ describe("while the run goes", () => {
 
     await advance(PROGRESS_POLL_MS);
     await reader.answer({ kind: "failed" });
-    expect(result.current).toBe(held);
+    expect(result.current.snapshot).toBe(held);
 
     await advance(PROGRESS_POLL_MS);
     await reader.reject();
-    expect(result.current).toBe(held);
+    expect(result.current.snapshot).toBe(held);
 
     await advance(PROGRESS_POLL_MS);
     expect(reader.read).toHaveBeenCalledTimes(4);
@@ -169,7 +185,48 @@ describe("while the run goes", () => {
     await reader.answer(snapshot(ended));
     await advance(PROGRESS_POLL_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(1);
-    expect(result.current).toBe(ended);
+    expect(result.current.snapshot).toBe(ended);
+  });
+
+  it("remembers from one run to the next that its source serves no progress, until it serves some", async () => {
+    const reader = heldReader();
+    const { result, rerender } = follow({ read: reader.read });
+    expect(result.current.unavailable).toBe(false);
+    await reader.answer({ kind: "unavailable" });
+    expect(result.current).toEqual({ snapshot: null, unavailable: true, stale: false });
+
+    rerender({ runId: "run-2", going: true, read: reader.read });
+    expect(result.current.unavailable).toBe(true);
+    const served = claimsMidRun("run-2");
+    await reader.answer(snapshot(served));
+    expect(result.current).toEqual({ snapshot: served, unavailable: false, stale: false });
+  });
+
+  it("says the held snapshot is stale once enough reads in a row bring none, until one does", async () => {
+    const reader = heldReader();
+    const { result, rerender } = follow({ read: reader.read });
+    const waiting = claimsPending(RUN);
+    await reader.answer(snapshot(waiting));
+    for (let miss = 1; miss <= STALE_AFTER_READS; miss += 1) {
+      expect(result.current.stale).toBe(false);
+      await advance(FIRST_STEP_POLL_MS);
+      await reader.answer({ kind: miss === 1 ? "none" : "failed" });
+    }
+    expect(result.current).toEqual({ snapshot: waiting, unavailable: false, stale: true });
+
+    // A snapshot that changes nothing still says the source answers.
+    await advance(FIRST_STEP_POLL_MS);
+    await reader.answer(snapshot(waiting));
+    expect(result.current.stale).toBe(false);
+
+    // The count is one run's own.
+    for (let miss = 1; miss <= STALE_AFTER_READS; miss += 1) {
+      await advance(FIRST_STEP_POLL_MS);
+      await reader.answer({ kind: "failed" });
+    }
+    expect(result.current.stale).toBe(true);
+    rerender({ runId: "run-2", going: true, read: reader.read });
+    expect(result.current.stale).toBe(false);
   });
 
   it("reads nothing without a run", async () => {
@@ -177,7 +234,7 @@ describe("while the run goes", () => {
     const { result } = follow({ read: reader.read, runId: null });
     await advance(PROGRESS_POLL_MS * 5);
     expect(reader.read).not.toHaveBeenCalled();
-    expect(result.current).toBeNull();
+    expect(result.current.snapshot).toBeNull();
   });
 });
 
@@ -197,12 +254,12 @@ describe("once the run has ended", () => {
     expect(reader.read).toHaveBeenCalledTimes(3);
     const ended = claimsFinished();
     await reader.answer(snapshot(ended));
-    expect(result.current).toBe(ended);
+    expect(result.current.snapshot).toBe(ended);
 
     // The last read finds nothing fresher.
     await advance(FINAL_PROGRESS_READ_GAP_MS);
     await reader.answer(snapshot(claimsFinished()));
-    expect(result.current).toBe(ended);
+    expect(result.current.snapshot).toBe(ended);
     await advance(FINAL_PROGRESS_READ_GAP_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(1 + FINAL_PROGRESS_READS);
     expect(vi.getTimerCount()).toBe(0);
@@ -218,7 +275,7 @@ describe("once the run has ended", () => {
     await advance(PROGRESS_POLL_MS);
     const lagging = failedAt(8);
     await reader.answer(snapshot(lagging));
-    expect(result.current).toBe(lagging);
+    expect(result.current.snapshot).toBe(lagging);
     // The ended snapshot stops the poll while the host still says the run goes.
     await advance(PROGRESS_POLL_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(2);
@@ -227,12 +284,12 @@ describe("once the run has ended", () => {
     expect(reader.read).toHaveBeenCalledTimes(3);
     const complete = failedAt(12);
     await reader.answer(snapshot(complete));
-    expect(result.current).toBe(complete);
+    expect(result.current.snapshot).toBe(complete);
 
     await advance(FINAL_PROGRESS_READ_GAP_MS);
     await reader.answer(snapshot(failedAt(12)));
     await advance(FINAL_PROGRESS_READ_GAP_MS * 5);
-    expect(result.current).toBe(complete);
+    expect(result.current.snapshot).toBe(complete);
     expect(reader.read).toHaveBeenCalledTimes(4);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -248,7 +305,7 @@ describe("once the run has ended", () => {
     await advance(FINAL_PROGRESS_READ_GAP_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(2);
     expect(FINAL_PROGRESS_READS).toBeGreaterThan(2);
-    expect(result.current).toBe(ended);
+    expect(result.current.snapshot).toBe(ended);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -275,7 +332,7 @@ describe("once the run has ended", () => {
     }
     await advance(FINAL_PROGRESS_READ_GAP_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(FINAL_PROGRESS_READS);
-    expect(result.current?.version).toBe(8);
+    expect(result.current.snapshot?.version).toBe(8);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -296,7 +353,7 @@ describe("once the run has ended", () => {
       await advance(FINAL_PROGRESS_READ_GAP_MS);
     }
     expect(reader.read).toHaveBeenCalledTimes(1 + FINAL_PROGRESS_READS);
-    expect(result.current?.version).toBe(8 + FINAL_PROGRESS_READS);
+    expect(result.current.snapshot?.version).toBe(8 + FINAL_PROGRESS_READS);
   });
 
   it("still makes a final read when the held snapshot says the run ended, and stops when it changes nothing", async () => {
@@ -309,7 +366,7 @@ describe("once the run has ended", () => {
     await reader.answer(snapshot(claimsFinished()));
     await advance(FINAL_PROGRESS_READ_GAP_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(2);
-    expect(result.current).toBe(ended);
+    expect(result.current.snapshot).toBe(ended);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
@@ -335,15 +392,15 @@ describe("when the run is no longer followed", () => {
 
     rerender({ runId: "run-2", going: true, read: reader.read });
     expect(previous?.signal.aborted).toBe(true);
-    expect(result.current).toBeNull();
+    expect(result.current.snapshot).toBeNull();
     expect(reader.waiting.map((read) => read.runId)).toEqual([RUN, "run-2"]);
 
     // The previous run's reader ignored its signal and answered anyway.
     await reader.answer(snapshot(claimsMidRun(RUN, 8)));
-    expect(result.current).toBeNull();
+    expect(result.current.snapshot).toBeNull();
     const next = claimsMidRun("run-2", 3);
     await reader.answer(snapshot(next));
-    expect(result.current).toBe(next);
+    expect(result.current.snapshot).toBe(next);
   });
 
   it("shows nothing once the host follows no run", async () => {
@@ -351,7 +408,7 @@ describe("when the run is no longer followed", () => {
     const { result, rerender } = follow({ read: reader.read });
     await reader.answer(snapshot(claimsMidRun()));
     rerender({ runId: null, going: false, read: reader.read });
-    expect(result.current).toBeNull();
+    expect(result.current.snapshot).toBeNull();
     await advance(PROGRESS_POLL_MS * 5);
     expect(reader.read).toHaveBeenCalledTimes(1);
   });

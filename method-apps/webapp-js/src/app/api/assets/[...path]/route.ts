@@ -56,7 +56,10 @@ import { WorkflowStorageNotConfiguredError } from "@/lib/workflowStorage";
  * `404` as a reference that names nothing, which is what keeps the route from
  * telling anyone what exists. The same question is asked of
  * `resolveShareUrl` in `src/actions/shareUrl.ts`, which hands out a link that
- * works outside the app entirely, and both have to answer it.
+ * works outside the app entirely, and both have to answer it. Whether a caller
+ * may read a run is a question of its own, asked of each method's
+ * `poll<Name>Run` action and of the progress route beside this one,
+ * `src/app/api/runs/[runId]/progress/route.ts`.
  *
  * Refusing to enumerate is not the same as refusing to serve: the `404` on a
  * forbidden reference below hides WHICH objects exist, and this is what
