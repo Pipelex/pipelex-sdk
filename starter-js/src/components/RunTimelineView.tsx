@@ -53,9 +53,18 @@ const STYLE_MENU: readonly TimelineStyleId[] = [
   TIMELINE_STYLE.DETAILED,
 ];
 
-/** Whether a snapshot has anything to draw: it has reached at least one invocation. */
-function hasProgressToDraw(snapshot: ProgressSnapshot | null): snapshot is ProgressSnapshot {
-  return snapshot !== null && snapshot.invocations.length > 0;
+/**
+ * Whether there is anything to draw: the run has reached an invocation, or the
+ * style lists the method's steps and the host said which pipe they start from.
+ */
+function hasSomethingToDraw(
+  { snapshot, pipeRegistry, entryPipeRef }: RunTimelineViewProps,
+  timelineStyle: TimelineStyleId,
+): boolean {
+  if (snapshot === null) return false;
+  if (snapshot.invocations.length > 0) return true;
+  if (timelineStyle === TIMELINE_STYLE.DETAILED || entryPipeRef === undefined) return false;
+  return pipeRegistry?.[entryPipeRef] !== undefined;
 }
 
 interface BoundaryProps {
@@ -134,6 +143,11 @@ export interface RunTimelineViewProps {
    * the method's stages from it, and without it draws the steps alone.
    */
   readingsByPipe?: ReadingsByPipe;
+  /**
+   * The `pipe_ref` the run starts from. With `pipeRegistry`, the simple and
+   * guided styles list the run's steps before the first one has started.
+   */
+  entryPipeRef?: string;
 }
 
 /**
@@ -141,23 +155,17 @@ export interface RunTimelineViewProps {
  * the method's own words under the method's stages; `simple`, the same steps as
  * one checklist; and `detailed`, one row per invocation the run has reached,
  * nested under the controller that ran it, with a bar on a shared time axis.
- * It draws nothing without an invocation, while it loads, or when the timeline
- * cannot draw the snapshot, so its host keeps showing what it shows without
- * it. It adds no live region of its own: the host's status card announces the
+ * It draws nothing without an invocation, unless `entryPipeRef` tells it the
+ * steps to come, nor while it loads, nor when the timeline cannot draw the
+ * snapshot, so its host keeps showing what it shows without it. It adds no live region of its own: the host's status card announces the
  * run, and a timeline announced on every repaint would drown a screen reader.
  * The timeline itself announces only its one-line summary, politely, when it
  * changes.
  */
-export function RunTimelineView({
-  snapshot,
-  live,
-  theme = "light",
-  timelineStyle = TIMELINE_STYLE.GUIDED,
-  onTimelineStyleChange,
-  pipeRegistry,
-  readingsByPipe,
-}: RunTimelineViewProps) {
-  if (!hasProgressToDraw(snapshot)) return null;
+export function RunTimelineView(props: RunTimelineViewProps) {
+  const { snapshot, live, pipeRegistry, readingsByPipe, entryPipeRef } = props;
+  const { theme = "light", timelineStyle = TIMELINE_STYLE.GUIDED, onTimelineStyleChange } = props;
+  if (snapshot === null || !hasSomethingToDraw(props, timelineStyle)) return null;
   return (
     <TimelineBoundary resetKey={snapshot}>
       <Suspense fallback={null}>
@@ -171,6 +179,7 @@ export function RunTimelineView({
           onTimelineStyleChange={onTimelineStyleChange}
           pipeRegistry={pipeRegistry}
           readingsByPipe={readingsByPipe}
+          entryPipeRef={entryPipeRef}
         />
       </Suspense>
     </TimelineBoundary>

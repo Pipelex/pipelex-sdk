@@ -10,7 +10,7 @@
 ### Changed
 
 - **A run's timeline opens in the guided style**: the run's steps in the method's own words, laid out by the method's stages, with the steps still to come, where it opened on one row per pipe labelled by its code. The "Check claims" method now says each step's stage and words its steps for a person following the run, so its tab shows an analysis, a judgment and a drafting stage.
-- **`<RunProgressPanel>` takes the method's `TIMELINE_METHOD` (Breaking)**: a form renders `<RunProgressPanel state={state} method={TIMELINE_METHOD} />`, importing it from `@/generated/<method>/timeline`. `make add-method` writes the line. `<RunTimelineView>` takes the page's `theme`, the style with `timelineStyle` and `onTimelineStyleChange`, and the method's `pipeRegistry` and `readingsByPipe`, all optional.
+- **`<RunProgressPanel>` takes the method's `TIMELINE_METHOD` (Breaking)**: a form renders `<RunProgressPanel state={state} method={TIMELINE_METHOD} />`, importing it from `@/generated/<method>/timeline`. `make add-method` writes the line. `<RunTimelineView>` takes the page's `theme`, the style with `timelineStyle` and `onTimelineStyleChange`, and the method's `pipeRegistry`, `readingsByPipe` and `entryPipeRef`, all optional.
 
 ### Fixed
 

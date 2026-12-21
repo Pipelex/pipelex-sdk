@@ -36,6 +36,27 @@ describe("RunTimelineView", () => {
     expect(timeline.props).toEqual([]);
   });
 
+  it("lists the steps of a run that has not reached one, told which pipe it starts from", async () => {
+    const { pipeRegistry, readingsByPipe } = TIMELINE_METHOD;
+    const start = {
+      snapshot: claimsPending(),
+      live: true,
+      pipeRegistry,
+      readingsByPipe,
+      entryPipeRef: "check_claims.check_claims",
+    };
+    const { container, rerender } = render(<RunTimelineView {...start} />);
+    const region = await screen.findByRole("region", { name: "Run progress" });
+    expect(region).toHaveTextContent("Listing the claims the text makes");
+    expect(screen.getByRole("list", { name: "Stages of the method" })).toBeInTheDocument();
+
+    // The detailed style draws what a run has reached, so it has nothing yet, as for a pipe the method lacks.
+    rerender(<RunTimelineView {...start} timelineStyle="detailed" />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<RunTimelineView {...start} entryPipeRef="check_claims.other" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("draws the timeline once the snapshot has one", async () => {
     render(<RunTimelineView snapshot={claimsMidRun()} live />);
     const region = await screen.findByRole("region", { name: "Run progress" });
