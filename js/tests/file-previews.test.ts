@@ -82,6 +82,9 @@ describe("getFilePreview", () => {
     if (preview.state === "ready") {
       expectTypeOf(preview.url).toEqualTypeOf<string>();
     }
+    if (preview.state === "failed") {
+      expectTypeOf(preview.failure).toEqualTypeOf<FilePreviewFailure>();
+    }
   });
 
   it("sends the format it is given, the only one typed being mp3", async () => {
@@ -101,31 +104,16 @@ describe("getFilePreview", () => {
   it.each([
     ["preparing", PREPARING],
     ["unavailable", UNAVAILABLE],
-  ])("returns a %s preview with every other member null", async (_label, body) => {
+    ["failed", FAILED],
+    // The failure codes are open: a later platform may add one, as the type promises.
+    [
+      "later-coded failed",
+      { ...FAILED, failure: { code: "converter_retired", detail: "A sentence for a person." } },
+    ],
+  ])("returns a %s preview with exactly the members its state fills", async (_label, body) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
 
     expect(await makeClient().getFilePreview(URI)).toEqual(body);
-  });
-
-  it("returns a failed preview with its failure, never an error", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, FAILED));
-
-    const preview = await makeClient().getFilePreview(URI);
-
-    expect(preview).toEqual(FAILED);
-    if (preview.state === "failed") {
-      expectTypeOf(preview.failure).toEqualTypeOf<FilePreviewFailure>();
-      expect(preview.failure.code).toBe("file_unreadable");
-    }
-  });
-
-  it("reads a failure code a later platform adds, as the type promises", async () => {
-    const failure = { code: "converter_retired", detail: "A sentence for a person." };
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, { ...FAILED, failure }));
-
-    const preview = await makeClient().getFilePreview(URI);
-
-    expect(preview.failure).toEqual(failure);
   });
 
   it("answers exactly the members its state fills, whatever else the platform sends", async () => {
@@ -178,7 +166,7 @@ describe("getFilePreview", () => {
   it.each([
     [
       "a state it does not know",
-      { ...PREPARING, state: "queued" },
+      { ...READY, state: "queued" },
       "a preview whose `state` is not `ready`, `preparing`, `failed` or `unavailable`",
     ],
     [
@@ -202,6 +190,11 @@ describe("getFilePreview", () => {
       "a ready preview whose `url_expires_at` is not a string",
     ],
     [
+      "a ready preview whose expiry is a number",
+      { ...READY, url_expires_at: 900 },
+      "a ready preview whose `url_expires_at` is not a string",
+    ],
+    [
       "a failed preview without its failure",
       { ...FAILED, failure: null },
       "a failed preview whose `failure` is not a `code` and a `detail`",
@@ -211,31 +204,23 @@ describe("getFilePreview", () => {
       { ...FAILED, failure: { code: "file_gone" } },
       "a failed preview whose `failure` is not a `code` and a `detail`",
     ],
-  ])("throws a typed ApiResponseError for an answer with %s", async (_label, body, what) => {
-    const err = await errorOf(200, body);
+  ])(
+    "throws a typed ApiResponseError, its link hidden, for an answer with %s",
+    async (_label, body, what) => {
+      const err = await errorOf(200, body);
 
-    expect(err).toBeInstanceOf(ApiResponseError);
-    const refusal = err as ApiResponseError;
-    expect(refusal.message).toBe(
-      `API GET /v1/files/preview?uri=${encodeURIComponent(URI).replace(/%20/g, "+")} answered 200 with ${what}`,
-    );
-    expect(refusal.problem).toMatchObject({ code: "client.response_unreadable" });
-  });
-
-  it.each([
-    ["an unknown state", { ...READY, state: "done" }],
-    ["no expiry", { ...READY, url_expires_at: 900 }],
-  ])("keeps a ready preview's link out of the error of an answer with %s", async (_label, body) => {
-    const err = await errorOf(200, body);
-
-    expect(err).toBeInstanceOf(ApiResponseError);
-    const refusal = err as ApiResponseError;
-    expect(refusal.responseBody).not.toContain(SIGNATURE);
-    expect(refusal.responseBody).not.toContain(SIGNED_URL);
-    expect(refusal.message).not.toContain(SIGNATURE);
-    expect(refusal.cause).toBeUndefined();
-    expect(JSON.stringify(refusal.problem)).not.toContain(SIGNATURE);
-  });
+      expect(err).toBeInstanceOf(ApiResponseError);
+      const refusal = err as ApiResponseError;
+      expect(refusal.message).toBe(
+        `API GET /v1/files/preview?uri=${encodeURIComponent(URI).replace(/%20/g, "+")} answered 200 with ${what}`,
+      );
+      expect(refusal.problem).toMatchObject({ code: "client.response_unreadable" });
+      // A ready preview's link is a bearer credential: no part of the error may carry it.
+      expect(refusal.responseBody).not.toContain(SIGNATURE);
+      expect(refusal.cause).toBeUndefined();
+      expect(JSON.stringify(refusal.problem)).not.toContain(SIGNATURE);
+    },
+  );
 
   it("keeps the link out of the error of a body that is not JSON", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

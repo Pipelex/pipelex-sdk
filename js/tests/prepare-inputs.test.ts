@@ -460,30 +460,6 @@ describe("prepareInputs", () => {
     expect(client.uploadCalls[0]?.content_type).toBe("image/png");
   });
 
-  it.each([
-    ["a number", 42],
-    ["a boolean", true],
-    ["null", null],
-  ])(
-    "throws InvalidInputValueError, the inputs' fault, for %s at a file input",
-    async (_, value) => {
-      const client = makeClient([topLevel("photo", image())]);
-
-      const err = await prepareInputs(client, { files: FILES, inputs: { photo: value } }).catch(
-        (e: unknown) => e,
-      );
-
-      expect(err).toBeInstanceOf(InvalidInputValueError);
-      expect(err).not.toBeInstanceOf(MethodLoadError);
-      expect((err as InvalidInputValueError).code).toBe("input.invalid");
-      expect((err as InvalidInputValueError).problem).toMatchObject({
-        domain: "input",
-        retry: "no",
-      });
-      expect(client.uploadCalls).toHaveLength(0);
-    },
-  );
-
   it("surfaces a rejected-asset error before returning (413 during upload)", async () => {
     const client = makeClient([topLevel("photo", image())], {
       uploadError: new ApiResponseError(
@@ -569,6 +545,8 @@ describe("prepareInputs names the input holding a value that cannot be a file", 
     const err = await invalidValue(client, { photo: value });
 
     expect(err.message).toMatch(new RegExp(`^Input "photo" holds ${escapeRegExp(described)}, `));
+    expect(err.code).toBe("input.invalid");
+    expect(err.problem).toMatchObject({ domain: "input", retry: "no" });
     expect(client.uploadCalls).toHaveLength(0);
   });
 
@@ -1407,38 +1385,40 @@ describe("prepareInputs verdicts and guards", () => {
     expect(prepared.uploads).toHaveLength(1);
   });
 
-  it("propagates a request-shape 422 unchanged — only a selection refusal is reclassified", async () => {
+  it.each([
     // A package with no `.mthds` file, an over-limit file, a stored method with no
     // source: every such 422 carries a code of its own and stays an `ApiResponseError`,
     // since nothing about the pipe selection failed.
-    const shapeError = apiError(
-      422,
-      "method.package_invalid",
-      "Method package 'github.com/o/r' contains no .mthds file.",
-    );
-    const client = makeClient([topLevel("photo", image())], { error: shapeError });
+    [
+      "a request-shape 422",
+      { method_ref: "github.com/o/r" },
+      apiError(
+        422,
+        "method.package_invalid",
+        "Method package 'github.com/o/r' contains no .mthds file.",
+      ),
+    ],
+    [
+      "a problem of another code",
+      { files: FILES },
+      apiError(500, "runtime.unexpected", "unexpected"),
+    ],
+    [
+      "a no-verdict ApiResponseError",
+      { method_id: "mt_missing" },
+      apiError(404, undefined, "no such method"),
+    ],
+  ] as [string, Omit<PrepareInputsRequest, "inputs">, ApiResponseError][])(
+    "propagates %s unchanged — only a selection refusal is reclassified",
+    async (_, selector, error) => {
+      const client = makeClient([topLevel("photo", image())], { error });
 
-    await expect(prepareInputs(client, { method_ref: "github.com/o/r", inputs: {} })).rejects.toBe(
-      shapeError,
-    );
-  });
-
-  it("propagates a problem of another code unchanged", async () => {
-    const odd = apiError(500, "runtime.unexpected", "unexpected");
-    const client = makeClient([topLevel("photo", image())], { error: odd });
-
-    await expect(prepareInputs(client, { files: FILES, inputs: {} })).rejects.toBe(odd);
-  });
-
-  it("propagates a no-verdict ApiResponseError from the route unchanged", async () => {
-    const notFound = apiError(404, undefined, "no such method");
-    const client = makeClient([topLevel("photo", image())], { error: notFound });
-
-    await expect(prepareInputs(client, { method_id: "mt_missing", inputs: {} })).rejects.toBe(
-      notFound,
-    );
-    expect(client.uploadCalls).toHaveLength(0);
-  });
+      await expect(
+        prepareInputs(client, { ...selector, inputs: {} } as PrepareInputsRequest),
+      ).rejects.toBe(error);
+      expect(client.uploadCalls).toHaveLength(0);
+    },
+  );
 
   it("rejects a call with no method selector", async () => {
     const client = makeClient([topLevel("photo", image())]);
@@ -1480,7 +1460,9 @@ describe("prepareInputs verdicts and guards", () => {
   it.each([
     ["files", { files: {} }],
     ["contents", { contents: {} }],
-  ])("treats empty selectors as absent — an empty %s map is no selector", async (_, empty) => {
+    ["method_ref", { method_ref: "   " }],
+    ["method_id", { method_id: "" }],
+  ])("treats an empty %s as absent: no selector is left", async (_, empty) => {
     const client = makeClient([topLevel("photo", image())]);
 
     await expect(
@@ -1600,39 +1582,15 @@ describe("prepareInputs verdicts and guards", () => {
     expect(client.pipeIoCalls).toHaveLength(0);
   });
 
-  it("treats an empty directory as absent beside another selector", async () => {
+  it.each([
+    ["directory", { directory: "", method_id: "mt_1" }, { method_id: "mt_1" }],
+    ["method_id", { files: FILES, method_id: "" }, { files: FILES }],
+  ])("lets an empty %s sit beside a real selector", async (_, selectors, sent) => {
     const client = makeClient([topLevel("photo", image())]);
 
-    await prepareInputs(client, {
-      directory: "",
-      method_id: "mt_1",
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
+    await prepareInputs(client, { ...selectors, inputs: {} } as unknown as PrepareInputsRequest);
 
-    expect(client.pipeIoCalls).toEqual([{ method_id: "mt_1" }]);
-  });
-
-  it("treats a blank method_ref and a blank method_id as absent", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    await expect(
-      prepareInputs(client, { method_ref: "   ", inputs: {} } as unknown as PrepareInputsRequest),
-    ).rejects.toThrow(/no method selector/);
-    await expect(
-      prepareInputs(client, { method_id: "", inputs: {} } as unknown as PrepareInputsRequest),
-    ).rejects.toThrow(/no method selector/);
-  });
-
-  it("lets an empty selector sit beside a real one without tripping the XOR", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    await prepareInputs(client, {
-      files: FILES,
-      method_id: "",
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
-
-    expect(client.pipeIoCalls[0]).toEqual({ files: FILES });
+    expect(client.pipeIoCalls).toEqual([sent]);
   });
 });
 

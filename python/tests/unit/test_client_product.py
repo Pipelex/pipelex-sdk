@@ -717,14 +717,23 @@ class TestClientProduct:
         assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
         assert parameter.default is None
 
-    def test_list_runs_without_a_method_lists_the_organizations_runs(self, mocker: MockerFixture) -> None:
-        """No method is no `method_id` parameter at all: the organization's runs of every method."""
+    @pytest.mark.parametrize(
+        ("kwargs", "query"),
+        [
+            # No method is no `method_id` parameter at all: the organization's runs of every method.
+            ({}, ""),
+            # Dropped, an empty id would turn a broken selection into the organization's whole history.
+            ({"method_id": ""}, "?method_id="),
+            ({"method_id": "m1", "include": [], "facet_created_from": []}, "?method_id=m1"),
+        ],
+    )
+    def test_list_runs_sends_only_what_it_was_given(self, mocker: MockerFixture, kwargs: dict[str, Any], query: str) -> None:
         client = self._client()
         send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
 
-        asyncio.run(client.list_runs())
+        asyncio.run(client.list_runs(**kwargs))
 
-        assert self._sent(send).url == f"{_BASE_URL}/v1/runs"
+        assert self._sent(send).url == f"{_BASE_URL}/v1/runs{query}"
 
     def test_list_runs_sends_the_filters_without_a_method_as_with_one(self, mocker: MockerFixture) -> None:
         """The Runs page's read: the caller's own runs across methods over a period."""
@@ -746,15 +755,6 @@ class TestClientProduct:
             f"{_BASE_URL}/v1/runs?created_from=2026-10-01T00%3A00%3A00Z&created_to=2026-10-31T23%3A59%3A59Z"
             "&created_by=me&status=FAILED&limit=25&cursor=c1"
         )
-
-    def test_list_runs_sends_an_empty_method_id_rather_than_list_every_method(self, mocker: MockerFixture) -> None:
-        """Dropped, an empty id would turn a broken selection into the organization's whole history."""
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(client.list_runs(method_id=""))
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/runs?method_id="
 
     def test_list_runs_reads_each_rows_method_version_and_author(self, mocker: MockerFixture) -> None:
         """A list across methods names each row's method and author, which the rows now carry."""
@@ -810,22 +810,6 @@ class TestClientProduct:
             f"{_BASE_URL}/v1/runs?method_id=m1&created_from=2026-08-01T00%3A00%3A00%2B00%3A00&created_to=&limit=10&cursor=c1"
         )
 
-    def test_list_runs_sends_created_by_and_each_status_as_a_repeated_parameter(self, mocker: MockerFixture) -> None:
-        """The method screen's read: the caller's own latest unfinished run."""
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(
-            client.list_runs(
-                method_id="m1",
-                created_by="me",
-                status=[RunStatus.PENDING, RunStatus.STARTED, RunStatus.RUNNING],
-                limit=1,
-            )
-        )
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/runs?method_id=m1&created_by=me&status=PENDING&status=STARTED&status=RUNNING&limit=1"
-
     def test_list_runs_sends_the_statuses_deduplicated_in_the_enum_order(self, mocker: MockerFixture) -> None:
         """The same filter always builds the same query, the one `@pipelex/sdk` builds; a plain string is a status too."""
         client = self._client()
@@ -834,15 +818,6 @@ class TestClientProduct:
         asyncio.run(client.list_runs(method_id="m1", status=[RunStatus.FAILED, cast("RunStatus", "PENDING"), RunStatus.FAILED]))
 
         assert self._sent(send).url == f"{_BASE_URL}/v1/runs?method_id=m1&status=PENDING&status=FAILED"
-
-    def test_list_runs_takes_any_iterable_of_statuses_a_generator_included(self, mocker: MockerFixture) -> None:
-        """`status` is read once, so a one-shot iterable filters as a list does."""
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(client.list_runs(status=(run_status for run_status in [RunStatus.FAILED, RunStatus.PENDING])))
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/runs?status=PENDING&status=FAILED"
 
     @pytest.mark.parametrize(
         ("status", "message"),
@@ -873,7 +848,7 @@ class TestClientProduct:
             client.list_runs(
                 method_id=["m1", "m2"],
                 created_by=(creator for creator in ["me", "u7"]),
-                status=[RunStatus.FAILED, RunStatus.PENDING],
+                status=(run_status for run_status in [RunStatus.RUNNING, RunStatus.STARTED, RunStatus.PENDING]),
                 method_version=[12, "draft"],
                 q="A1 b",
                 limit=10,
@@ -882,7 +857,7 @@ class TestClientProduct:
 
         assert self._sent(send).url == (
             f"{_BASE_URL}/v1/runs?method_id=m1&method_id=m2&created_by=me&created_by=u7"
-            "&status=PENDING&status=FAILED&method_version=12&method_version=draft&q=A1+b&limit=10"
+            "&status=PENDING&status=STARTED&status=RUNNING&method_version=12&method_version=draft&q=A1+b&limit=10"
         )
 
     def test_list_runs_takes_a_single_value_of_each_repeating_filter(self, mocker: MockerFixture) -> None:
@@ -922,14 +897,6 @@ class TestClientProduct:
         assert (page.facets.total.count, page.facets.matched.count, page.facets.is_exact) == (214, 37, True)
         assert [(choice.value, choice.count) for choice in page.facets.versions] == [("12", 20), ("draft", 2)]
         assert page.facets.model_dump(mode="json") == facets
-
-    def test_list_runs_asks_for_nothing_with_an_empty_include_or_no_date_choice(self, mocker: MockerFixture) -> None:
-        client = self._client()
-        send = self._mock_send(mocker, client, _response(200, json_body={"items": [], "next_cursor": None}))
-
-        asyncio.run(client.list_runs(method_id="m1", include=[], facet_created_from=[]))
-
-        assert self._sent(send).url == f"{_BASE_URL}/v1/runs?method_id=m1"
 
     @pytest.mark.parametrize("extra", [{}, {"facets": None}])
     def test_a_run_page_without_facets_reads_none(self, mocker: MockerFixture, extra: dict[str, Any]) -> None:

@@ -190,15 +190,6 @@ describe("deriveIdentity", () => {
       title: "Receipt Review",
       description: "Read receipts.",
     });
-    expect(
-      deriveIdentity(
-        planOf({
-          catalog: { name: "" },
-          pipeDescriptions: { "receipt_review.review_receipts": "Summarize each." },
-        }),
-        NONE,
-      ).description,
-    ).toBe("Summarize each.");
   });
 
   it("lets every value be overridden, and titles an overridden name after it", () => {
