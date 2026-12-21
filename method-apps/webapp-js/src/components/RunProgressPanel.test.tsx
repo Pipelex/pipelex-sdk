@@ -4,6 +4,7 @@ import { JUST_SUBMITTED_MS, RunProgressPanel as Panel } from "./RunProgressPanel
 import { TIMELINE_METHOD } from "@/test/fixtures/timeline/check-claims";
 import type { RunHealth, RunState } from "@/hooks/useRun";
 import { chooseTimelineStyle, TIMELINE_STYLE_KEY } from "@/hooks/useTimelineStyle";
+import { FIRST_STEP_POLL_MS, PROGRESS_POLL_MS, STALE_AFTER_READS } from "@/hooks/useRunProgress";
 import { fetchRunProgress } from "@/lib/fetchRunProgress";
 import type { ProgressRead } from "@/lib/progressReader";
 import type { UsageReport } from "@/lib/usageReport";
@@ -125,6 +126,45 @@ describe("RunProgressPanel", () => {
     rerender(<RunProgressPanel state={running("run-2", { elapsedMs: JUST_SUBMITTED_MS })} />);
     await vi.waitFor(() => expect(timeline()).toBeInTheDocument());
     expect(statusCard()).not.toBeInTheDocument();
+  });
+
+  it.each<[string, ProgressRead[]]>([
+    ["fail", Array.from({ length: STALE_AFTER_READS }, () => ({ kind: "failed" }))],
+    ["say no progress is served", [{ kind: "unavailable" }]],
+  ])("shows the status card when the reads after a snapshot with no step %s", async (_, missed) => {
+    const { rerender } = await mounted();
+    vi.useFakeTimers();
+    try {
+      answers["run-1"] = [{ kind: "snapshot", snapshot: claimsPending("run-1") }, ...missed];
+      rerender(<RunProgressPanel state={running("run-1")} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      rerender(<RunProgressPanel state={running("run-1", { elapsedMs: JUST_SUBMITTED_MS })} />);
+      // A run that waits keeps its timeline, however long after the submit.
+      expect(timeline()).toHaveTextContent("Waiting to start");
+      await act(() => vi.advanceTimersByTimeAsync(missed.length * FIRST_STEP_POLL_MS));
+      expect(statusCard()).toBeInTheDocument();
+      expect(timeline()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the steps already drawn when the reads after them fail", async () => {
+    const { rerender } = await mounted();
+    vi.useFakeTimers();
+    try {
+      answers["run-1"] = [
+        { kind: "snapshot", snapshot: claimsMidRun("run-1") },
+        ...Array.from({ length: STALE_AFTER_READS }, (): ProgressRead => ({ kind: "failed" })),
+      ];
+      rerender(<RunProgressPanel state={running("run-1", { elapsedMs: JUST_SUBMITTED_MS })} />);
+      await act(() => vi.advanceTimersByTimeAsync(STALE_AFTER_READS * PROGRESS_POLL_MS));
+      expect(read).toHaveBeenCalledTimes(1 + STALE_AFTER_READS);
+      expect(timeline()).toHaveTextContent("Checking each claim");
+      expect(statusCard()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the status card in the detailed style until the run has reached a step", async () => {

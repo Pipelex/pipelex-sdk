@@ -8,6 +8,8 @@ import type { ProgressRead, ProgressReader } from "@/lib/progressReader";
 export const PROGRESS_POLL_MS = 2000;
 /** The same while the run is known and has reached no step yet, so its first one shows soon after it starts. */
 export const FIRST_STEP_POLL_MS = 1000;
+/** How many reads in a row bring no snapshot before what is held counts as stale. */
+export const STALE_AFTER_READS = 3;
 /** How many reads an ended run's final snapshot gets at most, and how far apart. */
 export const FINAL_PROGRESS_READS = 3;
 export const FINAL_PROGRESS_READ_GAP_MS = 2000;
@@ -37,6 +39,11 @@ export interface RunProgress {
    * snapshot proves otherwise.
    */
   unavailable: boolean;
+  /**
+   * Whether the run's last `STALE_AFTER_READS` reads or more brought no
+   * snapshot, so the one held may no longer say where the run stands.
+   */
+  stale: boolean;
 }
 
 /** The snapshot held, and the run it is for. */
@@ -44,6 +51,14 @@ interface Held {
   runId: string | null;
   snapshot: ProgressSnapshot | null;
 }
+
+/** How many reads in a row brought no snapshot, and the run they were for. */
+interface Misses {
+  runId: string | null;
+  count: number;
+}
+
+const NO_MISSES: Misses = { runId: null, count: 0 };
 
 /** The read on its way: its run, how to abort it, and its answer once it has one. */
 interface Reading {
@@ -54,7 +69,7 @@ interface Reading {
 
 /**
  * Follow one run's progress: the fresher of every snapshot read for it, and
- * whether the source serves any.
+ * whether the source serves any and still answers.
  *
  * - While the run goes, it reads at once, then again `PROGRESS_POLL_MS` after
  *   each answer, or `FIRST_STEP_POLL_MS` while its snapshot has no step yet,
@@ -86,6 +101,7 @@ interface Reading {
 export function useRunProgress({ runId, going, read }: UseRunProgressOptions): RunProgress {
   const [held, setHeld] = useState<Held>({ runId: null, snapshot: null });
   const [unavailable, setUnavailable] = useState(false);
+  const [misses, setMisses] = useState(NO_MISSES);
   // Mirrors of what the reading loops need between renders. Each is written in
   // an effect or in a read's callback, never while rendering.
   const heldRef = useRef<Held>(held);
@@ -141,6 +157,9 @@ export function useRunProgress({ runId, going, read }: UseRunProgressOptions): R
           if (answer.kind === "snapshot") {
             apply(id, answer.snapshot);
             setUnavailable(false);
+            setMisses(NO_MISSES);
+          } else {
+            setMisses((last) => ({ runId: id, count: last.runId === id ? last.count + 1 : 1 }));
           }
           if (answer.kind === "unavailable") {
             unavailableRef.current = id;
@@ -222,5 +241,6 @@ export function useRunProgress({ runId, going, read }: UseRunProgressOptions): R
   }, [runId, going, hasEnded, heldFor, readOnce]);
 
   const snapshot = runId !== null && held.runId === runId ? held.snapshot : null;
-  return { snapshot, unavailable };
+  const stale = runId !== null && misses.runId === runId && misses.count >= STALE_AFTER_READS;
+  return { snapshot, unavailable, stale };
 }

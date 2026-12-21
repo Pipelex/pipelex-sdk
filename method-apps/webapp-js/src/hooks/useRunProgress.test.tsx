@@ -6,6 +6,7 @@ import {
   FINAL_PROGRESS_READS,
   FIRST_STEP_POLL_MS,
   PROGRESS_POLL_MS,
+  STALE_AFTER_READS,
   useRunProgress,
   type UseRunProgressOptions,
 } from "./useRunProgress";
@@ -192,13 +193,40 @@ describe("while the run goes", () => {
     const { result, rerender } = follow({ read: reader.read });
     expect(result.current.unavailable).toBe(false);
     await reader.answer({ kind: "unavailable" });
-    expect(result.current).toEqual({ snapshot: null, unavailable: true });
+    expect(result.current).toEqual({ snapshot: null, unavailable: true, stale: false });
 
     rerender({ runId: "run-2", going: true, read: reader.read });
     expect(result.current.unavailable).toBe(true);
     const served = claimsMidRun("run-2");
     await reader.answer(snapshot(served));
-    expect(result.current).toEqual({ snapshot: served, unavailable: false });
+    expect(result.current).toEqual({ snapshot: served, unavailable: false, stale: false });
+  });
+
+  it("says the held snapshot is stale once enough reads in a row bring none, until one does", async () => {
+    const reader = heldReader();
+    const { result, rerender } = follow({ read: reader.read });
+    const waiting = claimsPending(RUN);
+    await reader.answer(snapshot(waiting));
+    for (let miss = 1; miss <= STALE_AFTER_READS; miss += 1) {
+      expect(result.current.stale).toBe(false);
+      await advance(FIRST_STEP_POLL_MS);
+      await reader.answer({ kind: miss === 1 ? "none" : "failed" });
+    }
+    expect(result.current).toEqual({ snapshot: waiting, unavailable: false, stale: true });
+
+    // A snapshot that changes nothing still says the source answers.
+    await advance(FIRST_STEP_POLL_MS);
+    await reader.answer(snapshot(waiting));
+    expect(result.current.stale).toBe(false);
+
+    // The count is one run's own.
+    for (let miss = 1; miss <= STALE_AFTER_READS; miss += 1) {
+      await advance(FIRST_STEP_POLL_MS);
+      await reader.answer({ kind: "failed" });
+    }
+    expect(result.current.stale).toBe(true);
+    rerender({ runId: "run-2", going: true, read: reader.read });
+    expect(result.current.stale).toBe(false);
   });
 
   it("reads nothing without a run", async () => {
