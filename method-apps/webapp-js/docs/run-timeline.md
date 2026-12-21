@@ -85,7 +85,7 @@ Every answer carries `Cache-Control: no-store`, and the route sets `dynamic = "f
 
 **A Route Handler, not a Server Action.** Next.js runs a client's Server Actions one at a time, so a progress action would queue behind the status poll and the form's own actions, such as an upload grant, and they behind it. A `GET` route runs beside them.
 
-**It adds no exposure.** The route reads any run of the key's organization by its id, exactly as each method's `poll<Name>Run` action already does, which is one reason the servers listen on loopback by default. It spends nothing, and it sends no CORS headers, so another origin cannot read its answer.
+**It adds no exposure.** The route reads any run of the key's organization by its id, exactly as each method's `poll<Name>Run` action already does, which is one reason the servers listen on loopback by default. A deployment that decides who may read a run has to decide it here as well as in those actions. It spends nothing, and it sends no CORS headers, so another origin cannot read its answer.
 
 ## Where the timeline draws
 

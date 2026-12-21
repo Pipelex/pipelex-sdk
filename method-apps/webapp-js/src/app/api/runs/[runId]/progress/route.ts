@@ -14,7 +14,8 @@ import { toProgressSnapshot } from "@/lib/runProgress";
  *
  * It reads any run of the key's organization by its id, as each method's
  * `poll<Name>Run` action already does, which is why the servers listen on
- * loopback by default. It spends nothing and sends no CORS headers, so another
+ * loopback by default. A deployment that decides who may read a run decides it
+ * here as well as in those actions. It spends nothing and sends no CORS headers, so another
  * origin cannot read its answer.
  */
 

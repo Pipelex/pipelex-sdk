@@ -135,7 +135,11 @@ export function timelineMethodOf(
   ).map(({ content }) => content);
   if (texts.length === 0) return { pipeRegistry: {}, readingsByPipe: {} };
 
-  const walkFrom = (entryPipe: string) => buildStaticGraphSpecFromToml(texts, { entryPipe }).spec;
+  // Each walk is reduced to what is kept of it: a graph holds the whole registry.
+  const walkFrom = (entryPipe: string) => {
+    const { spec } = buildStaticGraphSpecFromToml(texts, { entryPipe });
+    return { size: spec.nodes.length, drawn: pipesDrawn(spec), read: readingsOf(spec) };
+  };
   const main = buildStaticGraphSpecFromToml(
     texts,
     entryPipeRef === null ? {} : { entryPipe: entryPipeRef },
@@ -147,15 +151,14 @@ export function timelineMethodOf(
   const others = Object.keys(registry)
     .filter((ref) => !reached.has(ref))
     .map(walkFrom)
-    .sort((a, b) => b.nodes.length - a.nodes.length);
-  for (const spec of others) {
-    const drawn = pipesDrawn(spec).filter((ref) => !reached.has(ref));
-    const read = readingsOf(spec);
+    .sort((a, b) => b.size - a.size);
+  for (const { drawn, read } of others) {
+    const unread = drawn.filter((ref) => !reached.has(ref));
     readingsByPipe = {
       ...readingsByPipe,
-      ...Object.fromEntries(drawn.flatMap((ref) => (read[ref] ? [[ref, read[ref]]] : []))),
+      ...Object.fromEntries(unread.flatMap((ref) => (read[ref] ? [[ref, read[ref]]] : []))),
     };
-    for (const ref of drawn) reached.add(ref);
+    for (const ref of unread) reached.add(ref);
   }
 
   return {
