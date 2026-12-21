@@ -1025,6 +1025,11 @@ describe("renderUploads", () => {
     });
     expect(source).toContain('export const ALLOWED_MIMES = ["application/pdf",');
     expect(source).toContain('"text/csv","image/jpeg","image/png","image/webp"];');
+    // A document input alone takes no WebP, and an image input alone no PDF.
+    expect(renderUploads(DOCUMENTS_PLAN)).toContain('"text/csv","image/jpeg","image/png"];');
+    expect(
+      renderUploads({ ...DOCUMENTS_PLAN, files: [{ path: "shot", kind: "image" }] }),
+    ).toContain('ALLOWED_MIMES = ["image/png","image/jpeg","image/webp"];');
     expect(source).toContain("`requestDocumentsUpload` grants a file only in");
     // A plain module: the form, a client component, imports it too.
     expect(source).not.toContain("use server");
