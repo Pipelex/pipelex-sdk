@@ -1,6 +1,6 @@
 # Errors: what a person reads when something goes wrong
 
-Every failure this app can meet reaches the person using it as one `PipelineError`, rendered by `<ErrorDisplay>`. The error is classified on the server, inside the helpers that call the SDK (`startDurableRun`, `pollDurableRun`, the grant action), by `classifyPipelineError` in `src/lib/errors.ts`. The helpers return the classified error instead of throwing it, since a production build of Next.js turns a thrown Server Action error into an opaque digest.
+Every failure this app can meet reaches the person using it as one `PipelineError`, rendered by `<ErrorDisplay>`. The error is classified on the server, inside the run backend's helpers that call the SDK (`startDurableRun`, `pollDurableRun`, `grantFileUpload`), by `classifyPipelineError` in `src/lib/errors.ts`. The helpers return the classified error instead of throwing it, since a production build of Next.js turns a thrown Server Action error into an opaque digest.
 
 ## Every error carries a problem
 
@@ -26,7 +26,7 @@ A refusal whose body was no problem document (an edge in front of the API answer
 | `message`    | One or two sentences on what happened, in plain language.                                                                                                               |
 | `domain`     | Who must act: a line saying so, and the card's tone. Absent for a failure with no problem, such as a Server Action call the browser could not deliver.                  |
 | `apiMessage` | The API's own words, in a block of their own, when `message` re-frames them.                                                                                            |
-| `apiName`    | Who said it, when it was not the Pipelex API: Mistral, for a method that runs as a workflow there.                                                                      |
+| `apiName`    | Who said it, when it was not the Pipelex API: set by [a run backend](run-backend.md) of another kind.                                                                   |
 | `hint`       | The next step, with an optional snippet to copy and a link.                                                                                                             |
 | `retry`      | Whether running it again can succeed, in the problem's own verdict. Set whenever the failure carries a problem, and absent otherwise, so nothing is claimed on a guess. |
 | `code`       | The problem's code, in the support line and the details.                                                                                                                |

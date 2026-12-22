@@ -67,12 +67,6 @@ describe.skipIf(!HAS_MAKE)("the Makefile's gesture arguments", SPAWNS, () => {
     );
   });
 
-  it("passes the Mistral workflow's name", () => {
-    expect(npmLine(["METHOD=cv", "MISTRAL_WORKFLOW=cv-screening"])).toBe(
-      "npm run add-method -- 'cv' --mistral-workflow 'cv-screening'",
-    );
-  });
-
   it("treats a blank value, and a 0 switch, as not given", () => {
     expect(npmLine(["METHOD=cv", "NAME=", "PIPE=", "LABEL= ", "DRY_RUN="])).toBe(
       "npm run add-method -- 'cv'",

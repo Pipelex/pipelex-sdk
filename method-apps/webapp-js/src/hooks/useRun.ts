@@ -9,7 +9,7 @@ import {
 } from "@/lib/errors";
 import { MAX_RUN_INPUT_BYTES, runInputBytes } from "@/lib/runRequest";
 import type { UsageReport } from "@/lib/usageReport";
-import type { PollOutcome, StartOutcome } from "@/lib/durableRun";
+import type { PollOutcome, StartOutcome } from "@/lib/runBackendTypes";
 
 /**
  * Why the poll loop is in a resilient (still-polling, non-fatal) state,

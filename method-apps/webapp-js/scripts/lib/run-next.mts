@@ -27,15 +27,7 @@ import { constants } from "node:os";
 import os from "node:os";
 import process from "node:process";
 
-import {
-  API_KEY_KEY,
-  BASE_URL_KEY,
-  devCredentials,
-  displayPath,
-  withheldReason,
-  type Homedir,
-} from "./login.mts";
-import { runsOnWorkflowsAlone } from "./shared.mts";
+import { devCredentials, displayPath, withheldReason, type Homedir } from "./login.mts";
 
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = "4300";
@@ -76,10 +68,7 @@ export function nextArgs(
 export interface NextEnv {
   /** Added to this process's environment for `next` alone. */
   added: Record<string, string>;
-  /**
-   * Left out of this process's environment for `next`: the blank values the dev
-   * server reads as none, or the Pipelex variables an app with no use for them has.
-   */
+  /** Left out of this process's environment for `next`: the blank values the dev server reads as none. */
   dropped: string[];
   /** The line printed before `next` starts, when the key needs saying. */
   note?: string;
@@ -98,14 +87,6 @@ export function nextEnv(
   homedir: Homedir = os.homedir,
 ): NextEnv {
   if (mode !== "dev") return { added: {}, dropped: [] };
-  // An app whose methods all run as Mistral workflows calls the Pipelex API for
-  // nothing, so its server is given neither the login's key nor the shell's.
-  if (runsOnWorkflowsAlone(dir)) {
-    return {
-      added: {},
-      dropped: [API_KEY_KEY, BASE_URL_KEY].filter((name) => env[name] !== undefined),
-    };
-  }
   const credentials = devCredentials(env, dir, homedir);
   const { added, dropped } = credentials;
   const key = credentials.key;

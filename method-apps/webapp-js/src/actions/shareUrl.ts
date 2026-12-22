@@ -1,6 +1,6 @@
 "use server";
 
-import { fileStoreFor } from "@/lib/fileStore";
+import { runBackend } from "@/lib/runBackend";
 import { isShareableStorageUri } from "@/lib/storageAsset";
 
 /**
@@ -13,7 +13,7 @@ import { isShareableStorageUri } from "@/lib/storageAsset";
  * useless on a clipboard, since whoever pastes it reaches a server that may
  * not be running and a route that serves everyone the same key. So the copy
  * control asks for a URL that carries its own credential: a presigned link,
- * minted per click through the SDK's `resolveStorageUrl` rather than held,
+ * minted per click by the run backend rather than held,
  * because it starts expiring the moment it exists.
  *
  * A Server Action, so the key stays on the server. Anything that
@@ -30,8 +30,7 @@ import { isShareableStorageUri } from "@/lib/storageAsset";
 export async function resolveShareUrl(uri: string): Promise<string | undefined> {
   if (!isShareableStorageUri(uri)) return undefined;
   try {
-    const { url } = await fileStoreFor(uri).resolveStorageUrl({ uri });
-    return typeof url === "string" && url !== "" ? url : undefined;
+    return (await runBackend.shareStoredFile(uri)) || undefined;
   } catch {
     return undefined;
   }

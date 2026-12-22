@@ -11,8 +11,7 @@ import type { InputFormItem, PipeInputFormDescriptor } from "@pipelex/sdk";
  * The rules for a run's file inputs, on both sides of the server boundary.
  *
  * **A file reaches a run as a reference, never as bytes.** The browser sends
- * each file straight to storage the moment it is dropped (Pipelex's, or the
- * bucket a Mistral workflow shares with this app): `useFileInputs`
+ * each file straight to storage the moment it is dropped: `useFileInputs`
  * asks the method's Server Action for an upload grant, sends the file with it,
  * and writes the `pipelex-storage://` reference into the form's value. So the
  * bytes cross neither this app's server nor the API gateway, and no request of
@@ -109,27 +108,6 @@ function acceptsFile(filename: string, type: string, allowedMimes: readonly stri
 /** The kernel's formats among the types a method takes. */
 function kernelFormats(allowedMimes: readonly string[]) {
   return KERNEL_FORMATS.filter((format) => allowedMimes.includes(format.mimeType));
-}
-
-/**
- * The type to store an accepted file under: its extension's, when the browser
- * reported none or one of that format's other types, else the one it reported.
- * The platform does this for Pipelex storage; a grant this app signs itself
- * must, or a PDF the browser could not name would be stored as bytes and
- * downloaded where it should open.
- */
-export function storedMimeType(
-  filename: string,
-  type: string,
-  allowedMimes: readonly string[],
-): string {
-  const named = kernelFormats(allowedMimes).find(
-    (format) =>
-      isAcceptedFile([format], { name: filename, type }) &&
-      // With no type, the kernel goes by the extension alone.
-      isAcceptedFile([format], { name: filename, type: "" }),
-  );
-  return named?.mimeType ?? type;
 }
 
 /** A SHA-256 as the grant route takes it: 64 lowercase hexadecimal digits. */
@@ -257,6 +235,25 @@ function isExplicitEnvelope(value: unknown): value is { concept: unknown; conten
   return keys.length === 2 && "concept" in value && "content" in value;
 }
 
+/** Whether a method's inputs declare a file anywhere: top-level, in a list, or in a structured concept. */
+export function takesFiles(descriptor: PipeInputFormDescriptor): boolean {
+  const holdsFile = (node: InputFormItem): boolean => {
+    switch (node.kind) {
+      case "document":
+      case "image":
+      case "audio":
+        return true;
+      case "object":
+        return node.fields.some(holdsFile);
+      case "list":
+        return holdsFile(node.item);
+      default:
+        return false;
+    }
+  };
+  return descriptor.fields.some(holdsFile);
+}
+
 /** One file position the descriptor declares, with the source the value put there. */
 interface FilePosition {
   /** Dotted, list indices included: `document`, `cvs.1`, `packet.scan`. */
@@ -352,9 +349,8 @@ function collectFilePositions(
  *    thing. `null` and `undefined` are the one exception, because they are how
  *    an optional file position is left empty, and nothing reads a file for them.
  *
- * `holds` narrows the stored files a run may name. The Pipelex API refuses a
- * reference its key cannot read, so its methods pass none; a Mistral workflow's
- * do (`checkWorkflowFileInputs`).
+ * `holds` narrows the stored files a run may name: the run action asks the run
+ * backend, whose `holdsStoredFile` it passes (`docs/run-backend.md`).
  *
  * This is the authoritative check, and it runs in the run's Server Action; the
  * browser never runs it.
@@ -362,7 +358,7 @@ function collectFilePositions(
 export function checkFileInputs(
   descriptor: PipeInputFormDescriptor,
   inputs: Record<string, unknown>,
-  holds: (storedUri: string) => boolean = () => true,
+  holds: (storedUri: string) => boolean,
 ): PipelineError | null {
   const positions: FilePosition[] = [];
   for (const field of descriptor.fields) {
