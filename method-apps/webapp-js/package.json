@@ -32,7 +32,6 @@
     "@pipelex/mthds-form": "^0.57.0",
     "@pipelex/mthds-ui": "^0.82.0",
     "@pipelex/sdk": "^0.90.1",
-    "aws4fetch": "^1.0.20",
     "next": "^16.4.6",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

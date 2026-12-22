@@ -12,6 +12,7 @@ import {
   RejectedAssetError,
   RunTimeoutError,
   StoredTextLoadError,
+  UploadNotAllowedError,
   UploadTransportError,
   formatItem,
   formatSuggestedFix,
@@ -192,6 +193,9 @@ export function classifyPipelineError(
   // that failed (a timeout, a store's refusal), which would otherwise be told
   // as the API out of reach.
   if (err instanceof StoredTextLoadError) return classifyStoredTextLoad(err);
+  // Its problem is a refused argument's, which reads as this app's fault, while
+  // what is at fault is a value somebody submitted.
+  if (err instanceof UploadNotAllowedError) return classifyUploadNotAllowed(err);
   if (isProblemError(err)) return classifyProblem(err, env, opts ?? {});
   if (err instanceof BadPipelineOutputError) return classifyBadOutput(err);
   if (isFsNotFound(err)) return classifyBundleMissing(err);
@@ -630,6 +634,24 @@ function classifyRefusedCall(err: ProblemError): PipelineError {
     message:
       "The SDK refused a call this app made before sending anything, which is a fault in this app's code rather than in what you entered. The technical details below name the argument.",
     ...parts,
+    details: `${err.name}: ${err.message}\n${problemLines(err.problem, err.requestId).join("\n")}`,
+  };
+}
+
+/**
+ * A run whose file input holds something other than a reference to a file: a
+ * path, a `data:` URL or bytes, which the run backend has the SDK refuse
+ * (`allowUploads: false`). The scaffolded action's `checkFileInputs` refuses it
+ * first, so this words the same refusal for an action that lost that gate. It
+ * names the input and never repeats the value.
+ */
+function classifyUploadNotAllowed(err: UploadNotAllowedError): PipelineError {
+  return {
+    ...errorParts(err),
+    kind: "bad_request",
+    domain: "input",
+    title: "File can't be used",
+    message: `The input "${err.inputPath}" must hold an uploaded file or an https:// link.`,
     details: `${err.name}: ${err.message}\n${problemLines(err.problem, err.requestId).join("\n")}`,
   };
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **A run backend in the web app template**: the Server Actions, the progress and assets routes and the share action reach whatever runs a method through one object, `runBackend` in `src/lib/runBackend.ts`, which here is the Pipelex API's. A project that runs its methods elsewhere replaces that file and its test and nothing else. The template's `docs/run-backend.md` is the contract a replacement meets, and a change that breaks it is listed here as breaking.
+
+### Changed
+
+- **Every form draws the run timeline**: `npm run add-method` writes the same form for every method, and a form whose run backend serves no progress shows the status card in the timeline's place.
+- **The scaffolded action hands the run backend a `METHOD` (Breaking)**: `StartOutcome`, `PollOutcome` and `GrantOutcome` come from `src/lib/runBackendTypes.ts`, `grantFileUpload` takes only a request `refuseUploadRequest` accepted, and `checkFileInputs` requires the function that says whether a stored file may be used. An app made earlier holds its own copies and keeps working; an action carried into a newer template is scaffolded again with `npm run add-method`.
+
+### Removed
+
+- **`--mistral-workflow` (Breaking)**: `npm create @pipelex/method-app`, `npm run create` and `npm run add-method` no longer take it, nor do the make targets take `MISTRAL_WORKFLOW=`, and the template no longer holds the code that ran a method on Mistral Workflows. An app made with it holds its own copy of that code and keeps working.
+- **The web app template's `mistral.json` (Breaking)**: the template no longer carries a description of the app for Mistral's app hosting, and its README no longer describes that host. The `Dockerfile` still builds the app for any container host, and an app that has the file keeps it.
+
 ## [v0.92.1] - 2026-12-22
 
 ### Changed

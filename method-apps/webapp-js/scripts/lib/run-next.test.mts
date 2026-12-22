@@ -188,20 +188,6 @@ describe("the key next is started with", () => {
     expect(nextEnv("dev", {}, project, homedir)).toEqual({ added: {}, dropped: [] });
   });
 
-  it("gives next dev no Pipelex key when every method runs as a Mistral workflow", () => {
-    const shell = { PIPELEX_API_KEY: "sk-shell", OTHER: "kept" };
-    for (const name of ["one", "two"])
-      mkdirSync(path.join(project, "methods", name), { recursive: true });
-    writeFileSync(path.join(project, "methods", "README.md"), "");
-    writeFileSync(path.join(project, "methods", "one", "workflow.json"), "{}");
-    // One method still runs on the Pipelex API, so the server needs the key.
-    expect(nextEnv("dev", {}, project, homedir).added).toHaveProperty("PIPELEX_API_KEY");
-
-    writeFileSync(path.join(project, "methods", "two", "workflow.json"), "{}");
-    expect(nextEnv("dev", {}, project, homedir)).toEqual({ added: {}, dropped: [] });
-    expect(childEnv(shell, nextEnv("dev", shell, project, homedir))).toEqual({ OTHER: "kept" });
-  });
-
   it("never gives next start the login's key, whatever else is missing", () => {
     expect(nextEnv("start", {}, project, homedir)).toEqual({ added: {}, dropped: [] });
   });

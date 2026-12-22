@@ -1,9 +1,6 @@
-import { ApiResponseError, ApiUnreachableError, ArtifactFetchError } from "@pipelex/sdk";
 import { assetFilename, buildAssetHeaders, FRAME_AND_REFERRER_GUARD } from "@/lib/assetHeaders";
-import { fileStoreFor } from "@/lib/fileStore";
-import { allowPlainHttpArtifacts } from "@/lib/serverEnv";
+import { runBackend } from "@/lib/runBackend";
 import { storageUriFromSegments } from "@/lib/storageAsset";
-import { WorkflowStorageNotConfiguredError } from "@/lib/workflowStorage";
 
 /**
  * `GET /api/assets/{...storage path}` — stream a stored asset from this app's
@@ -11,16 +8,14 @@ import { WorkflowStorageNotConfiguredError } from "@/lib/workflowStorage";
  *
  * The browser addresses an object by its `pipelex-storage://` path, built by
  * `assetPath` (`src/lib/storageAsset.ts`), and this handler turns it back into
- * the reference, hands it to the SDK's `fetchArtifact` — which mints a fresh
- * presigned link through the API key and returns the store's response as a
- * bounded stream: timed out, redirects refused, the byte cap enforced
- * mid-stream, no credential forwarded — and pipes the bytes back under the
- * headers `buildAssetHeaders` owns. The presigned link is never what the
- * browser fetches, and the key never leaves the server.
- *
- * `fileStoreFor` picks who mints that link: the Pipelex API, or this server for
- * a file of a method that runs as a Mistral workflow, whose files sit in a
- * bucket the app shares with the workflow's worker.
+ * the reference, has the run backend fetch it (`readStoredFile` in
+ * `src/lib/runBackend.ts`), and pipes the bytes back under the headers
+ * `buildAssetHeaders` owns. The Pipelex API's backend uses the SDK's
+ * `fetchArtifact`, which mints a fresh presigned link through the API key and
+ * returns the store's response as a bounded stream: timed out, redirects
+ * refused, the byte cap enforced mid-stream, no credential forwarded. The
+ * presigned link is never what the browser fetches, and the key never leaves
+ * the server.
  *
  * Deliberately NOT a redirect to the store: a 3xx would put the presigned link
  * back in the browser, which is the problem the route exists to remove.
@@ -120,17 +115,19 @@ async function serveAsset(
     return refusal(404, "asset_not_found", "No stored asset at this path.");
   }
 
-  let upstream: Response;
-  try {
-    upstream = await fileStoreFor(uri).fetchArtifact(uri, {
-      signal: request.signal,
-      allowHttp: allowPlainHttpArtifacts(),
-      maxBytes: MAX_ASSET_BYTES,
-      timeoutMs: ASSET_TIMEOUT_MS,
-    });
-  } catch (err) {
-    return refusalFor(err);
+  const read = await runBackend.readStoredFile(uri, {
+    signal: request.signal,
+    maxBytes: MAX_ASSET_BYTES,
+    timeoutMs: ASSET_TIMEOUT_MS,
+  });
+  if (!read.ok) {
+    // Nothing says whether the file is another's or does not exist, so a `403`
+    // cannot be told from a `404` from outside.
+    return read.reason === "not_found"
+      ? refusal(404, "asset_not_found", "No stored asset at this path.")
+      : refusal(502, read.code, read.message);
   }
+  const upstream = read.response;
 
   const headers = buildAssetHeaders(upstream.headers, {
     filename: assetFilename(uri, upstream.headers.get("content-type")),
@@ -148,54 +145,6 @@ async function serveAsset(
     return new Response(null, { status: upstream.status, headers });
   }
   return new Response(upstream.body, { status: upstream.status, headers });
-}
-
-/**
- * The reference's own refusals — the resolve route's per-reference verdicts
- * (the reference is not the key's, or not a storage reference) and a store
- * that has no such object — are all one problem, `input.reference_not_found`,
- * and all answer `404`, so a `403` cannot be told from a `404` from outside.
- * Everything else the fetch boundary reports is this side's failure to reach
- * the bytes, the store refusing a link included: that is the store rejecting a
- * signature this route has just minted, which means a clock, a signing key or
- * a bucket policy — an outage to report as one, not an asset to call missing.
- * The error's class says only which hop failed; what it means is its problem's
- * code, and the message names the fetch's finer `reason`.
- */
-function refusalFor(err: unknown): Response {
-  if (err instanceof ArtifactFetchError) {
-    if (err.code === "input.reference_not_found") {
-      return refusal(404, "asset_not_found", "No stored asset at this path.");
-    }
-    return refusal(
-      502,
-      "asset_unavailable",
-      `The stored asset could not be fetched (${err.reason}).`,
-    );
-  }
-  if (err instanceof WorkflowStorageNotConfiguredError) {
-    return refusal(502, "storage_not_configured", err.message);
-  }
-  if (err instanceof ApiResponseError) {
-    // The resolve route refused the whole request: the key, the route's
-    // absence on this deployment, or a malformed request — a server-side
-    // configuration problem, never the caller's. A route the API does not
-    // serve (`request.not_found`) is the one worth naming: `fetchArtifact`
-    // mints its link through the platform's bulk resolve route, and a
-    // deployment that does not serve it cannot serve this route either,
-    // whatever the single-reference route says.
-    return refusal(
-      502,
-      "resolve_failed",
-      err.code === "request.not_found"
-        ? "The configured Pipelex API does not serve POST /v1/resolve-storage-url/bulk, which the assets route needs to resolve a stored asset."
-        : `The Pipelex API refused to resolve the asset (HTTP ${err.status}, ${err.code}).`,
-    );
-  }
-  if (err instanceof ApiUnreachableError) {
-    return refusal(502, "api_unreachable", "The Pipelex API could not be reached.");
-  }
-  return refusal(502, "asset_unavailable", "The stored asset could not be fetched.");
 }
 
 function refusal(status: number, code: string, message: string): Response {

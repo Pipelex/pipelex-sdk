@@ -132,8 +132,8 @@ describe("ErrorDisplay — the words of another service", () => {
       apiMessage: "Bad key",
       details: "HTTP 401",
     } as const;
-    const { rerender } = render(<ErrorDisplay error={{ ...error, apiName: "Mistral" }} />);
-    expect(screen.getByText("What Mistral returned")).toBeInTheDocument();
+    const { rerender } = render(<ErrorDisplay error={{ ...error, apiName: "Acme Runs" }} />);
+    expect(screen.getByText("What Acme Runs returned")).toBeInTheDocument();
     rerender(<ErrorDisplay error={error} />);
     expect(screen.getByText("What the Pipelex API returned")).toBeInTheDocument();
   });

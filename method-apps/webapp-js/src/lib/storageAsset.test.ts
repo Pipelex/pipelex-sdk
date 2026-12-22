@@ -1,11 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  assetPath,
-  isStorageUri,
-  resolveStoredFile,
-  storageKey,
-  storageUriFromSegments,
-} from "./storageAsset";
+import { assetPath, isStorageUri, resolveStoredFile, storageUriFromSegments } from "./storageAsset";
 
 describe("assetPath", () => {
   it("maps a storage reference onto the assets route, keeping the object's path and extension", () => {
@@ -35,14 +29,6 @@ describe("assetPath", () => {
     expect(assetPath("pipelex-storage://org/back\\slash.png")).toBeUndefined();
     expect(assetPath("pipelex-storage://org/line\nbreak.png")).toBeUndefined();
     expect(assetPath(`pipelex-storage://org/${"x".repeat(2048)}.png`)).toBeUndefined();
-  });
-});
-
-describe("storageKey", () => {
-  it("is the path after the scheme, and nothing for a reference that could leave it", () => {
-    expect(storageKey("pipelex-storage://audit/runs/x.png")).toBe("audit/runs/x.png");
-    expect(storageKey("pipelex-storage://audit/../payroll/x.png")).toBeUndefined();
-    expect(storageKey("https://example.com/x.png")).toBeUndefined();
   });
 });
 

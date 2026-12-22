@@ -66,8 +66,6 @@ The page wears the design its app was published with in Pipelex Studio: its colo
 
 A variable already exported in your shell wins over `.env.local`.
 
-An app whose method runs as a workflow on Mistral, made with `--mistral-workflow <name>`, reads `WORKFLOWS_API_KEY` and `WORKFLOWS_DEPLOYMENT` instead, with four more for the S3 bucket its files pass through, and calls the Pipelex API for nothing while it serves: [`docs/mistral-workflows.md`](docs/mistral-workflows.md).
-
 ### Where the running app finds its key
 
 **In local development**, `npm run dev` and `npm run serve` (`make dev`, `make serve`) take `PIPELEX_API_KEY` from your shell first, then from the env files `next dev` loads (`.env.development.local`, `.env.local`, `.env.development`, `.env`), and last from the key the Pipelex login saved, `npx -y @pipelex/code-mcp@latest login` (`npx.cmd` on Windows), in `~/.pipelex/.env` or in the `.env` of the directory your shell's `PIPELEX_HOME` names. An empty `PIPELEX_API_KEY=` line counts as no key, and so does a blank value in your shell, which the dev server is started without. The login's key is handed to the dev server in its own environment when it starts and is never written into the project, so restart the dev server after putting a key of your own in `.env.local`; the `PIPELEX_BASE_URL` saved beside it comes with it only when neither your shell nor an env file sets a base URL. The login's key is for the API it was saved for, that base URL or else the default: when an env file names another API, the dev server starts without the key, says so, and needs a key of that API in `.env.local`. The dev server prints a line saying when it runs on the login's key. So one login serves the Pipelex plugin and this app on your machine, including in an app such as Claude's desktop app, where a variable set in a terminal window never reaches the agent.
@@ -90,14 +88,6 @@ Widen the host only on a network you trust, for a container or to open the app o
 ## Deploy it
 
 **On any container host**, the `Dockerfile` builds the app and serves it as a user that is not root, on port 3000 or the one `PORT` names. Give the running container a `PIPELEX_API_KEY`, and a `PIPELEX_BASE_URL` when the method is on another API than the default; the image holds neither, and `.dockerignore` keeps every `.env*` file but `.env.example` out of the build. A container has to listen on every interface, so the loopback default above does not protect it: put the host's own sign-in in front of the app, or anyone who can reach it runs methods billed to your key.
-
-**On Mistral's app hosting**, `mistral.json` describes the app to the [Mistral CLI](https://docs.mistral.ai/studio/apps/deploy), and `npm run create` names the app after the project's folder. Every copy of the template carries it, and a project hosted elsewhere can delete it.
-
-1. Commit the project and push it to GitHub, then run `mistral deploy`. `mistral deploy --from-disk`, which Mistral marks experimental, uploads the directory as it is instead, with no commit and no GitHub repository, which suits a coding agent's cloud environment.
-2. In Mistral Studio, open the app's **Secrets** tab and add `PIPELEX_API_KEY` with the type **Secret**. The form's default type, "Config", leaves the value readable afterwards.
-3. Commit and push `mistral.json`, into which the first deployment wrote a `deployment` block, then run `mistral deploy` again: a secret takes effect at the next deployment. `mistral deploy` refuses a project with uncommitted changes; with `--from-disk`, you can commit the file later.
-
-Mistral puts its own sign-in in front of the app. Keep the `deployment` block: the next deployment updates the same app through it, and without it makes a new one.
 
 ## Make targets
 
@@ -135,9 +125,9 @@ Next.js 16 (App Router), React 19, TypeScript 5 (strict), Tailwind CSS 4 (config
 
 - [`docs/create.md`](docs/create.md) — turning the template into the app for one method.
 - [`docs/add-method.md`](docs/add-method.md) — adding a method, and removing one.
-- [`docs/mistral-workflows.md`](docs/mistral-workflows.md) — a method that runs as a workflow on Mistral.
 - [`docs/codegen.md`](docs/codegen.md) — the generated types and the checks that keep them current.
 - [`docs/input-form.md`](docs/input-form.md) — how the input form and the result view are rendered from a method's contract.
+- [`docs/run-backend.md`](docs/run-backend.md) — the one file that knows where the methods run, and what a replacement must answer.
 - [`docs/run-timeline.md`](docs/run-timeline.md) — a run's live progress under its form: its styles, where its words and stages come from, and what leaves the server.
 - [`docs/errors.md`](docs/errors.md) — what a person reads when something fails, and where a failed run's reason comes from.
 - [`docs/branding.md`](docs/branding.md) — how the app wears the design it was published with, and how a project changes it.
