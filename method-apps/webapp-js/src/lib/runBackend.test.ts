@@ -157,6 +157,14 @@ describe("the calls that hand on to their own module", () => {
     expect(await runBackend.shareStoredFile(uri)).toBe("https://bucket.example/x.png?sig");
     expect(client.resolveStorageUrl).toHaveBeenCalledWith({ uri });
   });
+
+  it.each([[42], [null], [undefined], [{ href: "https://bucket.example/x.png" }], [""]])(
+    "has no link to share when the API answers %j for one",
+    async (url) => {
+      client.resolveStorageUrl.mockResolvedValueOnce({ url });
+      expect(await runBackend.shareStoredFile("pipelex-storage://org/x.png")).toBeNull();
+    },
+  );
 });
 
 /** A progress read that settles only on its signal's abort, rethrowing the reason as the SDK's client does. */
@@ -294,6 +302,8 @@ describe("readRunProgress", () => {
     for (const failure of [
       apiError(503),
       apiError(429),
+      // Outside the `runtime` domain, so its `retry` alone says a later read can pass.
+      apiError(429, buildProblem("account.rate_limited", { limit: 60, window: 60 })),
       apiError(500),
       new ApiUnreachableError("connect ECONNREFUSED", "https://api.pipelex.com", "ECONNREFUSED"),
       new Error("a failure that carries no problem"),

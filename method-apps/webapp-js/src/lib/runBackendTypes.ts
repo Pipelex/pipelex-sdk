@@ -119,7 +119,9 @@ export interface RunBackend {
 
   /**
    * Read one run's progress for its timeline. `runId` comes from the browser, so
-   * it is untrusted, and no method comes with it.
+   * it is untrusted, and no method comes with it. It may throw: the progress
+   * route then answers a `500`, which the browser reads as a failed read, so it
+   * keeps the snapshot it holds and reads again.
    */
   readRunProgress(runId: string, options: { signal: AbortSignal }): Promise<RunProgressOutcome>;
 
@@ -138,6 +140,10 @@ export interface RunBackend {
    * Whether a run of the method may name this `pipelex-storage://` file. The run
    * action asks it of each stored file in the inputs, and refuses the run on a
    * `false`. A backend whose own service refuses such a file answers `true`.
+   *
+   * It judges the address alone and must not throw. A backend that cannot tell
+   * because its settings are missing answers `true` and lets `startRun` return
+   * the configuration error: a `false` tells the person to drop the file again.
    */
   holdsStoredFile(method: BackendMethod, uri: string): boolean;
 

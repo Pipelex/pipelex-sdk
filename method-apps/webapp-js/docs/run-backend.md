@@ -61,12 +61,14 @@ Neither function throws, because a production build of Next.js turns a thrown Se
 - `{ state: "unavailable" }`: reading again cannot help. **A backend that keeps no progress always answers this**, and the form shows the status card in the timeline's place.
 - `{ state: "failed" }`: this read failed and the next may pass. The route answers it with a `502` and no body.
 
+It may throw, which is how a fault in the backend's own code shows in the server's log. The route then answers a `500`, which the browser reads as it reads `failed`: it keeps the snapshot it holds and reads again.
+
 ### Files
 
 A stored file has one address everywhere in the app, `pipelex-storage://` followed by a path the backend chooses. The reference is what a run's inputs and results carry, whatever store holds the bytes.
 
 - `grantUpload` answers the SDK's `UploadGrant`, which the browser spends with `uploadWithGrant`: a presigned `PUT` with its headers and expiry, or `stored: true` for a file the store already holds.
-- `holdsStoredFile` says whether a run of this method may name that reference. The Pipelex API refuses by itself a file its key cannot read, so its implementation answers `true` to all; a backend whose store checks nothing must check here. A backend never reads a file input as a path on its own server, whatever reaches it: the Pipelex API's implementation has the SDK refuse one (`allowUploads: false`).
+- `holdsStoredFile` says whether a run of this method may name that reference. The Pipelex API refuses by itself a file its key cannot read, so its implementation answers `true` to all; a backend whose store checks nothing must check here. It judges the address alone and must not throw. A backend that cannot tell because its settings are missing answers `true` and lets `startRun` return the configuration error, because a `false` tells the person that the file was not found and to drop it again. A backend never reads a file input as a path on its own server, whatever reaches it: the Pipelex API's implementation has the SDK refuse one (`allowUploads: false`).
 - `readStoredFile` answers the store's `Response` with its body still to stream, within `limits`: the browser's abort signal, the most bytes and the longest time. `not_found` covers both a file that does not exist and one the app may not read, so nobody can probe for files. `unavailable` carries a `code` and a `message`, which the route answers with a `502` to whoever asked, so neither holds a secret.
 - `shareStoredFile` answers a link for the copy control of a result. A `null`, or a throw, makes the control copy the app's own address instead.
 

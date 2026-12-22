@@ -95,7 +95,9 @@ export const runBackend: RunBackend = {
   },
 
   async shareStoredFile(uri) {
-    return (await getPipelexClient().resolveStorageUrl({ uri })).url;
+    // The SDK types this answer without checking it, so the link is checked here.
+    const { url }: { url: unknown } = await getPipelexClient().resolveStorageUrl({ uri });
+    return typeof url === "string" && url !== "" ? url : null;
   },
 };
 
