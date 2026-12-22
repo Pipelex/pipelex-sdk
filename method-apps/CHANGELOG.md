@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The web app template runs on `@pipelex/mthds-form` 0.57.0 and `@pipelex/mthds-ui` 0.82.0**: moved from 0.56.1 and 0.81.0, with one copy of each and of `mthds`. A row of a plural input left blank is dropped from what an app's Run button sends, at any depth, so a method receives only the rows a person filled, where a blank row of a list of texts went out as `{}` and the API refused the run. A half-filled row is still refused, a list of a fixed count keeps its rows, so a blank one still holds Run, and when the gate refuses a list, the row its message names counts the filled rows only. The run timeline draws as it did.
+- **The command-line template drops a blank row of a list of texts, as the web app does**: `--must-include Apple --must-include ""` sends the one item `Apple`, where the empty row went out as `{}` and the API refused the run because the text held neither its value nor a reference. A row that holds nothing at all is dropped from a list that states no count, at any depth; a list of a fixed count keeps its rows, and a row holding whitespace is kept. The wire-format table is recorded again from kernel 0.57.0 with a case that adds a blank row to each variable list of texts, so the command is held to the kernel's rule.
+
 ## [v0.92.0] - 2026-12-21
 
 ### Added

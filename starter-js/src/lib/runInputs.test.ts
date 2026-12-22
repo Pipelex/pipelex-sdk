@@ -553,6 +553,32 @@ describe("the gate agrees with the Run button", () => {
       inputs: { pages: { concept: "native.Text", content: [{ text: "first" }] } },
     });
   });
+
+  it("drops a blank row of the complex-form's plural text, so the run gets only the filled one", () => {
+    // An untouched row of `must_include` used to reach the wire as the shell
+    // the form built for it. Once a text's value became optional beside the
+    // reference that may replace it, that shell pruned to `{}`, which the
+    // runtime refuses ("holds neither"). Kernel 0.57.0 drops a wholly blank
+    // row of a variable list. The agreement table cannot see this: the Run
+    // button and the gate agreed on "ready" while the payload was wrong.
+    const contract = requireContract(COMPLEX_CONTRACTS, "complex_form", "extract_brief");
+    const fields = fieldsForContract(
+      contract,
+      requireInputForm(COMPLEX_INPUT_FORM, "complex_form", "extract_brief"),
+    );
+    const values = { text: "Apple in Cupertino", must_include: ["Apple", ""] };
+
+    expect(computeReadiness(fields, values).missing).toEqual([]);
+
+    const gate = gateRunInputs(contract, rjsfDataFromRunValues(values, fields));
+    expect(gate.ok).toBe(true);
+    if (gate.ok) {
+      expect(gate.inputs.must_include).toEqual({
+        concept: "native.Text",
+        content: [{ text: "Apple" }],
+      });
+    }
+  });
 });
 
 function textSchema() {
