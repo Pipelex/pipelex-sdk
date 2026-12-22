@@ -924,7 +924,7 @@ describe("renderAction", () => {
     }
   });
 
-  it("adds the file gate and the grant action when the method takes a file", () => {
+  it("adds the grant action when the method takes a file, and gates the run after the shape", () => {
     const source = renderAction(DOCUMENTS_PLAN);
     // The media types live in their own module, which the form reads as well: a
     // `"use server"` file may export async functions only.
@@ -961,7 +961,21 @@ describe("renderAction", () => {
     expect(source).toContain('name: "receipt-review",');
     expect(source).toContain('pipeRef: "receipt_review.review_receipts",');
     expect(source).not.toMatch(/MANIFEST|selector:|method_ref|method_id/);
-    expect(source).not.toMatch(/Upload|checkFileInputs/);
+    expect(source).not.toContain("Upload");
+  });
+
+  it("gates the files of a method that takes none, whose next version may take one", () => {
+    // `npm run codegen` regenerates the descriptor and never rewrites the action, so
+    // a gate written only for a method that takes a file today would be missing from
+    // one that gains its first file later.
+    expect(TEXT_STATS_PLAN.files).toEqual([]);
+    const source = renderAction(TEXT_STATS_PLAN);
+    expect(source).toContain('import { checkFileInputs } from "@/lib/fileInputs";');
+    const gate = source.indexOf("checkFileInputs(METHOD.inputForm, gated.inputs, (uri) =>");
+    expect(gate).toBeGreaterThan(source.indexOf("gateRunInputs(METHOD.contract, data)"));
+    expect(gate).toBeLessThan(source.indexOf("runBackend.startRun(METHOD, gated.inputs)"));
+    expect(source).toContain("runBackend.holdsStoredFile(METHOD, uri)");
+    expect(source).not.toContain("Upload");
   });
 });
 

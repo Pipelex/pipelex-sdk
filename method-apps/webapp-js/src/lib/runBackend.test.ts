@@ -1,10 +1,12 @@
 // @vitest-environment node
+import { fileURLToPath } from "node:url";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiResponseError,
   ApiUnreachableError,
   ArtifactFetchError,
   buildProblem,
+  PipelexApiClient,
   RunLifecycleUnavailableError,
   type PipeInputFormDescriptor,
   type Problem,
@@ -37,7 +39,10 @@ beforeEach(() => {
   for (const mock of [...Object.values(client), loadMethodBundles]) mock.mockReset();
   buildClient.mockClear();
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 const METHOD: BackendMethod = {
   name: "text-stats",
@@ -81,12 +86,41 @@ describe("startRun", () => {
       contents,
       pipe_ref: "text_stats.analyze_text",
       inputs: { cv: "given" },
+      allowUploads: false,
     });
     expect(client.start).toHaveBeenCalledWith({
       contents,
       pipe_code: "text_stats.analyze_text",
       inputs: { cv: "prepared" },
     });
+  });
+
+  it.each([
+    ["a path on this server", { url: fileURLToPath(import.meta.url) }],
+    ["a bare path", fileURLToPath(import.meta.url)],
+    ["a file sent inline", { url: "data:text/plain;base64,aGk=" }],
+  ])("refuses %s at a file input, reading and uploading nothing", async (_what, cv) => {
+    // The SDK's own preparation, over an API that answers the method's signature.
+    const request = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        is_valid: true,
+        pipe_ref: FILE_METHOD.pipeRef,
+        input_form: { [FILE_METHOD.pipeRef]: FILE_METHOD.inputForm },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    const sdk = new PipelexApiClient({ apiKey: "test-key", baseUrl: "https://api.example" });
+    client.prepareInputs.mockImplementationOnce((given) => sdk.prepareInputs(given));
+
+    const outcome = await runBackend.startRun(FILE_METHOD, { cv });
+
+    // The person's input is what must change, and neither the path nor the bytes are repeated.
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "bad_request", domain: "input" } });
+    expect(JSON.stringify(outcome)).not.toMatch(/runBackend\.test|aGk=/);
+    expect(request.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://api.example/v1/pipe-io",
+    ]);
+    expect(client.start).not.toHaveBeenCalled();
   });
 
   it("answers a bundle it cannot read as an error, never a throw", async () => {

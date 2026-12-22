@@ -1169,12 +1169,15 @@ export function renderAction(plan: ScaffoldPlan): string {
   ];
 
   // The kernel gate proves the shape a contract can declare; this proves what it
-  // cannot, over the gated inputs.
+  // cannot, over the gated inputs. Every action carries it, one whose method takes
+  // no file included: the descriptor it walks is regenerated with the method and
+  // the action is not, so a file input added later must find the gate in place.
   const fileGate = [
     "  // What the contract cannot say: that every file, at any depth, is a reference",
     "  // this app accepts, an https:// link or a stored file the backend holds for this",
-    "  // method. This is the security-relevant check: a Server Action is a public",
-    "  // endpoint, and an unrecognised string would be read as a path on this server.",
+    "  // method. Keep it even when the method takes no file: `npm run codegen` updates",
+    "  // the input form it reads, and never this action. A Server Action is a public",
+    "  // endpoint, so nothing unrecognised may stand where a file does.",
     "  const error = checkFileInputs(METHOD.inputForm, gated.inputs, (uri) =>",
     "    runBackend.holdsStoredFile(METHOD, uri),",
     "  );",
@@ -1196,7 +1199,7 @@ export function renderAction(plan: ScaffoldPlan): string {
           "  type UploadRequest,",
           '} from "@/lib/fileInputs";',
         ]
-      : []),
+      : ['import { checkFileInputs } from "@/lib/fileInputs";']),
     'import { runBackend } from "@/lib/runBackend";',
     `import type { BackendMethod, ${hasFiles ? "GrantOutcome, " : ""}PollOutcome, StartOutcome } from "@/lib/runBackendTypes";`,
     'import { gateRunInputs, requireContract, requireInputForm } from "@/lib/runInputs";',
@@ -1229,7 +1232,7 @@ export function renderAction(plan: ScaffoldPlan): string {
     `export async function start${names.pascal}Run(data: Record<string, unknown>): Promise<StartOutcome> {`,
     "  const gated = gateRunInputs(METHOD.contract, data);",
     "  if (!gated.ok) return gated;",
-    ...(hasFiles ? fileGate : []),
+    ...fileGate,
     "  return runBackend.startRun(METHOD, gated.inputs);",
     "}",
     "",

@@ -10,7 +10,7 @@ The contract is `src/lib/runBackendTypes.ts`, which holds types only, so either 
 
 These belong to the app and hold whatever the backend is, so a replacement never repeats them and cannot lose them:
 
-- **The gates.** The scaffolded start action checks the inputs against the method's contract (`gateRunInputs`), then refuses any file position that holds neither an `https://` link nor a `pipelex-storage://` reference the backend holds (`checkFileInputs`). The upload action refuses a type the method does not take, a size past `MAX_FILE_BYTES` and a malformed digest (`refuseUploadRequest`). The backend is called only with what passed.
+- **The gates.** The scaffolded start action checks the inputs against the method's contract (`gateRunInputs`), then refuses any file position that holds neither an `https://` link nor a `pipelex-storage://` reference the backend holds (`checkFileInputs`). Every start action does both, whatever its method takes, and reads the contract and the input form of the method as last generated, so a method that gains a file input needs no new gate. The upload action refuses a type the method does not take, a size past `MAX_FILE_BYTES` and a malformed digest (`refuseUploadRequest`). The backend is called only with what passed.
 - **The narrowing of a result.** The action hands `pollRun` the method's own `parse…Output`, over the generated schema.
 - **Who may read a file.** `mayRead` in the assets route, and the same question in the share and upload actions ([`docs/input-form.md`](input-form.md)).
 - **The headers of a file response**, its size and time limits, and everything the browser does: the poll loop, the timeline, the upload itself.
@@ -66,7 +66,7 @@ Neither function throws, because a production build of Next.js turns a thrown Se
 A stored file has one address everywhere in the app, `pipelex-storage://` followed by a path the backend chooses. The reference is what a run's inputs and results carry, whatever store holds the bytes.
 
 - `grantUpload` answers the SDK's `UploadGrant`, which the browser spends with `uploadWithGrant`: a presigned `PUT` with its headers and expiry, or `stored: true` for a file the store already holds.
-- `holdsStoredFile` says whether a run of this method may name that reference. The Pipelex API refuses by itself a file its key cannot read, so its implementation answers `true` to all; a backend whose store checks nothing must check here.
+- `holdsStoredFile` says whether a run of this method may name that reference. The Pipelex API refuses by itself a file its key cannot read, so its implementation answers `true` to all; a backend whose store checks nothing must check here. A backend never reads a file input as a path on its own server, whatever reaches it: the Pipelex API's implementation has the SDK refuse one (`allowUploads: false`).
 - `readStoredFile` answers the store's `Response` with its body still to stream, within `limits`: the browser's abort signal, the most bytes and the longest time. `not_found` covers both a file that does not exist and one the app may not read, so nobody can probe for files. `unavailable` carries a `code` and a `message`, which the route answers with a `502` to whoever asked, so neither holds a secret.
 - `shareStoredFile` answers a link for the copy control of a result. A `null`, or a throw, makes the control copy the app's own address instead.
 

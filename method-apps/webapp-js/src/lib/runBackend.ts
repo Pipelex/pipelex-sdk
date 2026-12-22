@@ -34,10 +34,18 @@ export const runBackend: RunBackend = {
       // Read once, so `prepareInputs` and the run are sent the same method.
       const source = method.selector ?? { contents: await loadMethodBundles(method.name) };
       // `prepareInputs` shapes each file position as the run expects it. The files
-      // are in Pipelex storage already, so it passes their references through.
+      // are in storage or on the web already, so it passes their references through.
+      // `allowUploads: false` holds it to that: by default it reads any other string
+      // as a path on this server and uploads the file it finds there.
       const prepared = takesFiles(method.inputForm)
-        ? (await getPipelexClient().prepareInputs({ ...source, pipe_ref: method.pipeRef, inputs }))
-            .inputs
+        ? (
+            await getPipelexClient().prepareInputs({
+              ...source,
+              pipe_ref: method.pipeRef,
+              inputs,
+              allowUploads: false,
+            })
+          ).inputs
         : inputs;
       return { ...source, pipe_code: method.pipeRef, inputs: prepared };
     });
