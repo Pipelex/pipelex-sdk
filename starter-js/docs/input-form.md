@@ -114,7 +114,7 @@ Inputs go out in the runtime's **explicit envelope**, which is `apiInputsFromSch
 { "text": { "concept": "native.Text", "content": { "text": "Apple announced…" } } }
 ```
 
-Two special cases are the kernel's, and worth knowing before you "simplify" them: a blank **optional** (`?`) input is omitted entirely, so the runtime records a real absence rather than an empty string; and an empty **plural** (`[]`) input keeps its key but is sent **bare**, without the envelope, because the envelope bypasses the shaper that knows how to type an empty list.
+Three special cases are the kernel's, and worth knowing before you "simplify" them: a blank **optional** (`?`) input is omitted entirely, so the runtime records a real absence rather than an empty string; an empty **plural** (`[]`) input keeps its key but is sent **bare**, without the envelope, because the envelope bypasses the shaper that knows how to type an empty list; and a row of a plural input that holds nothing at all is **dropped** from the list, so a person who adds a row and leaves it blank sends only the rows they filled. Before that rule, a blank row of a `Text[]` input went out as `{}`, since a text's value is optional beside the reference that may replace it, and the runtime refused the run. A half-filled row is kept and still refused, and a list of a fixed count (`Concept[N]`) keeps its rows, so a blank one there still holds the Run button.
 
 ### Two validators, on purpose
 
