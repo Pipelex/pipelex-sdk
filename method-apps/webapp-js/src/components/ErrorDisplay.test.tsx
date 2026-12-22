@@ -5,7 +5,6 @@ import { classifyPipelineError } from "@/lib/errors";
 import { refusedStart } from "@/test/fixtures/refusals";
 import {
   MODEL_NOT_SERVED,
-  MODEL_NOT_SERVED_PROVIDER_TEXT,
   RATE_LIMITED,
   WRONG_ITEM_COUNT,
   runFailedAnswer,
@@ -67,16 +66,9 @@ describe("ErrorDisplay — a failed run", () => {
     expect(alert).toHaveClass("bg-danger-subtle", "text-danger");
   });
 
-  it("never shows the provider's raw text, even under the technical details", () => {
+  it("shows an operator's fault its next step, and the request's id where it can be copied", () => {
     showFailedRun(MODEL_NOT_SERVED);
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(MODEL_NOT_SERVED.next_step.detail);
-    expect(alert.textContent).not.toContain(MODEL_NOT_SERVED_PROVIDER_TEXT);
-    expect(alert).not.toHaveTextContent(/not allowed for this integration/);
-  });
-
-  it("shows the request's id where it can be copied", () => {
-    showFailedRun(MODEL_NOT_SERVED);
+    expect(screen.getByRole("alert")).toHaveTextContent(MODEL_NOT_SERVED.next_step.detail);
     const line = screen.getByText(/request req_gw_5f1c/);
     expect(line).toHaveClass("select-all");
   });

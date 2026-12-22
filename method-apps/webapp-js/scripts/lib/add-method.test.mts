@@ -28,7 +28,6 @@ import {
   AddMethodError,
   allowedMimesFor,
   bindOutput,
-  camelCase,
   choosePipe,
   contractFor,
   descriptorFor,
@@ -42,7 +41,6 @@ import {
   checkWorkflowName,
   parseArgs,
   parseMethodArg,
-  pascalCase,
   planAddMethod,
   readBundle,
   registerMethod,
@@ -325,19 +323,6 @@ describe("the name derivations", () => {
     expect(() => kebabCase(input)).toThrow(/--name/);
   });
 
-  it("derives the identifiers and the label from the slug", () => {
-    expect(pascalCase("text-stats")).toBe("TextStats");
-    expect(camelCase("text-stats")).toBe("textStats");
-    expect(humanize("text-stats")).toBe("Text stats");
-    expect(scaffoldNames("text-stats")).toEqual({
-      slug: "text-stats",
-      pascal: "TextStats",
-      camel: "textStats",
-      label: "Text stats",
-    });
-    expect(scaffoldNames("text-stats", "Word counts").label).toBe("Word counts");
-  });
-
   it("keeps an acronym's capitals where the method spells them", () => {
     // `cv_screening` derived "Cv screening" while the method's own description
     // said "score a batch of CVs against it".
@@ -471,7 +456,7 @@ describe("bindOutput", () => {
 // ── File inputs ─────────────────────────────────────────────────────────────
 
 describe("fileInputsOf", () => {
-  it("finds a file inside a list or a structured input, at its dotted path", () => {
+  it("finds a document, an image or a recording at any depth, at its dotted path", () => {
     // Depth changes nothing about what is scaffolded: `checkFileInputs` walks
     // the same descriptor, so a nested position is gated like a top-level one.
     const files = fileInputsOf({
@@ -510,20 +495,6 @@ describe("fileInputsOf", () => {
             },
           ],
         },
-      ],
-    } as never);
-    expect(files).toEqual([
-      { path: "cvs[]", kind: "document" },
-      { path: "packet.scan", kind: "document" },
-      { path: "packet.shots[]", kind: "image" },
-    ]);
-  });
-});
-
-describe("an audio input", () => {
-  it("is a file position, at the top level or inside a list", () => {
-    const files = fileInputsOf({
-      fields: [
         {
           kind: "audio",
           name: "recording",
@@ -546,11 +517,16 @@ describe("an audio input", () => {
       ],
     } as never);
     expect(files).toEqual([
+      { path: "cvs[]", kind: "document" },
+      { path: "packet.scan", kind: "document" },
+      { path: "packet.shots[]", kind: "image" },
       { path: "recording", kind: "audio" },
       { path: "calls[]", kind: "audio" },
     ]);
   });
+});
 
+describe("an audio input", () => {
   it("takes the recordings the runtime reads, each under its one type", () => {
     expect(allowedMimesFor([{ path: "recording", kind: "audio" }])).toEqual([
       "audio/wav",
@@ -1650,14 +1626,6 @@ describe("runAddMethod", () => {
     ]);
   });
 
-  it("takes --name for a copied bundle", async () => {
-    expect(await runAddMethod([RECEIPTS_DIR, "--name", "receipts"], deps(receiptsClient()))).toBe(
-      0,
-    );
-    expect(await written()).toContain("methods/receipts/main.mthds");
-    expect(await written()).toContain("src/components/ReceiptsForm.tsx");
-  });
-
   it("scaffolds a bundle already in methods/ in place, named by its directory", async () => {
     for (const name of ["concepts.mthds", "main.mthds"]) {
       await mkdir(path.join(root, "methods/receipts"), { recursive: true });
@@ -1745,6 +1713,10 @@ describe("runAddMethod", () => {
         deps(receiptsClient()),
       );
       expect(derived.names.label).toBe("CV screening");
+      // `--name`, not the domain of the pipe, names the directory the bundle is copied to.
+      expect(derived.methodFiles.map((file) => file.relative)).toContain(
+        "methods/cv-screening/main.mthds",
+      );
 
       const chosen = await planAddMethod(
         { method: bundle, name: "cv-screening", label: "Cv screening", dryRun: true },

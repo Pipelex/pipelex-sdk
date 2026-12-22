@@ -13,7 +13,7 @@
 // as it does elsewhere.
 
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -34,7 +34,6 @@ import {
   ENV_FILE,
   loginKeyWarning,
   nextCommands,
-  oneLine,
   parseCreateArgs,
   devServerReads,
   planEnvFile,
@@ -44,7 +43,6 @@ import {
   resolveSnapshotCreateDeps,
   runCreate,
   setEnvLine,
-  titleFromName,
   type CreateDeps,
 } from "./create.mts";
 import type { DesignClient } from "./design.mts";
@@ -192,23 +190,18 @@ describe("deriveIdentity", () => {
     });
   });
 
-  it("lets every value be overridden, and titles an overridden name after it", () => {
+  it("lets every value be overridden, titles an overridden name after it, and keeps a description on one line", () => {
     expect(
       deriveIdentity(planOf({ description: "Read receipts." }), {
         ...NONE,
-        name: "@acme/expense-desk",
-        description: "Expenses,\n  checked.",
+        name: "@acme/expense_desk.app",
+        description: "  Expenses,\n\tchecked,\r\n  twice. ",
       }),
     ).toEqual({
-      name: "@acme/expense-desk",
-      title: "Expense Desk",
-      description: "Expenses, checked.",
+      name: "@acme/expense_desk.app",
+      title: "Expense Desk App",
+      description: "Expenses, checked, twice.",
     });
-  });
-
-  it("keeps a description on one line", () => {
-    expect(oneLine("  Read\n\treceipts,\r\n  fast. ")).toBe("Read receipts, fast.");
-    expect(titleFromName("my_cool.app")).toBe("My Cool App");
   });
 });
 
@@ -724,6 +717,22 @@ describe("bootstrapArgs", () => {
   });
 });
 
+// ── The plain look ──────────────────────────────────────────────────────────
+
+it("ships the plain look as the files `npm run design` last wrote, so the first design replaces it", async () => {
+  const dir = path.join(REPO_ROOT, "src", "design");
+  const written = JSON.parse(await readFile(path.join(dir, "written.json"), "utf-8")) as {
+    files: Record<string, string>;
+  };
+  const names = (await readdir(dir)).filter((name) => name !== "written.json");
+  expect(Object.keys(written.files).sort()).toEqual(names.sort());
+  for (const name of names) {
+    expect(written.files[name], name).toBe(
+      hashSource(await readFile(path.join(dir, name), "utf-8")),
+    );
+  }
+});
+
 // ── The orchestration ───────────────────────────────────────────────────────
 
 describe("runCreate", () => {
@@ -870,20 +879,6 @@ describe("runCreate", () => {
     expect(output.join("\n")).toContain("create: done");
   });
 
-  it("ships the plain look as the files `npm run design` last wrote, so the first design replaces it", async () => {
-    const dir = path.join(REPO_ROOT, "src", "design");
-    const written = JSON.parse(await readFile(path.join(dir, "written.json"), "utf-8")) as {
-      files: Record<string, string>;
-    };
-    const names = (await readdir(dir)).filter((name) => name !== "written.json");
-    expect(Object.keys(written.files).sort()).toEqual(names.sort());
-    for (const name of names) {
-      expect(written.files[name], name).toBe(
-        hashSource(await readFile(path.join(dir, name), "utf-8")),
-      );
-    }
-  });
-
   it("writes the design the app was published with before the checks run", async () => {
     const d = deps();
     const getMethodAppDesignExport = vi.fn().mockResolvedValueOnce({
@@ -895,11 +890,18 @@ describe("runCreate", () => {
       design_export: sampleExport(),
     });
     d.design = { getMethodAppDesignExport, fetchArtifact: vi.fn() } as unknown as DesignClient;
+    const shellFile = path.join(root, "src/design/Shell.tsx");
+    let shellChecked = "";
+    const { run } = d;
+    d.run = (command, args, ...rest) => {
+      if (args.join(" ") === "run all") shellChecked = readFileSync(shellFile, "utf-8");
+      return run(command, args, ...rest);
+    };
     expect(await runCreate([STORED_ID], d), output.join("\n")).toBe(0);
 
     expect(getMethodAppDesignExport).toHaveBeenCalledWith(STORED_ID);
-    const shell = await readFile(path.join(root, "src/design/Shell.tsx"), "utf-8");
-    expect(shell).toContain('data-app-shell="masthead"');
+    expect(shellChecked).toContain('data-app-shell="masthead"');
+    expect(await readFile(shellFile, "utf-8")).toBe(shellChecked);
     expect(output.join("\n")).toContain("The app wears the design published on 2026-12-18");
   });
 

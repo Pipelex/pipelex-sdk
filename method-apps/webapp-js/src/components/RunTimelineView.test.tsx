@@ -60,15 +60,12 @@ describe("RunTimelineView", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("draws the timeline once the snapshot has one", async () => {
-    render(<RunTimelineView snapshot={claimsMidRun()} live />);
-    const region = await screen.findByRole("region", { name: "Run progress" });
-    expect(region).toHaveTextContent("Split claims");
-  });
-
   it("opens in the guided style, and shows its style switch only to a host that keeps the choice", async () => {
     const { rerender } = render(<RunTimelineView snapshot={claimsMidRun()} live />);
-    await screen.findByRole("region", { name: "Run progress" });
+    // Given no method's words, a step is titled by its pipe code.
+    expect(await screen.findByRole("region", { name: "Run progress" })).toHaveTextContent(
+      "Split claims",
+    );
     expect(timeline.props.at(-1)).toMatchObject({ timelineStyle: "guided", styleMenu: false });
 
     const onTimelineStyleChange = vi.fn();
