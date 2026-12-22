@@ -1,6 +1,6 @@
 {
   "name": "pipelex-method-webapp-js",
-  "version": "0.92.0",
+  "version": "0.92.1",
   "private": true,
   "description": "A Next.js app that runs MTHDS methods through the Pipelex API, with each method's input form and result view generated from its own contract.",
   "scripts": {
@@ -29,8 +29,8 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@pipelex/mthds-form": "^0.56.1",
-    "@pipelex/mthds-ui": "^0.81.0",
+    "@pipelex/mthds-form": "^0.57.0",
+    "@pipelex/mthds-ui": "^0.82.0",
     "@pipelex/sdk": "^0.90.1",
     "aws4fetch": "^1.0.20",
     "next": "^16.4.6",

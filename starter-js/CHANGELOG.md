@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.92.1] - 2026-12-22
+
+### Changed
+
+- **The starter runs on `@pipelex/mthds-form` 0.57.0**: moved from 0.56.1. A row of a plural input left blank is dropped from what the Run button sends, at any depth, so a method receives only the rows a person filled; a half-filled row is still refused, and a list of a fixed count keeps its rows, so a blank one still holds Run. When the gate refuses a list, the row its message names counts the filled rows only. Nothing else changes in how the form looks or runs.
+- **The run timeline runs on `@pipelex/mthds-ui` 0.82.0**: moved from 0.81.0, the release that takes the kernel 0.57. The timeline draws as it did, and `npm ls mthds @pipelex/mthds-form` still lists one copy of each.
+
+### Fixed
+
+- **A blank row of a plural text input no longer fails the run**: adding a row to the "Complex inputs" tab's "Must include" list and leaving it empty sent `{}`, since a text's value is optional beside the reference that may replace it, and the API refused the run because the text held neither. The blank row is now left out, as it is for a list of Markdown, HTML or JSON and of any concept refining one.
+
 ## [v0.92.0] - 2026-12-21
 
 ### Added

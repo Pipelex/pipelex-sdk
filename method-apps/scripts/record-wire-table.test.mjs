@@ -21,6 +21,7 @@ import {
   render,
   sample,
   staleContracts,
+  takesBlankRow,
 } from "./record-wire-table.mjs";
 
 /** The flags this Node needs to import a TypeScript module. */
@@ -40,8 +41,19 @@ describe("the wire-format table", () => {
     assert.match(run.stdout, /is current/);
   });
 
-  it("records every pipe with every input, the required ones only, and none", () => {
-    assert.deepEqual(CASES, ["every input", "required only", "nothing"]);
+  it("records every pipe with every input, the required ones only, and none, and a blank row where a list takes one", () => {
+    assert.deepEqual(CASES, ["every input", "required only", "nothing", "a blank row"]);
+  });
+
+  it("adds a blank row only to a variable list of texts", () => {
+    assert.equal(takesBlankRow({ kind: "list", item_count: null, item: { kind: "prose" } }), true);
+    assert.equal(takesBlankRow({ kind: "list", item_count: null, item: { kind: "text" } }), true);
+    assert.equal(takesBlankRow({ kind: "list", item_count: 3, item: { kind: "prose" } }), false);
+    assert.equal(
+      takesBlankRow({ kind: "list", item_count: null, item: { kind: "object" } }),
+      false,
+    );
+    assert.equal(takesBlankRow({ kind: "prose" }), false);
   });
 
   it("renders two-space JSON with a final newline, so a recording is stable", () => {

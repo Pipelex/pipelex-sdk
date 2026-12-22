@@ -78,8 +78,5 @@ describe("PipelexValidationReport — the standard's artifacts, imported", () =>
 
   it("types default_pipe_ref as an optional string, since the runner never writes it as null", () => {
     expectTypeOf<PipelexValidationReport["default_pipe_ref"]>().toEqualTypeOf<string | undefined>();
-    // @ts-expect-error -- an absent field is how the runner says there is no entry pipe; `null` is never on the wire.
-    const stated: Pick<PipelexValidationReport, "default_pipe_ref"> = { default_pipe_ref: null };
-    expect(stated.default_pipe_ref).toBeNull();
   });
 });
