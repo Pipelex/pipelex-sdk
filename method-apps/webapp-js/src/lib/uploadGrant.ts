@@ -1,16 +1,14 @@
 import { getPipelexClient } from "@/lib/pipelexClient";
-import { classifyPipelineError, type PipelineError } from "@/lib/errors";
-import { refuseUploadRequest, type UploadRequest } from "@/lib/fileInputs";
+import { classifyPipelineError } from "@/lib/errors";
+import type { UploadRequest } from "@/lib/fileInputs";
+import type { GrantOutcome } from "@/lib/runBackendTypes";
 import { readClassifyEnv } from "@/lib/serverEnv";
-import type { UploadGrant } from "@pipelex/sdk";
-
-export type GrantOutcome = { ok: true; grant: UploadGrant } | { ok: false; error: PipelineError };
 
 /**
  * Ask for a grant to upload one file straight from the browser to Pipelex
  * storage — `POST /v1/upload/grant`. Server-only (it constructs the SDK client
- * and reads `process.env`); a method's `request<Name>Upload` Server Action is a
- * thin call to it with the media types that method takes.
+ * and reads `process.env`); a method's `request<Name>Upload` Server Action
+ * reaches it through the run backend (`runBackend.ts`).
  *
  * The browser holds the file and no key; this server holds the key and never
  * the file. The grant joins them: a presigned, create-only `PUT` for one new
@@ -25,10 +23,10 @@ export type GrantOutcome = { ok: true; grant: UploadGrant } | { ok: false; error
  * sends nothing for it. A request without the digest, from a browser that
  * offers no Web Crypto, is granted a new object as before.
  *
- * The request is checked first, because a Server Action is a public endpoint:
- * `refuseUploadRequest` refuses a type the method does not take, a size past
- * `MAX_FILE_BYTES` and a malformed digest, before any grant is asked for. The
- * platform refuses a size past its own limit too, with a `413` that stays the
+ * The action checked the request first, because a Server Action is a public
+ * endpoint: `refuseUploadRequest` refuses a type the method does not take, a size
+ * past `MAX_FILE_BYTES` and a malformed digest, before any grant is asked for.
+ * The platform refuses a size past its own limit too, with a `413` that stays the
  * authority. Only the file's description is sent on: what the upload is
  * recorded as is this server's to say, never the browser's.
  *
@@ -43,14 +41,8 @@ export type GrantOutcome = { ok: true; grant: UploadGrant } | { ok: false; error
  * one person has to answer the same question in the action before asking for a
  * grant.
  */
-export async function grantFileUpload(
-  request: unknown,
-  opts: { allowedMimes: string[]; maxBytes: number },
-): Promise<GrantOutcome> {
-  const refused = refuseUploadRequest(request, opts);
-  if (refused) return { ok: false, error: refused };
-  // `refuseUploadRequest` proved each field's type, so the request is read as one.
-  const { filename, content_type, size, sha256 } = request as UploadRequest;
+export async function grantFileUpload(request: UploadRequest): Promise<GrantOutcome> {
+  const { filename, content_type, size, sha256 } = request;
   try {
     const grant = await getPipelexClient().requestUploadGrant({
       filename,

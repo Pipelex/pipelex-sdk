@@ -1018,16 +1018,6 @@ describe("runCreate", () => {
       }
     });
 
-    it("asks for no Pipelex key to run a method that runs as a Mistral workflow", async () => {
-      const d = await snapshotRun(LINK);
-      d.addMethod.client = deps().addMethod.client;
-      const argv = ["--snapshot", LINK, "--mistral-workflow", "text-stats", "--dry-run"];
-      expect(await runCreate(argv, d), output.join("\n")).toBe(0);
-      const said = output.join("\n");
-      expect(said).toContain("To regenerate this slice without one");
-      expect(said).not.toContain("needs a PIPELEX_API_KEY");
-    });
-
     it("says so when the shell or an existing env file would run the app on another API", async () => {
       vi.stubEnv("PIPELEX_BASE_URL", "https://api.pipelex.com");
       const shell = await snapshotRun(LINK);
@@ -1139,31 +1129,6 @@ describe("runCreate", () => {
     const description = bootstrap[bootstrap.indexOf("--description") + 1];
     expect(description).toMatch(/^Deterministic text statistics/);
     expect(bootstrap).not.toContain("Counts words.");
-  });
-
-  it("creates an app whose method runs as a Mistral workflow, with no Pipelex variable", async () => {
-    const d = deps();
-    const login = { file: "~/.pipelex/.env", baseUrl: false };
-    expect(
-      await runCreate([TEXT_STATS_REF, "--mistral-workflow", "text-stats"], { ...d, login }),
-    ).toBe(0);
-
-    expect(d.calls[1]!.args).toEqual(expect.arrayContaining(["--mistral-workflow", "text-stats"]));
-    expect(
-      JSON.parse(await readFile(path.join(root, "methods/text-stats/workflow.json"), "utf-8")),
-    ).toEqual({ workflow: "text-stats" });
-    for (const file of [ENV_FILE, ".env.example"]) {
-      const env = await readFile(path.join(root, file), "utf-8");
-      expect(env).toContain("WORKFLOWS_API_KEY=\n");
-      expect(env).toContain("WORKFLOWS_DEPLOYMENT=\n");
-      expect(env).toContain("STORAGE_S3_BUCKET=\n");
-      expect(env).toContain("AWS_SECRET_ACCESS_KEY=\n");
-      expect(env).not.toContain("PIPELEX");
-    }
-    const said = output.join("\n");
-    expect(said).toContain("WORKFLOWS_API_KEY, before");
-    // The login's key served the run alone, so nothing says the app runs on it.
-    expect(said).not.toContain("the key the login saved");
   });
 
   it("--dry-run checks the values and writes nothing", async () => {

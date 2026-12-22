@@ -38,7 +38,6 @@ import {
   spelledWords,
   IMPORTS_ANCHOR,
   kebabCase,
-  checkWorkflowName,
   parseArgs,
   parseMethodArg,
   planAddMethod,
@@ -868,25 +867,21 @@ describe("renderAdapter", () => {
 });
 
 describe("renderAction", () => {
-  it("sends the selector in place of an inline bundle, with the qualified pipe ref", () => {
+  it("names the method to the run backend by its manifest's selector and its qualified pipe ref", () => {
     const source = renderAction(TEXT_STATS_PLAN);
     // The selector is read from the manifest, never copied into the action, so
     // an upgrade — edit the manifest, regenerate — moves the run with the tree.
     expect(source).toContain('import MANIFEST from "@methods/text-stats/method.json";');
-    expect(source).toContain("const METHOD_REF = MANIFEST.method_ref;");
+    expect(source).toContain("selector: { method_ref: MANIFEST.method_ref },");
     expect(source).not.toContain(TEXT_STATS_REF);
+    expect(source).toContain('name: "text-stats",');
     expect(source).toContain('const PIPE_CODE = "analyze_text";');
     expect(source).toContain('requireContract(PIPE_IO_CONTRACTS, "text_stats", PIPE_CODE)');
-    expect(source).toContain("method_ref: METHOD_REF,");
     // The run names the pipe by its exact key: a bare code is searched across
     // every domain of the method and refused once two domains declare it.
-    expect(source).toContain('const PIPE_REF = "text_stats.analyze_text";');
-    expect(source).toContain("pipe_code: PIPE_REF,");
-    expect(source).not.toContain("pipe_code: PIPE_CODE,");
-    // No bundle loader, and no hand-guard beside the gate.
-    expect(source).not.toContain("loadBundle");
-    expect(source).not.toMatch(/^\s+contents:/m);
-    expect(source).toContain("const gated = gateRunInputs(CONTRACT, data);");
+    expect(source).toContain('pipeRef: "text_stats.analyze_text",');
+    // No hand-guard beside the gate.
+    expect(source).toContain("const gated = gateRunInputs(METHOD.contract, data);");
     for (const name of ["startTextStatsRun", "pollTextStatsRun"]) {
       expect(source).toContain(`export async function ${name}`);
     }
@@ -894,99 +889,69 @@ describe("renderAction", () => {
     expect(source).not.toMatch(/Blocking|blockingRun|execute/);
   });
 
-  it("adds the file gate, the grant action and prepareInputs when the method takes a file", () => {
+  it("reaches whatever runs the method through the run backend alone", () => {
+    for (const plan of [TEXT_STATS_PLAN, DOCUMENTS_PLAN, RECEIPTS_PLAN]) {
+      const source = renderAction(plan);
+      expect(source).toContain("return runBackend.startRun(METHOD, gated.inputs);");
+      expect(source).toContain("return runBackend.pollRun(METHOD, runId, ");
+      // A project replaces `runBackend.ts` alone, so an action that reached past
+      // it to the Pipelex API would run half its method there.
+      expect(source).not.toMatch(/@pipelex\/sdk|pipelexClient|durableRun|uploadGrant|loadBundle/);
+    }
+  });
+
+  it("adds the grant action when the method takes a file, and gates the run after the shape", () => {
     const source = renderAction(DOCUMENTS_PLAN);
     // The media types live in their own module, which the form reads as well: a
     // `"use server"` file may export async functions only.
     expect(source).toContain('import { ALLOWED_MIMES } from "@/types/documentsUploads";');
     expect(source).not.toContain("const ALLOWED_MIMES");
+    expect(source).toContain("selector: { method_id: MANIFEST.method_id },");
     // A dropped file is stored before the run, through a grant this action asks
-    // for with the method's own media types; the run then carries references.
-    expect(source).toContain(
-      "export async function requestDocumentsUpload(request: UploadRequest): Promise<GrantOutcome> {",
+    // for once it has checked the request itself.
+    const upload = source.slice(
+      source.indexOf(
+        "export async function requestDocumentsUpload(request: UploadRequest): Promise<GrantOutcome> {",
+      ),
+      source.indexOf("export async function startDocumentsRun"),
     );
-    expect(source).toContain(
-      "return grantFileUpload(request, { allowedMimes: ALLOWED_MIMES, maxBytes: MAX_FILE_BYTES });",
+    expect(upload.indexOf("refuseUploadRequest(request, UPLOADS)")).toBeGreaterThan(0);
+    expect(upload.indexOf("refuseUploadRequest(request, UPLOADS)")).toBeLessThan(
+      upload.indexOf("runBackend.grantUpload(METHOD, request, UPLOADS)"),
     );
     // The file gate walks the pipe's wire descriptor, the same one the form is
-    // rendered from — so the action looks it up beside the contract.
-    expect(source).toContain(
-      'import { INPUT_FORM, PIPE_IO_CONTRACTS } from "@/generated/documents/contracts";',
-    );
-    expect(source).toContain(
-      'const DESCRIPTOR = requireInputForm(INPUT_FORM, "documents", PIPE_CODE);',
-    );
-    expect(source).toContain("checkFileInputs(DESCRIPTOR, gated.inputs);");
-    // prepareInputs keys on the QUALIFIED ref — a bare pipe code is refused.
-    expect(source).toContain('const PIPE_REF = "documents.extract_text_pages";');
-    expect(source).toContain("pipe_ref: PIPE_REF,");
-    // …and the run is sent the same ref.
-    expect(source).toContain("pipe_code: PIPE_REF,");
-    expect(source).toContain("const METHOD_ID = MANIFEST.method_id;");
-    expect(source).toContain("method_id: METHOD_ID,");
-    // The file gate runs over the GATED inputs, never beside the gate — so
-    // inside `gateInputs` the shape gate comes first and short-circuits.
-    const gate = source.slice(source.indexOf("function gateInputs("));
-    expect(gate.indexOf("gateRunInputs(CONTRACT, data)")).toBeLessThan(
-      gate.indexOf("checkFileInputs(DESCRIPTOR, gated.inputs"),
-    );
+    // rendered from, over the GATED inputs, and before anything starts.
+    const start = source.slice(source.indexOf("export async function startDocumentsRun"));
+    const steps = [
+      "gateRunInputs(METHOD.contract, data)",
+      "checkFileInputs(METHOD.inputForm, gated.inputs, (uri) =>",
+      "runBackend.holdsStoredFile(METHOD, uri)",
+      "runBackend.startRun(METHOD, gated.inputs)",
+    ].map((step) => start.indexOf(step));
+    expect(steps.every((at) => at > 0)).toBe(true);
+    expect(steps).toEqual([...steps].sort((one, other) => one - other));
   });
 
-  it("sends a bundle-sourced method inline, naming its directory once", () => {
+  it("names a bundle-sourced method by its directory, with no manifest and no selector", () => {
     const source = renderAction({ ...RECEIPTS_PLAN, files: [], gating: true });
-    expect(source).toContain('import { loadMethodBundles } from "@/lib/loadBundle";');
-    expect(source).toContain('const METHOD_DIR = "receipt-review";');
-    expect(source).toContain("contents: await loadMethodBundles(METHOD_DIR),");
-    expect(source).toContain('const PIPE_REF = "receipt_review.review_receipts";');
-    expect(source).toContain("pipe_code: PIPE_REF,");
-    // No manifest and no selector: the bundle is the method.
-    expect(source).not.toContain("MANIFEST");
-    expect(source).not.toContain("method_ref");
-    expect(source).not.toContain("method_id");
+    expect(source).toContain('name: "receipt-review",');
+    expect(source).toContain('pipeRef: "receipt_review.review_receipts",');
+    expect(source).not.toMatch(/MANIFEST|selector:|method_ref|method_id/);
+    expect(source).not.toContain("Upload");
   });
 
-  it("hands prepareInputs the same bundle the run sends, when it takes a file", () => {
-    const source = renderAction(RECEIPTS_PLAN);
-    // Its files sit in a list, `receipts[]`, and are gated like a top-level one.
-    expect(source).toContain('import { ALLOWED_MIMES } from "@/types/receiptReviewUploads";');
-    expect(source).toContain("checkFileInputs(DESCRIPTOR, gated.inputs);");
-    expect(source).toContain("const bundles = await loadMethodBundles(METHOD_DIR);");
-    // The method's tree, sent as given, the same map to both.
-    expect(source.match(/contents: bundles,/g)).toHaveLength(2);
-    expect(source).toContain('const PIPE_REF = "receipt_review.review_receipts";');
-    // Read once per run: prepareInputs and the run options share the one read.
-    expect(source.match(/loadMethodBundles\(/g)).toHaveLength(1);
-  });
-});
-
-describe("a method that runs as a Mistral workflow", () => {
-  it("takes the workflow's name, and refuses one that no worker registers", () => {
-    expect(parseArgs(["a.mthds", "--mistral-workflow", "returns-decision"]).mistralWorkflow).toBe(
-      "returns-decision",
-    );
-    expect(checkWorkflowName(" returns-decision ")).toBe("returns-decision");
-    expect(checkWorkflowName("  ")).toBeUndefined();
-    for (const name of ["two words", "../agents", "a/b", "?x"]) {
-      expect(() => checkWorkflowName(name)).toThrow(/not a workflow's name/);
-    }
-  });
-
-  it("gates the inputs, then starts and reads the workflow its file names", () => {
-    const action = renderAction({ ...TEXT_STATS_PLAN, workflow: "text-stats-flow" });
-    expect(action).toContain('from "@methods/text-stats/workflow.json"');
-    expect(action).toContain("gateRunInputs(CONTRACT, data)");
-    expect(action).toContain("startWorkflowRun(WORKFLOW, CONTRACT, DESCRIPTOR, gated.inputs)");
-    // The name lives in the file alone, and nothing of the Pipelex run is left.
-    expect(action).not.toContain("text-stats-flow");
-    expect(action).not.toContain("startDurableRun");
-    expect(action).not.toContain("Upload");
-  });
-
-  it("grants and checks a file method's uploads in the workflow's own bucket", () => {
-    const action = renderAction({ ...RECEIPTS_PLAN, workflow: "receipts" });
-    expect(action).toContain("return grantWorkflowUpload(WORKFLOW, request, {");
-    expect(action).toContain("checkWorkflowFileInputs(WORKFLOW, DESCRIPTOR, gated.inputs)");
-    expect(action).not.toContain("prepareInputs");
+  it("gates the files of a method that takes none, whose next version may take one", () => {
+    // `npm run codegen` regenerates the descriptor and never rewrites the action, so
+    // a gate written only for a method that takes a file today would be missing from
+    // one that gains its first file later.
+    expect(TEXT_STATS_PLAN.files).toEqual([]);
+    const source = renderAction(TEXT_STATS_PLAN);
+    expect(source).toContain('import { checkFileInputs } from "@/lib/fileInputs";');
+    const gate = source.indexOf("checkFileInputs(METHOD.inputForm, gated.inputs, (uri) =>");
+    expect(gate).toBeGreaterThan(source.indexOf("gateRunInputs(METHOD.contract, data)"));
+    expect(gate).toBeLessThan(source.indexOf("runBackend.startRun(METHOD, gated.inputs)"));
+    expect(source).toContain("runBackend.holdsStoredFile(METHOD, uri)");
+    expect(source).not.toContain("Upload");
   });
 });
 
@@ -1016,9 +981,9 @@ describe("renderUploads", () => {
 describe("renderActionTest", () => {
   it("pins the trust boundary for a gating pipe, and nothing it would have to invent", () => {
     const source = renderActionTest(TEXT_STATS_PLAN);
-    expect(source).toContain("refuses an empty submission before calling the SDK");
-    expect(source).toContain("expect(start).not.toHaveBeenCalled();");
-    expect(source).not.toContain("start.mockResolvedValue");
+    expect(source).toContain("refuses an empty submission before starting a run");
+    expect(source).toContain("expect(startRun).not.toHaveBeenCalled();");
+    expect(source).not.toContain("startRun.mockResolvedValue");
     expect(source).not.toContain("execute");
     // Nothing here reads the selector, and an unused import would fail tsc.
     expect(source).not.toContain("MANIFEST");
@@ -1026,26 +991,32 @@ describe("renderActionTest", () => {
 
   it("pins the wiring instead when the pipe gates on nothing", () => {
     const source = renderActionTest({ ...TEXT_STATS_PLAN, gating: false });
-    expect(source).toContain("expect(start).toHaveBeenCalledWith({");
+    expect(source).toContain("expect(startRun).toHaveBeenCalledWith(");
     expect(source).toContain('import MANIFEST from "@methods/text-stats/method.json";');
-    expect(source).toContain("method_ref: MANIFEST.method_ref,");
-    expect(source).toContain('pipe_code: "text_stats.analyze_text",');
+    expect(source).toContain("selector: { method_ref: MANIFEST.method_ref },");
+    expect(source).toContain('pipeRef: "text_stats.analyze_text",');
   });
 
-  it("pins the bundle it sends when a bundle-sourced pipe gates on nothing", () => {
+  it("pins the directory of a bundle-sourced method that gates on nothing", () => {
     const source = renderActionTest(RECEIPTS_PLAN);
-    expect(source).toContain('import { loadMethodBundles } from "@/lib/loadBundle";');
-    expect(source).toContain('contents: await loadMethodBundles("receipt-review"),');
-    expect(source).toContain('pipe_code: "receipt_review.review_receipts",');
-    expect(source).toContain("prepareInputs.mockResolvedValueOnce(");
+    expect(source).toContain('name: "receipt-review",');
+    expect(source).toContain('pipeRef: "receipt_review.review_receipts",');
     expect(source).not.toContain("MANIFEST");
+  });
+
+  it("mocks the run backend whole, so it holds whatever runs the method", () => {
+    for (const plan of [TEXT_STATS_PLAN, RECEIPTS_PLAN]) {
+      const source = renderActionTest(plan);
+      expect(source).toContain('vi.mock("@/lib/runBackend"');
+      expect(source).not.toMatch(/pipelexClient|@pipelex\/sdk/);
+    }
   });
 
   it("pins the grant action's boundary when the method takes a file", () => {
     const source = renderActionTest(RECEIPTS_PLAN);
     expect(source).toContain("refuses to grant an upload of a type the method does not take");
-    expect(source).toContain("expect(requestUploadGrant).not.toHaveBeenCalled();");
-    expect(renderActionTest(TEXT_STATS_PLAN)).not.toContain("requestUploadGrant");
+    expect(source).toContain("expect(grantUpload).not.toHaveBeenCalled();");
+    expect(renderActionTest(TEXT_STATS_PLAN)).not.toContain("grantUpload");
   });
 
   it("offers the grant a file no method takes, whatever formats it states", () => {
@@ -1187,15 +1158,6 @@ describe("renderForm", () => {
       expect(source).not.toContain("RunStatus");
     }
   });
-
-  it("draws no timeline for a method that runs as a Mistral workflow", () => {
-    // The Pipelex API keeps the progress of its own runs, and never sees this one.
-    const source = renderForm({ ...TEXT_STATS_PLAN, workflow: "stats" });
-    expect(source).not.toMatch(/RunProgressPanel|TIMELINE_METHOD/);
-    // So its form shows the status card, with the run's id on it.
-    expect(source).toContain('import { RunStatus } from "./RunStatus";');
-    expect(source).toMatch(/\{running && \(\n\s+<RunStatus\n[^/]+runId=\{state\.runId\}\n\s+\/>/);
-  });
 });
 
 // ── The orchestration ───────────────────────────────────────────────────────
@@ -1307,53 +1269,6 @@ describe("runAddMethod", () => {
     return found.sort();
   }
 
-  it("writes the workflow's name beside the method, and the action that starts it", async () => {
-    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps())).toBe(0);
-    expect(await written()).toContain("methods/text-stats/workflow.json");
-    expect(await readFile(path.join(root, "methods/text-stats/workflow.json"), "utf-8")).toBe(
-      '{\n  "workflow": "stats"\n}\n',
-    );
-    const action = await readFile(path.join(root, "src/actions/runTextStatsPipeline.ts"), "utf-8");
-    expect(action).toContain("startWorkflowRun");
-    // The registry reads the name from that file too, the one copy of it.
-    const registry = await readFile(path.join(root, "src/methods.ts"), "utf-8");
-    expect(registry).toContain(
-      'import textStatsWorkflow from "@methods/text-stats/workflow.json";',
-    );
-    expect(registry).toContain("workflow: textStatsWorkflow.workflow");
-    const said = (console.log as unknown as Mock).mock.calls.flat().join("\n");
-    expect(said).toContain("put WORKFLOWS_API_KEY");
-    expect(said).not.toContain("STORAGE_S3_BUCKET");
-  });
-
-  it("says where a file method's files go when it runs as a Mistral workflow", async () => {
-    expect(
-      await runAddMethod([RECEIPTS_DIR, "--mistral-workflow", "receipts"], deps(receiptsClient())),
-    ).toBe(0);
-    expect(await written()).toContain("src/types/receiptReviewUploads.ts");
-    expect((console.log as unknown as Mock).mock.calls.flat().join("\n")).toContain(
-      "STORAGE_S3_BUCKET",
-    );
-  });
-
-  it("says the same for a method that only produces a file", async () => {
-    const report = structuredClone(await fakeClient().pipeIo({} as never)) as unknown as {
-      output_form: Record<string, { field: Record<string, unknown> }>;
-    };
-    report.output_form["text_stats.analyze_text"]!.field = {
-      kind: "object",
-      name: "output",
-      fields: [{ kind: "image", name: "chart" }],
-    };
-    const client = fakeClient({ pipeIo: vi.fn().mockResolvedValue(report) });
-    expect(await runAddMethod([TEXT_STATS_REF, "--mistral-workflow", "stats"], deps(client))).toBe(
-      0,
-    );
-    expect((console.log as unknown as Mock).mock.calls.flat().join("\n")).toContain(
-      "STORAGE_S3_BUCKET",
-    );
-  });
-
   it("writes the manifest, the tree and the four app files, and edits the registry", async () => {
     expect(await runAddMethod([TEXT_STATS_REF], deps())).toBe(0);
 
@@ -1420,7 +1335,7 @@ describe("runAddMethod", () => {
         path.join(root, "src/actions/runPipelexMcpE2eFixturePipeline.ts"),
         "utf-8",
       );
-      expect(action).toContain("const METHOD_ID = MANIFEST.method_id;");
+      expect(action).toContain("selector: { method_id: MANIFEST.method_id },");
       const manifest = await readFile(
         path.join(root, "methods/pipelex-mcp-e2e-fixture/method.json"),
         "utf-8",
@@ -1560,8 +1475,8 @@ describe("runAddMethod", () => {
       path.join(root, "src", "actions", "runTextStatsPipeline.ts"),
       "utf-8",
     );
-    expect(action).toContain("checkFileInputs(DESCRIPTOR, gated.inputs);");
-    expect(action).toContain("prepareInputs({");
+    expect(action).toContain("checkFileInputs(METHOD.inputForm, gated.inputs, (uri) =>");
+    expect(action).toContain("runBackend.grantUpload(METHOD, request, UPLOADS)");
     const form = await readFile(path.join(root, "src", "components", "TextStatsForm.tsx"), "utf-8");
     expect(form).toContain("useFileInputs");
   });
@@ -1610,7 +1525,8 @@ describe("runAddMethod", () => {
       path.join(root, "src/actions/runReceiptReviewPipeline.ts"),
       "utf-8",
     );
-    expect(action).toContain('const METHOD_DIR = "receipt-review";');
+    expect(action).toContain('name: "receipt-review",');
+    expect(action).not.toContain("MANIFEST");
     expect(client.version).not.toHaveBeenCalled();
   });
 

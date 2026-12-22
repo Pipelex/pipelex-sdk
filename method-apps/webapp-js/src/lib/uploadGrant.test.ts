@@ -12,7 +12,6 @@ import { MAX_FILE_BYTES } from "./fileInputs";
 
 beforeEach(() => requestUploadGrant.mockReset());
 
-const OPTS = { allowedMimes: ["image/png", "image/jpeg"], maxBytes: MAX_FILE_BYTES };
 const REQUEST = { filename: "receipt.jpg", content_type: "image/jpeg", size: 2_500_000 };
 /** A SHA-256 as `describeUpload` writes one: 64 lowercase hexadecimal digits. */
 const SHA256 = "1b48e21282963dfba2ffff3a4c331471242fe42fd0a51161e56df72085c445c9";
@@ -51,7 +50,7 @@ function responseError(status: number, body: string | Problem = "") {
 describe("grantFileUpload", () => {
   it("asks for a grant with the file's name, type and size, and hands it back", async () => {
     requestUploadGrant.mockResolvedValueOnce(GRANT);
-    const outcome = await grantFileUpload(REQUEST, OPTS);
+    const outcome = await grantFileUpload(REQUEST);
     expect(requestUploadGrant).toHaveBeenCalledWith(REQUEST);
     // No digest was given, so none is sent, and the grant names a new object.
     expect(requestUploadGrant.mock.calls[0]?.[0]).not.toHaveProperty("sha256");
@@ -60,7 +59,7 @@ describe("grantFileUpload", () => {
 
   it("passes the file's SHA-256 through, and hands back the grant for bytes already held", async () => {
     requestUploadGrant.mockResolvedValueOnce(STORED_GRANT);
-    const outcome = await grantFileUpload({ ...REQUEST, sha256: SHA256 }, OPTS);
+    const outcome = await grantFileUpload({ ...REQUEST, sha256: SHA256 });
     expect(requestUploadGrant).toHaveBeenCalledWith({ ...REQUEST, sha256: SHA256 });
     expect(outcome).toEqual({ ok: true, grant: STORED_GRANT });
   });
@@ -68,22 +67,14 @@ describe("grantFileUpload", () => {
   it("asks with the file's description and nothing else the request carries", async () => {
     requestUploadGrant.mockResolvedValueOnce(GRANT);
     // A Server Action reads untrusted JSON: what an upload is recorded as is not the browser's to say.
-    await grantFileUpload({ ...REQUEST, kind: "test", method_id: "mt_other" }, OPTS);
+    const request = { ...REQUEST, kind: "test", method_id: "mt_other" };
+    await grantFileUpload(request);
     expect(requestUploadGrant.mock.calls[0]?.[0]).toEqual(REQUEST);
-  });
-
-  it("refuses a malformed SHA-256 before asking for anything, naming the file", async () => {
-    const outcome = await grantFileUpload({ ...REQUEST, sha256: "not-a-digest" }, OPTS);
-    expect(outcome).toMatchObject({
-      ok: false,
-      error: { kind: "invalid_file", details: "invalid_file: receipt.jpg" },
-    });
-    expect(requestUploadGrant).not.toHaveBeenCalled();
   });
 
   it("sends a type the browser left empty as none, for the platform to type by extension", async () => {
     requestUploadGrant.mockResolvedValueOnce(GRANT);
-    const outcome = await grantFileUpload({ ...REQUEST, content_type: "" }, OPTS);
+    const outcome = await grantFileUpload({ ...REQUEST, content_type: "" });
     expect(requestUploadGrant).toHaveBeenCalledWith({ ...REQUEST, content_type: null });
     expect(outcome).toEqual({ ok: true, grant: GRANT });
   });
@@ -91,34 +82,13 @@ describe("grantFileUpload", () => {
   it("sends a type the form kernel reads by extension as the browser reported it", async () => {
     requestUploadGrant.mockResolvedValueOnce(GRANT);
     const reported = { ...REQUEST, content_type: "application/octet-stream" };
-    await grantFileUpload(reported, OPTS);
+    await grantFileUpload(reported);
     expect(requestUploadGrant).toHaveBeenCalledWith(reported);
-  });
-
-  it("refuses a type the method does not take before asking for anything", async () => {
-    const outcome = await grantFileUpload({ ...REQUEST, content_type: "application/pdf" }, OPTS);
-    expect(outcome).toMatchObject({ ok: false, error: { kind: "unsupported_file_type" } });
-    expect(requestUploadGrant).not.toHaveBeenCalled();
-  });
-
-  it("refuses a file past the cap before asking for anything, naming the file", async () => {
-    const outcome = await grantFileUpload({ ...REQUEST, size: MAX_FILE_BYTES + 1 }, OPTS);
-    expect(outcome).toMatchObject({
-      ok: false,
-      error: { kind: "file_too_large", details: "file_too_large: receipt.jpg" },
-    });
-    expect(requestUploadGrant).not.toHaveBeenCalled();
-  });
-
-  it("refuses a request that is not one — a Server Action reads untrusted JSON", async () => {
-    const outcome = await grantFileUpload("receipt.jpg", OPTS);
-    expect(outcome.ok).toBe(false);
-    expect(requestUploadGrant).not.toHaveBeenCalled();
   });
 
   it("names the API as the problem when it serves no upload grants", async () => {
     requestUploadGrant.mockRejectedValueOnce(responseError(404));
-    const outcome = await grantFileUpload(REQUEST, OPTS);
+    const outcome = await grantFileUpload(REQUEST);
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.kind).toBe("upload_unavailable");
@@ -132,7 +102,7 @@ describe("grantFileUpload", () => {
       status: 413,
     };
     requestUploadGrant.mockRejectedValueOnce(responseError(413, body));
-    const outcome = await grantFileUpload(REQUEST, OPTS);
+    const outcome = await grantFileUpload(REQUEST);
     expect(outcome).toMatchObject({
       ok: false,
       error: { kind: "file_too_large", message: body.detail, code: "request.too_large" },
@@ -141,7 +111,7 @@ describe("grantFileUpload", () => {
 
   it("classifies any other failure like every other SDK call", async () => {
     requestUploadGrant.mockRejectedValueOnce(responseError(401));
-    const outcome = await grantFileUpload(REQUEST, OPTS);
+    const outcome = await grantFileUpload(REQUEST);
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error.kind).toMatch(/^auth_/);

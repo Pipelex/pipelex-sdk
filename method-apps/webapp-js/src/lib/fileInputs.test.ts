@@ -6,7 +6,8 @@ import {
   checkUploadRequest,
   fileInputErrorToPipelineError,
   fileTooLargeError,
-  storedMimeType,
+  refuseUploadRequest,
+  takesFiles,
 } from "./fileInputs";
 
 const STORED = "pipelex-storage://org_1/assets/cv.pdf";
@@ -79,7 +80,6 @@ describe("checkUploadRequest", () => {
   ])("takes %s where the method takes its format", (_label, filename, type, mime) => {
     const taken = { allowedMimes: [mime], maxBytes: MAX_FILE_BYTES };
     expect(checkUploadRequest({ ...request, filename, content_type: type }, taken)).toBeNull();
-    expect(storedMimeType(filename, type, taken.allowedMimes)).toBe(mime);
   });
 
   it("takes a listed type the form kernel has no format for when reported exactly", () => {
@@ -131,22 +131,41 @@ describe("checkUploadRequest", () => {
   });
 });
 
-describe("storedMimeType", () => {
-  const XLS = "application/vnd.ms-excel";
-  const ALLOWED = ["application/pdf", "text/csv", XLS, "application/json"];
+describe("refuseUploadRequest", () => {
+  const opts = { allowedMimes: ["image/jpeg"], maxBytes: MAX_FILE_BYTES };
+  const request = { filename: "receipt.jpg", content_type: "image/jpeg", size: 2_500_000 };
+
+  it("lets an acceptable request through", () => {
+    expect(refuseUploadRequest(request, opts)).toBeNull();
+  });
 
   it.each([
-    ["a file the browser could not name", "cv.pdf", "", "application/pdf"],
-    ["a file the browser would not name", "CV.PDF", "application/octet-stream", "application/pdf"],
-    ["a .csv reported as the workbook the method also takes", "rows.csv", XLS, "text/csv"],
-    ["a file whose name says nothing", "Scan 2026.11.25", "application/pdf", "application/pdf"],
-    ["a type the form kernel has no format for", "a.json", "application/json", "application/json"],
-  ])("types %s", (_label, filename, type, stored) => {
-    expect(storedMimeType(filename, type, ALLOWED)).toBe(stored);
+    [
+      "a type the method does not take",
+      { content_type: "application/pdf" },
+      "unsupported_file_type",
+    ],
+    ["a file past the cap", { size: MAX_FILE_BYTES + 1 }, "file_too_large"],
+    ["a malformed SHA-256", { sha256: "not-a-digest" }, "invalid_file"],
+  ])("answers %s as an error naming the file", (_label, bad, kind) => {
+    expect(refuseUploadRequest({ ...request, ...bad }, opts)).toMatchObject({
+      kind,
+      details: `${kind}: receipt.jpg`,
+    });
+  });
+
+  it("refuses a request that is not one — a Server Action reads untrusted JSON", () => {
+    for (const bad of ["receipt.jpg", null, undefined]) {
+      expect(refuseUploadRequest(bad, opts)?.kind).toBe("invalid_file");
+    }
   });
 });
 
 describe("checkFileInputs", () => {
+  /** The gate, with a backend that holds every stored file. */
+  const check = (inputForm: PipeInputFormDescriptor, inputs: Record<string, unknown>) =>
+    checkFileInputs(inputForm, inputs, () => true);
+
   // Descriptor nodes in the wire shape `POST /v1/pipe-io` returns — the same
   // artifact `INPUT_FORM` in a generated `contracts.ts` carries. The gate is
   // typed on the standard's closed shapes, so the fixtures cast to it.
@@ -168,14 +187,14 @@ describe("checkFileInputs", () => {
   });
 
   it("accepts the references a file input may legitimately carry", () => {
-    expect(checkFileInputs(SINGLE, enveloped(STORED))).toBeNull();
-    expect(checkFileInputs(SINGLE, enveloped("https://example.com/a.pdf"))).toBeNull();
+    expect(check(SINGLE, enveloped(STORED))).toBeNull();
+    expect(check(SINGLE, enveloped("https://example.com/a.pdf"))).toBeNull();
   });
 
   it("refuses a file sent inline — a run carries references, never bytes", () => {
     // The browser uploads a dropped file with a grant before any run, so a
     // `data:` URL reaching a run action was not sent by this app's page.
-    const error = checkFileInputs(SINGLE, enveloped(PDF_DATA_URL, "cv.pdf"));
+    const error = check(SINGLE, enveloped(PDF_DATA_URL, "cv.pdf"));
     expect(error?.title).toBe("Unsupported file reference");
     expect(error?.details).toBe("unsupported_scheme: document");
   });
@@ -188,17 +207,15 @@ describe("checkFileInputs", () => {
     const compact = (content: string) => ({
       document: { concept: "native.Document", content },
     });
-    expect(checkFileInputs(SINGLE, compact(STORED))).toBeNull();
-    expect(checkFileInputs(SINGLE, compact("/etc/passwd"))?.details).toBe(
-      "unsupported_scheme: document",
-    );
+    expect(check(SINGLE, compact(STORED))).toBeNull();
+    expect(check(SINGLE, compact("/etc/passwd"))?.details).toBe("unsupported_scheme: document");
   });
 
   it("reads a bare value as readily as the kernel's envelope", () => {
     // The SDK reads a top-level input either way — the explicit `{concept,
     // content}` envelope or the compact value — and so must this, or a caller
     // that skips the envelope skips the gate.
-    expect(checkFileInputs(SINGLE, { document: { url: "/etc/passwd" } })?.details).toBe(
+    expect(check(SINGLE, { document: { url: "/etc/passwd" } })?.details).toBe(
       "unsupported_scheme: document",
     );
   });
@@ -213,7 +230,7 @@ describe("checkFileInputs", () => {
     // Anything outside the accepted set reaches `prepareInputs` as a *local
     // filesystem path*, which it reads and uploads. Refusing by default is the
     // whole design; see the ALLOWED_FILE_SCHEMES docstring.
-    const error = checkFileInputs(SINGLE, enveloped(url));
+    const error = check(SINGLE, enveloped(url));
     expect(error?.kind).toBe("bad_request");
     expect(error?.title).toBe("Unsupported file reference");
   });
@@ -227,9 +244,9 @@ describe("checkFileInputs", () => {
     const recording = (url: string) => ({
       recording: { concept: "native.Audio", content: { url } },
     });
-    expect(checkFileInputs(RECORDING, recording(STORED))).toBeNull();
-    expect(checkFileInputs(RECORDING, recording("https://example.com/call.mp3"))).toBeNull();
-    expect(checkFileInputs(RECORDING, recording("/etc/passwd"))?.details).toBe(
+    expect(check(RECORDING, recording(STORED))).toBeNull();
+    expect(check(RECORDING, recording("https://example.com/call.mp3"))).toBeNull();
+    expect(check(RECORDING, recording("/etc/passwd"))?.details).toBe(
       "unsupported_scheme: recording",
     );
   });
@@ -240,7 +257,7 @@ describe("checkFileInputs", () => {
     // and the descriptor this gate walks, so the gate moves with it.
     const RENAMED = descriptor(top("attachment", DOCUMENT));
     const renamed = { attachment: { concept: "native.Document", content: { url: "/etc/passwd" } } };
-    expect(checkFileInputs(RENAMED, renamed)?.details).toBe("unsupported_scheme: attachment");
+    expect(check(RENAMED, renamed)?.details).toBe("unsupported_scheme: attachment");
   });
 
   it("ignores inputs the descriptor declares as something else, and checks every file", () => {
@@ -254,7 +271,28 @@ describe("checkFileInputs", () => {
       first: { concept: "native.Document", content: { url: "https://example.com/a.pdf" } },
       second: { concept: "native.Document", content: { url: "/etc/passwd" } },
     };
-    expect(checkFileInputs(MIXED, mixed)?.details).toBe("unsupported_scheme: second");
+    expect(check(MIXED, mixed)?.details).toBe("unsupported_scheme: second");
+  });
+
+  it("asks whether each stored file is one the method may read, and refuses one it may not", () => {
+    const own = (uri: string) => uri.startsWith("pipelex-storage://org_1/");
+    expect(checkFileInputs(SINGLE, enveloped(STORED), own)).toBeNull();
+    // A link is no stored file, so nothing is asked of it.
+    expect(checkFileInputs(SINGLE, enveloped("https://example.com/a.pdf"), () => false)).toBeNull();
+    const refused = checkFileInputs(SINGLE, enveloped("pipelex-storage://org_2/a.pdf"), own);
+    expect(refused).toMatchObject({ kind: "bad_request", details: "outside_storage: document" });
+  });
+
+  it("knows a method that takes a file at any depth from one that takes none", () => {
+    const list = {
+      kind: "list",
+      concept_ref: "d.Pack",
+      item: { kind: "object", fields: [top("scan", DOCUMENT)] },
+    };
+    expect(takesFiles(SINGLE)).toBe(true);
+    expect(takesFiles(descriptor(top("packs", list)))).toBe(true);
+    expect(takesFiles(descriptor(top("text", { kind: "prose" })))).toBe(false);
+    expect(takesFiles(descriptor())).toBe(false);
   });
 
   // `prepareInputs` walks the method's wire descriptor, so it resolves a file
@@ -280,17 +318,17 @@ describe("checkFileInputs", () => {
     });
 
     it("accepts every file in a list", () => {
-      expect(checkFileInputs(CVS, cvs(STORED, "https://example.com/b.pdf"))).toBeNull();
+      expect(check(CVS, cvs(STORED, "https://example.com/b.pdf"))).toBeNull();
     });
 
     it("refuses one bad reference in a list, naming its position", () => {
-      const error = checkFileInputs(CVS, cvs(STORED, "/etc/passwd"));
+      const error = check(CVS, cvs(STORED, "/etc/passwd"));
       expect(error?.title).toBe("Unsupported file reference");
       expect(error?.details).toBe("unsupported_scheme: cvs.1");
     });
 
     it("accepts an empty list — a variable list needs no items", () => {
-      expect(checkFileInputs(CVS, cvs())).toBeNull();
+      expect(check(CVS, cvs())).toBeNull();
     });
 
     it("reaches a file nested in a structured concept", () => {
@@ -310,9 +348,7 @@ describe("checkFileInputs", () => {
           content: { note: "hi", attachment: { url: "/etc/passwd", filename: "x.pdf" } },
         },
       };
-      expect(checkFileInputs(PACKET, nested)?.details).toBe(
-        "unsupported_scheme: packet.attachment",
-      );
+      expect(check(PACKET, nested)?.details).toBe("unsupported_scheme: packet.attachment");
     });
 
     it("leaves an empty optional file position alone", () => {
@@ -326,7 +362,7 @@ describe("checkFileInputs", () => {
         }),
       );
       const empty = { packet: { concept: "d.Packet", content: { scan: null } } };
-      expect(checkFileInputs(PACKET, empty)).toBeNull();
+      expect(check(PACKET, empty)).toBeNull();
     });
   });
 
@@ -346,7 +382,7 @@ describe("checkFileInputs", () => {
         }),
       );
       const link = { link: { concept: "d.Link", content: { url: "/not/a/file" } } };
-      expect(checkFileInputs(LINK, link)).toBeNull();
+      expect(check(LINK, link)).toBeNull();
     });
 
     it("lets a plural text input through — an array is not by itself a file", () => {
@@ -359,7 +395,7 @@ describe("checkFileInputs", () => {
         gating: false,
       });
       const pages = { pages: { concept: "native.Text", content: [{ text: "first" }] } };
-      expect(checkFileInputs(PAGES, pages)).toBeNull();
+      expect(check(PAGES, pages)).toBeNull();
     });
 
     it("does not walk a value whose shape disagrees with its node", () => {
@@ -369,9 +405,7 @@ describe("checkFileInputs", () => {
       const loop: Record<string, unknown> = { note: "hi" };
       loop.self = loop;
       const PROSE = descriptor(top("text", { kind: "prose", concept_ref: "native.Text" }));
-      expect(
-        checkFileInputs(PROSE, { text: { concept: "native.Text", content: loop } }),
-      ).toBeNull();
+      expect(check(PROSE, { text: { concept: "native.Text", content: loop } })).toBeNull();
     });
 
     it("refuses a present file position that holds neither a string nor {url}", () => {
@@ -379,18 +413,18 @@ describe("checkFileInputs", () => {
       // unchecked (the SDK uploads bytes as-is) or fail in the SDK with a typed
       // error; either way the verdict is this gate's, not the schema's in front.
       const blob = { document: { concept: "native.Document", content: new Uint8Array(4) } };
-      expect(checkFileInputs(SINGLE, blob)?.details).toBe("unsupported_scheme: document");
+      expect(check(SINGLE, blob)?.details).toBe("unsupported_scheme: document");
       const shapeless = {
         document: { concept: "native.Document", content: { filename: "x.pdf" } },
       };
-      expect(checkFileInputs(SINGLE, shapeless)?.details).toBe("unsupported_scheme: document");
+      expect(check(SINGLE, shapeless)?.details).toBe("unsupported_scheme: document");
     });
 
     it("passes an input the descriptor does not name through untouched", () => {
       // The shape gate in front drops undeclared inputs before this runs, and
       // the SDK copies one through without reading it; neither is a file.
       const stray = { stray: { concept: "native.Document", content: { url: "/etc/passwd" } } };
-      expect(checkFileInputs(SINGLE, stray)).toBeNull();
+      expect(check(SINGLE, stray)).toBeNull();
     });
   });
 });

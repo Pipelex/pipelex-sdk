@@ -42,15 +42,6 @@ export function isStorageUri(value: unknown): value is string {
   );
 }
 
-/**
- * The object's key in its store, or `undefined` when `uri` is not a well-formed
- * reference: the plain, traversal-free path after the scheme.
- */
-export function storageKey(uri: string): string | undefined {
-  if (!isShareableStorageUri(uri)) return undefined;
-  return safeSegments(uri.slice(PIPELEX_STORAGE_SCHEME.length).split("/"))?.join("/");
-}
-
 /** One path segment that round-trips through a URL path without changing meaning. */
 function isSafeSegment(segment: string): boolean {
   if (segment === "" || segment === "." || segment === "..") return false;

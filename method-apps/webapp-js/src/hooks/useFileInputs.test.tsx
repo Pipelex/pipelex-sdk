@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { RejectedAssetError } from "@pipelex/sdk";
-import type { GrantOutcome } from "@/lib/uploadGrant";
+import type { GrantOutcome } from "@/lib/runBackendTypes";
 
 // The upload is stood in for, and the description is the SDK's own: the digest
 // the hook sends is the one `describeUpload` computes from the file's bytes.

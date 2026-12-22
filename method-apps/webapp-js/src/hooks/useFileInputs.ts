@@ -17,7 +17,7 @@ import {
   fileTooLargeError,
   type UploadRequest,
 } from "@/lib/fileInputs";
-import type { GrantOutcome } from "@/lib/uploadGrant";
+import type { GrantOutcome } from "@/lib/runBackendTypes";
 
 /**
  * The host side of the form kernel's file seam, in one hook.

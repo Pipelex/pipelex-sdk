@@ -19,9 +19,5 @@ src/generated/
 # tree that is otherwise clean.
 .gstack/
 
-# The Mistral CLI writes the deployment's target into it, in its own layout, so
-# the first deployment must not turn the format check red.
-/mistral.json
-
 # A method snapshot handed to --snapshot, written as the API served it.
 /*.snapshot.json

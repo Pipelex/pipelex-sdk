@@ -1,10 +1,10 @@
 # The run timeline: a run's progress, live
 
-Under a method's form, a run draws its own progress while it runs. It opens in the **guided** style: the run's steps in the method's own words, laid out by the method's stages, with the arc of the stages above them, a batch as one line of counts and a condition with the outcomes it could take. Steps the run has not reached yet are listed too, so a person sees from the start what the method will do. A switch in the timeline's corner offers two other styles: **simple**, the same steps as one checklist, and **detailed**, one row per pipe invocation the run has reached, nested under the controller that ran it and labelled by its pipe code, each with a bar on a shared time axis. The drawing is `RunTimeline` from [`@pipelex/mthds-ui`](https://www.npmjs.com/package/@pipelex/mthds-ui), and the data is the hosted progress snapshot `@pipelex/sdk` reads with `getRunProgress`.
+Under a method's form, a run draws its own progress while it runs. It opens in the **guided** style: the run's steps in the method's own words, laid out by the method's stages, with the arc of the stages above them, a batch as one line of counts and a condition with the outcomes it could take. Steps the run has not reached yet are listed too, so a person sees from the start what the method will do. A switch in the timeline's corner offers two other styles: **simple**, the same steps as one checklist, and **detailed**, one row per pipe invocation the run has reached, nested under the controller that ran it and labelled by its pipe code, each with a bar on a shared time axis. The drawing is `RunTimeline` from [`@pipelex/mthds-ui`](https://www.npmjs.com/package/@pipelex/mthds-ui), and the data is the progress snapshot the app's [run backend](run-backend.md) answers: the hosted one, which `@pipelex/sdk` reads with `getRunProgress`.
 
 The timeline appears as soon as a form is submitted, stays under the result once the run is done, and shows where a failed run stopped. A new submit starts it afresh.
 
-Every form `npm run add-method` writes draws it, except the form of a method that [runs as a Mistral workflow](mistral-workflows.md): the Pipelex API keeps the progress of its own runs, and never sees that one.
+Every form `npm run add-method` writes draws it. A form whose run backend serves no progress shows the status card in its place, with nothing to change in the form.
 
 ## The three styles, and the choice
 
@@ -63,7 +63,8 @@ export type ProgressReader = (runId: string, signal: AbortSignal) => Promise<Pro
 
 | File                                         | What it does                                                                                                                                 |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/api/runs/[runId]/progress/route.ts` | `GET /api/runs/{runId}/progress`: reads the snapshot on the server with this app's client, so the API key never reaches the browser.         |
+| `src/app/api/runs/[runId]/progress/route.ts` | `GET /api/runs/{runId}/progress`: reads the snapshot on the server through the run backend, so the API key never reaches the browser.        |
+| `src/lib/runBackend.ts`                      | `readRunProgress`: the SDK call and what each failure means (below).                                                                         |
 | `src/lib/runProgress.ts`                     | `toProgressSnapshot`: the mapping from the SDK's `RunProgress` to the timeline's `ProgressSnapshot`, and the redaction (below). Server-only. |
 | `src/lib/fetchRunProgress.ts`                | The browser's reader: fetches the route and turns its answer into a `ProgressRead`, never throwing.                                          |
 
@@ -73,7 +74,7 @@ export type ProgressReader = (runId: string, signal: AbortSignal) => Promise<Pro
 
 ## How the route answers
 
-The route calls `getRunProgress(runId, { signal: request.signal })`, handing the SDK the request's own signal, so a browser that stops reading, because the run it follows changed or its page went, cancels the upstream read too. It answers with a `200` whose JSON body is discriminated on `state`, except where reading again may help:
+The route calls `runBackend.readRunProgress(runId, { signal: request.signal })`, handing over the request's own signal, so a browser that stops reading, because the run it follows changed or its page went, cancels the upstream read too. It answers with a `200` whose JSON body is discriminated on `state`, except where reading again may help:
 
 | What the SDK did                                                                                                                                                                                                                                                                                                                                                                                                                   | The route's answer                                                             |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -127,7 +128,7 @@ This is the rule a run's failure already follows here, where only its problem's 
 
 ## Testing it
 
-- **Unit tests** cover each file of both layers, co-located as `*.test.ts(x)`: the mapping, the route (with `@/lib/pipelexClient` mocked and `getRunProgress` among its methods), the reader, the hook on fake timers, the kept style, the view, and the panel. `scripts/lib/timeline.test.mts` covers what the generator reads of a method, and that no prompt gets in. The forms' tests fake the reader, so no test fetches anything. The snapshots they read are the hand-written fixtures in `src/test/fixtures/runProgress.ts`, of one run of the method whose `timeline.ts` is recorded in `src/test/fixtures/timeline/`.
+- **Unit tests** cover each file of both layers, co-located as `*.test.ts(x)`: the mapping, the route (with `@/lib/runBackend` mocked), the Pipelex API's side of the read (`runBackend.test.ts`), the reader, the hook on fake timers, the kept style, the view, and the panel. `scripts/lib/timeline.test.mts` covers what the generator reads of a method, and that no prompt gets in. The forms' tests fake the reader, so no test fetches anything. The snapshots they read are the hand-written fixtures in `src/test/fixtures/runProgress.ts`, of one run of the method whose `timeline.ts` is recorded in `src/test/fixtures/timeline/`.
 - **Vitest inlines `@pipelex/mthds-ui`** (`server: { deps: { inline: ["@pipelex/mthds-ui"] } }` in `vitest.config.mts`). Vitest hands a dependency to Node unchanged, and the timeline's entry imports its own stylesheet, which Node cannot load, so every test that draws the timeline would fail on the import. Inlined, Vite transforms the package as it does this app's own files, stylesheet included. Keep the setting while the timeline is in the tree.
 
 ## Lifting the view into another app

@@ -117,8 +117,6 @@ export interface CreateArgs {
   methodName?: string;
   pipe?: string;
   label?: string;
-  /** The Mistral workflow that runs the method — `add-method`'s `--mistral-workflow`. */
-  mistralWorkflow?: string;
   authorName?: string;
   authorEmail?: string;
   repoUrl?: string;
@@ -139,7 +137,6 @@ const FLAGS: Record<string, ValueFlag> = {
   "--method-name": "methodName",
   "--pipe": "pipe",
   "--label": "label",
-  "--mistral-workflow": "mistralWorkflow",
   "--author-name": "authorName",
   "--author-email": "authorEmail",
   "--repo-url": "repoUrl",
@@ -156,13 +153,12 @@ const BOOTSTRAP_PASSTHROUGH: readonly [ValueFlag, string][] = [
   ["license", "--license"],
   ["licenseHolder", "--license-holder"],
   ["licenseYear", "--license-year"],
-  ["mistralWorkflow", "--mistral-workflow"],
 ];
 
 export const USAGE =
   "usage: npm run create -- <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag] | --snapshot <link or file>> " +
   "[--name <package>] [--title <title>] [--description <text>] [--method-name <dir-name>] " +
-  "[--pipe <pipe_code>] [--label <label>] [--mistral-workflow <name>] [--author-name <name>] [--author-email <email>] " +
+  "[--pipe <pipe_code>] [--label <label>] [--author-name <name>] [--author-email <email>] " +
   "[--repo-url <url>] [--license <mit|proprietary|spdx>] [--license-holder <holder>] " +
   "[--license-year <year>] [--dry-run]";
 
@@ -266,9 +262,7 @@ export function deriveIdentity(plan: AddMethodPlan, args: CreateArgs): Identity 
     present(args.description) ??
     present(prose.description) ??
     present(prose.pipeDescriptions[plan.scaffold.pipe.ref]) ??
-    (plan.scaffold.workflow === undefined
-      ? `Runs the ${title} method through the Pipelex API.`
-      : `Runs the ${title} method on Mistral Workflows.`);
+    `Runs the ${title} method through the Pipelex API.`;
   return { name, title, description };
 }
 
@@ -574,49 +568,6 @@ export function renderEnvFile(example: string | null, values: EnvValues): string
     text = dropEnvLine(text, API_KEY_KEY, comment);
   }
   return text;
-}
-
-/**
- * `.env.local` and `.env.example` of a project whose method runs as a Mistral
- * workflow. Neither names a Pipelex variable: the app has no use for one, and
- * `npm run codegen` takes a key from the shell, or from a line added here.
- */
-export const WORKFLOW_ENV = `# A Mistral API key of the workspace that holds the workflow this app starts.
-# Create one in Mistral Studio. It is not named MISTRAL_API_KEY, which Mistral's
-# app hosting reserves.
-WORKFLOWS_API_KEY=
-# The deployment whose worker runs the workflow, as Mistral Studio names it.
-# Empty, Mistral picks the workflow's own.
-WORKFLOWS_DEPLOYMENT=
-# The S3 bucket the app shares with the workflow's worker, and an AWS key that
-# reads and writes it. Needed by a method that takes or produces a file, or
-# writes a long text (docs/mistral-workflows.md, "Files").
-STORAGE_S3_BUCKET=
-STORAGE_S3_REGION=
-AWS_ACCESS_KEY_ID=
-AWS_SECRET_ACCESS_KEY=
-`;
-
-/** Decide what happens to `.env.local` in such a project: an existing file is never touched. */
-export function planWorkflowEnvFile(repoRoot: string): EnvPlan {
-  if (existsSync(path.join(repoRoot, ENV_FILE))) {
-    return {
-      action: "keep",
-      notes: [
-        `${ENV_FILE} exists and is left as it is: the app reads WORKFLOWS_API_KEY, a Mistral API ` +
-          "key, from it.",
-      ],
-    };
-  }
-  return {
-    action: "write",
-    content: WORKFLOW_ENV,
-    keyNeeded: true,
-    notes: [
-      `${ENV_FILE} is written with an empty WORKFLOWS_API_KEY line: put a Mistral API key there ` +
-        `before \`${npmCommand()} run dev\`.`,
-    ],
-  };
 }
 
 /**
@@ -1056,25 +1007,20 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
       pipe: args.pipe,
       name: args.methodName,
       label: args.label,
-      ...(args.mistralWorkflow === undefined ? {} : { mistralWorkflow: args.mistralWorkflow }),
       dryRun: args.dryRun,
     },
     deps.addMethod,
     { nameFlag: "--method-name" },
   );
   const identity = deriveIdentity(plan, args);
-  const { workflow } = plan.scaffold;
-  const envPlan =
-    workflow === undefined
-      ? await planEnvFile(
-          repoRoot,
-          deps.shell,
-          deps.addMethod.baseUrl,
-          deps.envFiles,
-          deps.login,
-          deps.snapshot,
-        )
-      : planWorkflowEnvFile(repoRoot);
+  const envPlan = await planEnvFile(
+    repoRoot,
+    deps.shell,
+    deps.addMethod.baseUrl,
+    deps.envFiles,
+    deps.login,
+    deps.snapshot,
+  );
   const bootstrap = bootstrapArgs(repoRoot, identity, args, plan.names.slug);
 
   console.log(`create: ${identity.title}`);
@@ -1082,7 +1028,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
   console.log(`  description: ${identity.description}`);
   printPlan(plan);
   for (const warning of plan.warnings) console.log(`\n! ${warning}`);
-  if (deps.login !== undefined && workflow === undefined) {
+  if (deps.login !== undefined) {
     // A warning, so the initializer repeats it after npm run all fills the tail.
     console.log(`\n! ${loginKeyWarning(deps.login, productionOnlyKeyFile(deps.envFiles))}`);
   }
@@ -1137,9 +1083,6 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
       mode: 0o600,
     });
   }
-  if (workflow !== undefined) {
-    await writeFile(path.join(repoRoot, ENV_EXAMPLE), WORKFLOW_ENV, "utf-8");
-  }
 
   const remaining = (from: number): string =>
     [
@@ -1177,9 +1120,7 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
       `create: done — ${identity.title} (${identity.name}) runs ${plan.describe}.`,
       "",
       "Nothing is committed: review with `git status` and `git diff`, then commit.",
-      ...(workflow === undefined
-        ? closingKeyLines(envPlan, deps.login, deps.envFiles)
-        : workflowClosingLines(workflow, plan.carriesFiles)),
+      ...closingKeyLines(envPlan, deps.login, deps.envFiles),
       "",
       "Next:",
       ...nextCommands(appUrl(process.env)),
@@ -1253,24 +1194,6 @@ export function closingKeyLines(
     `Put your own ${API_KEY_KEY} in ${ENV_FILE} before \`${npm} run dev\`, or run ` +
       `\`${loginCommand()}\` once and the dev server reads the key it saves: create never ` +
       "copies a key into the project, and while a shell exports one it wins over the file.",
-  ];
-}
-
-/** The same, for a method that runs as a Mistral workflow: the one key is Mistral's. */
-export function workflowClosingLines(workflow: string, carriesFiles: boolean): string[] {
-  return [
-    "",
-    `The app starts the workflow ${workflow} on Mistral, and calls the Pipelex API for nothing while ` +
-      `it serves. Put a Mistral API key of the workspace that holds the workflow in ${ENV_FILE}, as ` +
-      `WORKFLOWS_API_KEY, before \`${npmCommand()} run dev\`.`,
-    ...(carriesFiles
-      ? [
-          "",
-          "The method's files pass through an S3 bucket the app shares with the workflow's worker: " +
-            `set STORAGE_S3_BUCKET, STORAGE_S3_REGION and the AWS key in ${ENV_FILE} too ` +
-            '(docs/mistral-workflows.md, "Files").',
-        ]
-      : []),
   ];
 }
 
