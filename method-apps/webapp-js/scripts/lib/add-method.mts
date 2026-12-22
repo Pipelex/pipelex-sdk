@@ -178,8 +178,8 @@ function looksLikePath(value: string): boolean {
  * selector grammar.
  *
  * A selector comes back as the SDK's own type, which is what `pipeIo`,
- * `codegen`, `prepareInputs`, the manifest and the scaffolded action's
- * `buildOptions` all take, so it is parsed once here and carried unchanged
+ * `codegen`, `prepareInputs`, the manifest and the scaffolded action's `METHOD`
+ * all take, so it is parsed once here and carried unchanged
  * everywhere else. A path comes back as given: resolving it needs the
  * directory the gesture was run from, which is the orchestration's business.
  *
