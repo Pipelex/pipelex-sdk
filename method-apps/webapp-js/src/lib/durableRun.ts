@@ -1,13 +1,14 @@
 import { getPipelexClient } from "@/lib/pipelexClient";
 import { classifyPipelineError, type PipelineError } from "@/lib/errors";
+import type { PollOutcome, StartOutcome } from "@/lib/runBackendTypes";
 import { readClassifyEnv } from "@/lib/serverEnv";
-import { buildUsageReport, type UsageReport } from "@/lib/usageReport";
+import { buildUsageReport } from "@/lib/usageReport";
 // `PipelexStartOptions` rather than the pure protocol `StartOptions`: it is
 // that protocol shape plus the run extensions, `method_ref` and `method_id`,
-// how a scaffolded action names a method that lives on the platform or in a
+// how the run backend names a method that lives on the platform or in a
 // published package rather than shipping its bundle inline. Every extension is
-// optional, so an action that sends its bundle as the method's tree,
-// `contents`, satisfies this type unchanged.
+// optional, so a bundle sent as the method's tree, `contents`, satisfies this
+// type unchanged.
 import {
   RunFailedError,
   STORED_TEXT_CONCEPTS_MISSING,
@@ -15,30 +16,7 @@ import {
   isTerminalRunStatus,
   type PipelexStartOptions,
   type RunResults,
-  type RunStatus,
 } from "@pipelex/sdk";
-
-export type StartOutcome = { ok: true; runId: string } | { ok: false; error: PipelineError };
-
-export type PollOutcome<T> =
-  | {
-      ok: true;
-      state: "running";
-      status: RunStatus;
-      degraded: boolean;
-      retryAfterSeconds: number | null;
-    }
-  | { ok: true; state: "completed"; output: T; usage: UsageReport }
-  | {
-      ok: false;
-      error: PipelineError;
-      transient: boolean;
-      /**
-       * On a transient failure, the seconds the API asked to wait before the
-       * next read (the problem's `retry_after`), or `null` when it named none.
-       */
-      retryAfterSeconds?: number | null;
-    };
 
 /**
  * A poll tick that failed to *get a verdict* is transient when reading the

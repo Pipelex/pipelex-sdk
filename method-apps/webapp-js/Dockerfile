@@ -1,8 +1,7 @@
-# The app as a container image, for any container host. Mistral's app hosting
-# builds the `runtime` stage, as mistral.json says.
+# The app as a container image, for any container host: build the `runtime`
+# stage, the last one.
 #
-# The key is never in the image: give the running container the one README.md
-# names.
+# The key is never in the image: give the running container a PIPELEX_API_KEY.
 # The server listens on every interface, as a container's must, and nothing in
 # the app signs its visitors in, so put the host's own sign-in in front of it.
 

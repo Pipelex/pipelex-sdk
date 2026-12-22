@@ -12,8 +12,9 @@ export interface RegisteredMethod {
   /**
    * The method's form and result view, scaffolded by `make add-method`. It
    * carries its own `"use client"`, as the scaffolded form does: the server
-   * reads this registry too (`src/lib/fileStore.ts`), so a component that
-   * relied on `<MethodPage>`'s client boundary would fail the build there.
+   * may read this registry too, as a run backend that looks up the app's
+   * methods does (`docs/run-backend.md`), so a component that relied on
+   * `<MethodPage>`'s client boundary would fail the build there.
    */
   Component: ComponentType;
   /**
@@ -24,14 +25,6 @@ export interface RegisteredMethod {
    * was published with (`docs/branding.md`).
    */
   catalogId?: string;
-  /**
-   * The Mistral workflow that runs the method, when the Pipelex API does not
-   * (`docs/mistral-workflows.md`): the scaffold reads it from the method's own
-   * `workflow.json`. The method's files sit under that name in the bucket the
-   * app shares with the workflow's worker (`src/lib/fileStore.ts`). An app whose
-   * methods all have one calls the Pipelex API for nothing while it serves.
-   */
-  workflow?: string;
 }
 
 /**

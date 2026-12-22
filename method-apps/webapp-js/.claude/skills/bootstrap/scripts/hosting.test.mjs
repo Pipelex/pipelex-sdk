@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
-// The files that host the app, `Dockerfile`, `.dockerignore` and `mistral.json`,
-// held to each other and to the tree they build. No check builds the image, so
+// The files that host the app, `Dockerfile` and `.dockerignore`, held to the
+// tree they build. No check builds the image, so
 // what these tests catch is the drift that would only show in a deployment.
 //
 // They sit with the bootstrap because they prove what the template ships:
@@ -13,22 +13,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { URL, fileURLToPath } from "node:url";
 
-import { TEMPLATE_NAME, mistralAppName } from "./bootstrap.mjs";
-
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
 
 const pkg = JSON.parse(read("package.json"));
-const mistral = JSON.parse(read("mistral.json"));
-const [app] = mistral.modules;
 /** The Dockerfile's instructions, without its comments. */
 const instructions = read("Dockerfile")
   .split("\n")
   .filter((line) => line !== "" && !line.startsWith("#"));
-/** Those of the stage `mistral.json` builds, its `FROM` first. */
-const runtime = instructions.slice(
-  instructions.findIndex((line) => line.endsWith(` AS ${app.build.target}`)),
-);
+/** Those of the stage that serves the app, the last one, its `FROM` first. */
+const runtime = instructions.slice(instructions.findIndex((line) => line.endsWith(" AS runtime")));
 
 describe("the Dockerfile", () => {
   it("builds every stage on the Node major the package declares", () => {
@@ -58,6 +52,13 @@ describe("the Dockerfile", () => {
     expect(users[0]).toMatch(/^USER [1-9]\d*$/);
   });
 
+  it("serves on every interface, on the port it exposes", () => {
+    const exposed = runtime.find((line) => line.startsWith("EXPOSE ")).split(" ")[1];
+    expect(runtime.join("\n")).toMatch(new RegExp(`\\bPORT=${exposed}\\b`));
+    const cmd = JSON.parse(runtime.at(-1).replace(/^CMD /, ""));
+    expect(cmd).toEqual(["node_modules/.bin/next", "start", "-H", "0.0.0.0"]);
+  });
+
   it("names no Pipelex key or base URL, which the host gives the container", () => {
     expect(instructions.join("\n")).not.toContain("PIPELEX_");
   });
@@ -72,29 +73,5 @@ describe(".dockerignore", () => {
 
   it("keeps a method snapshot, as confidential as the method, out of the build", () => {
     expect(read(".dockerignore").split("\n")).toContain("*.snapshot.json");
-  });
-});
-
-describe("mistral.json", () => {
-  it("names the app after the project's folder, in the characters Mistral accepts", () => {
-    // The template, which still has its `create` script, carries its own package
-    // name as the placeholder the bootstrap replaces.
-    const folder = pkg.scripts.create ? TEMPLATE_NAME : path.basename(path.resolve(REPO_ROOT));
-    expect(mistral.name).toBe(mistralAppName(folder));
-    expect(mistral.name).toMatch(/^[a-z0-9-]{1,63}$/);
-  });
-
-  it("carries no deployment, which the Mistral CLI writes", () => {
-    expect(mistral).not.toHaveProperty("deployment");
-  });
-
-  it("builds the Dockerfile's runtime stage and starts it on the port it exposes", () => {
-    expect(mistral.modules).toHaveLength(1);
-    expect(app.build.dockerfile).toBe("Dockerfile");
-    expect(runtime[0]).toMatch(/^FROM .* AS runtime$/);
-    expect(runtime).toContain(`EXPOSE ${app.port}`);
-    expect(runtime.join("\n")).toMatch(new RegExp(`\\bPORT=${app.port}\\b`));
-    const cmd = JSON.parse(runtime.at(-1).replace(/^CMD /, ""));
-    expect(app.deploy.startCommand).toBe(`${cmd.join(" ")} -p ${app.port}`);
   });
 });

@@ -91,31 +91,6 @@ const SLICES = [
     pascal: "FixtureReceiptReview",
     uploads: true,
   },
-  {
-    kind: "a method that runs as a Mistral workflow",
-    argv: [
-      "github.com/Pipelex/methods/text_stats@v0.2.0",
-      "--name",
-      "fixture-workflow",
-      "--mistral-workflow",
-      "text-stats",
-    ],
-    slug: "fixture-workflow",
-    pascal: "FixtureWorkflow",
-  },
-  {
-    kind: "a method with files that runs as a Mistral workflow",
-    argv: [
-      "scripts/lib/fixtures/bundles/receipt-review",
-      "--name",
-      "fixture-workflow-files",
-      "--mistral-workflow",
-      "receipt-review",
-    ],
-    slug: "fixture-workflow-files",
-    pascal: "FixtureWorkflowFiles",
-    uploads: true,
-  },
 ];
 
 function recordedClient() {

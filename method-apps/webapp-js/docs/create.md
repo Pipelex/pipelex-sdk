@@ -15,13 +15,13 @@ This document is part of the template, not of the projects it creates: the gestu
 
 ## The gesture
 
-|            |                                                                                                                                                                                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [MISTRAL_WORKFLOW=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                            |
-| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--mistral-workflow …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]` |
-| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot)         |
-| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                              |
-| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                               |
+|            |                                                                                                                                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                                         |
+| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]`                |
+| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot) |
+| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                      |
+| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                       |
 
 `METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each. `SNAPSHOT` takes its place, and giving both is refused.
 
@@ -43,17 +43,6 @@ Four things differ from a run with a key:
 - **The app is made with the template's plain look**, since a snapshot holds no design and reading one takes a key. Run `npm run design` once you have one.
 - **The app still needs a key to run the method**, one of the organization that holds it. Put it in `.env.local` before `npm run dev`. A key [the login](#the-logins-key) saved for that same API serves the dev server as usual; one saved for another API is never sent to the link's, and the closing lines say so.
 
-## For a method that runs on Mistral Workflows
-
-```bash
-npm run create -- path/to/returns.mthds --mistral-workflow returns-decision
-```
-
-`--mistral-workflow <name>` (`MISTRAL_WORKFLOW=` to make) creates an app whose method runs as the workflow `<name>` in a Mistral workspace, where a worker holds the method. [`mistral-workflows.md`](mistral-workflows.md) says what the app needs and what the workflow must accept and return. The gesture still reads the method through the Pipelex API, or from a snapshot, and then:
-
-- **`.env.local` and `.env.example` name `WORKFLOWS_API_KEY`, a Mistral API key, `WORKFLOWS_DEPLOYMENT`, and the four variables of [the bucket files pass through](mistral-workflows.md#files)**, and no Pipelex variable, since the app calls the Pipelex API for nothing while it serves. An existing `.env.local` is left alone.
-- **The project's `README.md` and `CLAUDE.md` say where the method runs**, and the README which key goes where.
-
 ## What it derives, and how to override it
 
 The method is fetched once, and everything below is read from that one fetch.
@@ -62,19 +51,12 @@ The method is fetched once, and everything below is read from that one fetch.
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | The method's directory name     | `add-method`'s rule: a bundle's domain, a catalog method's name, an address's package — kebab-cased                                                                                                                                                                   | `METHOD_NAME` / `--method-name`                                                        |
 | Package name                    | The method's directory name                                                                                                                                                                                                                                           | `NAME` / `--name`                                                                      |
-| Name on Mistral's app hosting   | The project's folder, reduced to what Mistral accepts: see [`mistral.json`](#mistraljson)                                                                                                                                                                             | The folder's name                                                                      |
 | Title                           | A catalog method's name; otherwise the package name, title-cased (`receipt-review` → `Receipt Review`)                                                                                                                                                                | `TITLE` / `--title`                                                                    |
 | Description                     | The domain's own `description`, read from the files the app runs (for a catalog id, the version its selector names, never the draft's description the catalog entry carries); otherwise the chosen pipe's; otherwise a sentence naming the method. Always on one line | `DESCRIPTION` / `--description`                                                        |
 | Pipe, label                     | `add-method`'s pipe rule and label rule                                                                                                                                                                                                                               | `PIPE`, `LABEL`                                                                        |
 | Author, repository URL, license | Nothing: the bootstrap's own rules — optional, never invented, MIT unless asked                                                                                                                                                                                       | `AUTHOR_NAME`, `AUTHOR_EMAIL`, `REPO_URL`, `LICENSE`, `LICENSE_HOLDER`, `LICENSE_YEAR` |
 
 `NAME` and `METHOD_NAME` are separate on purpose: the package names the app and the directory names the method, and they coincide only until one of them is overridden.
-
-## `mistral.json`
-
-Every copy of the template carries `mistral.json`, which describes the app to the Mistral CLI, so `mistral deploy` needs no file written first ([the README](../README.md#deploy-it) has the steps). The bootstrap writes one value in it, the app's `name`, derived from the name of the project's folder, the directory the initializer wrote or the one the gesture runs in. It is not the package name, because the package is named after the method, and so, often, is the Mistral workflow that runs it: `npm create @pipelex/method-app expense-audit-app -- … --mistral-workflow expense-audit` names the package `expense-audit` and the app `expense-audit-app`, so the app and the workflow each have a name of their own on Mistral. Mistral accepts 1 to 63 lowercase letters, digits and hyphens, so any other character becomes a hyphen and what is past 63 characters is cut: a folder `Invoice_Extractor.v2` gives `invoice-extractor-v2`. A name with no letter or digit becomes `method-app`. To name the app otherwise, as when the folder has the workflow's own name, edit `name` in `mistral.json` before the first deployment.
-
-There is no `deployment` block in it: the CLI writes that one at the first deployment, with the organization, the workspace and the app it created. No other gesture touches the file, `npm run add-method` and `npm run codegen` included, and Prettier leaves it as the CLI writes it. The `Dockerfile` it names is the same in every project.
 
 ## Where the method's prose goes
 
@@ -109,7 +91,7 @@ The gesture runs in two halves, like `make add-method`, and nothing is written u
 
 1. **Scaffold the method** with `add-method`'s write half. If it fails, it removes what it wrote, so the template is exactly as it was and the gesture can be run again.
 2. **Write the design the app was published with**, as [`npm run design`](branding.md#npm-run-design) does, when the method is in the catalog and its app was published with one. A design is never what stops the gesture: when there is none, or it cannot be read or is refused, the app is made with the template's plain look, and the output says why and what to do about it.
-3. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the name in `mistral.json`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
+3. **Run the bootstrap** with the derived values, `--method-dir` and `--clean`. It names the project, rewrites the README, `CLAUDE.md`, `AGENTS.md`, `src/site.ts`, the license and the changelog (the method's prose going only where the section above says), and removes what only the template needs — this gesture, its test, this document and the passages describing them.
 4. **Write `.env.local`**, unless it already exists (see below).
 5. **Re-sync `package-lock.json`** with `npm install --package-lock-only`, since the package was renamed and CI installs with `npm ci`.
 6. **Run `npm run all`**, the checks, the unit tests and the build, which `make all` runs too.
