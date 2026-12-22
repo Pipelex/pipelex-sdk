@@ -79,6 +79,7 @@ _SUFFIXED_ID_ROUTES: list[tuple[str, MethodRouteCall]] = [
     ("get_method_showcase", lambda client: client.get_method_showcase(_SUFFIXED_ID, "sc_1")),
     ("list_method_version_showcases", lambda client: client.list_method_version_showcases(_SUFFIXED_ID, 3)),
     ("get_method_version_showcase", lambda client: client.get_method_version_showcase(_SUFFIXED_ID, 3, "sc_1")),
+    ("get_method_app_design_export", lambda client: client.get_method_app_design_export(_SUFFIXED_ID)),
     ("copy_method", lambda client: client.copy_method(_SUFFIXED_ID, destination_org_id="org_team")),
     ("delete_method", lambda client: client.delete_method(_SUFFIXED_ID)),
 ]

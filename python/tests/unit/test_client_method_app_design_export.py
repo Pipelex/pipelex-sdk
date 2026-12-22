@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from pipelex_sdk.client import PipelexAPIClient
-from pipelex_sdk.errors import ApiResponseError, RequestArgumentError
+from pipelex_sdk.errors import ApiResponseError
 from pipelex_sdk.product_models import (
     DesignExport,
     DesignExportElement,
@@ -53,10 +53,10 @@ class _OneAnswerServer:
         self.requests.append(request)
         return self._answer
 
-    def read(self, method_id: str = _METHOD_ID) -> MethodAppDesignExport:
+    def read(self) -> MethodAppDesignExport:
         client = PipelexAPIClient(api_key="test-token", base_url=BASE_URL)
         client.client = httpx.AsyncClient(transport=httpx.MockTransport(self._handle))
-        return asyncio.run(client.get_method_app_design_export(method_id))
+        return asyncio.run(client.get_method_app_design_export(_METHOD_ID))
 
 
 class TestClientMethodAppDesignExport:
@@ -141,11 +141,3 @@ class TestClientMethodAppDesignExport:
             server.read()
 
         assert (caught.value.status, caught.value.problem.code) == (status, code)
-
-    def test_refuses_a_versioned_method_id_before_any_request(self) -> None:
-        server = _OneAnswerServer(200, _NO_APP)
-
-        with pytest.raises(RequestArgumentError):
-            server.read(f"{_METHOD_ID}@3")
-
-        assert server.requests == []

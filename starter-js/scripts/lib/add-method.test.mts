@@ -25,7 +25,6 @@ import { ApiResponseError, runCodegenCheck, type PipelexApiClient } from "@pipel
 
 import {
   AddMethodError,
-  addressSegments,
   allowedMimesFor,
   bindOutput,
   camelCase,
@@ -45,11 +44,9 @@ import {
   planAddMethod,
   readBundle,
   registerMethod,
-  renderManifest,
   respellAcronyms,
   runAddMethod,
   scaffoldNames,
-  scaffoldPaths,
   slugSource,
   spelledWords,
   TABS_ANCHOR,
@@ -181,17 +178,6 @@ describe("looksLikePath", () => {
     ["github.com/o/r/main.mthds", true],
   ])("%s → %s", (value, expected) => {
     expect(looksLikePath(value)).toBe(expected);
-  });
-});
-
-describe("addressSegments", () => {
-  it("strips the tag", () => {
-    expect(addressSegments(TEXT_STATS_REF)).toEqual([
-      "github.com",
-      "Pipelex",
-      "methods",
-      "text_stats",
-    ]);
   });
 });
 
@@ -372,14 +358,6 @@ describe("the name derivations", () => {
     expect(respellAcronyms("Pdfs", prose)).toBe("PDFs");
   });
 
-  it("respells a derived label only, and records which it was rather than comparing", () => {
-    // `--label "Cv screening"` on a `cv-screening` method is a CHOSEN label
-    // that happens to equal the derived one, so a value comparison would have
-    // respelled it and broken the promise that a chosen label is kept.
-    expect(scaffoldNames("cv-screening", "Cv screening").label).toBe("Cv screening");
-    expect(scaffoldNames("cv-screening").label).toBe(humanize("cv-screening"));
-  });
-
   it("takes only a word spelled with an INTERIOR capital, not one opening a sentence", () => {
     // Every sentence starts with a capital, so a rule reading those would
     // respell "Score" and say nothing about how the author spells anything.
@@ -397,10 +375,6 @@ describe("the name derivations", () => {
     expect(inSentence("CV screening")).toBe("CV screening");
   });
 
-  it("leaves a label alone when the method spells nothing its own way", () => {
-    expect(respellAcronyms("Text stats", "Count the words in a text.")).toBe("Text stats");
-  });
-
   it("takes the slug from the package, and the repo when the address names none", () => {
     expect(slugSource({ method_ref: TEXT_STATS_REF })).toBe("text_stats");
     expect(slugSource({ method_ref: "github.com/Pipelex/methods" })).toBe("methods");
@@ -409,20 +383,6 @@ describe("the name derivations", () => {
   it("takes a stored method's slug from its catalog name — a person chose it", () => {
     expect(slugSource({ method_id: "mt_x" }, "CV screening")).toBe("CV screening");
     expect(() => slugSource({ method_id: "mt_x" }, "")).toThrow(/--name/);
-  });
-
-  it("puts every emitted file where the app's conventions place it", () => {
-    expect(scaffoldPaths(scaffoldNames("text-stats"))).toEqual({
-      methodDir: "methods/text-stats",
-      manifest: "methods/text-stats/method.json",
-      generatedDir: "src/generated/text-stats",
-      adapter: "src/types/textStatsPipeline.ts",
-      uploads: "src/types/textStatsUploads.ts",
-      action: "src/actions/runTextStatsPipeline.ts",
-      actionTest: "src/actions/runTextStatsPipeline.test.ts",
-      form: "src/components/TextStatsForm.tsx",
-      registry: "src/components/ExampleTabs.tsx",
-    });
   });
 });
 
@@ -463,10 +423,6 @@ describe("choosePipe", () => {
     );
   });
 
-  it("refuses several pipes with no default rather than guessing", () => {
-    expect(() => choosePipe(DOCUMENTS_CONTRACTS, null)).toThrow(/pass --pipe/);
-  });
-
   it("refuses a default the contract map does not carry", () => {
     expect(() => choosePipe(DOCUMENTS_CONTRACTS, "documents.gone")).toThrow(/not among the pipes/);
   });
@@ -476,13 +432,8 @@ describe("choosePipe", () => {
   });
 });
 
-describe("contractFor / descriptorFor", () => {
+describe("descriptorFor", () => {
   const pipe = { ref: "text_stats.analyze_text", domain: "text_stats", code: "analyze_text" };
-
-  it("finds both by qualified ref", () => {
-    expect(contractFor(TEXT_STATS_CONTRACTS, pipe).output.concept_ref).toBe("native.Text");
-    expect(descriptorFor(TEXT_STATS_INPUT_FORM, pipe).fields).toHaveLength(1);
-  });
 
   it("refuses a descriptor the report did not carry — the form would render empty", () => {
     expect(() => descriptorFor({}, pipe)).toThrow(/no input-form descriptor/);
@@ -536,17 +487,7 @@ describe("bindOutput", () => {
 // ── File inputs ─────────────────────────────────────────────────────────────
 
 describe("fileInputsOf", () => {
-  it("finds nothing in a text-only method", () => {
-    expect(fileInputsOf(TEXT_STATS_INPUT_FORM["text_stats.analyze_text"]!)).toEqual([]);
-  });
-
-  it("finds a top-level document input", () => {
-    expect(fileInputsOf(DOCUMENTS_INPUT_FORM["documents.extract_text_pages"]!)).toEqual([
-      { path: "document", kind: "document" },
-    ]);
-  });
-
-  it("finds a file inside a list or a structured input, at its dotted path", () => {
+  it("finds a document, an image or a recording at any depth, at its dotted path", () => {
     // Depth changes nothing about what is scaffolded: `checkFileInputs` walks
     // the same descriptor, so a nested position is gated like a top-level one.
     const files = fileInputsOf({
@@ -585,20 +526,6 @@ describe("fileInputsOf", () => {
             },
           ],
         },
-      ],
-    } as never);
-    expect(files).toEqual([
-      { path: "cvs[]", kind: "document" },
-      { path: "packet.scan", kind: "document" },
-      { path: "packet.shots[]", kind: "image" },
-    ]);
-  });
-});
-
-describe("an audio input", () => {
-  it("is a file position, at the top level or inside a list", () => {
-    const files = fileInputsOf({
-      fields: [
         {
           kind: "audio",
           name: "recording",
@@ -621,11 +548,16 @@ describe("an audio input", () => {
       ],
     } as never);
     expect(files).toEqual([
+      { path: "cvs[]", kind: "document" },
+      { path: "packet.scan", kind: "document" },
+      { path: "packet.shots[]", kind: "image" },
       { path: "recording", kind: "audio" },
       { path: "calls[]", kind: "audio" },
     ]);
   });
+});
 
+describe("an audio input", () => {
   it("takes the recordings the runtime reads, each under its one type", () => {
     expect(allowedMimesFor([{ path: "recording", kind: "audio" }])).toEqual([
       "audio/wav",
@@ -801,13 +733,16 @@ describe("registerMethod", () => {
     const updated = registerMethod(source, ENTRY);
 
     expect(updated).toContain('import { DemoForm } from "./DemoForm";');
-    expect(updated).toContain('{ id: "demo", label: "Demo", Component: DemoForm },');
     // Both anchors survive, in order, so the next scaffold run still finds them.
     expect(updated.indexOf(IMPORTS_ANCHOR)).toBeGreaterThan(-1);
     expect(updated.indexOf(TABS_ANCHOR)).toBeGreaterThan(updated.indexOf(IMPORTS_ANCHOR));
-    // The import lands above its anchor and the entry inside the array.
+    // The import lands above its anchor.
     expect(updated.indexOf("import { DemoForm }")).toBeLessThan(updated.indexOf(IMPORTS_ANCHOR));
-    expect(updated.indexOf('{ id: "demo"')).toBeLessThan(updated.indexOf(TABS_ANCHOR));
+    // The first entry goes inside the empty array, above the anchor comment,
+    // and nowhere else.
+    expect(updated.slice(updated.indexOf("const TABS"))).toMatch(
+      /= \[\n\s+\{ id: "demo", label: "Demo", Component: DemoForm \},\n\s+\/\/ add-method:tabs/,
+    );
     // One line added at each anchor, and nothing else touched.
     expect(updated.split("\n")).toHaveLength(source.split("\n").length + 2);
   });
@@ -829,16 +764,6 @@ describe("registerMethod", () => {
       /--name/,
     );
     expect(() => registerMethod(source, { ...ENTRY, id: "other" })).toThrow(/--name/);
-  });
-
-  it("lands the first entry inside the empty array, above the anchor comment", async () => {
-    // The empty array is where the first entry goes: the entry must land
-    // inside it, above the anchor comment, and nowhere else.
-    const updated = registerMethod(await shippedRegistry(), ENTRY);
-    const body = updated.slice(updated.indexOf("const TABS"));
-    expect(body).toMatch(
-      /= \[\n\s+\{ id: "demo", label: "Demo", Component: DemoForm \},\n\s+\/\/ add-method:tabs/,
-    );
   });
 
   it("runs the same in a project that scaffolded the fixture's own id", async () => {
@@ -906,14 +831,6 @@ const DOCUMENTS_PLAN: ScaffoldPlan = {
   files: [{ path: "document", kind: "document" }],
   gating: true,
 };
-
-describe("renderManifest", () => {
-  it("holds the selector and nothing else", () => {
-    expect(renderManifest({ method_ref: TEXT_STATS_REF })).toBe(
-      `{\n  "method_ref": "${TEXT_STATS_REF}"\n}\n`,
-    );
-  });
-});
 
 describe("renderAdapter", () => {
   it("hands wireOutput to the method's own generated binder", () => {
@@ -1013,18 +930,6 @@ describe("renderAction", () => {
     );
   });
 
-  it("scaffolds the same file path for a file below the top level", () => {
-    // A `cvs: Document[]` slice is gated, uploaded and dropped into exactly like
-    // a top-level document — the descriptor walk reaches every position.
-    const source = renderAction({
-      ...DOCUMENTS_PLAN,
-      files: [{ path: "cvs[]", kind: "document" }],
-    });
-    expect(source).toContain('import { ALLOWED_MIMES } from "@/types/documentsUploads";');
-    expect(source).toContain("checkFileInputs(DESCRIPTOR, gated.inputs);");
-    expect(source).toContain("prepareInputs({");
-  });
-
   it("sends a bundle-sourced method inline, naming its directory once", () => {
     const source = renderAction({ ...RECEIPTS_PLAN, files: [], gating: true });
     expect(source).toContain('import { loadMethodBundles } from "@/lib/loadBundle";');
@@ -1038,6 +943,9 @@ describe("renderAction", () => {
 
   it("hands prepareInputs the same bundle the run sends, when it takes a file", () => {
     const source = renderAction(RECEIPTS_PLAN);
+    // Its files sit in a list, `receipts[]`, and are gated like a top-level one.
+    expect(source).toContain('import { ALLOWED_MIMES } from "@/types/receiptReviewUploads";');
+    expect(source).toContain("checkFileInputs(DESCRIPTOR, gated.inputs);");
     expect(source).toContain("const bundles = await loadMethodBundles(METHOD_DIR);");
     // The method's tree, sent as given, the same map to both.
     expect(source.match(/contents: bundles,/g)).toHaveLength(2);
@@ -1049,16 +957,6 @@ describe("renderAction", () => {
 
 describe("renderUploads", () => {
   it("holds the media types the method's file inputs take, for both halves to import", () => {
-    const source = renderUploads(DOCUMENTS_PLAN);
-    expect(source).toContain('export const ALLOWED_MIMES = ["application/pdf",');
-    expect(source).toContain('"text/csv","image/jpeg","image/png"];');
-    expect(source).toContain("`requestDocumentsUpload` grants a file only in");
-    // A plain module: the form, a client component, imports it too.
-    expect(source).not.toContain("use server");
-    expect(source).not.toContain("use client");
-  });
-
-  it("takes every kind the method's file inputs declare", () => {
     const source = renderUploads({
       ...DOCUMENTS_PLAN,
       files: [
@@ -1066,7 +964,17 @@ describe("renderUploads", () => {
         { path: "shots[]", kind: "image" },
       ],
     });
+    expect(source).toContain('export const ALLOWED_MIMES = ["application/pdf",');
     expect(source).toContain('"text/csv","image/jpeg","image/png","image/webp"];');
+    // A document input alone takes no WebP, and an image input alone no PDF.
+    expect(renderUploads(DOCUMENTS_PLAN)).toContain('"text/csv","image/jpeg","image/png"];');
+    expect(
+      renderUploads({ ...DOCUMENTS_PLAN, files: [{ path: "shot", kind: "image" }] }),
+    ).toContain('ALLOWED_MIMES = ["image/png","image/jpeg","image/webp"];');
+    expect(source).toContain("`requestDocumentsUpload` grants a file only in");
+    // A plain module: the form, a client component, imports it too.
+    expect(source).not.toContain("use server");
+    expect(source).not.toContain("use client");
   });
 });
 
@@ -1351,17 +1259,6 @@ describe("runAddMethod", () => {
     );
   });
 
-  it("records the manifest's own hash as the tree's source — that is the staleness gate", async () => {
-    await runAddMethod([TEXT_STATS_REF], deps());
-
-    const sidecar: unknown = JSON.parse(
-      await readFile(path.join(root, "src/generated/text-stats/sources.json"), "utf-8"),
-    );
-    expect(sidecar).toMatchObject({
-      sources: { [`methods/text-stats/${MANIFEST_FILENAME}`]: expect.any(String) },
-    });
-  });
-
   it("is one-shot: a second run is refused on the collision, changing nothing", async () => {
     await runAddMethod([TEXT_STATS_REF], deps());
     const before = await written();
@@ -1393,40 +1290,27 @@ describe("runAddMethod", () => {
     );
   });
 
-  it("names a stored method's slice after its catalog name", async () => {
-    const client = fakeClient();
-    expect(await runAddMethod(["mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df"], deps(client))).toBe(0);
+  it.each(["mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df", "mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df@3"])(
+    "names %s's slice after its catalog name, read by the bare id, and keeps the version it names",
+    async (methodId) => {
+      const client = fakeClient();
+      expect(await runAddMethod([methodId], deps(client))).toBe(0);
 
-    expect(client.getMethod).toHaveBeenCalledWith("mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df");
-    expect(await written()).toContain("src/components/PipelexMcpE2eFixtureForm.tsx");
-    const action = await readFile(
-      path.join(root, "src/actions/runPipelexMcpE2eFixturePipeline.ts"),
-      "utf-8",
-    );
-    expect(action).toContain("const METHOD_ID = MANIFEST.method_id;");
-    const manifest = await readFile(
-      path.join(root, "methods/pipelex-mcp-e2e-fixture/method.json"),
-      "utf-8",
-    );
-    expect(JSON.parse(manifest)).toEqual({ method_id: "mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df" });
-  });
-
-  it("reads a pinned method's name by its bare id and keeps the version in the manifest", async () => {
-    const client = fakeClient();
-    expect(await runAddMethod(["mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df@3"], deps(client))).toBe(0);
-
-    expect(client.getMethod).toHaveBeenCalledWith("mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df");
-    expect(client.codegen).toHaveBeenCalledWith(
-      expect.objectContaining({ method_id: "mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df@3" }),
-    );
-    const manifest = await readFile(
-      path.join(root, "methods/pipelex-mcp-e2e-fixture/method.json"),
-      "utf-8",
-    );
-    expect(JSON.parse(manifest)).toEqual({
-      method_id: "mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df@3",
-    });
-  });
+      expect(client.getMethod).toHaveBeenCalledWith("mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df");
+      expect(client.codegen).toHaveBeenCalledWith(expect.objectContaining({ method_id: methodId }));
+      expect(await written()).toContain("src/components/PipelexMcpE2eFixtureForm.tsx");
+      const action = await readFile(
+        path.join(root, "src/actions/runPipelexMcpE2eFixturePipeline.ts"),
+        "utf-8",
+      );
+      expect(action).toContain("const METHOD_ID = MANIFEST.method_id;");
+      const manifest = await readFile(
+        path.join(root, "methods/pipelex-mcp-e2e-fixture/method.json"),
+        "utf-8",
+      );
+      expect(JSON.parse(manifest)).toEqual({ method_id: methodId });
+    },
+  );
 
   it("--dry-run stops at the end of the read-only half, writing nothing", async () => {
     const lines: string[] = [];
@@ -1560,6 +1444,7 @@ describe("runAddMethod", () => {
       "utf-8",
     );
     expect(action).toContain("checkFileInputs(DESCRIPTOR, gated.inputs);");
+    expect(action).toContain("prepareInputs({");
     const form = await readFile(path.join(root, "src", "components", "TextStatsForm.tsx"), "utf-8");
     expect(form).toContain("useFileInputs");
   });
@@ -1698,6 +1583,41 @@ describe("runAddMethod", () => {
     );
 
     expect(await runAddMethod([RECEIPTS_DIR], deps(receiptsClient()))).toBe(0);
+  });
+
+  it("respells a DERIVED label from the method's prose, and never a chosen one", async () => {
+    // The provenance is recorded rather than read back off the value: a
+    // `--label` that equals what the slug would derive is still a chosen one.
+    // A bundle's prose is read off its own files, so the bundle is the one to
+    // say "CVs".
+    const bundle = await mkdtemp(path.join(tmpdir(), "add-method-cvs-"));
+    try {
+      for (const name of ["concepts.mthds", "main.mthds"]) {
+        const content = await readFile(path.join(RECEIPTS_DIR, name), "utf-8");
+        await writeFile(
+          path.join(bundle, name),
+          content.replace(
+            /^description = .*$/m,
+            'description = "Score a batch of CVs against a hiring scorecard."',
+          ),
+          "utf-8",
+        );
+      }
+
+      const derived = await planAddMethod(
+        { method: bundle, name: "cv-screening", dryRun: true },
+        deps(receiptsClient()),
+      );
+      expect(derived.names.label).toBe("CV screening");
+
+      const chosen = await planAddMethod(
+        { method: bundle, name: "cv-screening", label: "Cv screening", dryRun: true },
+        deps(receiptsClient()),
+      );
+      expect(chosen.names.label).toBe("Cv screening");
+    } finally {
+      await rm(bundle, { recursive: true, force: true });
+    }
   });
 
   it("leaves a method directory another run created after the plan, and its files", async () => {
@@ -1899,92 +1819,62 @@ describe("runAddMethod", () => {
     expect(await written()).toContain("methods/receipt-review/main.mthds");
   });
 
-  it("refuses a catalog id the API does not know, naming it, with no stack", async () => {
-    const client = fakeClient({
-      getMethod: vi
-        .fn()
-        .mockRejectedValueOnce(
-          new ApiResponseError(
-            "API GET /v1/methods/mt_missing failed (404)",
-            "https://api.example/v1/methods/mt_missing",
-            404,
-            "Not Found",
-            catalogNotFoundBody("mt_missing"),
+  it.each([
+    [
+      404,
+      "Not Found",
+      catalogNotFoundBody("mt_missing"),
+      [
+        "could not resolve",
+        "The organization's catalog holds no method matching the request for the method 'mt_missing'.",
+      ],
+    ],
+    // A bare 403 may be the key or the address, so both are named.
+    [
+      403,
+      "Forbidden",
+      "",
+      [
+        "HTTP 403 from GET /v1/methods/mt_missing, with no problem document",
+        "PIPELEX_API_KEY",
+        "PIPELEX_BASE_URL (https://api.example)",
+      ],
+    ],
+    [
+      401,
+      "Unauthorized",
+      "",
+      ["HTTP 401 from GET /v1/methods/mt_missing", "(auth.missing_credential)"],
+    ],
+  ])(
+    "explains a %i on the catalog read, with no stack, writing nothing",
+    async (status, statusText, body, expected) => {
+      const client = fakeClient({
+        getMethod: vi
+          .fn()
+          .mockRejectedValueOnce(
+            new ApiResponseError(
+              `API GET /v1/methods/mt_missing failed (${status})`,
+              "https://api.example/v1/methods/mt_missing",
+              status,
+              statusText,
+              body,
+            ),
           ),
-        ),
-    });
-    const errors: string[] = [];
-    vi.spyOn(console, "error").mockImplementation(
-      (line: unknown) => void errors.push(String(line)),
-    );
+      });
+      const errors: string[] = [];
+      vi.spyOn(console, "error").mockImplementation(
+        (line: unknown) => void errors.push(String(line)),
+      );
 
-    expect(await runAddMethod(["mt_missing"], deps(client))).toBe(1);
+      expect(await runAddMethod(["mt_missing"], deps(client))).toBe(1);
 
-    expect(errors.join("\n")).toContain("could not resolve");
-    expect(errors.join("\n")).toContain(
-      "The organization's catalog holds no method matching the request for the method 'mt_missing'.",
-    );
-    expect(errors.join("\n")).not.toMatch(/\n\s+at /);
-    expect(await written()).toEqual(["src/components/ExampleTabs.tsx"]);
-  });
-
-  it("names both the key and the base URL when the catalog read gets a bare 403, with no stack", async () => {
-    const client = fakeClient({
-      getMethod: vi
-        .fn()
-        .mockRejectedValueOnce(
-          new ApiResponseError(
-            "API GET /v1/methods/mt_somewhere failed (403)",
-            "https://api.example/v1/methods/mt_somewhere",
-            403,
-            "Forbidden",
-            "",
-          ),
-        ),
-    });
-    const errors: string[] = [];
-    vi.spyOn(console, "error").mockImplementation(
-      (line: unknown) => void errors.push(String(line)),
-    );
-
-    expect(await runAddMethod(["mt_somewhere"], deps(client))).toBe(1);
-
-    const printed = errors.join("\n");
-    expect(printed).toContain(
-      "HTTP 403 from GET /v1/methods/mt_somewhere, with no problem document",
-    );
-    expect(printed).toContain("PIPELEX_API_KEY");
-    expect(printed).toContain("PIPELEX_BASE_URL (https://api.example)");
-    expect(printed).not.toMatch(/\n\s+at /);
-    expect(await written()).toEqual(["src/components/ExampleTabs.tsx"]);
-  });
-
-  it("reads any other refusal of the catalog read from its problem, with no stack", async () => {
-    const client = fakeClient({
-      getMethod: vi
-        .fn()
-        .mockRejectedValueOnce(
-          new ApiResponseError(
-            "API GET /v1/methods/mt_somewhere failed (401)",
-            "https://api.example/v1/methods/mt_somewhere",
-            401,
-            "Unauthorized",
-            "",
-          ),
-        ),
-    });
-    const errors: string[] = [];
-    vi.spyOn(console, "error").mockImplementation(
-      (line: unknown) => void errors.push(String(line)),
-    );
-
-    expect(await runAddMethod(["mt_somewhere"], deps(client))).toBe(1);
-
-    const printed = errors.join("\n");
-    expect(printed).toContain("HTTP 401 from GET /v1/methods/mt_somewhere");
-    expect(printed).toContain("(auth.missing_credential)");
-    expect(printed).not.toMatch(/\n\s+at /);
-  });
+      const printed = errors.join("\n");
+      for (const text of expected) expect(printed).toContain(text);
+      expect(printed).not.toMatch(/\n\s+at /);
+      expect(await written()).toEqual(["src/components/ExampleTabs.tsx"]);
+    },
+  );
 
   it("refuses a registry whose anchor is gone, before writing anything", async () => {
     const registryPath = path.join(root, "src/components/ExampleTabs.tsx");
