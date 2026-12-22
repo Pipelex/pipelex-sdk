@@ -163,7 +163,7 @@ export type MethodArg =
  * `./cv` and `../cv` start with a dot of their own, and so is anything ending
  * in `.mthds`, which no address does.
  */
-export function looksLikePath(value: string): boolean {
+function looksLikePath(value: string): boolean {
   if (value.endsWith(".mthds")) return true;
   if (/^(\/|~(\/|$)|\.{1,2}(\/|$))/.test(value)) return true;
   if (/^[A-Za-z]:[\\/]/.test(value) || value.includes("\\")) return true;
@@ -245,7 +245,7 @@ export function parseMethodArg(
  * The address's path segments, tag stripped — `github.com/o/r/pkg@v1` yields
  * `["github.com", "o", "r", "pkg"]`.
  */
-export function addressSegments(methodRef: string): string[] {
+function addressSegments(methodRef: string): string[] {
   return methodRef.split("@")[0]!.split("/");
 }
 
@@ -515,7 +515,7 @@ export function spelledWords(prose: string): Map<string, string> {
  * A flat `toLowerCase()` put "Run cv screening" on the button of a project
  * whose method writes "CVs".
  */
-export function inSentence(label: string): string {
+function inSentence(label: string): string {
   return label.replace(/[A-Za-z][A-Za-z0-9]*/g, (word) =>
     /[A-Z]/.test(word.slice(1)) ? word : word.toLowerCase(),
   );
@@ -601,7 +601,7 @@ export interface ScaffoldPaths {
   registry: string;
 }
 
-export function scaffoldPaths(names: ScaffoldNames): ScaffoldPaths {
+function scaffoldPaths(names: ScaffoldNames): ScaffoldPaths {
   return {
     methodDir: `methods/${names.slug}`,
     manifest: `methods/${names.slug}/${MANIFEST_FILENAME}`,

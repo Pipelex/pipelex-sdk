@@ -267,51 +267,29 @@ describe("methods catalog", () => {
     expect(seen).toEqual(["m1"]);
   });
 
-  it("iterateMethods sends published on every page it follows", async () => {
+  it.each([
+    [{ published: false }, "published=false"],
+    [{ createdBy: "me", q: "invoice" }, "q=invoice&created_by=me"],
+  ])("iterateMethods sends %j on every page it follows", async (query, filters) => {
     const client = makeClient();
     const spy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(200, { items: [], next_cursor: "c1" }))
       .mockResolvedValueOnce(
         jsonResponse(200, {
-          items: [{ method_id: "m1", name: "A", created_at: "t", latest_version: 1 }],
+          items: [{ method_id: "m1", name: "A", created_at: "t" }],
           next_cursor: null,
         }),
       );
 
     const seen: string[] = [];
-    for await (const method of client.iterateMethods({ published: false })) {
-      seen.push(method.method_id);
-    }
+    for await (const method of client.iterateMethods(query)) seen.push(method.method_id);
 
     expect(seen).toEqual(["m1"]);
-    const urls = spy.mock.calls.map((call) => new URL((call as [string, RequestInit])[0]));
-    expect(urls.map((url) => url.searchParams.get("published"))).toEqual(["false", "false"]);
-    expect(urls.map((url) => url.searchParams.get("cursor"))).toEqual([null, "c1"]);
-  });
-
-  it("iterateMethods sends createdBy on every page it follows", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, { items: [], next_cursor: "c1" }))
-      .mockResolvedValueOnce(
-        jsonResponse(200, {
-          items: [{ method_id: "m1", name: "A", created_at: "t", created_by_user_id: "u1" }],
-          next_cursor: null,
-        }),
-      );
-
-    const seen: string[] = [];
-    for await (const method of client.iterateMethods({ createdBy: "me", q: "invoice" })) {
-      seen.push(method.method_id);
-    }
-
-    expect(seen).toEqual(["m1"]);
-    const urls = spy.mock.calls.map((call) => new URL((call as [string, RequestInit])[0]));
-    expect(urls.map((url) => url.searchParams.get("created_by"))).toEqual(["me", "me"]);
-    expect(urls.map((url) => url.searchParams.get("q"))).toEqual(["invoice", "invoice"]);
-    expect(urls.map((url) => url.searchParams.get("cursor"))).toEqual([null, "c1"]);
+    expect(spy.mock.calls.map((call) => String(call[0]))).toEqual([
+      `http://localhost:8081/v1/methods?${filters}`,
+      `http://localhost:8081/v1/methods?${filters}&cursor=c1`,
+    ]);
   });
 
   it("iterateMethods refuses to page forever against a server that never finishes", async () => {
@@ -1107,6 +1085,8 @@ describe("runs list / update", () => {
 
   it("sends the filters without a method exactly as with one", async () => {
     // The Runs page's read: the caller's own runs across methods over a period.
+    // The dates and the paging are server-side index KEY CONDITIONS; dropping them
+    // turns a bounded page back into "read everything".
     const client = makeClient();
     const spy = vi
       .spyOn(globalThis, "fetch")
@@ -1115,15 +1095,15 @@ describe("runs list / update", () => {
     await client.listRuns({
       createdBy: "me",
       status: ["FAILED"],
-      createdFrom: "2026-10-01T00:00:00Z",
-      createdTo: "2026-10-31T23:59:59Z",
+      createdFrom: "2026-06-02T00:00:00+09:00",
+      createdTo: "2026-06-02T23:59:59+09:00",
       limit: 25,
       cursor: "c1",
     });
 
     expect(lastRequest(spy).url).toBe(
-      "http://localhost:8081/v1/runs?created_from=2026-10-01T00%3A00%3A00Z" +
-        "&created_to=2026-10-31T23%3A59%3A59Z&created_by=me&status=FAILED&limit=25&cursor=c1",
+      "http://localhost:8081/v1/runs?created_from=2026-06-02T00%3A00%3A00%2B09%3A00" +
+        "&created_to=2026-06-02T23%3A59%3A59%2B09%3A00&created_by=me&status=FAILED&limit=25&cursor=c1",
     );
   });
 
@@ -1204,36 +1184,14 @@ describe("runs list / update", () => {
     expectTypeOf(page.items[0]!.results_stored).toEqualTypeOf<boolean | undefined>();
   });
 
-  it("forwards the instant bounds and paging params", async () => {
-    const client = makeClient();
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
-
-    await client.listRuns({
-      methodId: "m1",
-      createdFrom: "2026-06-02T00:00:00+09:00",
-      createdTo: "2026-06-02T23:59:59+09:00",
-      limit: 10,
-      cursor: "abc",
-    });
-
-    const url = new URL(lastRequest(spy).url);
-    // These are server-side index KEY CONDITIONS; dropping them turns a bounded
-    // page back into "read everything".
-    expect(url.searchParams.get("created_from")).toBe("2026-06-02T00:00:00+09:00");
-    expect(url.searchParams.get("created_to")).toBe("2026-06-02T23:59:59+09:00");
-    expect(url.searchParams.get("limit")).toBe("10");
-    expect(url.searchParams.get("cursor")).toBe("abc");
-  });
-
   it("forwards an EXPLICIT empty instant instead of silently dropping the filter", async () => {
     const client = makeClient();
     const spy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(jsonResponse(200, { items: [], next_cursor: null }));
 
-    await client.listRuns({ methodId: "m1", createdFrom: "" });
+    const createdTo = "2026-06-02T23:59:59+09:00";
+    await client.listRuns({ methodId: "m1", createdFrom: "", createdTo });
 
     // Dropping it would turn a broken date into an UNFILTERED query that
     // returns every run and looks like it worked. Forwarded, it reaches the
@@ -1241,6 +1199,7 @@ describe("runs list / update", () => {
     const url = new URL(lastRequest(spy).url);
     expect(url.searchParams.has("created_from")).toBe(true);
     expect(url.searchParams.get("created_from")).toBe("");
+    expect(url.searchParams.get("created_to")).toBe(createdTo);
   });
 
   it("sends createdBy as created_by=me and each status as a repeated status parameter", async () => {
@@ -1273,18 +1232,6 @@ describe("runs list / update", () => {
 
     const url = new URL(lastRequest(spy).url);
     expect(url.searchParams.getAll("status")).toEqual(["PENDING", "FAILED"]);
-  });
-
-  it("refuses an empty status list before any request, rather than list every status", async () => {
-    // No `status=` parameter at all means "every status": sending an empty filter that way
-    // would answer a different question than the one asked, and read as working.
-    const client = makeClient();
-    const spy = vi.spyOn(globalThis, "fetch");
-
-    await expect(client.listRuns({ methodId: "m1", status: [] })).rejects.toBeInstanceOf(
-      RequestArgumentError,
-    );
-    expect(spy).not.toHaveBeenCalled();
   });
 
   it("refuses a status that is no RunStatus before any request", async () => {
@@ -1430,6 +1377,8 @@ describe("runs list / update", () => {
   it.each([
     ["methodId", { methodId: [] }, "empty"],
     ["createdBy", { createdBy: [] }, "empty"],
+    // Sent as no `status=` parameter, an empty list would mean "every status".
+    ["status", { status: [] }, "empty"],
     ["methodVersion", { methodVersion: [] }, "empty"],
     ["methodVersion", { methodVersion: 0 }, "not_a_method_version"],
     ["methodVersion", { methodVersion: [1, 2.5] }, "not_a_method_version"],

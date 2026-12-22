@@ -344,12 +344,13 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     expect(res.stderr).not.toContain("--method-dir");
   });
 
-  it("keeps $-patterns in user values literal instead of expanding them", () => {
+  it("keeps $-patterns, quotes and markup in user values literal", () => {
     const root = makeTempRepo();
+    const title = 'Bob\'s $& $$ <Lab> & {Co} "Quoted"';
     const res = runScript([
       ...baseArgs(root, {
         "--name": "cash-tracker",
-        "--title": "Cash $$ Tracker",
+        "--title": title,
         "--description": "Costs $' and $& and $$ per month.",
       }),
       "--license-holder",
@@ -358,19 +359,11 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
     ]);
     expect(res.status).toBe(0);
     expect(read(root, "README.md")).toContain("Costs $' and $& and $$ per month.");
-    expect(siteValues(read(root, "src/site.ts")).title).toBe("Cash $$ Tracker");
+    // Prettier may re-quote the literal; what matters is the value it holds.
+    expect(siteValues(read(root, "src/site.ts")).title).toBe(title);
     const license = read(root, "LICENSE");
     expect(license).toContain("AT&T $& Holdings");
     expect(license).not.toContain("{holder}");
-  });
-
-  it("writes a JSX-significant title as a string literal, never as markup", () => {
-    const root = makeTempRepo();
-    const title = 'Bob\'s <Lab> & {Co} "Quoted"';
-    const res = runScript([...baseArgs(root, { "--title": title }), "--clean"]);
-    expect(res.status).toBe(0);
-    // Prettier may re-quote the literal; what matters is the value it holds.
-    expect(siteValues(read(root, "src/site.ts")).title).toBe(title);
   });
 
   it("--dry-run reports the plan without modifying any file", () => {
@@ -447,22 +440,10 @@ describe.skipIf(!IS_TEMPLATE)("bootstrap.mjs against the template's files", SPAW
 });
 
 describe("bootstrap.mjs input guards", SPAWNS, () => {
-  it("rejects a flag value that was swallowed by the next flag", () => {
-    const res = runScript([
-      "--root",
-      makeEmptyRoot(),
-      "--name",
-      "my-app",
-      "--description",
-      "--dry-run",
-    ]);
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain("missing value for --description");
-  });
-
   it.each([
     [["--description", "d."], "--name is required"],
     [["--name", "my-app"], "--description is required"],
+    [["--name", "my-app", "--description", "--dry-run"], "missing value for --description"],
     [["--name", "Bad Name", "--description", "d."], "invalid package name"],
     [["--name", "my-app", "--description", "d.", "--title", "   "], "--title is empty"],
     [["--name", "my-app", "--description", "   "], "--description is empty"],
@@ -606,7 +587,7 @@ describe("bootstrap.mjs helpers", () => {
 
   it("rewrites only the SITE object, leaving the doc comment that names its keys", () => {
     const source = [
-      "/** The title: and description: below are the app's identity. */",
+      '/** `title: "x"` and `description: "y"` are the app\'s identity. */',
       "export const SITE = {",
       '  title: "Old",',
       "  description:",
@@ -615,7 +596,9 @@ describe("bootstrap.mjs helpers", () => {
       "",
     ].join("\n");
     const updated = transformSite(source, { title: "New" }, { description: 'A "quoted" one.' });
-    expect(updated).toContain("/** The title: and description: below are the app's identity. */");
+    expect(updated).toContain(
+      '/** `title: "x"` and `description: "y"` are the app\'s identity. */',
+    );
     expect(updated).toContain('title: "New",');
     expect(updated).toContain('description:\n    "A \\"quoted\\" one.",');
   });
