@@ -1,6 +1,6 @@
 {
   "comment": "What the form kernel, @pipelex/mthds-form, sends for each case, recorded from the kernel named below. `control` is the value the form's control holds, `cli` the option values the CLI is given for the same value, and `uploads` the local files a case names with the reference their upload answers. Do not edit.",
-  "kernel": "@pipelex/mthds-form 0.56.1",
+  "kernel": "@pipelex/mthds-form 0.57.0",
   "cases": [
     {
       "fixture": "complex-form",
@@ -102,6 +102,70 @@
           "text"
         ],
         "errors": []
+      }
+    },
+    {
+      "fixture": "complex-form",
+      "pipe_ref": "complex_form.extract_brief",
+      "case": "a blank row",
+      "given": {
+        "text": {
+          "control": "Some text.\nOn two lines.",
+          "cli": [
+            "Some text.\nOn two lines."
+          ]
+        },
+        "focus": {
+          "control": {
+            "audience": "technical",
+            "notes": "A notes"
+          },
+          "cli": [
+            "{\"audience\":\"technical\",\"notes\":\"A notes\"}"
+          ]
+        },
+        "must_include": {
+          "control": [
+            "Some must_include-1.\nOn two lines.",
+            "Some must_include-2.\nOn two lines.",
+            ""
+          ],
+          "cli": [
+            "Some must_include-1.\nOn two lines.",
+            "Some must_include-2.\nOn two lines.",
+            ""
+          ]
+        }
+      },
+      "uploads": {},
+      "verdict": {
+        "ok": true,
+        "inputs": {
+          "text": {
+            "concept": "native.Text",
+            "content": {
+              "text": "Some text.\nOn two lines."
+            }
+          },
+          "focus": {
+            "concept": "complex_form.ExtractionFocus",
+            "content": {
+              "audience": "technical",
+              "notes": "A notes"
+            }
+          },
+          "must_include": {
+            "concept": "native.Text",
+            "content": [
+              {
+                "text": "Some must_include-1.\nOn two lines."
+              },
+              {
+                "text": "Some must_include-2.\nOn two lines."
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -1033,6 +1097,336 @@
             "message": "must NOT have fewer than 2 items"
           }
         ]
+      }
+    },
+    {
+      "fixture": "every-kind",
+      "pipe_ref": "every_kind.take_everything",
+      "case": "a blank row",
+      "given": {
+        "headline": {
+          "control": "Some headline.\nOn two lines.",
+          "cli": [
+            "Some headline.\nOn two lines."
+          ]
+        },
+        "may_be_absent": {
+          "control": "Some may_be_absent.\nOn two lines.",
+          "cli": [
+            "Some may_be_absent.\nOn two lines."
+          ]
+        },
+        "clock": {
+          "control": "15:40:00",
+          "cli": [
+            "15:40:00"
+          ]
+        },
+        "amount": {
+          "control": 2.5,
+          "cli": [
+            "2.5"
+          ]
+        },
+        "count": {
+          "control": 1,
+          "cli": [
+            "1"
+          ]
+        },
+        "agreed": {
+          "control": false,
+          "cli": [
+            "false"
+          ]
+        },
+        "due": {
+          "control": {
+            "date": "2026-07-06",
+            "time": "15:40:00"
+          },
+          "cli": [
+            "{\"date\":\"2026-07-06\",\"time\":\"15:40:00\"}"
+          ]
+        },
+        "priority": {
+          "control": {
+            "level": "urgent"
+          },
+          "cli": [
+            "{\"level\":\"urgent\"}"
+          ]
+        },
+        "picture": {
+          "control": {
+            "url": "pipelex-storage://wire-table/picture.png",
+            "filename": "picture.png"
+          },
+          "cli": [
+            "picture.png"
+          ]
+        },
+        "cover_letter": {
+          "control": {
+            "url": "https://example.com/files/cover_letter.pdf"
+          },
+          "cli": [
+            "https://example.com/files/cover_letter.pdf"
+          ]
+        },
+        "many": {
+          "control": [
+            "Some many-1.\nOn two lines.",
+            "Some many-2.\nOn two lines.",
+            ""
+          ],
+          "cli": [
+            "Some many-1.\nOn two lines.",
+            "Some many-2.\nOn two lines.",
+            ""
+          ]
+        },
+        "exactly_three": {
+          "control": [
+            "Some exactly_three-1.\nOn two lines.",
+            "Some exactly_three-2.\nOn two lines.",
+            "Some exactly_three-3.\nOn two lines."
+          ],
+          "cli": [
+            "Some exactly_three-1.\nOn two lines.",
+            "Some exactly_three-2.\nOn two lines.",
+            "Some exactly_three-3.\nOn two lines."
+          ]
+        },
+        "scores": {
+          "control": [
+            2.5,
+            2.5
+          ],
+          "cli": [
+            "2.5",
+            "2.5"
+          ]
+        },
+        "checks": {
+          "control": [
+            false,
+            false
+          ],
+          "cli": [
+            "false",
+            "false"
+          ]
+        },
+        "attachments": {
+          "control": [
+            {
+              "url": "https://example.com/files/attachments-1.pdf"
+            },
+            {
+              "url": "https://example.com/files/attachments-2.pdf"
+            }
+          ],
+          "cli": [
+            "https://example.com/files/attachments-1.pdf",
+            "https://example.com/files/attachments-2.pdf"
+          ]
+        },
+        "gallery": {
+          "control": [
+            {
+              "url": "pipelex-storage://wire-table/gallery-1.png",
+              "filename": "gallery-1.png"
+            },
+            {
+              "url": "pipelex-storage://wire-table/gallery-2.png",
+              "filename": "gallery-2.png"
+            }
+          ],
+          "cli": [
+            "gallery-1.png",
+            "gallery-2.png"
+          ]
+        },
+        "lines": {
+          "control": [
+            {
+              "label": "A label",
+              "quantity": 3,
+              "unit_price": 2.5,
+              "taxable": false
+            },
+            {
+              "label": "A label",
+              "quantity": 3,
+              "unit_price": 2.5,
+              "taxable": false
+            }
+          ],
+          "cli": [
+            "[{\"label\":\"A label\",\"quantity\":3,\"unit_price\":2.5,\"taxable\":false},{\"label\":\"A label\",\"quantity\":3,\"unit_price\":2.5,\"taxable\":false}]"
+          ]
+        }
+      },
+      "uploads": {
+        "picture.png": "pipelex-storage://wire-table/picture.png",
+        "gallery-1.png": "pipelex-storage://wire-table/gallery-1.png",
+        "gallery-2.png": "pipelex-storage://wire-table/gallery-2.png"
+      },
+      "verdict": {
+        "ok": true,
+        "inputs": {
+          "headline": {
+            "concept": "scalars.Headline",
+            "content": {
+              "text": "Some headline.\nOn two lines."
+            }
+          },
+          "may_be_absent": {
+            "concept": "native.Text",
+            "content": {
+              "text": "Some may_be_absent.\nOn two lines."
+            }
+          },
+          "clock": {
+            "concept": "native.Time",
+            "content": {
+              "time": "15:40:00"
+            }
+          },
+          "amount": {
+            "concept": "native.Number",
+            "content": {
+              "number": 2.5
+            }
+          },
+          "count": {
+            "concept": "every_kind.Count",
+            "content": {
+              "number": 1
+            }
+          },
+          "agreed": {
+            "concept": "native.YesNo",
+            "content": {
+              "yes_no": false
+            }
+          },
+          "due": {
+            "concept": "native.Date",
+            "content": {
+              "date": "2026-07-06",
+              "time": "15:40:00"
+            }
+          },
+          "priority": {
+            "concept": "scalars.Priority",
+            "content": {
+              "level": "urgent"
+            }
+          },
+          "picture": {
+            "concept": "native.Image",
+            "content": {
+              "url": "pipelex-storage://wire-table/picture.png",
+              "filename": "picture.png"
+            }
+          },
+          "cover_letter": {
+            "concept": "native.Document",
+            "content": {
+              "url": "https://example.com/files/cover_letter.pdf"
+            }
+          },
+          "many": {
+            "concept": "scalars.Headline",
+            "content": [
+              {
+                "text": "Some many-1.\nOn two lines."
+              },
+              {
+                "text": "Some many-2.\nOn two lines."
+              }
+            ]
+          },
+          "exactly_three": {
+            "concept": "scalars.Headline",
+            "content": [
+              {
+                "text": "Some exactly_three-1.\nOn two lines."
+              },
+              {
+                "text": "Some exactly_three-2.\nOn two lines."
+              },
+              {
+                "text": "Some exactly_three-3.\nOn two lines."
+              }
+            ]
+          },
+          "scores": {
+            "concept": "native.Number",
+            "content": [
+              {
+                "number": 2.5
+              },
+              {
+                "number": 2.5
+              }
+            ]
+          },
+          "checks": {
+            "concept": "native.YesNo",
+            "content": [
+              {
+                "yes_no": false
+              },
+              {
+                "yes_no": false
+              }
+            ]
+          },
+          "attachments": {
+            "concept": "native.Document",
+            "content": [
+              {
+                "url": "https://example.com/files/attachments-1.pdf"
+              },
+              {
+                "url": "https://example.com/files/attachments-2.pdf"
+              }
+            ]
+          },
+          "gallery": {
+            "concept": "native.Image",
+            "content": [
+              {
+                "url": "pipelex-storage://wire-table/gallery-1.png",
+                "filename": "gallery-1.png"
+              },
+              {
+                "url": "pipelex-storage://wire-table/gallery-2.png",
+                "filename": "gallery-2.png"
+              }
+            ]
+          },
+          "lines": {
+            "concept": "structured.LineItem",
+            "content": [
+              {
+                "label": "A label",
+                "quantity": 3,
+                "unit_price": 2.5,
+                "taxable": false
+              },
+              {
+                "label": "A label",
+                "quantity": 3,
+                "unit_price": 2.5,
+                "taxable": false
+              }
+            ]
+          }
+        }
       }
     },
     {

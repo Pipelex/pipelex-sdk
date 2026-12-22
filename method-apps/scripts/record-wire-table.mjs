@@ -14,7 +14,8 @@
  * - `cli-python/tests/fixtures/wire/contracts/<fixture>.json`, each fixture's
  *   contracts in the shape of the `contracts.json` the CLI reads;
  * - `cli-python/tests/fixtures/wire/table.json`, one case per pipe and per set
- *   of inputs given (every input, the required ones only, none): the value
+ *   of inputs given (every input, the required ones only, none, and every
+ *   input with a blank row added to each variable list of texts): the value
  *   each input's control holds, the option values the CLI is given for the same
  *   value, and the kernel's verdict, the inputs it sends or the inputs it says
  *   are missing.
@@ -82,8 +83,21 @@ const STORAGE = "pipelex-storage://";
 /** The directory under `OUT_DIR` that holds one recorded contract per fixture. */
 export const CONTRACTS_SUBDIR = "contracts";
 
-/** The sets of inputs each pipe is recorded with. */
-export const CASES = ["every input", "required only", "nothing"];
+/**
+ * The sets of inputs each pipe is recorded with. "a blank row" is every input
+ * with one empty row added to each variable list of texts, the row a person
+ * adds and leaves blank, which the kernel drops from the payload; a pipe with
+ * no such list is not recorded with it.
+ */
+export const CASES = ["every input", "required only", "nothing", "a blank row"];
+
+/** The item kinds whose blank row the command line can give, as an empty value. */
+const BLANK_ROW_KINDS = new Set(["text", "prose"]);
+
+/** Whether a node is a list a blank row can be added to: a variable list of texts. */
+export function takesBlankRow(node) {
+  return node.kind === "list" && node.item_count == null && BLANK_ROW_KINDS.has(node.item.kind);
+}
 
 /** The recorded files' text: two-space JSON and a final newline, so a recording is byte-stable. */
 export function render(value) {
@@ -145,6 +159,11 @@ function nestedSample(node, name) {
     default:
       return sample(node, name, "every input");
   }
+}
+
+/** A control's value with an empty row added, when the node is a variable list of texts. */
+function withBlankRow(node, value) {
+  return takesBlankRow(node) ? [...value, ""] : value;
 }
 
 /** How `cli-python` takes an input: one value, a repeatable value, or JSON. */
@@ -214,13 +233,17 @@ export function casesOf(kernel, fixture, contracts) {
     const descriptor = contracts.input_form[pipeRef];
     const fields = kernel.buildRunFields(descriptor, contract.inputs);
     for (const variant of CASES) {
+      if (variant === "a blank row" && !descriptor.fields.some(takesBlankRow)) continue;
       const given = {};
       const values = {};
       const uploads = {};
       for (const field of fields) {
         const node = descriptor.fields.find((candidate) => candidate.name === field.name);
         if (variant === "nothing" || (variant === "required only" && !node.gating)) continue;
-        const control = sample(node, node.name, variant);
+        const control =
+          variant === "a blank row"
+            ? withBlankRow(node, sample(node, node.name, "every input"))
+            : sample(node, node.name, variant);
         values[node.name] = control;
         given[node.name] = { control, cli: cliValues(kernel, field, control, uploads) };
       }
