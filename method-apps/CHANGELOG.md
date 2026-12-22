@@ -10,13 +10,18 @@
 
 - **Every form draws the run timeline**: `npm run add-method` writes the same form for every method, and a form whose run backend serves no progress shows the status card in the timeline's place.
 - **The scaffolded action hands the run backend a `METHOD` (Breaking)**: `StartOutcome`, `PollOutcome` and `GrantOutcome` come from `src/lib/runBackendTypes.ts`, `grantFileUpload` takes only a request `refuseUploadRequest` accepted, and `checkFileInputs` requires the function that says whether a stored file may be used. An app made earlier holds its own copies and keeps working; an action carried into a newer template is scaffolded again with `npm run add-method`.
-- **The web app template runs on `@pipelex/mthds-form` 0.57.0 and `@pipelex/mthds-ui` 0.82.0**: moved from 0.56.1 and 0.81.0, with one copy of each and of `mthds`. A row of a plural input left blank is dropped from what an app's Run button sends, at any depth, so a method receives only the rows a person filled, where a blank row of a list of texts went out as `{}` and the API refused the run. A half-filled row is still refused, a list of a fixed count keeps its rows, so a blank one still holds Run, and when the gate refuses a list, the row its message names counts the filled rows only. The run timeline draws as it did.
-- **The command-line template drops a blank row of a list of texts, as the web app does**: `--must-include Apple --must-include ""` sends the one item `Apple`, where the empty row went out as `{}` and the API refused the run because the text held neither its value nor a reference. A row that holds nothing at all is dropped from a list that states no count, at any depth; a list of a fixed count keeps its rows, and a row holding whitespace is kept. The wire-format table is recorded again from kernel 0.57.0 with a case that adds a blank row to each variable list of texts, so the command is held to the kernel's rule.
 
 ### Removed
 
 - **`--mistral-workflow` (Breaking)**: `npm create @pipelex/method-app`, `npm run create` and `npm run add-method` no longer take it, nor do the make targets take `MISTRAL_WORKFLOW=`, and the template no longer holds the code that ran a method on Mistral Workflows. An app made with it holds its own copy of that code and keeps working.
 - **The web app template's `mistral.json` (Breaking)**: the template no longer carries a description of the app for Mistral's app hosting, and its README no longer describes that host. The `Dockerfile` still builds the app for any container host, and an app that has the file keeps it.
+
+## [v0.92.1] - 2026-12-22
+
+### Changed
+
+- **The web app template runs on `@pipelex/mthds-form` 0.57.0 and `@pipelex/mthds-ui` 0.82.0**: moved from 0.56.1 and 0.81.0, with one copy of each and of `mthds`. A row of a plural input left blank is dropped from what an app's Run button sends, at any depth, so a method receives only the rows a person filled, where a blank row of a list of texts went out as `{}` and the API refused the run. A half-filled row is still refused, a list of a fixed count keeps its rows, so a blank one still holds Run, and when the gate refuses a list, the row its message names counts the filled rows only. The run timeline draws as it did.
+- **The command-line template drops a blank row of a list of texts, as the web app does**: `--must-include Apple --must-include ""` sends the one item `Apple`, where the empty row went out as `{}` and the API refused the run because the text held neither its value nor a reference. A row that holds nothing at all is dropped from a list that states no count, at any depth; a list of a fixed count keeps its rows, and a row holding whitespace is kept. The wire-format table is recorded again from kernel 0.57.0 with a case that adds a blank row to each variable list of texts, so the command is held to the kernel's rule.
 
 ## [v0.92.0] - 2026-12-21
 
