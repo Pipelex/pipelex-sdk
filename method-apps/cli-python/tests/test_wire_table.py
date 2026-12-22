@@ -4,8 +4,9 @@
 contract fixtures in `fixtures/wire/contracts/`, one of them assembled to reach every field kind. It
 is a regression of `lib/wire.py` and `lib/inputs.py`, so never edit it to make a test pass: it
 records what the kernel sends, not what the CLI does. Each case is one pipe given every input, the
-required ones only, or none, with the value each control holds, the option values the CLI is given
-for the same value, and the kernel's verdict. This test gives the CLI those option values on a real
+required ones only, none, or every input with a blank row added to each variable list of texts,
+with the value each control holds, the option values the CLI is given for the same value, and the
+kernel's verdict. This test gives the CLI those option values on a real
 command line, over the fake client, and holds it to the verdict:
 
 - where the kernel sends inputs, the run the CLI starts carries exactly the same inputs, uploads
@@ -70,7 +71,7 @@ def command_line(options: tuple[InputOption, ...], given: dict[str, Any]) -> lis
 def test_the_table_was_recorded_from_the_kernel_webapp_js_installs():
     # The recorder names the kernel it ran; a table recorded by hand would not.
     assert TABLE["kernel"].startswith("@pipelex/mthds-form ")
-    assert {case["case"] for case in TABLE["cases"]} == {"every input", "required only", "nothing"}
+    assert {case["case"] for case in TABLE["cases"]} == {"every input", "required only", "nothing", "a blank row"}
 
 
 def test_every_disagreement_names_a_case_of_the_table():

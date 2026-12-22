@@ -16,7 +16,8 @@ What is ported is the payload half of the kernel, never its rendering:
   `{"url", "filename"}`;
 - `heal_string_wrappers` and `prune_empty_optionals`, from `wire-format.ts`: a lone `{"text": …}`
   where the schema wants a string is unwrapped, a midnight timestamp where it wants a calendar date
-  is cut to the day, and an optional property left empty is dropped;
+  is cut to the day, an optional property left empty is dropped, and a row of a variable list that
+  holds nothing at all is dropped from the list;
 - `is_filled`, from `readiness.ts`: whether a value holds anything, the one test that decides
   whether an input is present;
 - `envelope`, from `gate.ts`'s `apiInputsFromSchemaData`: an unfilled optional input omitted, an
@@ -49,6 +50,10 @@ _MAX_INDIRECTION_HOPS = 16
 
 #: How deep `is_filled` walks before it answers `False`, as the TypeScript kernel's `MAX_FILLED_DEPTH`.
 _MAX_FILLED_DEPTH = 64
+
+#: How deep the blank-row test walks before it answers that a value holds something, as the
+#: TypeScript kernel's `MAX_BLANK_DEPTH`.
+_MAX_BLANK_DEPTH = 64
 
 #: The primitive types a simple `anyOf` branch can carry, which flatten to a `type` list.
 _PRIMITIVE_TYPES = frozenset({"string", "number", "integer", "boolean", "null"})
@@ -308,11 +313,17 @@ def heal_string_wrappers(value: object, raw_schema: JsonSchema | None, defs: dic
 
 
 def prune_empty_optionals(value: object, raw_schema: JsonSchema | None, defs: dict[str, JsonSchema]) -> object:
-    """Drop the optional properties left empty, as `wire-format.ts`'s `pruneEmptyOptionals`.
+    """Drop what was left empty, as `wire-format.ts`'s `pruneEmptyOptionals`, one rule per container.
 
     A property absent from its parent's `required` whose value is empty once pruned itself, an empty
     string, `null` or an object left with nothing, is dropped. An empty list is a value, never empty:
     a plural slot's empty form is the empty list.
+
+    A row of a list whose schema states no count, neither `minItems` nor `maxItems`, is dropped when it
+    holds nothing at all (`_is_blank_row`), at every depth. A text's value is optional beside the
+    reference that may replace it, so a blank row of a list of texts would otherwise prune to `{}`,
+    which the runtime refuses. A list that states a count keeps its rows, so a blank one is still
+    refused on the count.
     """
     if raw_schema is None or value is None:
         return value
@@ -323,7 +334,10 @@ def prune_empty_optionals(value: object, raw_schema: JsonSchema | None, defs: di
     if kind == "array" and elements is not None:
         items = schema.get("items")
         item_schema = cast("JsonSchema", items) if isinstance(items, dict) else None
-        return [prune_empty_optionals(item, item_schema, defs) for item in elements]
+        pruned_rows = [prune_empty_optionals(item, item_schema, defs) for item in elements]
+        if _states_count(schema):
+            return pruned_rows
+        return [item for item in pruned_rows if not _is_blank_row(item, item_schema, defs)]
     if kind != "object" or members is None:
         return value
     properties = schema.get("properties")
@@ -343,6 +357,66 @@ def prune_empty_optionals(value: object, raw_schema: JsonSchema | None, defs: di
             continue
         pruned[key] = child
     return pruned
+
+
+def _states_count(schema: JsonSchema) -> bool:
+    """Whether a list's schema states a bound on its rows, which readiness counts every row against."""
+    return any(_is_number(schema.get(key)) for key in ("minItems", "maxItems"))
+
+
+def _is_number(value: object) -> bool:
+    """Whether a JSON value is a number, as JavaScript's `typeof value === "number"` reads it: never a boolean."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _is_blank_row(item: object, item_schema: JsonSchema | None, defs: dict[str, JsonSchema]) -> bool:
+    """A row the prune drops from a list, as `wire-format.ts`'s `isBlankRow`: present, and holding nothing.
+
+    A `null` row is no blank form row but a malformed one, so it is kept for the API to refuse.
+    """
+    return item is not None and _holds_nothing(item, item_schema, defs, 0)
+
+
+def _holds_nothing(value: object, raw_schema: JsonSchema | None, defs: dict[str, JsonSchema], depth: int) -> bool:
+    """Nothing in a value was put there by anyone, read against its schema, as `wire-format.ts`'s `holdsNothing`.
+
+    An empty string where the schema states a string, a `null` member, or a structure or list made only
+    of those. It walks only what the schema declares: a value under a key the schema does not describe,
+    or under one whose schema declares no members, such as a JSON value's `json_obj`, counts as
+    something whatever it holds, and so does a value of a shape the schema does not state. Whitespace
+    is something a person typed.
+    """
+    if raw_schema is None:
+        return False
+    if value is None:
+        return True
+    if depth >= _MAX_BLANK_DEPTH:
+        return False
+    schema = resolve_schema_indirection(raw_schema, defs)
+    kind = schema_type(schema)
+    if isinstance(value, str):
+        return value == "" and kind == "string"
+    elements = _elements(value)
+    if elements is not None:
+        if kind != "array":
+            return False
+        items = schema.get("items")
+        item_schema = cast("JsonSchema", items) if isinstance(items, dict) else None
+        return all(_holds_nothing(element, item_schema, defs, depth + 1) for element in elements)
+    members = _members(value)
+    if members is None or kind != "object":
+        return False
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return False
+    declared = cast("dict[str, Any]", properties)
+    return all(_holds_nothing(child, _declared_schema(declared, key), defs, depth + 1) for key, child in members.items())
+
+
+def _declared_schema(declared: dict[str, Any], key: str) -> JsonSchema | None:
+    """The schema a structure declares for one of its keys, or `None` when it declares none."""
+    child = declared.get(key)
+    return cast("JsonSchema", child) if isinstance(child, dict) else None
 
 
 def _is_empty_after_pruning(value: object) -> bool:
