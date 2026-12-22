@@ -171,6 +171,44 @@ class TestRepair:
         schema = {"type": "object", "properties": {"inner": inner}}
         assert prune_empty_optionals({"inner": {"x": ""}}, schema, {}) == {}
 
+    def test_a_blank_row_of_a_variable_list_of_texts_is_dropped(self):
+        # A text's value is optional beside the reference that may replace it, so a blank row used to
+        # prune to `{}`, which the runtime refuses because the text holds neither.
+        item = {
+            "type": "object",
+            "properties": {"text": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "url": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
+        }
+        schema = {"type": "array", "items": item}
+        assert prune_empty_optionals([{"text": "Apple"}, {"text": ""}], schema, {}) == [{"text": "Apple"}]
+        assert prune_empty_optionals([{"text": ""}], schema, {}) == []
+
+    def test_a_blank_row_is_dropped_whatever_its_item_requires(self):
+        # The prune keeps a required key however empty, so the row is judged by what it holds.
+        item = {"type": "object", "properties": {"name": {"type": "string"}, "notes": {"type": "string"}}, "required": ["name"]}
+        schema = {"type": "array", "items": item}
+        assert prune_empty_optionals([{"name": ""}, {"name": "", "notes": "x"}], schema, {}) == [{"name": "", "notes": "x"}]
+
+    def test_a_list_that_states_a_count_keeps_its_blank_rows(self):
+        item = {"type": "object", "properties": {"text": {"type": "string"}}}
+        for bound in ({"minItems": 2, "maxItems": 2}, {"maxItems": 3}):
+            schema = {"type": "array", "items": item, **bound}
+            assert prune_empty_optionals([{"text": "Apple"}, {}], schema, {}) == [{"text": "Apple"}, {}]
+
+    def test_a_row_holding_whitespace_an_undeclared_key_or_a_json_value_is_kept(self):
+        item = {"type": "object", "properties": {"text": {"type": "string"}, "json_obj": {"type": "object"}}}
+        schema = {"type": "array", "items": item}
+        rows: list[object] = [{"text": "  "}, {"other": ""}, {"json_obj": {"status": None}}]
+        assert prune_empty_optionals(rows, schema, {}) == rows
+
+    def test_a_list_of_plain_strings_drops_an_empty_one_and_a_null_row_is_kept(self):
+        schema = {"type": "array", "items": {"type": "string"}}
+        assert prune_empty_optionals(["a", "", "  ", None], schema, {}) == ["a", "  ", None]
+
+    def test_a_list_nested_in_a_structure_drops_its_blank_rows(self):
+        row = {"type": "object", "properties": {"name": {"type": "string"}}}
+        schema = {"type": "object", "properties": {"people": {"type": "array", "items": row}}}
+        assert prune_empty_optionals({"people": [{"name": "Ada"}, {"name": ""}]}, schema, {}) == {"people": [{"name": "Ada"}]}
+
     def test_a_runs_inputs_are_repaired_against_one_schema_whose_required_are_the_gating_ones(self):
         contracts = {"name": _contract(TEXT_SCHEMA), "mood": _contract(TEXT_SCHEMA, presence="optional")}
         schema = runs_schema(contracts, frozenset({"name"}))
