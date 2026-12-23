@@ -1994,10 +1994,14 @@ function decodeStoredValue(
   return parsed;
 }
 
-/** The inline form of a loaded stored text: its value field first, its other inline fields kept. */
+/**
+ * The inline form of a loaded stored text: its value field first, its other inline fields kept.
+ * A reference may spell out its own value field as `null`, which never replaces the loaded value.
+ */
 function loadedForm(site: StoredTextSite, value: unknown): Record<string, unknown> {
-  const loaded: Record<string, unknown> = { [STORED_TEXT_VALUE_FIELD[site.kind]]: value };
-  const dropped: readonly string[] = STORED_TEXT_REFERENCE_FIELDS;
+  const valueField = STORED_TEXT_VALUE_FIELD[site.kind];
+  const loaded: Record<string, unknown> = { [valueField]: value };
+  const dropped: readonly string[] = [...STORED_TEXT_REFERENCE_FIELDS, valueField];
   for (const [key, entry] of Object.entries(site.reference)) {
     if (!dropped.includes(key)) loaded[key] = entry;
   }
