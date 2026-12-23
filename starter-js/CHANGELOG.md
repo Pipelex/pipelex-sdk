@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The starter runs on `@pipelex/mthds-form` 0.60.1**: moved from 0.57.0. The PDF input's drop zone reads "Drop a file or browse", with "or paste a link" inside it, in place of "Paste a link instead" under it. A link is taken when the person presses Add or Enter, where it was taken as it was typed, only an `https://` or `pipelex-storage://` address is accepted, and it then shows as a line with its name and where the run reads it from. A choice inside a structure, as "Audience" in the "Complex inputs" tab, is a select, where it was segmented buttons; every number has its steppers, a rating or a bounded number included, and a `native.Date` input is one date picker. In a result, a picture is sized to its column with its format and size under it, a text holding HTML is drawn formatted from a safe list of elements, and an icon over either one shows its JSON or its source; a page of a document shows its picture beside its text; an empty list reads `—` and "0 items"; a structure's values start right after their labels; and a list of records inside a structure is a table that scrolls sideways. What the form sends for a value is unchanged. A project's own tests that press "Paste a link instead", or that pick such a choice as a radio button, change with it, and a project that supplies a whole `FieldStrings` of its own adds the new keys.
+- **The run timeline runs on `@pipelex/mthds-ui` 0.85.1**: moved from 0.82.0, the release that takes the kernel 0.60. The timeline draws as it did, and `npm ls mthds @pipelex/mthds-form` still lists one copy of each.
+
 ## [v0.92.1] - 2026-12-22
 
 ### Changed

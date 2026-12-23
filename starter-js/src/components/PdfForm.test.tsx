@@ -87,11 +87,20 @@ const PDF_SHA256 = "2825bfc89e1fae627faeee6aa8007367636d00604e36f711fb12b8dee325
 /**
  * The kernel's `DocumentField` links its field label to the `<input
  * type="file">` itself — the tab stop lives on the input, with the focus ring
- * drawn on the dropzone through `focus-within` — so the accessible query
+ * drawn on the dropzone around it — so the accessible query
  * reaches the same element a real drop or browse would deliver the file to.
  */
 function fileInput(): HTMLInputElement {
   return screen.getByLabelText("Document");
+}
+
+/** Give the document as a link, which the kernel writes on Add and not as it is typed. */
+function giveLink(address: string) {
+  fireEvent.click(screen.getByRole("button", { name: /or paste a link/i }));
+  fireEvent.change(screen.getByRole("textbox", { name: /link to the file/i }), {
+    target: { value: address },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
 }
 
 async function selectFile(file: File) {
@@ -186,16 +195,21 @@ describe("PdfForm", () => {
     fireEvent.change(fileInput(), { target: { files: [huge] } });
     expect(await screen.findByText("File too large")).toBeInTheDocument();
 
-    // "Paste a link instead" writes straight through `onValuesChange`, never
+    // "or paste a link" writes straight through `onValuesChange`, never
     // touching the handler that set the error — so the alert outlives the value
     // that caused it unless the setter clears it.
-    fireEvent.click(screen.getByRole("button", { name: /paste a link instead/i }));
-    fireEvent.change(screen.getByRole("textbox", { name: /link to the file/i }), {
-      target: { value: "https://example.com/ok.pdf" },
-    });
+    giveLink("https://example.com/ok.pdf");
 
     await waitFor(() => expect(screen.queryByText("File too large")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /summarize pdf/i })).toBeEnabled();
+  });
+
+  it("refuses at the field a link the run action would refuse, and writes nothing", () => {
+    render(<PdfForm />);
+    giveLink("http://example.com/cleartext.pdf");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/use an https:\/\//i);
+    expect(screen.getByRole("button", { name: /summarize pdf/i })).toBeDisabled();
   });
 
   it("drops the previous PDF when its replacement is rejected", async () => {
@@ -262,8 +276,9 @@ describe("PdfForm", () => {
       // An accepted drop renders its filename in the kernel's file chip, and
       // its `finally` would have emptied `uploadingIds` and re-enabled submit.
       expect(screen.queryByText(/mine\.pdf/)).not.toBeInTheDocument();
-      // The third door: the kernel's `uploadingIds` shuts the "Paste a
-      // link instead" toggle and its input too, not only the dropzone — the form
+      // The third door: the kernel's `uploadingIds` shuts the link control
+      // too, not only the dropzone, and words it "Paste a link instead" while the
+      // drop zone shows the upload — the form
       // passes plain run state as `disabled` and relies on that. Left open, a
       // URL pasted here makes the form ready mid-fetch — and the run it starts
       // is abandoned client-side when the fetch lands and calls `reset()`.
@@ -283,21 +298,19 @@ describe("PdfForm", () => {
   });
 
   it("shows a pasted storage URL as its file's line, with no spinner and nothing painted", async () => {
-    // A `pipelex-storage://…` reference pasted through "Paste a link instead" is
+    // A `pipelex-storage://…` reference given through "or paste a link" is
     // one the browser cannot fetch, and this form passes no `resolveUrl` to
     // exchange it for one it can. The kernel draws a filled document as one line
-    // (its badge, its name, Replace and Remove), so there is nothing to resolve
+    // (a link mark, its name, Replace and Remove), so there is nothing to resolve
     // and no preview to wait for.
     render(<PdfForm />);
-    fireEvent.click(screen.getByRole("button", { name: /paste a link instead/i }));
-    fireEvent.change(screen.getByRole("textbox", { name: /link to the file/i }), {
-      target: { value: "pipelex-storage://bucket/invoice.pdf" },
-    });
+    giveLink("pipelex-storage://bucket/invoice.pdf");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /summarize pdf/i })).toBeEnabled(),
     );
 
-    expect(await screen.findByText("Attached file")).toBeInTheDocument();
+    expect(await screen.findByText("invoice.pdf")).toBeInTheDocument();
+    expect(screen.getByText(/Pipelex storage/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
     expect(document.querySelector(".animate-spin")).toBeNull();
     // Nothing is painted from a scheme the browser cannot fetch.
