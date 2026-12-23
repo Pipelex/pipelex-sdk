@@ -17,6 +17,7 @@ const LINK: MethodSnapshotLink = {
   url: `${BASE_URL}/v1/public/method-snapshots?token=${TOKEN}`,
   expires_at: "2026-12-16T11:00:00Z",
   method_id: `${METHOD_ID}@3`,
+  tree_digest: "a".repeat(64),
 };
 
 function makeClient(): PipelexApiClient {
@@ -57,7 +58,15 @@ describe("createMethodSnapshot", () => {
       url: string;
       expires_at: string;
       method_id: string;
+      tree_digest?: string;
     }>();
+  });
+
+  it("answers the link of a platform that serves no tree_digest yet", async () => {
+    const older = { url: LINK.url, expires_at: LINK.expires_at, method_id: LINK.method_id };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(201, older));
+
+    expect(await makeClient().createMethodSnapshot(METHOD_ID)).toEqual(older);
   });
 
   it.each([METHOD_ID, `${METHOD_ID}@3`, `${METHOD_ID}@draft`])(
@@ -106,6 +115,7 @@ describe("createMethodSnapshot", () => {
     ["no url", { ...LINK, url: undefined, href: LINK.url }, "url"],
     ["no expires_at", { ...LINK, expires_at: undefined }, "expires_at"],
     ["a method_id that is not a string", { ...LINK, method_id: 3 }, "method_id"],
+    ["a tree_digest that is not a string", { ...LINK, tree_digest: null }, "tree_digest"],
   ])(
     "refuses an answer with %s as one it cannot read, its link redacted",
     async (_name, body, member) => {

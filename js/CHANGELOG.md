@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Builds of a method for Mistral: `startMistralBuild` and `getMistralBuild`**: start a build of one revision of a method, the worker that runs it on Mistral Workflows and its method app, and read it until it ends. Both answer a `MistralBuild`, discriminated on `state`: `building`, `ready` with the link to its `archive`, or `failed` with the problem that says why. The start takes a version selector, a `workflowName` and a `target`; the read takes `waitSeconds`, up to 15, to hold until the state changes; both take a `signal`. They need a release of the hosted platform that serves the routes.
+- **`tree_digest` on `MethodSnapshotLink`**: the SHA-256 of the method tree a snapshot holds, which tells two states of a draft apart. It is absent on a platform that does not serve it yet.
+
 ## [v0.90.1] - 2026-12-20
 
 ### Added

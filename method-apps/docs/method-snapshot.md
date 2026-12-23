@@ -12,6 +12,7 @@ This document is the format's reference, for whoever builds a snapshot and for w
 {
   "format_version": 1,
   "method_id": "mt_00000000-0000-0000-0000-000000000000@3",
+  "tree_digest": "…",
   "name": "Receipt review",
   "codegen": { "is_valid": true, "kind": "types", "target": "ts-zod", "…": "…" },
   "pipe_io": { "is_valid": true, "files": { "…": "…" }, "…": "…" }
@@ -22,6 +23,7 @@ This document is the format's reference, for whoever builds a snapshot and for w
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `format_version` | `1`. A reader refuses any other value before it reads anything else.                                                                                                                                          |
 | `method_id`      | The method's catalog id, always with the revision it was resolved to: `mt_…@<version>`, or `mt_…@draft`. Never a bare id, which names whatever is published last. It is written into the app's `method.json`. |
+| `tree_digest`    | The SHA-256 of the resolved method tree, in lowercase hexadecimal: two drafts of different content differ in it. A snapshot prepared before the field existed has none.                                       |
 | `name`           | The method's name in the catalog, and nothing else of its catalog entry.                                                                                                                                      |
 | `codegen`        | The whole answer of `POST /v1/codegen` for that revision, with `kind: "types"` and the `target` of the language wanted: `ts-zod` for the web app template.                                                    |
 | `pipe_io`        | The whole answer of `POST /v1/pipe-io` for that revision, with `all_pipes: true` and `include_files: true`, so `files` holds the method's `.mthds` files.                                                     |
