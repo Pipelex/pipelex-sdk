@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.93.1] - 2026-12-23
+
+### Added
+
+- **`--skip-checks`**: `npm create @pipelex/method-app` and the web app template's `npm run create` take it (`SKIP_CHECKS=1` to `make create`) to write the project without running `npm run all` in it. The project is the same one, but for the build caches the checks leave, and the verdict and the closing lines say that the checks were skipped and name the command that runs them. It is for a service or a script that builds the project itself.
+
+### Changed
+
+- **The web app template runs on `@pipelex/mthds-form` 0.60.1**: moved from 0.57.0. A file input's drop zone reads "Drop a file or browse", with "or paste a link" inside it, in place of "Paste a link instead" under it. A link is taken when the person presses Add or Enter, where it was taken as it was typed, only an `https://` or `pipelex-storage://` address is accepted, and it then shows as a line with its name and where the run reads it from. A list of files is one input that takes several, with no Form / Paste JSON switch. A choice inside a structure is a select, where a few options were segmented buttons; every number has its steppers, a rating or a bounded number included, and a `native.Date` input is one date picker. In a result, a picture is sized to its column with its format and size under it, a text holding HTML is drawn formatted from a safe list of elements, and an icon over either one shows its JSON or its source; a page of a document shows its picture beside its text; an empty list reads `—` and "0 items"; a structure's values start right after their labels; and a list of records inside a structure is a table that scrolls sideways. A text input whose format is `date-time` is a day picker, where it took a date and a time: it sends midnight UTC of the day picked, or keeps the time the value already held. What an app sends for any other value is unchanged, and nothing changes in what the command-line template sends: its wire-format table, recorded again from kernel 0.60.1, holds the same cases. An app's own tests that press "Paste a link instead", or that pick such a choice as a radio button, change with it, and an app that supplies a whole `FieldStrings` of its own adds the new keys.
+- **The web app template's run timeline runs on `@pipelex/mthds-ui` 0.85.1**: moved from 0.82.0, the release that takes the kernel 0.60. The timeline draws as it did, and `npm ls mthds @pipelex/mthds-form` still lists one copy of each.
+
+### Fixed
+
+- **A file refused in a selection of several is no longer dropped in silence**: picking a file over the size limit together with a valid one, in that order, showed no error, and the run went without the refused file. `useFileInputs` now keeps each file's error until that file is replaced or the form is edited. An app made earlier takes the fix by copying `src/hooks/useFileInputs.ts`.
+
 ## [v0.93.0] - 2026-12-22
 
 ### Added

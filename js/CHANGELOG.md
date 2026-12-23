@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.93.1] - 2026-12-23
+
+### Added
+
+- **Builds of a method for Mistral: `startMistralBuild` and `getMistralBuild`**: start a build of one revision of a method, the worker that runs it on Mistral Workflows and its method app, and read it until it ends. Both answer a `MistralBuild`, discriminated on `state`: `building`, `ready` with the link to its `archive`, or `failed` with the problem that says why. The start takes a version selector, a `workflowName` and a `target`; the read takes `waitSeconds`, up to 15, to hold until the state changes; both take a `signal`. They need a release of the hosted platform that serves the routes.
+- **`tree_digest` on `MethodSnapshotLink`**: the digest of the method tree a snapshot holds, `sha256:` and 64 hex digits as on a published version, which tells two states of a draft apart. It is absent on a platform that does not serve it yet.
+
+### Fixed
+
+- **A stored text whose reference carries its value field as `null` loads its value**: a reference such as `{ url, size, mime_type, preview, text: null }` loaded as `{ text: null }`, which the generated parser refuses. The loaded value now wins over the reference's own `text`, `inner_html` or `json_obj`, and the reference's other members are kept as before.
+
 ## [v0.90.1] - 2026-12-20
 
 ### Added

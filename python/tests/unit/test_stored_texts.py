@@ -432,6 +432,26 @@ class TestStoredTexts:
 
         assert result.main_stuff == {"page": {"inner_html": "<p>Hi</p>", "css_class": "report"}, "data": {"json_obj": {"count": 3, "tags": ["a"]}}}
 
+    @pytest.mark.parametrize(
+        ("concept", "value_field", "stored", "expected"),
+        [
+            ("native.Text", "text", b"A letter.", "A letter."),
+            ("native.Html", "inner_html", b"<p>Hi</p>", "<p>Hi</p>"),
+            ("native.JSON", "json_obj", b'{"ok": true}', {"ok": True}),
+        ],
+    )
+    def test_loaded_value_wins_over_a_null_value_field(
+        self, mocker: MockerFixture, concept: str, value_field: str, stored: bytes, expected: Any
+    ) -> None:
+        client = _client()
+        uri = _stored_uri("9")
+        wire = {**_reference(uri), value_field: None, "css_class": "report", "note": None}
+        _Boundary(mocker, client, body=_results(concept, wire), objects={uri: stored})
+
+        result = _completed(asyncio.run(client.get_run_result(_RUN_ID)))
+
+        assert result.main_stuff == {value_field: expected, "css_class": "report", "note": None}
+
     def test_loads_a_concept_refining_a_native_and_a_plural_page_from_the_native_shape(self, mocker: MockerFixture) -> None:
         client = _client()
         memo_uri = _stored_uri("m")

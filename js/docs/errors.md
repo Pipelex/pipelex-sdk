@@ -185,7 +185,7 @@ A refusal about a saved method, one of its versions or a copy of it carries one 
 |---|---|---|---|
 | `pipelex.catalog.update_conflict` | `409` | The draft moved since the token a `writeDraft` (`expected_updated_at`) or a `publishMethod` (`expected_draft_updated_at`) sent; nothing was written or published. `location.field` names the request field that carried the token. | Read the method again, and either load its draft or overwrite it by writing again with the fresh token. |
 | `pipelex.catalog.being_deleted` | `409` | The method's erasure has started, on every route that addresses it; the detail tells an erasure in flight from a failed one. | Stop offering the method; retry the delete when the detail says it failed. |
-| `pipelex.catalog.not_published` | `409` | A bare `method_id`, which names the latest published version, on a run or tooling route or given to `createMethodSnapshot`, for a method never published. | Publish the method, or address its draft as `mt_…@draft`. |
+| `pipelex.catalog.not_published` | `409` | A bare `method_id`, which names the latest published version, on a run or tooling route or given to `createMethodSnapshot` or `startMistralBuild`, for a method never published. | Publish the method, or address its draft as `mt_…@draft`. |
 | `pipelex.catalog.not_found` | `404` | The method is not one of the organization's, or `mt_…@<n>`, or `getMethodVersion`, names a version the method never published. | Pick a method `listMethods` lists, or a version `listMethodVersions` lists. |
 | `pipelex.org.not_found` | `404` | A `copyMethod` destination the caller does not belong to, whose invitation they have not accepted, that is still being set up or that does not exist, all answered alike, so the platform never says whether an organization exists. | Copy into an organization `listMemberships` lists, where the caller's role changes methods. |
 | `pipelex.catalog.copy_too_large` | `422` | A `copyMethod` whose stored files pass one of the copy's bounds; the problem's `limit` member, typed `MethodCopyLimit`, names the bound (`max_stored_files` or `max_stored_bytes`), its `value` and what the copy `reached`. | Remove examples, or the files their inputs name, from the original, then copy again. |
@@ -206,6 +206,14 @@ A malformed version suffix (`@0`, `@03`, `@Draft`, two suffixes) is a `422` `req
 | `method.invalid` | `422` | The method does not load. The problem's `errors` list its faults, as `validate` lists them. |
 | `method.package_invalid` | `422` | The method has no `.mthds` source, or one that is not text, or its snapshot is too large for its link to serve, `params.reason` then being `snapshot_too_large` and `params.limit` the most bytes one may take. |
 | `runtime.unavailable` | `503` | The platform could not finish within its time, `retry` being `yes`: ask again. |
+
+### A refused or failed Mistral build
+
+`startMistralBuild` throws an `ApiResponseError` for every refusal, and starts nothing. Its refusals about the method are those of a snapshot, in the table above, and a `workflowName` or a `target` the platform does not take is a `422` `request.invalid`. `getMistralBuild` refuses locally, with a `RequestArgumentError`, a `waitSeconds` that is not a whole number from 0 to 15, and throws an `ApiResponseError` when the platform refuses the read, as it does for a caller who could not have started the build.
+
+**A build that fails is an answer, never an error thrown.** Its `state` is `failed` and its `error` is a problem document: branch on `error.code`, and read `error.retry` to know whether starting it again can help. A method that cannot be built for Mistral fails this way with `method.invalid`, the `detail` of the items of `error.errors` saying why, and is not worth retrying until the method changes. Show those items when there are any, and `error.detail` otherwise.
+
+A ready build's `archive.url` is a credential, so an answer the SDK cannot read reaches its `ApiResponseError` with the link redacted.
 
 ### The branding codes
 

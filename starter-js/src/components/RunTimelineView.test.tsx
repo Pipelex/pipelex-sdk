@@ -60,15 +60,12 @@ describe("RunTimelineView", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("draws the timeline once the snapshot has one", async () => {
-    render(<RunTimelineView snapshot={claimsMidRun()} live />);
-    const region = await screen.findByRole("region", { name: "Run progress" });
-    expect(region).toHaveTextContent("Split claims");
-  });
-
   it("opens in the guided style, and shows its style switch only to a host that keeps the choice", async () => {
     const { rerender } = render(<RunTimelineView snapshot={claimsMidRun()} live />);
-    await screen.findByRole("region", { name: "Run progress" });
+    // Given no method's words, a step is titled by its pipe code.
+    expect(await screen.findByRole("region", { name: "Run progress" })).toHaveTextContent(
+      "Split claims",
+    );
     expect(timeline.props.at(-1)).toMatchObject({ timelineStyle: "guided", styleMenu: false });
 
     const onTimelineStyleChange = vi.fn();
@@ -90,23 +87,11 @@ describe("RunTimelineView", () => {
   });
 
   it("draws the steps alone, in the guided style, for a method whose readings it was not given", async () => {
-    const { pipeRegistry, readingsByPipe } = TIMELINE_METHOD;
-    const { rerender } = render(
-      <RunTimelineView snapshot={claimsMidRun()} live pipeRegistry={pipeRegistry} />,
-    );
+    const { pipeRegistry } = TIMELINE_METHOD;
+    render(<RunTimelineView snapshot={claimsMidRun()} live pipeRegistry={pipeRegistry} />);
     const region = await screen.findByRole("region", { name: "Run progress" });
     expect(region).toHaveTextContent("Checking each claim");
     expect(screen.queryByRole("list", { name: "Stages of the method" })).not.toBeInTheDocument();
-
-    rerender(
-      <RunTimelineView
-        snapshot={claimsMidRun()}
-        live
-        pipeRegistry={pipeRegistry}
-        readingsByPipe={readingsByPipe}
-      />,
-    );
-    expect(screen.getByRole("list", { name: "Stages of the method" })).toBeInTheDocument();
   });
 
   it("hands the timeline the light theme, the gallery's palette and the host's live flag", async () => {

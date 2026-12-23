@@ -597,7 +597,10 @@ async function create(argv, d, say, state) {
     };
   }
   stampInstall(dest);
-  return { line: `created ${dest}; next: ${nextServe(dest)}` };
+  const skipped = values.SKIP_CHECKS
+    ? ` (the checks were skipped; \`${npmCommand()} run all\`, run in it, runs them)`
+    : "";
+  return { line: `created ${dest}${skipped}; next: ${nextServe(dest)}` };
 }
 
 /**

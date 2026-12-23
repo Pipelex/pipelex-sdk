@@ -1491,9 +1491,14 @@ def _decode_stored_value(site: _StoredTextSite, raw: bytes, *, run_id: str | Non
 
 
 def _loaded_form(site: _StoredTextSite, value: Any) -> dict[str, Any]:
-    """The inline form of a loaded stored text: its value field first, its other inline fields kept."""
-    loaded: dict[str, Any] = {site.kind.value_field: value}
-    loaded.update({key: entry for key, entry in site.reference.items() if key not in STORED_TEXT_REFERENCE_FIELDS})
+    """The inline form of a loaded stored text: its value field first, its other inline fields kept.
+
+    A reference may spell out its own value field as `None`, which never replaces the loaded value.
+    """
+    value_field = site.kind.value_field
+    dropped = (*STORED_TEXT_REFERENCE_FIELDS, value_field)
+    loaded: dict[str, Any] = {value_field: value}
+    loaded.update({key: entry for key, entry in site.reference.items() if key not in dropped})
     return loaded
 
 

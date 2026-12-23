@@ -604,7 +604,99 @@ export interface MethodSnapshotLink {
    * asked for is pinned to the version it named.
    */
   method_id: string;
+  /**
+   * The digest of the method tree the snapshot holds, `sha256:` and 64 lowercase hexadecimal
+   * characters, the same form as `MethodVersionSummary.tree_digest`. The snapshot carries it too.
+   * Equal digests mean the same files, so it tells two states of a draft apart, which `mt_…@draft`
+   * cannot. Absent on a platform that does not serve it yet.
+   */
+  tree_digest?: string;
 }
+
+// ── Mistral builds (`/v1/methods/{id}/mistral-builds`, `/v1/mistral-builds`) ─
+
+/**
+ * What a Mistral build makes of a method: `worker_and_app`, the worker that runs it on Mistral
+ * Workflows and the method app that calls it, or `worker`, the worker alone.
+ */
+export type MistralBuildTarget = "worker_and_app" | "worker";
+
+/** The archive of a `ready` build, a `.tar.gz` holding the built projects, and where to read it. */
+export interface MistralBuildArchive {
+  /**
+   * The link to the archive, on the API's own address. Any HTTP client reads it there with no API
+   * key, as often as needed until `expires_at`, and each start or read of a ready build answers a
+   * fresh one. It is a bearer credential until then: keep it out of logs, messages and stored
+   * records.
+   */
+  url: string;
+  /** When the link stops being served, an hour after it was answered, ISO 8601 in UTC. */
+  expires_at: string;
+  /** The SHA-256 of the archive, to check a download against. */
+  sha256: string;
+  /** The archive's size in bytes. */
+  size_bytes: number;
+}
+
+/** What a Mistral build carries in every state. */
+export interface MistralBuildCommon {
+  /** The build's id, which `getMistralBuild` takes. */
+  build_id: string;
+  /**
+   * The revision built, `mt_…@<version>` or `mt_…@draft`, never a bare id: a bare id asked for is
+   * pinned to the version it named.
+   */
+  method_id: string;
+  /**
+   * The digest of the method tree built, `sha256:` and 64 lowercase hexadecimal characters: the one
+   * a snapshot of the same content carries.
+   */
+  tree_digest: string;
+  target: MistralBuildTarget;
+  /** When the build was started, ISO 8601 in UTC. */
+  created_at: string;
+}
+
+/** A build still under way: read it again with `getMistralBuild`. */
+export interface MistralBuildBuilding extends MistralBuildCommon {
+  state: "building";
+}
+
+/** A finished build, with its archive and what deploying it needs. */
+export interface MistralBuildReady extends MistralBuildCommon {
+  state: "ready";
+  /** The name of the workflow the worker serves. */
+  workflow_name: string;
+  /** The worker's name, its folder in the archive. */
+  worker_name: string;
+  /** The method app's name, its folder in the archive; `null` for the target `worker`. */
+  app_name: string | null;
+  /** Whether the method takes or produces a file or writes a long text, and so needs a storage. */
+  storage_required: boolean;
+  /** The inference providers whose keys the worker needs. */
+  providers: string[];
+  archive: MistralBuildArchive;
+}
+
+/** A build that ended without an archive. */
+export interface MistralBuildFailed extends MistralBuildCommon {
+  state: "failed";
+  /**
+   * Why, the standard's `Problem`: branch on its `code` and its `retry`, never on the wording of its
+   * `detail`. A method that cannot be built for Mistral says why in the `detail` of the items of its
+   * `errors`, and is not worth retrying unchanged; any other failure may carry no `errors`.
+   */
+  error: Problem;
+}
+
+/**
+ * A build of a method for Mistral: what `startMistralBuild` and `getMistralBuild` answer.
+ * **Branch on `state`**: `building`, `ready` with the `archive`, or `failed` with the `error`.
+ */
+export type MistralBuild = MistralBuildBuilding | MistralBuildReady | MistralBuildFailed;
+
+/** The states a Mistral build is in. */
+export type MistralBuildState = MistralBuild["state"];
 
 // ── The template catalog (`/v1/method-templates`, `/v1/method-categories`) ─
 //

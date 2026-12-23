@@ -13,7 +13,7 @@
 // as it does elsewhere.
 
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -34,7 +34,6 @@ import {
   ENV_FILE,
   loginKeyWarning,
   nextCommands,
-  oneLine,
   parseCreateArgs,
   devServerReads,
   planEnvFile,
@@ -44,7 +43,6 @@ import {
   resolveSnapshotCreateDeps,
   runCreate,
   setEnvLine,
-  titleFromName,
   type CreateDeps,
 } from "./create.mts";
 import type { DesignClient } from "./design.mts";
@@ -84,6 +82,7 @@ describe("parseCreateArgs", () => {
         "counts",
         "--license",
         "proprietary",
+        "--skip-checks",
         "--dry-run",
       ]),
     ).toEqual({
@@ -93,6 +92,7 @@ describe("parseCreateArgs", () => {
       methodName: "counts",
       license: "proprietary",
       dryRun: true,
+      skipChecks: true,
     });
   });
 
@@ -100,6 +100,7 @@ describe("parseCreateArgs", () => {
     expect(parseCreateArgs(["--snapshot", "x.json"])).toEqual({
       snapshot: "x.json",
       dryRun: false,
+      skipChecks: false,
     });
     expect(() => parseCreateArgs(["mt_abc", "--snapshot", "x.json"])).toThrow(/pass one/);
     expect(() => parseCreateArgs(["--snapshot", " "])).toThrow(/no method given/);
@@ -109,6 +110,7 @@ describe("parseCreateArgs", () => {
     expect(parseCreateArgs([TEXT_STATS_REF, "--title", "  "])).toEqual({
       method: TEXT_STATS_REF,
       dryRun: false,
+      skipChecks: false,
     });
   });
 
@@ -147,7 +149,7 @@ function planOf(overrides: {
 }
 
 describe("deriveIdentity", () => {
-  const NONE = { method: "x", dryRun: false };
+  const NONE = { method: "x", dryRun: false, skipChecks: false };
 
   it("keeps an acronym's capitals in a derived title, where the method spells them", () => {
     // Word-by-word title case made the `cv_screening` domain "Cv Screening".
@@ -192,23 +194,18 @@ describe("deriveIdentity", () => {
     });
   });
 
-  it("lets every value be overridden, and titles an overridden name after it", () => {
+  it("lets every value be overridden, titles an overridden name after it, and keeps a description on one line", () => {
     expect(
       deriveIdentity(planOf({ description: "Read receipts." }), {
         ...NONE,
-        name: "@acme/expense-desk",
-        description: "Expenses,\n  checked.",
+        name: "@acme/expense_desk.app",
+        description: "  Expenses,\n\tchecked,\r\n  twice. ",
       }),
     ).toEqual({
-      name: "@acme/expense-desk",
-      title: "Expense Desk",
-      description: "Expenses, checked.",
+      name: "@acme/expense_desk.app",
+      title: "Expense Desk App",
+      description: "Expenses, checked, twice.",
     });
-  });
-
-  it("keeps a description on one line", () => {
-    expect(oneLine("  Read\n\treceipts,\r\n  fast. ")).toBe("Read receipts, fast.");
-    expect(titleFromName("my_cool.app")).toBe("My Cool App");
   });
 });
 
@@ -700,7 +697,7 @@ describe("bootstrapArgs", () => {
     const argv = bootstrapArgs(
       "/app",
       { name: "receipt-review", title: "Receipt Review", description: "Read receipts." },
-      { method: "x", authorName: "Ada", license: "proprietary", dryRun: false },
+      { method: "x", authorName: "Ada", license: "proprietary", dryRun: false, skipChecks: false },
       "receipt-review",
     );
     expect(argv.slice(1)).toEqual([
@@ -722,6 +719,22 @@ describe("bootstrapArgs", () => {
     ]);
     expect(argv[0]).toBe(path.join("/app", ".claude/skills/bootstrap/scripts/bootstrap.mjs"));
   });
+});
+
+// ── The plain look ──────────────────────────────────────────────────────────
+
+it("ships the plain look as the files `npm run design` last wrote, so the first design replaces it", async () => {
+  const dir = path.join(REPO_ROOT, "src", "design");
+  const written = JSON.parse(await readFile(path.join(dir, "written.json"), "utf-8")) as {
+    files: Record<string, string>;
+  };
+  const names = (await readdir(dir)).filter((name) => name !== "written.json");
+  expect(Object.keys(written.files).sort()).toEqual(names.sort());
+  for (const name of names) {
+    expect(written.files[name], name).toBe(
+      hashSource(await readFile(path.join(dir, name), "utf-8")),
+    );
+  }
 });
 
 // ── The orchestration ───────────────────────────────────────────────────────
@@ -821,6 +834,20 @@ describe("runCreate", () => {
     };
   }
 
+  /** Every file of the project, by its path. */
+  async function projectFiles(): Promise<Record<string, string>> {
+    const entries = await readdir(root, { recursive: true, withFileTypes: true });
+    const files = entries.filter((entry) => entry.isFile());
+    return Object.fromEntries(
+      await Promise.all(
+        files.map(async (entry) => {
+          const file = path.join(entry.parentPath, entry.name);
+          return [path.relative(root, file), await readFile(file, "utf-8")] as const;
+        }),
+      ),
+    );
+  }
+
   const kinds = (calls: Call[]): string[] =>
     calls.map((call) =>
       call.args[0]?.endsWith("bootstrap.mjs")
@@ -870,20 +897,6 @@ describe("runCreate", () => {
     expect(output.join("\n")).toContain("create: done");
   });
 
-  it("ships the plain look as the files `npm run design` last wrote, so the first design replaces it", async () => {
-    const dir = path.join(REPO_ROOT, "src", "design");
-    const written = JSON.parse(await readFile(path.join(dir, "written.json"), "utf-8")) as {
-      files: Record<string, string>;
-    };
-    const names = (await readdir(dir)).filter((name) => name !== "written.json");
-    expect(Object.keys(written.files).sort()).toEqual(names.sort());
-    for (const name of names) {
-      expect(written.files[name], name).toBe(
-        hashSource(await readFile(path.join(dir, name), "utf-8")),
-      );
-    }
-  });
-
   it("writes the design the app was published with before the checks run", async () => {
     const d = deps();
     const getMethodAppDesignExport = vi.fn().mockResolvedValueOnce({
@@ -895,11 +908,18 @@ describe("runCreate", () => {
       design_export: sampleExport(),
     });
     d.design = { getMethodAppDesignExport, fetchArtifact: vi.fn() } as unknown as DesignClient;
+    const shellFile = path.join(root, "src/design/Shell.tsx");
+    let shellChecked = "";
+    const { run } = d;
+    d.run = (command, args, ...rest) => {
+      if (args.join(" ") === "run all") shellChecked = readFileSync(shellFile, "utf-8");
+      return run(command, args, ...rest);
+    };
     expect(await runCreate([STORED_ID], d), output.join("\n")).toBe(0);
 
     expect(getMethodAppDesignExport).toHaveBeenCalledWith(STORED_ID);
-    const shell = await readFile(path.join(root, "src/design/Shell.tsx"), "utf-8");
-    expect(shell).toContain('data-app-shell="masthead"');
+    expect(shellChecked).toContain('data-app-shell="masthead"');
+    expect(await readFile(shellFile, "utf-8")).toBe(shellChecked);
     expect(output.join("\n")).toContain("The app wears the design published on 2026-12-18");
   });
 
@@ -953,20 +973,6 @@ describe("runCreate", () => {
       const { calls, run, npm } = deps();
       const options = { homedir: () => home, fetcher };
       return { ...(await resolveSnapshotCreateDeps(given, root, options)), calls, run, npm };
-    }
-
-    /** Every file of the project, by its path. */
-    async function projectFiles(): Promise<Record<string, string>> {
-      const entries = await readdir(root, { recursive: true, withFileTypes: true });
-      const files = entries.filter((entry) => entry.isFile());
-      return Object.fromEntries(
-        await Promise.all(
-          files.map(async (entry) => {
-            const file = path.join(entry.parentPath, entry.name);
-            return [path.relative(root, file), await readFile(file, "utf-8")] as const;
-          }),
-        ),
-      );
     }
 
     it("writes the project the same answers would have written live, byte for byte", async () => {
@@ -1203,6 +1209,51 @@ describe("runCreate", () => {
         "read when they start and never copied into the project. A production build",
     );
     expect(said).not.toContain("Put your own PIPELEX_API_KEY");
+  });
+
+  it("--skip-checks writes the same project without npm run all, and says so last", async () => {
+    const pristine = await mkdtemp(path.join(tmpdir(), "create-pristine-"));
+    try {
+      await cp(root, pristine, { recursive: true });
+      const checked = deps();
+      expect(await runCreate([RECEIPTS_DIR], checked)).toBe(0);
+      const withChecks = await projectFiles();
+      expect(output.join("\n")).not.toContain("skipped");
+
+      await rm(root, { recursive: true, force: true });
+      await cp(pristine, root, { recursive: true });
+      output.length = 0;
+      const skipped = deps();
+      expect(await runCreate([RECEIPTS_DIR, "--skip-checks"], skipped)).toBe(0);
+
+      expect(await projectFiles()).toEqual(withChecks);
+      expect(kinds(checked.calls)).toContain("npm run all");
+      expect(kinds(skipped.calls)).toEqual(
+        kinds(checked.calls).filter((call) => call !== "npm run all"),
+      );
+      expect(existsSync(path.join(root, BOOTSTRAP_DIR))).toBe(false);
+      expect(output.at(-1)).toContain("create: done");
+      expect(output.at(-1)).toContain(
+        `The checks were skipped (--skip-checks): \`${npmCommand()} run all\` runs them.`,
+      );
+    } finally {
+      await rm(pristine, { recursive: true, force: true });
+    }
+  });
+
+  it("--skip-checks --dry-run plans no checks", async () => {
+    expect(await runCreate([RECEIPTS_DIR, "--skip-checks", "--dry-run"], deps())).toBe(0);
+    expect(output.join("\n")).toContain("the checks are skipped: --skip-checks");
+    expect(output.join("\n")).not.toContain("npm run all");
+  });
+
+  it("--skip-checks leaves npm run all out of what is left after a failure", async () => {
+    expect(await runCreate([RECEIPTS_DIR, "--skip-checks"], deps({ npm: 1 }))).toBe(1);
+    const printed = output.join("\n");
+    expect(printed).toContain(
+      `${npmCommand()} install --package-lock-only\n  then remove ${BOOTSTRAP_DIR}/`,
+    );
+    expect(printed).not.toContain("run all");
   });
 
   it("keeps the bootstrap and names what is left when npm run all is red", async () => {
