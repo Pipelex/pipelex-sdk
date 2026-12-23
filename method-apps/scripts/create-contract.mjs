@@ -24,14 +24,14 @@ export const SHARED = [
 ];
 
 /** The variables that are switches: given as `1`, forwarded as a flag alone. */
-export const SWITCHES = new Set(["DRY_RUN"]);
+export const SWITCHES = new Set(["DRY_RUN", "SKIP_CHECKS"]);
 
 /**
  * What a template's gesture takes beyond the shared set. The scaffold passes
  * one only to that template, in answer to a refusal that names it.
  */
 export const EXTRAS = {
-  "webapp-js": ["SNAPSHOT", "METHOD_NAME", "LABEL"],
+  "webapp-js": ["SNAPSHOT", "METHOD_NAME", "LABEL", "SKIP_CHECKS"],
 };
 
 /** The required variable, forwarded in every run but one that gives `SNAPSHOT`. */

@@ -17,7 +17,7 @@ export const USAGE =
   "usage: npm create @pipelex/method-app@latest <dir> -- --method <path/to/bundle | mt_…[@<version>|@draft] | github.com/owner/repo[/package][@tag]> | --snapshot <link or file> " +
   "[--name <package>] [--title <title>] [--description <text>] [--pipe <pipe_code>] " +
   "[--author-name <name>] [--author-email <email>] [--repo-url <url>] [--license <mit|proprietary|spdx>] " +
-  "[--license-holder <holder>] [--license-year <year>] [--dry-run] [--method-name <dir-name>] [--label <label>] " +
+  "[--license-holder <holder>] [--license-year <year>] [--dry-run] [--method-name <dir-name>] [--label <label>] [--skip-checks] " +
   "[--template webapp-js] [--no-create] [--no-git] [--quiet]";
 
 /** Appended to a refusal of the command line, which stays one line. */

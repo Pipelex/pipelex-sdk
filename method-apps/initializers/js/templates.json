@@ -3,7 +3,7 @@
   "default": "webapp-js",
   "templates": {
     "webapp-js": {
-      "extras": ["SNAPSHOT", "METHOD_NAME", "LABEL"]
+      "extras": ["SNAPSHOT", "METHOD_NAME", "LABEL", "SKIP_CHECKS"]
     }
   },
   "create": {
@@ -23,7 +23,7 @@
       "LICENSE_YEAR",
       "DRY_RUN"
     ],
-    "switches": ["DRY_RUN"]
+    "switches": ["DRY_RUN", "SKIP_CHECKS"]
   },
   "otherEcosystems": {
     "python": {
