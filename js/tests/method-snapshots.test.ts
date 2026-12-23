@@ -17,7 +17,7 @@ const LINK: MethodSnapshotLink = {
   url: `${BASE_URL}/v1/public/method-snapshots?token=${TOKEN}`,
   expires_at: "2026-12-16T11:00:00Z",
   method_id: `${METHOD_ID}@3`,
-  tree_digest: "a".repeat(64),
+  tree_digest: `sha256:${"a".repeat(64)}`,
 };
 
 function makeClient(): PipelexApiClient {

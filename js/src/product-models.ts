@@ -605,9 +605,10 @@ export interface MethodSnapshotLink {
    */
   method_id: string;
   /**
-   * The SHA-256 of the method tree the snapshot holds, in lowercase hexadecimal, which the snapshot
-   * carries too. Equal digests mean the same files, so it tells two states of a draft apart, which
-   * `mt_…@draft` cannot. Absent on a platform that does not serve it yet.
+   * The digest of the method tree the snapshot holds, `sha256:` and 64 lowercase hexadecimal
+   * characters, the same form as `MethodVersionSummary.tree_digest`. The snapshot carries it too.
+   * Equal digests mean the same files, so it tells two states of a draft apart, which `mt_…@draft`
+   * cannot. Absent on a platform that does not serve it yet.
    */
   tree_digest?: string;
 }
@@ -646,7 +647,10 @@ export interface MistralBuildCommon {
    * pinned to the version it named.
    */
   method_id: string;
-  /** The digest of the method tree built, the one a snapshot of the same content carries. */
+  /**
+   * The digest of the method tree built, `sha256:` and 64 lowercase hexadecimal characters: the one
+   * a snapshot of the same content carries.
+   */
   tree_digest: string;
   target: MistralBuildTarget;
   /** When the build was started, ISO 8601 in UTC. */

@@ -28,7 +28,7 @@ const TOKEN = "fixture-archive-token";
 const COMMON = {
   build_id: BUILD_ID,
   method_id: `${METHOD_ID}@3`,
-  tree_digest: "a".repeat(64),
+  tree_digest: `sha256:${"a".repeat(64)}`,
   target: "worker_and_app",
   created_at: "2026-12-23T10:00:00Z",
 } as const;
