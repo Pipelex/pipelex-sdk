@@ -1,6 +1,6 @@
 {
   "name": "pipelex-starter-js",
-  "version": "0.93.1",
+  "version": "0.93.2",
   "private": true,
   "description": "Minimal Next.js starter that calls Pipelex via the @pipelex/sdk SDK to run AI methods.",
   "scripts": {
@@ -26,7 +26,7 @@
   "dependencies": {
     "@pipelex/mthds-form": "^0.60.1",
     "@pipelex/mthds-ui": "^0.85.1",
-    "@pipelex/sdk": "^0.90.0",
+    "@pipelex/sdk": "^0.93.1",
     "next": "^16.4.6",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

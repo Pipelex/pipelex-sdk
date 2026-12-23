@@ -1,6 +1,6 @@
 [project]
 name = "widget"
-version = "0.90.1"
+version = "0.93.2"
 description = "Replace this with your project description"
 # authors = [{ name = "Your Name", email = "your.email@example.com" }]
 license = "MIT"
@@ -26,7 +26,7 @@ classifiers = [
 # non-2xx answer, so nothing here imports it, and it arrives only as the SDK's own transport.
 dependencies = [
   "mthds>=0.33.0",
-  "pipelex-sdk>=0.90.0",
+  "pipelex-sdk>=0.93.1",
   "python-dotenv>=1.0.0",
   "rich>=13.0.0",
   "typer>=0.15.0",

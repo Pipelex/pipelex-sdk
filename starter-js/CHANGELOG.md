@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.93.2] - 2026-12-23
+
+### Changed
+
+- **The starter runs on `@pipelex/sdk` 0.93.1**: moved from 0.90.0. A long text, HTML or JSON value that a run keeps in storage now loads with its value when its reference spells that value's own field as `null`, as in `{ url, size, mime_type, preview, text: null }`. It loaded as `null` before, so the generated parser refused the result and the form showed an error in its place. A project made earlier takes the fix with `npm install @pipelex/sdk@0.93.1`, since its range does not reach that version. Nothing else changes in what the starter does.
+
 ## [v0.93.1] - 2026-12-23
 
 ### Changed

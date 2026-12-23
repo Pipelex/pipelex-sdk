@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import {
   ApiResponseError,
   ApiUnreachableError,
+  PipelexApiClient,
   RequestArgumentError,
   RunLifecycleUnavailableError,
   STORED_TEXT_CONCEPTS_MISSING,
@@ -15,7 +16,7 @@ const start = vi.fn();
 const getRunStatus = vi.fn();
 const getRunResult = vi.fn();
 
-const buildClient = vi.fn(() => ({ start, getRunStatus, getRunResult }));
+const buildClient = vi.fn((): unknown => ({ start, getRunStatus, getRunResult }));
 
 vi.mock("@/lib/pipelexClient", () => ({
   getPipelexClient: () => buildClient(),
@@ -36,6 +37,10 @@ beforeEach(() => {
   start.mockReset();
   getRunStatus.mockReset();
   getRunResult.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const OPTIONS = {
@@ -308,6 +313,50 @@ describe("pollDurableRun", () => {
     );
     const result = await pollDurableRun("run-1", parseFixture);
     expect(result).toMatchObject({ ok: false, transient: false });
+  });
+
+  // The one case that reads through the real client, since what it holds is that
+  // the installed SDK loads a stored text before the narrower sees it. A `data:`
+  // URL is a reference the client decodes in place, so no store is involved.
+  it("hands the narrower the value of a stored text whose reference spells its text as null", async () => {
+    const mainStuff = {
+      url: `data:text/plain;base64,${Buffer.from("A long letter.").toString("base64")}`,
+      size: 14,
+      mime_type: "text/plain",
+      preview: "A long",
+      text: null,
+    };
+    const answers: Record<string, unknown> = {
+      "/v1/runs/run-1/status": {
+        pipeline_run_id: "run-1",
+        status: "COMPLETED",
+        degraded: false,
+      },
+      "/v1/runs/run-1/results": {
+        pipeline_run_id: "run-1",
+        main_stuff: mainStuff,
+        working_memory: {
+          root: { letter: { concept: "native.Text", content: mainStuff } },
+          aliases: { main_stuff: "letter" },
+        },
+        output_form: {},
+        input_form: {},
+      },
+    };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+      if (!(pathname in answers)) throw new Error(`unexpected fetch ${pathname}`);
+      return Response.json(answers[pathname]);
+    });
+    buildClient.mockReturnValueOnce(
+      new PipelexApiClient({ baseUrl: "https://api.example.com", apiKey: "test-key" }),
+    );
+    const result = await pollDurableRun("run-1", (results) => results.main_stuff);
+    expect(result).toMatchObject({
+      ok: true,
+      state: "completed",
+      output: { text: "A long letter." },
+    });
   });
 
   it("classifies a narrower throw on a completed run as bad_response", async () => {
