@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`--skip-checks`**: `npm create @pipelex/method-app` and the web app template's `npm run create` take it (`SKIP_CHECKS=1` to `make create`) to write the project without running `npm run all` in it. The project is the same one, but for the build caches the checks leave, and the verdict and the closing lines say that the checks were skipped and name the command that runs them. It is for a service or a script that builds the project itself.
+
 ## [v0.93.0] - 2026-12-22
 
 ### Added
