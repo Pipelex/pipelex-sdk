@@ -15,13 +15,13 @@ This document is part of the template, not of the projects it creates: the gestu
 
 ## The gesture
 
-|            |                                                                                                                                                                                                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [DRY_RUN=1]`                                         |
-| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--dry-run]`                |
-| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot) |
-| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                      |
-| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                       |
+|            |                                                                                                                                                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Make       | `make create METHOD=<method>\|SNAPSHOT=<link or file> [NAME=…] [TITLE=…] [DESCRIPTION=…] [METHOD_NAME=…] [PIPE=…] [LABEL=…] [AUTHOR_NAME=…] [AUTHOR_EMAIL=…] [REPO_URL=…] [LICENSE=…] [LICENSE_HOLDER=…] [LICENSE_YEAR=…] [SKIP_CHECKS=1] [DRY_RUN=1]`                          |
+| npm        | `npm run create -- <method>\|--snapshot <link or file> [--name …] [--title …] [--description …] [--method-name …] [--pipe …] [--label …] [--author-name …] [--author-email …] [--repo-url …] [--license …] [--license-holder …] [--license-year …] [--skip-checks] [--dry-run]` |
+| Needs      | `PIPELEX_API_KEY` from your shell, an env file or the Pipelex login, and a base URL that serves `/v1/codegen` and `/v1/pipe-io` (and `method_ref`, for an address) — see [the base URL](#the-key-and-the-base-url). Neither, from [a method snapshot](#from-a-method-snapshot)  |
+| Runs on    | The un-bootstrapped template only: `package.json` must still be named `pipelex-method-webapp-js`, and the bootstrap skill must be present                                                                                                                                       |
+| Exit codes | `0` created (or rehearsed), `1` refused or failed — never a thrown stack                                                                                                                                                                                                        |
 
 `METHOD` is the one required value, in any of the forms `make add-method` takes: a path to a `.mthds` file or to a directory of them, a catalog id (`mt_…`, `mt_…@<version>` or `mt_…@draft`), or a published address (`github.com/<owner>/<repo>[/<package>][@<tag>]`). [`add-method.md`](add-method.md) describes each. `SNAPSHOT` takes its place, and giving both is refused.
 
@@ -96,6 +96,8 @@ The gesture runs in two halves, like `make add-method`, and nothing is written u
 5. **Re-sync `package-lock.json`** with `npm install --package-lock-only`, since the package was renamed and CI installs with `npm ci`.
 6. **Run `npm run all`**, the checks, the unit tests and the build, which `make all` runs too.
 7. **Remove the bootstrap skill**, only once `npm run all` is green.
+
+**`SKIP_CHECKS=1`, or `--skip-checks`, leaves step 6 out**, and step 7 then follows step 5. It is for a service or a script that builds the project itself: the checks take most of the gesture's time and change no file of the project but build caches, so the project is the same one. The closing lines say that the checks were skipped and name `npm run all`, which runs them.
 
 A failure after step 1 cannot be undone by running the gesture again, because the template has become a project and the gesture refuses it. The message names the steps that are left, and they are ordinary commands: fix the cause (never by editing `src/generated/`), then `npm install --package-lock-only`, `npm run all`, and remove the `.claude/skills/bootstrap/` directory.
 

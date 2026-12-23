@@ -288,6 +288,18 @@
       }
     },
     {
+      "name": "--skip-checks is forwarded, and the project is created",
+      "destination": "missing",
+      "args": ["--skip-checks"],
+      "expect": {
+        "verdict": "created",
+        "written": true,
+        "git": "initialized",
+        "create": true,
+        "forwarded": ["--skip-checks"]
+      }
+    },
+    {
       "name": "a create value is forwarded as one argument",
       "destination": "missing",
       "args": ["--title", "Bob's \"$5\" app"],

@@ -11,7 +11,7 @@ import { displayPath } from "../lib/login.mjs";
 import { discardCommands, dryRunStands } from "../lib/main.mjs";
 import { decodePack } from "../lib/pack.mjs";
 import { loadTable, TABLE_FILE } from "../lib/templates.mjs";
-import { shellQuote } from "../lib/verdict.mjs";
+import { npmCommand, shellQuote } from "../lib/verdict.mjs";
 import {
   git,
   LOGIN_KEY,
@@ -105,6 +105,35 @@ describe("a run", () => {
       `copied ${dest} (${dryRunStands({ dest, existed: "missing", committed: true })}); next: \`cd ${shellQuote(dest)}\`, then \`npm run create -- ${next.join(" ")}\``,
       "the next command drops --dry-run, and needs no install again",
     );
+  });
+
+  it("says in the verdict that --skip-checks skipped the checks, and how to run them", async () => {
+    const { root, work } = workspace();
+    const env = runEnv(root);
+    const dest = path.join(work, "app");
+    const npm = npmCommand();
+    const last = ({ output }) => output.trimEnd().split("\n").at(-1);
+
+    const skipped = await runInitializer(["app", "--method", "mt_1", "--skip-checks"], {
+      cwd: work,
+      env,
+    });
+    assert.equal(skipped.code, 0);
+    assert.deepEqual(npmRecord(root).create.args.slice(3), ["mt_1", "--skip-checks"]);
+    assert.equal(
+      last(skipped),
+      `created ${dest} (the checks were skipped; \`${npm} run all\`, run in it, runs them); next: \`cd ${shellQuote(dest)}\`, then \`${npm} run serve\``,
+    );
+
+    const checked = await runInitializer(["other", "--method", "mt_1"], { cwd: work, env });
+    assert.equal(checked.code, 0);
+    assert.ok(!last(checked).includes("skipped"), last(checked));
+
+    const later = await runInitializer(
+      ["later", "--method", "mt_1", "--skip-checks", "--no-create"],
+      { cwd: work, env },
+    );
+    assert.match(last(later), /run create -- mt_1 --skip-checks`$/, "the next command keeps it");
   });
 
   it("keeps a caller's GIT_DIR from npm, and from the repository it makes", async () => {

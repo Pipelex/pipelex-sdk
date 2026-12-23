@@ -515,6 +515,23 @@ describe("the result readers load stored texts", () => {
     });
   });
 
+  it.each([
+    { concept: "native.Text", field: "text", stored: "A letter.", loaded: "A letter." },
+    { concept: "native.Html", field: "inner_html", stored: "<p>Hi</p>", loaded: "<p>Hi</p>" },
+    { concept: "native.JSON", field: "json_obj", stored: '{"ok": true}', loaded: { ok: true } },
+  ])(
+    "loads a $concept whose reference carries $field as null, its other members kept",
+    async ({ concept, field, stored, loaded }) => {
+      const uri = storedUri("9");
+      const wire = { ...reference(uri), [field]: null, css_class: "report", note: null };
+      mockBoundary({ body: results(concept, wire), objects: { [uri]: stored } });
+
+      const result = await completedResult(makeClient().getRunResult(RUN_ID));
+
+      expect(result.main_stuff).toEqual({ [field]: loaded, css_class: "report", note: null });
+    },
+  );
+
   it("reads a concept that refines a stored native through the output form's refines", async () => {
     const uri = storedUri("e");
     mockBoundary({

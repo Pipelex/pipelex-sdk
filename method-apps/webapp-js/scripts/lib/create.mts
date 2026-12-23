@@ -28,7 +28,10 @@
  *     the gesture can simply be run again. Then the published design
  *     (`design.mts`), which never stops the gesture, the bootstrap, the env file,
  *     the lock file re-sync, `npm run all`, and last the bootstrap skill's own
- *     removal, which happens only once the checks are green.
+ *     removal, which happens only once the checks are green. `--skip-checks`
+ *     leaves `npm run all` out: it changes no file of the project but build
+ *     caches, so the project is the same, and the closing lines say what was
+ *     skipped and how to run it.
  *
  * The gesture is one-shot, and the template's alone: the bootstrap removes it,
  * with the rest of what only the template needs, from the project it creates.
@@ -124,9 +127,11 @@ export interface CreateArgs {
   licenseHolder?: string;
   licenseYear?: string;
   dryRun: boolean;
+  /** Write the project without running `npm run all` in it. */
+  skipChecks: boolean;
 }
 
-type ValueFlag = Exclude<keyof CreateArgs, "method" | "dryRun">;
+type ValueFlag = Exclude<keyof CreateArgs, "method" | "dryRun" | "skipChecks">;
 
 /** Every flag that takes a value, and the field it fills. */
 const FLAGS: Record<string, ValueFlag> = {
@@ -160,7 +165,7 @@ export const USAGE =
   "[--name <package>] [--title <title>] [--description <text>] [--method-name <dir-name>] " +
   "[--pipe <pipe_code>] [--label <label>] [--author-name <name>] [--author-email <email>] " +
   "[--repo-url <url>] [--license <mit|proprietary|spdx>] [--license-holder <holder>] " +
-  "[--license-year <year>] [--dry-run]";
+  "[--license-year <year>] [--skip-checks] [--dry-run]";
 
 /**
  * Parse the command line. A blank value counts as not given — `make create
@@ -171,12 +176,15 @@ export const USAGE =
 export function parseCreateArgs(argv: readonly string[]): CreateArgs {
   const values: Partial<Record<ValueFlag, string>> = {};
   let dryRun = false;
+  let skipChecks = false;
   let method: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
     if (arg === "--dry-run") {
       dryRun = true;
+    } else if (arg === "--skip-checks") {
+      skipChecks = true;
     } else if (arg in FLAGS) {
       const value = argv[i + 1];
       if (value === undefined || value.startsWith("--")) {
@@ -205,7 +213,7 @@ export function parseCreateArgs(argv: readonly string[]): CreateArgs {
       `no method given — pass ${METHOD_ARG_FORMS}, or --snapshot with a method snapshot.\n  ${USAGE}`,
     );
   }
-  return { ...(given === undefined ? {} : { method: given }), ...values, dryRun };
+  return { ...(given === undefined ? {} : { method: given }), ...values, dryRun, skipChecks };
 }
 
 // ── The identity ────────────────────────────────────────────────────────────
@@ -1049,8 +1057,9 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     "run the bootstrap with the values above",
     envPlan.action === "write" ? `write ${ENV_FILE}` : `leave ${ENV_FILE} as it is`,
     "re-sync package-lock.json (npm install --package-lock-only)",
-    "run the checks (npm run all)",
-    `remove ${BOOTSTRAP_DIR}/ once npm run all is green`,
+    ...(args.skipChecks
+      ? [`remove ${BOOTSTRAP_DIR}/ (the checks are skipped: --skip-checks)`]
+      : ["run the checks (npm run all)", `remove ${BOOTSTRAP_DIR}/ once npm run all is green`]),
   ];
   if (args.dryRun) {
     console.log("\nWould then:");
@@ -1072,7 +1081,8 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     throw new CreateError(
       "the bootstrap failed after the method was added (see above). The slice is in place; " +
         `fix the cause, then run the bootstrap by hand:\n  node ${bootstrap.map(quote).join(" ")}\n` +
-        `  then \`${npmCommand()} install --package-lock-only\`, \`${npmCommand()} run all\`, and remove ${BOOTSTRAP_DIR}/.`,
+        `  then \`${npmCommand()} install --package-lock-only\`, ` +
+        `${args.skipChecks ? "" : `\`${npmCommand()} run all\`, `}and remove ${BOOTSTRAP_DIR}/.`,
     );
   }
 
@@ -1087,8 +1097,12 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
   const remaining = (from: number): string =>
     [
       `${npmCommand()} install --package-lock-only`,
-      `${npmCommand()} run all`,
-      `then remove ${BOOTSTRAP_DIR}/, once ${npmCommand()} run all is green`,
+      ...(args.skipChecks
+        ? [`then remove ${BOOTSTRAP_DIR}/`]
+        : [
+            `${npmCommand()} run all`,
+            `then remove ${BOOTSTRAP_DIR}/, once ${npmCommand()} run all is green`,
+          ]),
     ]
       .slice(from)
       .map((line) => `  ${line}`)
@@ -1102,22 +1116,27 @@ async function runCreateInner(argv: readonly string[], given?: CreateDeps): Prom
     );
   }
 
-  console.log(`\ncreate: 6/${steps.length} ${steps[5]}\n`);
-  if (run(deps.npm.command, [...deps.npm.args, "run", "all"], repoRoot) !== 0) {
-    throw new CreateError(
-      "npm run all is red (see above). The project is created and nothing is committed; fix the " +
-        "cause — never by editing src/generated/ — then finish with:\n" +
-        remaining(1),
-    );
+  if (!args.skipChecks) {
+    console.log(`\ncreate: 6/${steps.length} ${steps[5]}\n`);
+    if (run(deps.npm.command, [...deps.npm.args, "run", "all"], repoRoot) !== 0) {
+      throw new CreateError(
+        "npm run all is red (see above). The project is created and nothing is committed; fix the " +
+          "cause — never by editing src/generated/ — then finish with:\n" +
+          remaining(1),
+      );
+    }
   }
 
-  console.log(`\ncreate: 7/${steps.length} ${steps[6]}`);
+  console.log(`\ncreate: ${steps.length}/${steps.length} ${steps.at(-1)}`);
   await rm(path.join(repoRoot, BOOTSTRAP_DIR), { recursive: true, force: true });
 
   console.log(
     [
       "",
       `create: done — ${identity.title} (${identity.name}) runs ${plan.describe}.`,
+      ...(args.skipChecks
+        ? ["", `The checks were skipped (--skip-checks): \`${npmCommand()} run all\` runs them.`]
+        : []),
       "",
       "Nothing is committed: review with `git status` and `git diff`, then commit.",
       ...closingKeyLines(envPlan, deps.login, deps.envFiles),

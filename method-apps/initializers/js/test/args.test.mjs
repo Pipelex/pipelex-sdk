@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { EXTRAS, SHARED } from "../../../scripts/create-contract.mjs";
+import { EXTRAS, SHARED, SWITCHES } from "../../../scripts/create-contract.mjs";
 import { parseArgs } from "../lib/args.mjs";
 import { flagOf, loadTable } from "../lib/templates.mjs";
 import { FAMILY_ROOT } from "./support.mjs";
@@ -40,7 +40,7 @@ describe("the flags", () => {
     );
     const block = /const FLAGS: Record<string, ValueFlag> = \{([^}]*)\}/.exec(source)[1];
     const gesture = new Set([...block.matchAll(/"(--[a-z-]+)":/g)].map((m) => m[1]));
-    gesture.add("--dry-run");
+    for (const name of SWITCHES) gesture.add(flagOf(name));
     gesture.add("--method");
     const own = new Set(table.variablesOf("webapp-js").map(flagOf));
     assert.deepEqual(own, gesture);
