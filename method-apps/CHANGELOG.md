@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The web app template runs on `@pipelex/sdk` 0.93.1**: moved from 0.90.1. A long text, HTML or JSON value that a run keeps in storage now loads with its value when its reference spells that value's own field as `null`, as in `{ url, size, mime_type, preview, text: null }`. It loaded as `null` before, so the generated parser refused the result and the page showed an error in its place. An app made earlier takes the fix with `npm install @pipelex/sdk@0.93.1`, since its range does not reach that version.
+- **The command-line template runs on `pipelex-sdk` 0.93.1**: moved from 0.90.0, with `mthds` still at 0.33.0. It takes the same fix, so a command prints a stored text whose reference spells its own field as `null`, where the generated model refused the result. A project made earlier takes it with `uv lock --upgrade-package pipelex-sdk`, then `make install`.
+
 ## [v0.93.1] - 2026-12-23
 
 ### Added
