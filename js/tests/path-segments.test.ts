@@ -72,6 +72,11 @@ const METHOD_ID_ROUTES: IdRoute[] = [
     (segment) => `${METHOD_URL(segment)}/snapshots`,
   ],
   [
+    "startMistralBuild",
+    (client, id) => client.startMistralBuild(id),
+    (segment) => `${METHOD_URL(segment)}/mistral-builds`,
+  ],
+  [
     "storeMethodLayout",
     (client, id) =>
       client.storeMethodLayout(id, 2, {
@@ -382,6 +387,12 @@ const OTHER_ID_ROUTES: [what: string, ...route: IdRoute][] = [
     "replayRunWebhookDelivery",
     (client, id) => client.replayRunWebhookDelivery("run-1", id),
     (segment) => `${BASE_URL}/v1/runs/run-1/webhook-deliveries/${segment}/replay`,
+  ],
+  [
+    "a build id",
+    "getMistralBuild",
+    (client, id) => client.getMistralBuild(id),
+    (segment) => `${BASE_URL}/v1/mistral-builds/${segment}`,
   ],
   [
     "an API key id",
