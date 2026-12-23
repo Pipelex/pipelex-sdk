@@ -221,6 +221,38 @@ describe("useFileInputs", () => {
     expect(firstReceipt(state.values)).toBeUndefined();
   });
 
+  it("keeps a file's refusal when a valid file of the same selection follows it", async () => {
+    requestUpload.mockResolvedValue({ ok: true, grant: GRANT });
+    uploadWithGrant.mockResolvedValue({ uri: GRANT.uri, file_id: GRANT.file_id });
+    const { hook } = setup(receipt().size);
+    const oversized = new File(["far more bytes than the cap"], "big.jpg", { type: "image/jpeg" });
+
+    // The kernel hands over a multi-file selection in one synchronous loop.
+    await act(async () => {
+      await Promise.all([
+        hook.result.current.dropFile("receipts.0", oversized),
+        hook.result.current.dropFile("receipts.1", receipt()),
+      ]);
+    });
+    expect(hook.result.current.fileError).toMatchObject({ kind: "file_too_large" });
+
+    // A valid file in the refused one's place settles it.
+    await act(() => hook.result.current.dropFile("receipts.0", receipt()));
+    expect(hook.result.current.fileError).toBeNull();
+  });
+
+  it("clears a host operation's failure when a file is dropped", async () => {
+    requestUpload.mockResolvedValue({ ok: true, grant: GRANT });
+    uploadWithGrant.mockResolvedValue({ uri: GRANT.uri, file_id: GRANT.file_id });
+    const { hook } = setup();
+    act(() => hook.result.current.reportError(new TypeError("Failed to fetch")));
+    expect(hook.result.current.fileError).toMatchObject({ kind: "transport_error" });
+
+    await act(() => hook.result.current.dropFile("receipts.0", receipt()));
+
+    expect(hook.result.current.fileError).toBeNull();
+  });
+
   it("shows a throwing prepareFile as a file error, and asks for nothing", async () => {
     const { hook, state } = setup(undefined, () => {
       throw new Error("cannot re-wrap");
