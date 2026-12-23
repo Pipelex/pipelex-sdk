@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **A stored text whose reference carries its value field as `null` loads its value**: a reference such as `{"url", "size", "mime_type", "preview", "text": null}` loaded as `{"text": None}`, which the generated parser refuses. The loaded value now wins over the reference's own `text`, `inner_html` or `json_obj`, and the reference's other members are kept as before.
+
 ## [v0.90.1] - 2026-12-20
 
 ### Added
