@@ -56,7 +56,7 @@ import type { GrantOutcome } from "@/lib/uploadGrant";
  *    one that fails, leaves nothing behind to submit by accident.
  *  - **Stay busy for the whole operation, not just one step.** While an id is
  *    in `uploadingIds` the kernel shuts every door into that value — the
- *    dropzone, the "Paste a link instead" toggle, the URL input behind it — and
+ *    dropzone, the "or paste a link" control, the address input behind it — and
  *    shows a spinner. Hashing the file, the grant request and the upload are
  *    one operation: a window between them where the field is writable is a
  *    window where an older selection lands last and silently replaces the
@@ -68,6 +68,10 @@ import type { GrantOutcome } from "@/lib/uploadGrant";
  *  - **Check the size before asking.** To save a round trip, and the read of a
  *    file the grant would refuse: the grant action checks the same exported
  *    constant, and the platform's own limit is the authority behind both.
+ *  - **Clear only your own error.** A selection of several files reaches
+ *    `dropFile` as one call per file, in one go, so a valid file must not clear
+ *    the refusal of an oversized one picked with it: the run would go without
+ *    that file and say nothing.
  *
  * `uploadingIds` is a set rather than a refcount, which matters for a caller
  * that nests one `dropFile` inside its own busy span (a sample-file shortcut
@@ -109,7 +113,8 @@ export interface UseFileInputs {
   uploadingIds: ReadonlySet<string>;
   /**
    * A refused or failed upload. Separate from the run's own error because it
-   * happens *before* a run, so there is no `useRun` error to carry it.
+   * happens *before* a run, so there is no `useRun` error to carry it. Errors
+   * are kept per file, and this is the latest one still standing.
    */
   fileError: PipelineError | null;
   /** Clear the rejection — a value the user has already fixed keeps no alert. */
@@ -123,6 +128,9 @@ export interface UseFileInputs {
 }
 
 const NO_UPLOADS: ReadonlySet<string> = new Set<string>();
+const NO_ERRORS: ReadonlyMap<string, PipelineError> = new Map();
+/** Where `reportError` files its failure: no field's dotted path is empty. */
+const HOST_OPERATION = "";
 
 export function useFileInputs({
   setValues,
@@ -131,10 +139,20 @@ export function useFileInputs({
   prepareFile,
   maxBytes = MAX_FILE_BYTES,
 }: UseFileInputsOptions): UseFileInputs {
-  const [fileError, setFileError] = useState<PipelineError | null>(null);
+  const [errors, setErrors] = useState<ReadonlyMap<string, PipelineError>>(NO_ERRORS);
+  // Insertion order is report order, so the last entry is the latest failure.
+  const fileError = [...errors.values()].at(-1) ?? null;
   const [uploadingIds, setUploadingIds] = useState<ReadonlySet<string>>(NO_UPLOADS);
 
-  const clearError = useCallback(() => setFileError(null), []);
+  const clearError = useCallback(() => setErrors(NO_ERRORS), []);
+
+  const failFile = useCallback((id: string, error: PipelineError) => {
+    setErrors((prev) => {
+      const next = new Map(prev);
+      next.delete(id); // so a repeated failure becomes the latest again
+      return next.set(id, error);
+    });
+  }, []);
 
   const clearFile = useCallback(
     (id: string) => setValues((current) => setValueAtPath(current, id.split("."), undefined)),
@@ -150,11 +168,22 @@ export function useFileInputs({
     });
   }, []);
 
-  const reportError = useCallback((err: unknown) => setFileError(classifyTransportError(err)), []);
+  const reportError = useCallback(
+    (err: unknown) => failFile(HOST_OPERATION, classifyTransportError(err)),
+    [failFile],
+  );
 
   const dropFile = useCallback(
     async (id: string, dropped: File) => {
-      setFileError(null);
+      // This file's own rejection, and a host operation's, but never another
+      // file's: the kernel hands over a multi-file selection one call after the
+      // other, so clearing them all would hide the refusal of the one before.
+      setErrors((prev) => {
+        const next = new Map(prev);
+        next.delete(id);
+        next.delete(HOST_OPERATION);
+        return next;
+      });
       onSelectionStart?.();
       clearFile(id); // before the size check and before any await
       // The host's own code: a throw here must reach the user as a file error,
@@ -164,11 +193,12 @@ export function useFileInputs({
       try {
         file = prepareFile ? prepareFile(dropped) : dropped;
       } catch (err) {
-        setFileError(buildFilePreparationError(err));
+        failFile(id, buildFilePreparationError(err));
         return;
       }
       if (file.size > maxBytes) {
-        setFileError(
+        failFile(
+          id,
           fileInputErrorToPipelineError(fileTooLargeError(file.size, maxBytes), file.name),
         );
         return;
@@ -182,12 +212,12 @@ export function useFileInputs({
         try {
           description = await describeUpload(file);
         } catch (err) {
-          setFileError(buildFilePreparationError(err));
+          failFile(id, buildFilePreparationError(err));
           return;
         }
         const granted = await requestUpload(description);
         if (!granted.ok) {
-          setFileError(granted.error);
+          failFile(id, granted.error);
           return;
         }
         // A grant for bytes already stored sends nothing. Otherwise the SDK
@@ -198,12 +228,21 @@ export function useFileInputs({
           setValueAtPath(current, id.split("."), { url: uri, filename: file.name }),
         );
       } catch (err) {
-        setFileError(classifyUploadError(err));
+        failFile(id, classifyUploadError(err));
       } finally {
         markBusy(id, false);
       }
     },
-    [onSelectionStart, clearFile, prepareFile, maxBytes, markBusy, requestUpload, setValues],
+    [
+      onSelectionStart,
+      clearFile,
+      failFile,
+      prepareFile,
+      maxBytes,
+      markBusy,
+      requestUpload,
+      setValues,
+    ],
   );
 
   return {
