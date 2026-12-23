@@ -6,7 +6,9 @@
  * `npm error` lines on standard error after a run that exits 1. The exit code
  * is presentation: 0 for `created` and `copied`, 1 otherwise.
  *
- *   created <dir>            the copy, the git outcome, and a green npm run create
+ *   created <dir>            the copy, the git outcome, and a green npm run create; with
+ *                            --skip-checks it says that the checks were skipped, and names the
+ *                            command that runs them
  *   copied <dir>             --no-create or --dry-run: the copy and the git outcome only; after
  *                            --dry-run it names what stands (the files, the installed
  *                            dependencies, the commit) and the commands that discard it, leaving
