@@ -211,7 +211,7 @@ A malformed version suffix (`@0`, `@03`, `@Draft`, two suffixes) is a `422` `req
 
 `startMistralBuild` throws an `ApiResponseError` for every refusal, and starts nothing. Its refusals about the method are those of a snapshot, in the table above, and a `workflowName` or a `target` the platform does not take is a `422` `request.invalid`. `getMistralBuild` refuses locally, with a `RequestArgumentError`, a `waitSeconds` that is not a whole number from 0 to 15, and throws an `ApiResponseError` when the platform refuses the read, as it does for a caller who could not have started the build.
 
-**A build that fails is an answer, never an error thrown.** Its `state` is `failed` and its `error` is a problem document: branch on `error.code`, show `error.detail`, and read `error.retry` to know whether starting it again can help. A method that cannot be built for Mistral fails this way, its `detail` saying why, and is not worth retrying until the method changes.
+**A build that fails is an answer, never an error thrown.** Its `state` is `failed` and its `error` is a problem document: branch on `error.code`, and read `error.retry` to know whether starting it again can help. A method that cannot be built for Mistral fails this way with `method.invalid`, the `detail` of the items of `error.errors` saying why, and is not worth retrying until the method changes. Show those items when there are any, and `error.detail` otherwise.
 
 A ready build's `archive.url` is a credential, so an answer the SDK cannot read reaches its `ApiResponseError` with the link redacted.
 

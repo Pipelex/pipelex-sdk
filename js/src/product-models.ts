@@ -683,8 +683,8 @@ export interface MistralBuildFailed extends MistralBuildCommon {
   state: "failed";
   /**
    * Why, the standard's `Problem`: branch on its `code` and its `retry`, never on the wording of its
-   * `detail`. A method that cannot be built for Mistral says why in its `detail`, and is not worth
-   * retrying unchanged.
+   * `detail`. A method that cannot be built for Mistral says why in the `detail` of the items of its
+   * `errors`, and is not worth retrying unchanged; any other failure may carry no `errors`.
    */
   error: Problem;
 }

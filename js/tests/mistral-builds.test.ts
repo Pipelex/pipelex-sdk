@@ -59,7 +59,16 @@ const FAILED: MistralBuildFailed = {
   ...COMMON,
   state: "failed",
   error: problemDocument("method.invalid", 422, {
-    detail: "This method cannot be built.",
+    detail: "The method does not validate.",
+    retry: "no",
+    errors: [
+      {
+        code: "method.package_invalid",
+        title: "Invalid method package",
+        detail: "This method cannot be built.",
+        params: { reason: "mistral_build_refused" },
+      },
+    ],
   }) as unknown as Problem,
 };
 

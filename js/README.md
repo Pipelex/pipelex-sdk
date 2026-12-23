@@ -172,8 +172,10 @@ let build = await client.startMistralBuild(created.method_id, { target: "worker_
 while (build.state === "building") {
   build = await client.getMistralBuild(build.build_id, { waitSeconds: 15 });
 }
-if (build.state === "failed") console.error(build.error.code, build.error.detail);
-else console.log(build.worker_name, build.archive.sha256); // keep build.archive.url out of logs
+if (build.state === "failed") {
+  // A method that cannot be built for Mistral says why in the problem's `errors`.
+  for (const { code, detail } of build.error.errors ?? [build.error]) console.error(code, detail);
+} else console.log(build.worker_name, build.archive.sha256); // keep build.archive.url out of logs
 // A read lists the tree's files with short-lived links; write them to disk, checked (Node only).
 const detail = await client.getMethod(created.method_id);
 await client.writeMethodTree(detail.files, { destination: "greeter-draft" });
