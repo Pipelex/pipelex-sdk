@@ -126,7 +126,6 @@ export function resolveDeps(deps = {}) {
     npm: deps.npm ?? npmInvocation(env),
     out: deps.out ?? process.stdout,
     packDir: deps.packDir ?? PACKS_DIR,
-    platform: deps.platform ?? process.platform,
     nodeVersion: deps.nodeVersion ?? process.versions.node,
     signal: deps.signal,
     tmpDir: deps.tmpDir ?? os.tmpdir(),
@@ -421,10 +420,7 @@ async function create(argv, d, say, state) {
     // again itself, under the same rules.
     const login = readLoginKey(d.env, { homedir: d.homedir });
     if (login.status !== "key") {
-      throw Verdict.refused(
-        "no-key",
-        noKeyDetail(login, { homedir: d.homedir, platform: d.platform }),
-      );
+      throw Verdict.refused("no-key", noKeyDetail(login, { homedir: d.homedir }));
     }
   }
 

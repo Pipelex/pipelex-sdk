@@ -308,14 +308,28 @@ describe("a run", () => {
     );
   });
 
-  it("spells the login with npx.cmd on Windows", async () => {
+  it("names the login's command for the system it runs on", async () => {
     const { root, work } = workspace();
-    const { output } = await runInitializer(["app", "--method", "mt_1"], {
-      cwd: work,
-      env: runEnv(root, { key: false }),
-      platform: "win32",
-    });
-    assert.ok(output.includes("run npx.cmd -y @pipelex/code-mcp@latest login to save"), output);
+    const env = runEnv(root, { key: false });
+    const own = Object.getOwnPropertyDescriptor(process, "platform");
+    packs(); // packed before the system is changed, since packing runs git
+    try {
+      for (const [platform, npx] of [
+        ["win32", "npx.cmd"],
+        ["linux", "npx"],
+      ]) {
+        Object.defineProperty(process, "platform", { ...own, value: platform });
+        // `--no-git`, since the PATH of a test holds no git that Windows would find.
+        const { verdict, output } = await runInitializer(["app", "--method", "mt_1", "--no-git"], {
+          cwd: work,
+          env,
+        });
+        assert.equal(verdict, "refused: no-key", output);
+        assert.ok(output.includes(`run ${npx} -y @pipelex/code-mcp@latest login to save`), output);
+      }
+    } finally {
+      Object.defineProperty(process, "platform", own);
+    }
   });
 
   it("does not read a relative PIPELEX_HOME, and says so", async () => {
