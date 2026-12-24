@@ -1158,6 +1158,18 @@ describe("a stored text's link about to expire", () => {
     expect(boundary.resolved).toEqual([[uri], [uri]]);
     expect(boundary.fetched).toHaveLength(1);
   });
+
+  it("is read at once while it is still fresh", async () => {
+    const uri = storedUri("e2");
+    const boundary = mockBoundary({
+      body: results("native.Text", reference(uri), TEXT_NODE),
+      objects: { [uri]: "Fresh." },
+    });
+
+    await completedResult(makeClient().getRunResult(RUN_ID));
+
+    expect(boundary.resolved).toEqual([[uri]]);
+  });
 });
 
 describe("the walkers tell stored texts from files by concept", () => {

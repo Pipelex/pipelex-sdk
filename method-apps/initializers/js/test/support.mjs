@@ -254,13 +254,10 @@ export function git(cwd, args, env) {
 }
 
 /** Run the initializer in-process, capturing everything it prints. */
-export async function runInitializer(
-  argv,
-  { cwd, env, signal, tmpDir, table, platform, packDir = packs() },
-) {
+export async function runInitializer(argv, { cwd, env, signal, tmpDir, table, packDir = packs() }) {
   let output = "";
   const out = { write: (chunk) => (output += chunk.toString()) };
-  const code = await run(argv, { cwd, env, out, packDir, platform, signal, tmpDir, table });
+  const code = await run(argv, { cwd, env, out, packDir, signal, tmpDir, table });
   return { code, output, verdict: verdictOf(output) };
 }
 

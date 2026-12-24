@@ -21,6 +21,19 @@ const CONTRACT = requireContract(PIPE_IO_CONTRACTS, "extract_entities", "extract
 /** A file-shaped input, to cover the `{url}` envelope alongside `{text}`. */
 const PDF_CONTRACT = requireContract(PDF_CONTRACTS, "summarize_pdf", "summarize_pdf");
 
+describe("requireContract", () => {
+  it("looks a pipe up by domain and pipe code", () => {
+    expect(Object.keys(CONTRACT.inputs)).toEqual(["text"]);
+  });
+});
+
+describe("requireInputForm", () => {
+  it("looks a pipe's descriptor up by domain and pipe code", () => {
+    const descriptor = requireInputForm(INPUT_FORM, "extract_entities", "extract_entities");
+    expect(descriptor.fields.map((field) => field.name)).toEqual(["text"]);
+  });
+});
+
 // The kernel returns `undefined` on a miss, which renders as an empty form with
 // a live Run button — a silent failure, so loud is the point here. A missed
 // descriptor is worse: `fieldsForContract` returns `[]` without it, so the miss
@@ -36,6 +49,14 @@ describe.each([
 });
 
 describe("gateRunInputs", () => {
+  it("turns schema-shaped data into the runtime's {concept, content} envelope", () => {
+    const result = gateRunInputs(CONTRACT, { text: { text: "Ada met Charles" } });
+    expect(result).toEqual({
+      ok: true,
+      inputs: { text: { concept: "native.Text", content: { text: "Ada met Charles" } } },
+    });
+  });
+
   it.each([
     ["null", null],
     ["undefined", undefined],
