@@ -398,6 +398,7 @@ describe("pollDurableRun", () => {
   it.each([
     [429, true],
     [408, true],
+    [502, true],
     [503, true],
     [501, false],
     [404, false],

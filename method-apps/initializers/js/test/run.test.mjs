@@ -316,7 +316,7 @@ describe("a run", () => {
     const { root, work } = workspace();
     // A git that Windows finds, `git.EXE` in the current directory, and nothing runs.
     fs.writeFileSync(path.join(work, "git.EXE"), "", { mode: 0o755 });
-    const env = { ...runEnv(root, { key: false }), PATH: "." };
+    const env = { ...runEnv(root, { key: false }), PATH: ".", PATHEXT: ".EXE" };
     packs(); // packed before the system is changed, since packing runs git
     const cwd = process.cwd();
     const own = Object.getOwnPropertyDescriptor(process, "platform");
