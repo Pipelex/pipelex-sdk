@@ -497,6 +497,21 @@ describe("a run", () => {
     assert.equal(fs.readFileSync(theirs, "utf8"), "theirs\n");
   });
 
+  it("commits with an identity git gives only to the repositories under a directory", async () => {
+    const { root, work } = workspace();
+    const env = runEnv(root, { identity: false });
+    scopeIdentity(env, work);
+    const { output, verdict } = await runInitializer(["deep/er/app", "--no-create"], {
+      cwd: work,
+      env,
+    });
+    assert.equal(verdict, "copied", output);
+    assert.equal(
+      git(path.join(work, "deep", "er", "app"), ["log", "-1", "--format=%an <%ae>"], env),
+      "Scoped Runner <scoped@example.com>",
+    );
+  });
+
   it("names the repository that ignores the destination in its git outcome", async () => {
     const { root, work } = workspace();
     const env = runEnv(root);

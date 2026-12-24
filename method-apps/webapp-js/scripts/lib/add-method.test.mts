@@ -1030,6 +1030,13 @@ describe("renderActionTest", () => {
 });
 
 describe("renderForm", () => {
+  it("drives the run through the start and poll actions alone", () => {
+    const source = renderForm(TEXT_STATS_PLAN);
+    expect(source).toContain("start: startTextStatsRun,");
+    expect(source).toContain("poll: pollTextStatsRun,");
+    expect(source).not.toMatch(/Blocking|EXECUTION_MODE|@\/config|mode:/);
+  });
+
   it("writes no input markup — the descriptor declares the fields", () => {
     const source = renderForm(TEXT_STATS_PLAN);
     expect(source).toContain("useRunInputs(CONTRACT, DESCRIPTOR)");
