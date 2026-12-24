@@ -128,6 +128,8 @@ describe("a run", () => {
     const checked = await runInitializer(["other", "--method", "mt_1"], { cwd: work, env });
     assert.equal(checked.code, 0);
     assert.ok(!last(checked).includes("skipped"), last(checked));
+    const creates = npmRecord(root).calls.filter(({ args }) => args[1] === "create");
+    assert.deepEqual(creates.at(-1).args.slice(3), ["mt_1"], "npm run create runs its checks");
 
     const later = await runInitializer(
       ["later", "--method", "mt_1", "--skip-checks", "--no-create"],
