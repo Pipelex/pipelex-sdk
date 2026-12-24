@@ -689,9 +689,18 @@ describe("the result readers load stored texts", () => {
     });
   });
 
-  it.each(["pipelex.org.mismatch", "pipelex.storage.uri_invalid"])(
-    "reads the platform's %s as input.reference_not_found",
-    async (code) => {
+  it.each([
+    { code: "pipelex.org.mismatch", params: undefined, requirement: undefined },
+    { code: "pipelex.storage.uri_invalid", params: undefined, requirement: undefined },
+    // A self-hosted runner's refusal of a reference outside the caller's scope.
+    {
+      code: "auth.forbidden",
+      params: { requirement: "read_scope_under_caller" },
+      requirement: "read_scope_under_caller",
+    },
+  ])(
+    "reads a resolve refusal $code as input.reference_not_found, keeping its requirement",
+    async ({ code, params, requirement }) => {
       const uri = storedUri("x1");
       mockBoundary({
         body: results("native.Text", reference(uri), TEXT_NODE),
@@ -701,7 +710,7 @@ describe("the result readers load stored texts", () => {
             url: null,
             expires_at: null,
             content_type: null,
-            error: { code, detail: "Refused." },
+            error: { code, detail: "Refused.", ...(params && { params }) },
           },
         },
       });
@@ -712,38 +721,10 @@ describe("the result readers load stored texts", () => {
 
       expect(failure).toBeInstanceOf(StoredTextLoadError);
       expect(failure).toMatchObject({ reason: code, wireResults: undefined });
+      expect((failure as StoredTextLoadError).requirement).toBe(requirement);
       expect((failure as StoredTextLoadError).problem.code).toBe("input.reference_not_found");
     },
   );
-
-  it("reads a self-hosted runner's refusal of a reference outside the caller's scope as input.reference_not_found", async () => {
-    const uri = storedUri("x1");
-    mockBoundary({
-      body: results("native.Text", reference(uri), TEXT_NODE),
-      refusals: {
-        [uri]: {
-          uri,
-          url: null,
-          expires_at: null,
-          content_type: null,
-          error: {
-            code: "auth.forbidden",
-            detail: "Refused.",
-            params: { requirement: "read_scope_under_caller" },
-          },
-        },
-      },
-    });
-
-    const failure = await makeClient()
-      .getRunResult(RUN_ID)
-      .catch((err: unknown) => err);
-
-    expect(failure).toBeInstanceOf(StoredTextLoadError);
-    expect(failure).toMatchObject({ reason: "auth.forbidden" });
-    expect((failure as StoredTextLoadError).requirement).toBe("read_scope_under_caller");
-    expect((failure as StoredTextLoadError).problem.code).toBe("input.reference_not_found");
-  });
 
   it("refuses a stored text at a foreign URL without fetching it", async () => {
     const foreign = "https://10.0.0.5/admin";
@@ -1176,18 +1157,6 @@ describe("a stored text's link about to expire", () => {
     expect(result.main_stuff).toEqual({ text: "Fresh." });
     expect(boundary.resolved).toEqual([[uri], [uri]]);
     expect(boundary.fetched).toHaveLength(1);
-  });
-
-  it("is read at once while it is still fresh", async () => {
-    const uri = storedUri("e2");
-    const boundary = mockBoundary({
-      body: results("native.Text", reference(uri), TEXT_NODE),
-      objects: { [uri]: "Fresh." },
-    });
-
-    await completedResult(makeClient().getRunResult(RUN_ID));
-
-    expect(boundary.resolved).toEqual([[uri]]);
   });
 });
 

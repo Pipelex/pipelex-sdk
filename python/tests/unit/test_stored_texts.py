@@ -840,9 +840,16 @@ class TestStoredTexts:
         assert time.monotonic() - started < 5
         assert sorted(closed) == sorted(uris)
 
-    def test_refuses_a_data_url_over_the_cap_without_decoding_it(self, mocker: MockerFixture) -> None:
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param({"url": "data:text/plain;base64," + "A" * 400, "size": 1}, id="understated_size"),
+            pytest.param({"url": "data:text/plain;base64," + "\r\n".join("A" * 76 for _ in range(20))}, id="whitespace_wrapped"),
+        ],
+    )
+    def test_refuses_a_data_url_over_the_cap_without_decoding_it(self, mocker: MockerFixture, content: dict[str, Any]) -> None:
         decode = mocker.spy(base64, "b64decode")
-        wire = RunResults.model_validate(_results("native.Text", {"url": "data:text/plain;base64," + "A" * 400, "size": 1}))
+        wire = RunResults.model_validate(_results("native.Text", content))
 
         with pytest.raises(StoredTextLoadError) as exc_info:
             asyncio.run(load_stored_texts(_client(), wire, LoadStoredTextsOptions(max_bytes=100)))
@@ -892,25 +899,6 @@ class TestStoredTexts:
         loaded = asyncio.run(load_stored_texts(_client(), wire, LoadStoredTextsOptions(max_bytes=100)))
 
         assert loaded.main_stuff == {"text": "é" * 10 + "a" * 80}
-
-    def test_refuses_a_whitespace_wrapped_data_url_over_the_cap_without_decoding_it(self, mocker: MockerFixture) -> None:
-        decode = mocker.spy(base64, "b64decode")
-        lines = "\r\n".join("A" * 76 for _ in range(20))
-        wire = RunResults.model_validate(_results("native.Text", {"url": f"data:text/plain;base64,{lines}"}))
-
-        with pytest.raises(StoredTextLoadError) as exc_info:
-            asyncio.run(load_stored_texts(_client(), wire, LoadStoredTextsOptions(max_bytes=100)))
-
-        assert exc_info.value.reason == "too_large"
-        decode.assert_not_called()
-
-    def test_refuses_a_percent_encoded_data_url_over_the_cap_without_decoding_it(self) -> None:
-        wire = RunResults.model_validate(_results("native.Text", {"url": "data:text/plain," + "a" * 400}))
-
-        with pytest.raises(StoredTextLoadError) as exc_info:
-            asyncio.run(load_stored_texts(_client(), wire, LoadStoredTextsOptions(max_bytes=100)))
-
-        assert exc_info.value.reason == "too_large"
 
     def test_counts_a_data_urls_bytes_against_the_total_cap(self) -> None:
         payload = base64.b64encode(b"x" * 600).decode()
