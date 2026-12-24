@@ -125,6 +125,10 @@ describe("a run", () => {
       `created ${dest} (the checks were skipped; \`${npm} run all\`, run in it, runs them); next: \`cd ${shellQuote(dest)}\`, then \`${npm} run serve\``,
     );
 
+    const checked = await runInitializer(["other", "--method", "mt_1"], { cwd: work, env });
+    assert.equal(checked.code, 0);
+    assert.ok(!last(checked).includes("skipped"), last(checked));
+
     const later = await runInitializer(
       ["later", "--method", "mt_1", "--skip-checks", "--no-create"],
       { cwd: work, env },

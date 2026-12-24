@@ -22,6 +22,10 @@ const CONTRACT = requireContract(PIPE_IO_CONTRACTS, "extract_entities", "extract
 const PDF_CONTRACT = requireContract(PDF_CONTRACTS, "summarize_pdf", "summarize_pdf");
 
 describe("requireContract", () => {
+  it("looks a pipe up by domain and pipe code", () => {
+    expect(Object.keys(CONTRACT.inputs)).toEqual(["text"]);
+  });
+
   it("throws naming the available keys when the lookup misses", () => {
     // The kernel returns `undefined` on a miss, which renders as an empty form
     // with a live Run button — a silent failure. Loud is the point here.
@@ -35,6 +39,11 @@ describe("requireContract", () => {
 });
 
 describe("requireInputForm", () => {
+  it("looks a pipe's descriptor up by domain and pipe code", () => {
+    const descriptor = requireInputForm(INPUT_FORM, "extract_entities", "extract_entities");
+    expect(descriptor.fields.map((field) => field.name)).toEqual(["text"]);
+  });
+
   it("throws naming the available keys when the lookup misses", () => {
     // Same failure mode as a missed contract, and worse: `fieldsForContract`
     // returns `[]` without the descriptor, so the miss IS the empty form.
@@ -48,6 +57,14 @@ describe("requireInputForm", () => {
 });
 
 describe("gateRunInputs", () => {
+  it("turns schema-shaped data into the runtime's {concept, content} envelope", () => {
+    const result = gateRunInputs(CONTRACT, { text: { text: "Ada met Charles" } });
+    expect(result).toEqual({
+      ok: true,
+      inputs: { text: { concept: "native.Text", content: { text: "Ada met Charles" } } },
+    });
+  });
+
   it.each([
     ["null", null],
     ["undefined", undefined],
