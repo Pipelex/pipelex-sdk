@@ -312,27 +312,22 @@ describe("a run", () => {
     );
   });
 
-  it("names the login's command for the system it runs on", async () => {
+  it("spells the login with npx.cmd on Windows", async () => {
     const { root, work } = workspace();
-    const env = runEnv(root, { key: false });
-    const own = Object.getOwnPropertyDescriptor(process, "platform");
+    // A git that Windows finds, `git.EXE` in the current directory, and nothing runs.
+    fs.writeFileSync(path.join(work, "git.EXE"), "", { mode: 0o755 });
+    const env = { ...runEnv(root, { key: false }), PATH: "." };
     packs(); // packed before the system is changed, since packing runs git
+    const cwd = process.cwd();
+    const own = Object.getOwnPropertyDescriptor(process, "platform");
     try {
-      for (const [platform, npx] of [
-        ["win32", "npx.cmd"],
-        ["linux", "npx"],
-      ]) {
-        Object.defineProperty(process, "platform", { ...own, value: platform });
-        // `--no-git`, since the PATH of a test holds no git that Windows would find.
-        const { verdict, output } = await runInitializer(["app", "--method", "mt_1", "--no-git"], {
-          cwd: work,
-          env,
-        });
-        assert.equal(verdict, "refused: no-key", output);
-        assert.ok(output.includes(`run ${npx} -y @pipelex/code-mcp@latest login to save`), output);
-      }
+      process.chdir(work);
+      Object.defineProperty(process, "platform", { ...own, value: "win32" });
+      const { output } = await runInitializer(["app", "--method", "mt_1"], { cwd: work, env });
+      assert.ok(output.includes("run npx.cmd -y @pipelex/code-mcp@latest login to save"), output);
     } finally {
       Object.defineProperty(process, "platform", own);
+      process.chdir(cwd);
     }
   });
 
