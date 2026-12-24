@@ -18,7 +18,6 @@ from pipelex_method_cli_python.lib.wire import (
     heal_string_wrappers,
     is_acceptable_date_time,
     is_filled,
-    is_plural_input,
     prepare,
     prune_empty_optionals,
     resolve_schema_indirection,
@@ -227,7 +226,3 @@ class TestEnvelope:
 
     def test_a_plural_input_holding_nothing_is_a_bare_empty_list(self):
         assert envelope(_contract(TEXT_SCHEMA, plural=True), []) == (True, [])
-
-    def test_a_plural_input_is_read_off_its_schema(self):
-        assert is_plural_input(_contract(TEXT_SCHEMA, plural=True))
-        assert not is_plural_input(_contract(TEXT_SCHEMA))

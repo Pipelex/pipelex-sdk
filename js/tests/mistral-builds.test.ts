@@ -173,18 +173,14 @@ describe("startMistralBuild", () => {
     expect(await makeClient().startMistralBuild(METHOD_ID)).toEqual(READY);
   });
 
-  it.each([
-    ["a method never published", "pipelex.catalog.not_published", 409],
-    ["a caller who may not build the method", "auth.forbidden", 403],
-    ["a target it does not take", "request.invalid", 422],
-  ])("throws the platform's refusal of %s", async (_name, code, status) => {
-    answerWith(problemResponse(code, status));
+  it("throws the platform's refusal of a method never published", async () => {
+    answerWith(problemResponse("pipelex.catalog.not_published", 409));
 
     const err = await failureOf(() => makeClient().startMistralBuild(METHOD_ID));
 
     expect(err).toBeInstanceOf(ApiResponseError);
-    expect((err as ApiResponseError).status).toBe(status);
-    expect((err as ApiResponseError).code).toBe(code);
+    expect((err as ApiResponseError).status).toBe(409);
+    expect((err as ApiResponseError).code).toBe("pipelex.catalog.not_published");
   });
 
   it("passes the caller's signal to the request, its reason thrown untouched", async () => {

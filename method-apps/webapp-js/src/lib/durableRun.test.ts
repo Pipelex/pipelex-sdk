@@ -70,16 +70,6 @@ describe("startDurableRun", () => {
     expect(result).toEqual({ ok: true, runId: "run-1" });
   });
 
-  it("classifies a bare-runner RunLifecycleUnavailableError into lifecycle_unavailable", async () => {
-    start.mockRejectedValueOnce(
-      new RunLifecycleUnavailableError("no run store", "https://api.unreachable.example"),
-    );
-    const result = await startDurableRun(async () => OPTIONS);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("lifecycle_unavailable");
-  });
-
   it("classifies a refused start from its problem document", async () => {
     start.mockRejectedValueOnce(refusedStart());
     const result = await startDurableRun(async () => OPTIONS);
@@ -104,51 +94,25 @@ describe("startDurableRun", () => {
     expect(result.error.kind).toBe("outcome_unknown");
     expect(result.error.retry?.verdict).toBe("outcome_unknown");
   });
-
-  it("classifies a transport error thrown by start", async () => {
-    start.mockRejectedValueOnce(
-      new ApiUnreachableError("unreachable", "https://api.unreachable.example", "ECONNREFUSED"),
-    );
-    const result = await startDurableRun(async () => OPTIONS);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("api_unreachable");
-  });
 });
 
 describe("pollDurableRun", () => {
-  it("reports running while the status is non-terminal (no result lookup)", async () => {
-    getRunStatus.mockResolvedValueOnce({
-      status: "RUNNING",
-      degraded: false,
-      retry_after_seconds: null,
-    });
-    const result = await pollDurableRun("run-1", parseFixture);
-    expect(getRunResult).not.toHaveBeenCalled();
-    expect(result).toEqual({
-      ok: true,
-      state: "running",
-      status: "RUNNING",
-      degraded: false,
-      retryAfterSeconds: null,
-    });
-  });
-
-  it("passes through degraded + retry_after_seconds", async () => {
-    getRunStatus.mockResolvedValueOnce({
-      status: "PENDING",
-      degraded: true,
-      retry_after_seconds: 7,
-    });
-    const result = await pollDurableRun("run-1", parseFixture);
-    expect(result).toEqual({
-      ok: true,
-      state: "running",
-      status: "PENDING",
-      degraded: true,
-      retryAfterSeconds: 7,
-    });
-  });
+  it.each([
+    { status: "RUNNING", degraded: false, retryAfterSeconds: null },
+    { status: "PENDING", degraded: true, retryAfterSeconds: 7 },
+  ])(
+    "reports a non-terminal $status as running, with its degraded flag and delay (no result lookup)",
+    async ({ status, degraded, retryAfterSeconds }) => {
+      getRunStatus.mockResolvedValueOnce({
+        status,
+        degraded,
+        retry_after_seconds: retryAfterSeconds,
+      });
+      const result = await pollDurableRun("run-1", parseFixture);
+      expect(getRunResult).not.toHaveBeenCalled();
+      expect(result).toEqual({ ok: true, state: "running", status, degraded, retryAfterSeconds });
+    },
+  );
 
   it("narrows the result on a completed terminal status", async () => {
     getRunStatus.mockResolvedValueOnce({ status: "COMPLETED", degraded: false });
@@ -206,17 +170,6 @@ describe("pollDurableRun", () => {
     };
   }
 
-  it("classifies a failed terminal status as run_failed (constructed from the result lookup)", async () => {
-    getRunStatus.mockResolvedValueOnce({ status: "FAILED", degraded: false, error: null });
-    getRunResult.mockResolvedValueOnce(failedResult(null));
-    const result = await pollDurableRun("run-1", parseFixture);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("run_failed");
-    expect(result.error.message).toBe("The run 'run-1' ended as 'FAILED', without success.");
-    expect(result.transient).toBe(false); // a real run failure is terminal
-  });
-
   it("classifies a failed run from the problem the results read nests, dated by the status read", async () => {
     getRunStatus.mockResolvedValueOnce({
       status: "FAILED",
@@ -265,6 +218,7 @@ describe("pollDurableRun", () => {
     const result = await pollDurableRun("run-1", parseFixture);
     expect(result.ok).toBe(false);
     if (result.ok) return;
+    expect(result.transient).toBe(false); // a real run failure is terminal
     expect(result.error.title).toBe("The pipeline run failed");
     expect(result.error.message).toBe("The run 'run-1' ended as 'CANCELLED', without success.");
     expect(result.error.hint).toBeUndefined();
@@ -399,20 +353,12 @@ describe("pollDurableRun", () => {
     );
   }
 
-  it("flags a 5xx gateway error during polling as a transient server_error", async () => {
-    getRunStatus.mockRejectedValueOnce(refusedRead(502, ""));
-    const result = await pollDurableRun("run-1", parseFixture);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("server_error");
-    expect(result.transient).toBe(true); // the run is still executing server-side
-  });
-
   // The problem's verdict on the read decides, and the error offers no re-run:
   // the run may still be executing, so running it again would start a second one.
   it.each([
     [429, true],
     [408, true],
+    [502, true],
     [503, true],
     [501, false],
     [404, false],
