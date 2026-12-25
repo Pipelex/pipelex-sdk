@@ -3233,6 +3233,54 @@
       }
     },
     {
+      "name": "template/fixed-count-list",
+      "summary": "--inputs-template shows one example element for a list, whatever count the input declares.",
+      "argv": ["run", "--method", "receipt-review.mthds", "--inputs-template"],
+      "files": [
+        {
+          "path": "receipt-review.mthds",
+          "text": "domain = \"receipts\"\nmain_pipe = \"review_receipt\"\n"
+        }
+      ],
+      "routes": {
+        "POST /v1/pipe-io": [
+          {
+            "status": 200,
+            "body": {
+              "is_valid": true,
+              "pipe_ref": "receipts.review_receipt",
+              "pipe_io_contracts": {},
+              "input_form": {
+                "receipts.review_receipt": {
+                  "fields": [
+                    {
+                      "name": "tags",
+                      "kind": "list",
+                      "concept_ref": "native.Text",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": true,
+                      "item_count": 3,
+                      "item": { "kind": "text", "concept_ref": "native.Text", "required": true }
+                    }
+                  ]
+                }
+              },
+              "output_form": {},
+              "default_pipe_ref": "receipts.review_receipt",
+              "pending_signatures": [],
+              "is_runnable": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "{\n  \"tags\": [\n    \"text_value\"\n  ]\n}\n",
+        "stderr_excludes": ["Run started", "Error"]
+      }
+    },
+    {
       "name": "template/catalog-id-and-pipe",
       "summary": "A catalog id and a pipe reach the pipe I/O route as method_id and pipe_ref.",
       "argv": [
