@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.94.0] - 2026-12-25
+
+### Changed
+
+- **The starter's tests of the run inputs**: `src/lib/runInputs.test.ts` drops the cases another case covers and checks the whole error of a refused input. The starter's own code and its dependencies are unchanged, so a project made earlier has nothing to take.
+
 ## [v0.93.2] - 2026-12-23
 
 ### Changed
