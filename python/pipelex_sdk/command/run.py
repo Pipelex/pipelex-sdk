@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+from mthds.protocol.input_form import ListField
 from mthds.protocol.inputs_template import InputsTemplateFormat, render_inputs_template
 
 from pipelex_sdk.command.args import FlagKind, parse_flags
@@ -30,6 +31,8 @@ from pipelex_sdk.runs import RunArtifact, WaitForResultOptions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from mthds.protocol.input_form import PipeInputFormDescriptor
 
     from pipelex_sdk.client import PipelexAPIClient
     from pipelex_sdk.command.io import CommandIO, Progress
@@ -94,7 +97,19 @@ async def _print_template(client: PipelexAPIClient, source: MethodSource, pipe: 
         described = await describe_pipe(client, source, pipe)
     template = render_inputs_template(descriptor=described.descriptor, explicit=False, output_format=InputsTemplateFormat.JSON)
     io.write_stdout(f"{template}\n")
+    _write_fixed_counts(described.descriptor, io)
     return EXIT_OK
+
+
+def _write_fixed_counts(descriptor: PipeInputFormDescriptor, io: CommandIO) -> None:
+    """Say on stderr how many items each input declared `Concept[N]` takes.
+
+    The template shows one example element whatever the count, and its JSON has no room for a comment.
+    The standard states an `item_count` on an input alone, never on a field inside one.
+    """
+    for field in descriptor.fields:
+        if isinstance(field, ListField) and field.item_count is not None:
+            io.write_stderr(f'The input "{field.name}" takes exactly {field.item_count} items, and the template shows one.\n')
 
 
 async def _run(

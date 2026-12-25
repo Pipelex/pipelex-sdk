@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.94.0] - 2026-12-25
+
+### Changed
+
+- **The templates' tests**: `webapp-js`'s and `cli-python`'s tests drop the cases another case covers, and `webapp-js`'s check that a `502` is retried and a cancelled run is not. The templates' own code, their dependencies and what the initializer does are unchanged, so an app made earlier has nothing to take.
+
 ## [v0.93.2] - 2026-12-23
 
 ### Changed

@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.94.0] - 2026-12-25
+
+### Changed
+
+- **Requires `mthds` 0.34.0 (Breaking)**: the exact pin moves from `mthds==0.33.0` to `mthds==0.34.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `TreeLimits`, which `method_tree_limits()` returns, gains `max_match_steps`, left at `None`, and `TreeLimitKind` gains `MATCH_STEPS`, so a `match` over it that names every case needs the new arm. The `mthds.method_tree.gitignore` module is a new implementation with another API, which reaches only a project that imports it. No name `pipelex-sdk` exports moves.
+- **`pipelex-sdk run --inputs-template` shows one example element for a list of a fixed count (Breaking)**: an input declared `Concept[N]` was written with N identical elements, and is now written with one, as `Concept[]` is. A run still takes exactly N elements, so the command says on stderr how many each such input takes: repeat the element until there are N before running. `mthds`' `render_inputs_template` and `project_inputs_template` do the same.
+
 ## [v0.93.1] - 2026-12-23
 
 ### Fixed

@@ -117,38 +117,22 @@ describe("startDurableRun", () => {
 });
 
 describe("pollDurableRun", () => {
-  it("reports running while the status is non-terminal (no result lookup)", async () => {
-    getRunStatus.mockResolvedValueOnce({
-      status: "RUNNING",
-      degraded: false,
-      retry_after_seconds: null,
-    });
-    const result = await pollDurableRun("run-1", parseFixture);
-    expect(getRunResult).not.toHaveBeenCalled();
-    expect(result).toEqual({
-      ok: true,
-      state: "running",
-      status: "RUNNING",
-      degraded: false,
-      retryAfterSeconds: null,
-    });
-  });
-
-  it("passes through degraded + retry_after_seconds", async () => {
-    getRunStatus.mockResolvedValueOnce({
-      status: "PENDING",
-      degraded: true,
-      retry_after_seconds: 7,
-    });
-    const result = await pollDurableRun("run-1", parseFixture);
-    expect(result).toEqual({
-      ok: true,
-      state: "running",
-      status: "PENDING",
-      degraded: true,
-      retryAfterSeconds: 7,
-    });
-  });
+  it.each([
+    { status: "RUNNING", degraded: false, retryAfterSeconds: null },
+    { status: "PENDING", degraded: true, retryAfterSeconds: 7 },
+  ])(
+    "reports a non-terminal $status as running, with its degraded flag and delay (no result lookup)",
+    async ({ status, degraded, retryAfterSeconds }) => {
+      getRunStatus.mockResolvedValueOnce({
+        status,
+        degraded,
+        retry_after_seconds: retryAfterSeconds,
+      });
+      const result = await pollDurableRun("run-1", parseFixture);
+      expect(getRunResult).not.toHaveBeenCalled();
+      expect(result).toEqual({ ok: true, state: "running", status, degraded, retryAfterSeconds });
+    },
+  );
 
   it("narrows the result on a completed terminal status", async () => {
     getRunStatus.mockResolvedValueOnce({ status: "COMPLETED", degraded: false });
@@ -265,6 +249,7 @@ describe("pollDurableRun", () => {
     const result = await pollDurableRun("run-1", parseFixture);
     expect(result.ok).toBe(false);
     if (result.ok) return;
+    expect(result.transient).toBe(false); // a real run failure is terminal
     expect(result.error.title).toBe("The pipeline run failed");
     expect(result.error.message).toBe("The run 'run-1' ended as 'CANCELLED', without success.");
     expect(result.error.hint).toBeUndefined();
@@ -413,6 +398,7 @@ describe("pollDurableRun", () => {
   it.each([
     [429, true],
     [408, true],
+    [502, true],
     [503, true],
     [501, false],
     [404, false],

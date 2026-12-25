@@ -273,13 +273,6 @@ describe("readRunProgress", () => {
     expect(await read()).toEqual({ state: "none" });
   });
 
-  it("answers unavailable when the base URL serves no progress route", async () => {
-    client.getRunProgress.mockRejectedValueOnce(
-      new RunLifecycleUnavailableError("no progress route", "http://127.0.0.1:8081"),
-    );
-    expect(await read()).toEqual({ state: "unavailable" });
-  });
-
   it("answers unavailable for any refusal whose problem says reading again fails alike", async () => {
     // A hosted gateway answers a path it does not route with 403 Forbidden, as
     // it answers a key it refuses: reading again helps in neither case.
@@ -290,6 +283,8 @@ describe("readRunProgress", () => {
       apiError(405),
       apiError(400, buildProblem("request.malformed", { reason: "not_json" })),
       apiError(501, buildProblem("runtime.unsupported", { capability: "run progress" })),
+      // What the SDK throws for a base URL that serves no progress route.
+      new RunLifecycleUnavailableError("no progress route", "http://127.0.0.1:8081"),
     ]) {
       expect(failure.retry).toBe("no");
       expect(failure.domain).not.toBe("runtime");

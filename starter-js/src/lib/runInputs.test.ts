@@ -25,17 +25,6 @@ describe("requireContract", () => {
   it("looks a pipe up by domain and pipe code", () => {
     expect(Object.keys(CONTRACT.inputs)).toEqual(["text"]);
   });
-
-  it("throws naming the available keys when the lookup misses", () => {
-    // The kernel returns `undefined` on a miss, which renders as an empty form
-    // with a live Run button — a silent failure. Loud is the point here.
-    expect(() => requireContract(PIPE_IO_CONTRACTS, "extract_entities", "nope")).toThrow(
-      /extract_entities\.nope/,
-    );
-    expect(() => requireContract(PIPE_IO_CONTRACTS, "extract_entities", "nope")).toThrow(
-      /extract_entities\.extract_entities/,
-    );
-  });
 });
 
 describe("requireInputForm", () => {
@@ -43,16 +32,19 @@ describe("requireInputForm", () => {
     const descriptor = requireInputForm(INPUT_FORM, "extract_entities", "extract_entities");
     expect(descriptor.fields.map((field) => field.name)).toEqual(["text"]);
   });
+});
 
+// The kernel returns `undefined` on a miss, which renders as an empty form with
+// a live Run button — a silent failure, so loud is the point here. A missed
+// descriptor is worse: `fieldsForContract` returns `[]` without it, so the miss
+// IS the empty form.
+describe.each([
+  ["requireContract", () => requireContract(PIPE_IO_CONTRACTS, "extract_entities", "nope")],
+  ["requireInputForm", () => requireInputForm(INPUT_FORM, "extract_entities", "nope")],
+])("%s", (_name, lookUp) => {
   it("throws naming the available keys when the lookup misses", () => {
-    // Same failure mode as a missed contract, and worse: `fieldsForContract`
-    // returns `[]` without the descriptor, so the miss IS the empty form.
-    expect(() => requireInputForm(INPUT_FORM, "extract_entities", "nope")).toThrow(
-      /extract_entities\.nope/,
-    );
-    expect(() => requireInputForm(INPUT_FORM, "extract_entities", "nope")).toThrow(
-      /extract_entities\.extract_entities/,
-    );
+    expect(lookUp).toThrow(/extract_entities\.nope/);
+    expect(lookUp).toThrow(/extract_entities\.extract_entities/);
   });
 });
 
@@ -70,6 +62,7 @@ describe("gateRunInputs", () => {
     ["undefined", undefined],
     ["a string", "x"],
     ["an array", []],
+    ["an empty object", {}],
   ])("classifies %s as a bad request instead of throwing", (_label, payload) => {
     // A Server Action is a public endpoint and Next does not enforce the
     // declared parameter type. The kernel takes `data` as `unknown` and
@@ -82,8 +75,10 @@ describe("gateRunInputs", () => {
     }).not.toThrow();
     expect(result?.ok).toBe(false);
     if (result?.ok !== false) return;
+    expect(result.error.kind).toBe("bad_request");
     expect(result.error.title).toBe("Input required");
     expect(result.error.message).toContain("text");
+    expect(result.error.details).toContain("text");
   });
 
   it("drops an input the contract does not declare", () => {
@@ -102,39 +97,36 @@ describe("gateRunInputs", () => {
     });
   });
 
-  it("returns a bad_request error naming the input the caller left out", () => {
-    const result = gateRunInputs(CONTRACT, {});
+  it.each([
+    {
+      // The schema is satisfied here — ajv's `required` only asserts the key is
+      // present, and the contracts carry no `minLength`. This is the payload the
+      // kernel itself produces from an untouched form (`rjsfDataFromRunValues`),
+      // so an empty string reaching a paid run is the natural failure, not a
+      // contrived one. The browser refuses it via readiness; so must this side.
+      label: "a present but empty text input",
+      contract: CONTRACT,
+      payload: { text: { text: "" } },
+      name: "text",
+    },
+    {
+      // The file-shaped equivalent, and the costlier one. The gate has to catch
+      // it, since the byte check cannot: an empty `url` is a well-formed shape, so
+      // nothing about the schema objects to it, and a run would start on an input
+      // the user never filled.
+      label: "an empty file input",
+      contract: PDF_CONTRACT,
+      payload: { document: { url: "" } },
+      name: "document",
+    },
+  ])("rejects $label", ({ contract, payload, name }) => {
+    const result = gateRunInputs(contract, payload);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.kind).toBe("bad_request");
     expect(result.error.title).toBe("Input required");
-    expect(result.error.message).toContain("text");
-    expect(result.error.details).toContain("text");
-  });
-
-  it("rejects a required input that arrived present but empty", () => {
-    // The schema is satisfied here — ajv's `required` only asserts the key is
-    // present, and the contracts carry no `minLength`. This is the payload the
-    // kernel itself produces from an untouched form (`rjsfDataFromRunValues`),
-    // so an empty string reaching a paid run is the natural failure, not a
-    // contrived one. The browser refuses it via readiness; so must this side.
-    const result = gateRunInputs(CONTRACT, { text: { text: "" } });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("bad_request");
-    expect(result.error.title).toBe("Input required");
-    expect(result.error.details).toContain("text");
-  });
-
-  it("rejects an empty file input, where the byte check cannot catch it", () => {
-    // The file-shaped equivalent, and the costlier one. The gate has to catch
-    // it: an empty `url` is a well-formed shape, so nothing about the schema
-    // objects to it, and a run would start on an input the user never filled.
-    const result = gateRunInputs(PDF_CONTRACT, { document: { url: "" } });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.title).toBe("Input required");
-    expect(result.error.details).toContain("document");
+    expect(result.error.message).toContain(name);
+    expect(result.error.details).toContain(name);
   });
 
   it("accepts a file input that carries a URL but no bytes", () => {

@@ -70,6 +70,7 @@ describe("gateRunInputs", () => {
     ["undefined", undefined],
     ["a string", "x"],
     ["an array", []],
+    ["an empty object", {}],
   ])("classifies %s as a bad request instead of throwing", (_label, payload) => {
     // A Server Action is a public endpoint and Next does not enforce the
     // declared parameter type. The kernel takes `data` as `unknown` and
@@ -82,8 +83,10 @@ describe("gateRunInputs", () => {
     }).not.toThrow();
     expect(result?.ok).toBe(false);
     if (result?.ok !== false) return;
+    expect(result.error.kind).toBe("bad_request");
     expect(result.error.title).toBe("Input required");
     expect(result.error.message).toContain("text");
+    expect(result.error.details).toContain("text");
   });
 
   it("drops an input the contract does not declare", () => {
@@ -100,16 +103,6 @@ describe("gateRunInputs", () => {
       ok: true,
       inputs: { text: { concept: "native.Text", content: { text: "Ada met Charles" } } },
     });
-  });
-
-  it("returns a bad_request error naming the input the caller left out", () => {
-    const result = gateRunInputs(CONTRACT, {});
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe("bad_request");
-    expect(result.error.title).toBe("Input required");
-    expect(result.error.message).toContain("text");
-    expect(result.error.details).toContain("text");
   });
 
   it("rejects a required input that arrived present but empty", () => {

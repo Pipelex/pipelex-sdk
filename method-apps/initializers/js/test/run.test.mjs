@@ -128,6 +128,8 @@ describe("a run", () => {
     const checked = await runInitializer(["other", "--method", "mt_1"], { cwd: work, env });
     assert.equal(checked.code, 0);
     assert.ok(!last(checked).includes("skipped"), last(checked));
+    const creates = npmRecord(root).calls.filter(({ args }) => args[1] === "create");
+    assert.deepEqual(creates.at(-1).args.slice(3), ["mt_1"], "npm run create runs its checks");
 
     const later = await runInitializer(
       ["later", "--method", "mt_1", "--skip-checks", "--no-create"],
@@ -314,12 +316,21 @@ describe("a run", () => {
 
   it("spells the login with npx.cmd on Windows", async () => {
     const { root, work } = workspace();
-    const { output } = await runInitializer(["app", "--method", "mt_1"], {
-      cwd: work,
-      env: runEnv(root, { key: false }),
-      platform: "win32",
-    });
-    assert.ok(output.includes("run npx.cmd -y @pipelex/code-mcp@latest login to save"), output);
+    // A git that Windows finds, `git.EXE` in the current directory, and nothing runs.
+    fs.writeFileSync(path.join(work, "git.EXE"), "", { mode: 0o755 });
+    const env = { ...runEnv(root, { key: false }), PATH: ".", PATHEXT: ".EXE" };
+    packs(); // packed before the system is changed, since packing runs git
+    const cwd = process.cwd();
+    const own = Object.getOwnPropertyDescriptor(process, "platform");
+    try {
+      process.chdir(work);
+      Object.defineProperty(process, "platform", { ...own, value: "win32" });
+      const { output } = await runInitializer(["app", "--method", "mt_1"], { cwd: work, env });
+      assert.ok(output.includes("run npx.cmd -y @pipelex/code-mcp@latest login to save"), output);
+    } finally {
+      Object.defineProperty(process, "platform", own);
+      process.chdir(cwd);
+    }
   });
 
   it("does not read a relative PIPELEX_HOME, and says so", async () => {
