@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The `mthds` dependency moves to `^0.49.0` (Breaking)**: `renderInputsTemplate` and `projectInputsTemplate`, re-exported from `mthds/protocol`, write one example element for an input declared `Concept[N]`, as they do for `Concept[]`, where they wrote N identical ones. A run still takes exactly N elements, so whoever fills the template in repeats the element. No export is added, renamed or removed. A project that also imports `mthds` itself moves to 0.49 with it, so that one copy is installed.
+- **`pipelex-sdk run --inputs-template` shows one example element for a list of a fixed count (Breaking)**: an input declared `Concept[N]` was written with N identical elements, and is now written with one, as `Concept[]` is. A run still takes exactly N elements, so the command says on stderr how many each such input takes: repeat the element until there are N before running.
+
 ## [v0.93.1] - 2026-12-23
 
 ### Added
