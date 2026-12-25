@@ -3234,7 +3234,7 @@
     },
     {
       "name": "template/fixed-count-list",
-      "summary": "--inputs-template shows one example element for a list, whatever count the input declares.",
+      "summary": "--inputs-template shows one example element for a list, and stderr says how many an input of a fixed count takes.",
       "argv": ["run", "--method", "receipt-review.mthds", "--inputs-template"],
       "files": [
         {
@@ -3262,6 +3262,15 @@
                       "gating": true,
                       "item_count": 3,
                       "item": { "kind": "text", "concept_ref": "native.Text", "required": true }
+                    },
+                    {
+                      "name": "notes",
+                      "kind": "list",
+                      "concept_ref": "native.Text",
+                      "required": true,
+                      "presence": "plain",
+                      "gating": false,
+                      "item": { "kind": "text", "concept_ref": "native.Text", "required": true }
                     }
                   ]
                 }
@@ -3276,8 +3285,11 @@
       },
       "expect": {
         "exit_code": 0,
-        "stdout": "{\n  \"tags\": [\n    \"text_value\"\n  ]\n}\n",
-        "stderr_excludes": ["Run started", "Error"]
+        "stdout": "{\n  \"tags\": [\n    \"text_value\"\n  ],\n  \"notes\": [\n    \"text_value\"\n  ]\n}\n",
+        "stderr": [
+          "The input \"tags\" takes exactly 3 items, and the template shows one.\n"
+        ],
+        "stderr_excludes": ["\"notes\"", "Run started", "Error"]
       }
     },
     {

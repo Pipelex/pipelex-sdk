@@ -17,7 +17,7 @@ import {
   StoredTextLoadError,
   renderInputsTemplate,
 } from "../index.js";
-import type { PipelexApiClient, RunResults } from "../index.js";
+import type { PipeInputFormDescriptor, PipelexApiClient, RunResults } from "../index.js";
 import { parseFlags } from "./args.js";
 import { readBundle } from "./bundle.js";
 import { makeClient, readPollInterval } from "./environment.js";
@@ -50,6 +50,20 @@ type Stage =
   | { readonly kind: "local" }
   | { readonly kind: "starting" }
   | { readonly kind: "started"; readonly runId: string };
+
+/**
+ * Say on stderr how many items each input declared `Concept[N]` takes: the template shows one
+ * example element whatever the count, and its JSON has no room for a comment. The standard states
+ * an `item_count` on an input alone, never on a field inside one.
+ */
+function writeFixedCounts(descriptor: PipeInputFormDescriptor, io: CommandIO): void {
+  for (const field of descriptor.fields) {
+    if (field.kind !== "list" || field.item_count == null) continue;
+    io.writeStderr(
+      `The input "${field.name}" takes exactly ${field.item_count} items, and the template shows one.\n`,
+    );
+  }
+}
 
 /** Run `pipelex-sdk run` and return its exit code. */
 export async function runCommandRun(args: readonly string[], io: CommandIO): Promise<number> {
@@ -85,6 +99,7 @@ export async function runCommandRun(args: readonly string[], io: CommandIO): Pro
         format: "json",
       });
       io.writeStdout(`${template}\n`);
+      writeFixedCounts(described.descriptor, io);
       return EXIT_OK;
     }
 
