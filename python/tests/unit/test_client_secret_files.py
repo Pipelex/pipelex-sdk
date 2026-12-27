@@ -328,6 +328,14 @@ class TestClientSecretFiles:
         assert "withheld_files" not in report.model_dump()
         assert screen_tree(tree, call="validate", unsent="the request was not sent") == (tree, ())
 
+    def test_the_names_follow_the_tree_whatever_the_order_given(self, mocker: MockerFixture) -> None:
+        """`contents` are named in the tree's order, as a listed tree's files and `@pipelex/sdk`'s are."""
+        contents = dict(reversed(_METHOD.items()))
+
+        report = asyncio.run(_client(_Api(), mocker).validate(contents=contents))
+
+        assert report.withheld_files == _WITHHELD
+
     def test_a_files_map_is_sent_as_given(self, mocker: MockerFixture) -> None:
         """Its entries are ones the caller wrote, so none is left out."""
         api = _Api()

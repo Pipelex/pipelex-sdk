@@ -2784,6 +2784,9 @@ class PipelexAPIClient(MthdsAPIClient):
         the write is a compare-and-swap on the draft token: a draft that moved since is refused, and
         nothing is written. Without it, last writer wins.
 
+        A file of a `tree` or `contents` that looks like a secret is left out of what is sent, so the draft written
+        no longer holds it, even if the draft before did; the answer's `withheld_files` names it.
+
         Args:
             method_id: The method's bare catalog id.
             draft: The draft to write.
@@ -2936,7 +2939,8 @@ class PipelexAPIClient(MthdsAPIClient):
             TreeSourceError: A file cannot be read, or changed since the tree was listed.
             ApiResponseError: The handshake or the blob route answered non-2xx.
             ApiUnreachableError: The handshake or the blob route got no answer.
-            BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`).
+            BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`);
+                not this SDK's error, so it does not name the files left out.
         """
         kept_tree, withheld = await asyncio.to_thread(screen_tree, tree, call="prepare_files", unsent=_NOTHING_SENT)
         with naming_withheld(withheld):
@@ -2954,7 +2958,8 @@ class PipelexAPIClient(MthdsAPIClient):
             PipelineRequestError: `contents` holds no file.
             ApiResponseError: The handshake or the blob route answered non-2xx.
             ApiUnreachableError: The handshake or the blob route got no answer.
-            BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`).
+            BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`);
+                not this SDK's error, so it does not name the files left out.
         """
         kept, withheld = await asyncio.to_thread(screen_contents, contents, call="prepare_files_from_contents", unsent=_NOTHING_SENT)
         with naming_withheld(withheld):

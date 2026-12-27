@@ -81,12 +81,13 @@ def screen_tree(tree: MethodTree, *, call: str, unsent: str) -> tuple[MethodTree
 
 
 def screen_contents(contents: Mapping[str, bytes], *, call: str, unsent: str) -> tuple[dict[str, bytes], tuple[SecretFinding, ...]]:
-    """`contents` without its files that look like secrets, and those files, in the order given.
+    """`contents` without its files that look like secrets, and those files, in the tree's order whatever the order given:
+    by the UTF-8 bytes of their paths.
 
     Raises:
         SecretFileRefusedError: A file every validation reads looks like a secret, or every file does.
     """
-    findings = secret_findings(contents.items())
+    findings = sorted(secret_findings(contents.items()), key=lambda finding: finding.path.encode("utf-8", "surrogatepass"))
     withheld_paths = {finding.path for finding in findings}
     kept = {tree_path: data for tree_path, data in contents.items() if tree_path not in withheld_paths}
     _refuse_unsendable(findings, kept_count=len(kept), call=call, form="contents", unsent=unsent)

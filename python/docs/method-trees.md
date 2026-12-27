@@ -34,7 +34,7 @@ draft = await client.write_draft(
 )
 ```
 
-**A draft write replaces the whole tree.** `write_draft` refuses a draft that gives no tree, and an explicit `files=None` empties the draft. `create_method` with no tree creates a method with an empty draft. The client refuses two forms at once, and `contents` holding no file, with a `RequestArgumentError` before anything is sent; `mthds` refuses a `tree` holding no file the same way.
+**A draft write replaces the whole tree.** A file left out because it looks like a secret is therefore gone from the stored draft too, if an earlier write had put it there: the answer's `withheld_files` names it, and a caller that wants to know before it writes holds the files to `pipelex_sdk.secret_guard.secret_findings` first ([below](#secret-files-stay-home)). `write_draft` refuses a draft that gives no tree, and an explicit `files=None` empties the draft. `create_method` with no tree creates a method with an empty draft. The client refuses two forms at once, and `contents` holding no file, with a `RequestArgumentError` before anything is sent; `mthds` refuses a `tree` holding no file the same way.
 
 The save is refused, with the `ApiResponseError` of its problem, when the platform will not take the tree:
 
@@ -79,7 +79,7 @@ An upload that fails raises `MethodFileTransferError`, as for a tree. Hashing is
 files = await client.prepare_files_map(workspace_files)
 ```
 
-To send one tree to several calls, a validation, a pipe I/O read and a run for instance, prepare it once with the standard client's own calls, `files = await client.prepare_files(await client.list_method_tree(method_dir))`, and pass `files=files` to each: the map is then sent as given, with no further listing or round trip. This client's versions of those calls leave out the files that look like secrets ([below](#secret-files-stay-home)) and answer a `PreparedFiles`, a `dict` whose `withheld_files` names them; the calls the map is given to name nothing, so read the names there. A failed upload there raises `mthds`'s `BlobUploadError`, the call being the standard client's own.
+To send one tree to several calls, a validation, a pipe I/O read and a run for instance, prepare it once with the standard client's own calls, `files = await client.prepare_files(await client.list_method_tree(method_dir))`, and pass `files=files` to each: the map is then sent as given, with no further listing or round trip. This client's versions of those calls leave out the files that look like secrets ([below](#secret-files-stay-home)) and answer a `PreparedFiles`, a `dict` whose `withheld_files` names them; the calls the map is given to name nothing, so read the names there. A failed upload there raises `mthds`'s `BlobUploadError`, the call being the standard client's own, so it does not name the files left out.
 
 ## Secret files stay home
 

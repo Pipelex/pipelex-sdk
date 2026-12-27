@@ -174,7 +174,7 @@ const draft = await client.writeDraft(method.method_id, {
 });
 ```
 
-**A draft write replaces the whole tree.** `writeDraft` refuses a draft that gives no tree, and `files: null` empties the draft. `createMethod` with no tree creates a method with an empty draft. A `contents` or `tree` holding no file is refused before anything is sent.
+**A draft write replaces the whole tree.** A file left out because it looks like a secret is therefore gone from the stored draft too, if an earlier write had put it there: the answer's `withheldFiles` names it, and a caller that wants to know before it writes holds the files to `secretFindings` first ([above](#secret-files-stay-home)). `writeDraft` refuses a draft that gives no tree, and `files: null` empties the draft. `createMethod` with no tree creates a method with an empty draft. A `contents` or `tree` holding no file is refused before anything is sent.
 
 The save is refused, with the `ApiResponseError` of its problem, when the platform will not take the tree:
 

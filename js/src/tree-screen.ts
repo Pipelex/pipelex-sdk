@@ -43,15 +43,16 @@ const SCREENED = new WeakSet<MethodTreeSource>();
 
 /**
  * Hold `tree` to the secret guard, reading each of its files once, `signal` read before each. The
- * tree answered serves the bytes searched, so what was screened is what is sent, and its digest is
- * that of the files it keeps: the tree's own when nothing was left out.
+ * tree answered serves the bytes searched, a copy taken as each file is read, since the buffer read
+ * may be the caller's own and written over before the request leaves: what was screened is what is
+ * sent. Its digest is that of the files it keeps: the tree's own when nothing was left out.
  */
 export async function screenTree(
   tree: MethodTreeSource,
   signal?: AbortSignal,
 ): Promise<ScreenedTree> {
   if (SCREENED.has(tree)) return { refused: false, tree, withheld: [] };
-  const bytesByPath = await readTreeBytes(tree, signal);
+  const bytesByPath = await readTreeBytes(copiesOf(tree), signal);
   const findings = secretFindings(
     [...bytesByPath].map(([treePath, bytes]) => ({ path: treePath, bytes })),
   );
@@ -74,6 +75,16 @@ export async function screenTree(
   };
   SCREENED.add(kept);
   return { refused: false, tree: kept, withheld: findings };
+}
+
+/** `tree`, each file read as a copy no one else holds. */
+function copiesOf(tree: MethodTreeSource): MethodTreeSource {
+  return {
+    files: tree.files,
+    digest: tree.digest,
+    // `Uint8Array`'s own `slice`: a Node `Buffer`'s shares its memory instead of copying it.
+    readFile: async (treePath) => Uint8Array.prototype.slice.call(await tree.readFile(treePath)),
+  };
 }
 
 /** Whether every validation reads the file whole: a bundle, or the manifest at the root. */
@@ -111,14 +122,17 @@ function capitalized(sentence: string): string {
 /**
  * Run `send`, a call whose tree left `withheld` home, and name those files to its caller: as the
  * `withheldFiles` of the answer, or of the SDK's error it throws, since a file left out may be what
- * the call failed for want of. With none withheld, the answer and the error are left as they are.
+ * the call failed for want of. With none withheld, the error is left as it is, and so is the answer
+ * but for a `withheldFiles` the API wrote, which is dropped: the list is the client's alone.
  */
 export async function namingWithheld<T extends object>(
   withheld: readonly SecretFinding[],
   send: () => Promise<T>,
 ): Promise<T & WithheldFiles> {
   try {
-    return nameWithheld(await send(), withheld);
+    const answer: T & WithheldFiles = await send();
+    if (withheld.length === 0) delete answer.withheldFiles;
+    return nameWithheld(answer, withheld);
   } catch (err) {
     throw err instanceof ProblemError ? nameWithheld(err, withheld) : err;
   }

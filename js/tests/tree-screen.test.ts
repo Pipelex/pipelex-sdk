@@ -19,6 +19,7 @@ import { ApiResponseError, RequestArgumentError, SecretFileRefusedError } from "
 import { treeDigestOf } from "../src/method-trees.js";
 import { screenTree, withheldFilesOf } from "../src/tree-screen.js";
 import { fake } from "./helpers/fake-secrets.js";
+import { problemDocument } from "./helpers/problems.js";
 
 const BASE_URL = "http://localhost:8081";
 const STORAGE = "https://app-bucket.s3.amazonaws.com";
@@ -65,6 +66,7 @@ const ANSWERS: Record<string, [number, unknown]> = {
   "/v1/methods": [201, { method_id: "mt_1", name: "Receipts" }],
   "/v1/methods/mt_1/draft": [200, { method_id: "mt_1", name: "Receipts" }],
 };
+const NO_PIPE_SELECTED = problemDocument("request.pipe_not_found", 422);
 const NO_START: Record<string, [number, unknown]> = { "/v1/start": [404, { detail: "Not Found" }] };
 
 interface Sent {
@@ -72,8 +74,14 @@ interface Sent {
   readonly text: string;
 }
 
-/** Play the API, `answers` overriding its routes, and record every byte that left. */
-function playApi(answers: Record<string, [number, unknown]> = {}): Sent[] {
+/**
+ * Play the API, `answers` overriding its routes and, under `STORAGE`, its storage's, and record every
+ * byte that left. `onRequest` sees each request's path before it is answered.
+ */
+function playApi(
+  answers: Record<string, [number, unknown]> = {},
+  onRequest?: (path: string) => void,
+): Sent[] {
   const sent: Sent[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(
     async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -87,7 +95,10 @@ function playApi(answers: Record<string, [number, unknown]> = {}): Sent[] {
             ? ""
             : new TextDecoder("latin1").decode(await new Response(body).arrayBuffer());
       sent.push({ path, text });
-      if (!url.startsWith(BASE_URL)) return new Response(null, { status: 200 });
+      onRequest?.(path);
+      if (!url.startsWith(BASE_URL)) {
+        return new Response(null, { status: answers[STORAGE]?.[0] ?? 200 });
+      }
       if (path === "/v1/version") {
         return Response.json({ protocol_version: "1", runner_version: "0.90.0", blob_store: true });
       }
@@ -146,6 +157,10 @@ function write(files: Record<string, string>): string {
     writeFileSync(absolute, content);
   }
   return root;
+}
+
+function decode(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
 }
 
 type TreeForm =
@@ -263,6 +278,44 @@ describe("a tree holding files that look like secrets", () => {
     expect(withheldFilesOf(err)).toEqual(WITHHELD);
   });
 
+  it("names them when no pipe of the method can be selected", async () => {
+    playApi({ "/v1/pipe-io": [422, NO_PIPE_SELECTED] });
+
+    const err: unknown = await newClient()
+      .prepareInputs({ contents: METHOD, inputs: {} })
+      .catch((thrown: unknown) => thrown);
+
+    expect((err as Error).name).toBe("InputPreparationError");
+    expect(withheldFilesOf(err)).toEqual(WITHHELD);
+  });
+
+  it("names them to a waiting caller whose tree could not be uploaded", async () => {
+    playApi({ [STORAGE]: [403, null] });
+    const contents = { ...METHOD, "data.csv": "a,b\n".repeat(100_000) };
+
+    const err: unknown = await newClient()
+      .startAndWaitForResult({ contents })
+      .catch((thrown: unknown) => thrown);
+
+    expect((err as Error).name).toBe("MethodFileTransferError");
+    expect(withheldFilesOf(err)).toEqual(WITHHELD);
+  });
+
+  it("names none an API's answer claims, the list being the client's own", async () => {
+    const claimed = [{ path: "ghost.pem", reason: "the API says so" }];
+    playApi({
+      "/v1/validate": [
+        200,
+        { is_valid: true, pending_signatures: [], is_runnable: true, withheldFiles: claimed },
+      ],
+    });
+
+    const verdict = await newClient().validate({ contents: { "main.mthds": MAIN } });
+
+    expect(verdict).not.toHaveProperty("withheldFiles");
+    expect(withheldFilesOf(verdict)).toEqual([]);
+  });
+
   it("names them on the acknowledgement a waiting caller is given, before the run ends", async () => {
     playApi({
       "/v1/runs/run-1/status": [200, { pipeline_run_id: "run-1", status: "FAILED" }],
@@ -340,6 +393,33 @@ describe("what the screen leaves alone", () => {
     expect(withheldFilesOf(verdict)).toEqual([]);
     expect(screened).toMatchObject({ refused: false, tree: { digest: tree.digest }, withheld: [] });
   });
+
+  it.each(["contents", "tree"] as const)(
+    "sends the bytes it searched when a buffer of the %s given is written over",
+    async (form) => {
+      const notes = new TextEncoder().encode("x".repeat(fake.pem.length));
+      const contents = { "main.mthds": new TextEncoder().encode(MAIN), "notes.txt": notes };
+      const listed = await listMethodTree(
+        write({ "main.mthds": MAIN, "notes.txt": decode(notes) }),
+      );
+      const tree: MethodTreeSource = {
+        files: listed.files,
+        digest: listed.digest,
+        readFile: async (path) => contents[path as keyof typeof contents],
+      };
+      const sent = playApi({}, (path) => {
+        if (path === "/v1/version") notes.set(new TextEncoder().encode(fake.pem));
+      });
+
+      await newClient().validate(form === "tree" ? { tree } : { contents });
+
+      expect(decode(notes)).toBe(fake.pem);
+      expect(bodySent(sent, "/v1/validate").files).toEqual({
+        "main.mthds": MAIN,
+        "notes.txt": "x".repeat(fake.pem.length),
+      });
+    },
+  );
 
   it("sends a files map as given, each entry being one its caller wrote", async () => {
     const sent = playApi();

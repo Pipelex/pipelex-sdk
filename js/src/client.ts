@@ -3700,9 +3700,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const parts = this.runParts(call, options);
     const source = await this.treeToSend(call, parts.forms, REQUEST_SENDING, signal);
     if (source === undefined) return { source, initial: undefined };
-    const read = new Map<string, Uint8Array>();
-    const prepared = await this.preparedFilesOf(source, call, REQUEST_SENDING, { signal }, read);
-    return { source, initial: { prepared, read } };
+    return namingWithheld(withheldOf(source), async () => {
+      const read = new Map<string, Uint8Array>();
+      const prepared = await this.preparedFilesOf(source, call, REQUEST_SENDING, { signal }, read);
+      return { source, initial: { prepared, read } };
+    });
   }
 
   // ── Pipelex product surface (hosted management routes) ─────────────────
@@ -4001,6 +4003,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * `expected_updated_at`, the write is a compare-and-swap on the draft token: a draft that
    * moved since is refused with a `409` whose `code` is `pipelex.catalog.update_conflict`, and nothing is
    * written. Without it, last writer wins.
+   *
+   * A file of a `directory`, `contents` or `tree` that looks like a secret is left out of what is
+   * sent, so the draft written no longer holds it, even if the draft before did; the answer's
+   * `withheldFiles` names it.
    *
    * Takes a bare catalog id, as `getMethod` does. Throws `RequestArgumentError` for a draft that
    * gives its tree in no form or in two, or `contents` holding no file, before any request;
@@ -4418,8 +4424,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * When the handshake declares a blob store, a tree whose inline map weighs no more than the
    * inline threshold travels inline, measured as the request spends it, its JSON with no
    * whitespace in UTF-8; the threshold is the lower of 256 KiB (`INLINE_TREE_MAX_BYTES`) and the
-   * `max_inline_bytes` the handshake announces, and a tree whose files alone pass it is not read
-   * to be weighed. A heavier tree travels by hash: `POST /v1/blobs/missing` is asked which files
+   * `max_inline_bytes` the handshake announces, and a tree whose files alone pass it is not
+   * encoded to be weighed. A heavier tree travels by hash: `POST /v1/blobs/missing` is asked which files
    * the receiver lacks, naming the tree's digest, each one it lacks is uploaded once, and every
    * file travels by hash. A `404` from the blob route says the handshake that declared the store
    * is stale, so it is forgotten and the tree prepared once more on a fresh one. When the
@@ -4451,7 +4457,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     const threshold = inlineThreshold(announced);
     // An inline map is never smaller than the bytes it carries, so a tree whose bytes alone pass
-    // the threshold is not read in full just to be measured.
+    // the threshold is not encoded just to be measured.
     if (treeTotalSize(tree) <= threshold) {
       const inline = inlineFilesOf(tree, await readTreeBytesInto(tree, read, signal));
       if (inlineMapBytes(inline) <= threshold) return { files: inline, byHashTree: undefined };
@@ -8043,7 +8049,7 @@ function checkedTreeSource(call: string, value: unknown): MethodTreeSource {
 /**
  * The whole tree inline, for a receiver keeping no blob store, held to the inline limit it
  * announces as `mthds`'s `MthdsApiClient` holds it: its files' declared sizes are checked before
- * anything is read, since the inline map weighs at least that much, then the encoded map, so a
+ * anything is encoded, since the inline map weighs at least that much, then the encoded map, so a
  * tree the receiver would refuse is refused here with `RequestArgumentError`, naming the limit,
  * without being sent. Each file is read into `read`, under `signal`.
  */
