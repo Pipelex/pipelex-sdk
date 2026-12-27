@@ -431,6 +431,8 @@ function describeUnsupported(value: unknown): string {
   if (Array.isArray(value)) return "an array";
   if (isPlainObject(value)) return "url" in value ? "{url} content" : 'an object with no "url" key';
   if (typeof value === "object") return "an object that is neither bytes nor {url} content";
+  // An integer past the safe range, as `parseExactJson` reads it: a number to whoever wrote it.
+  if (typeof value === "bigint") return "a number";
   return `a ${typeof value}`;
 }
 

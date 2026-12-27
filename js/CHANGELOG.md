@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **A method's `input_data` and `pipe_output` keep an integer past `Number.MAX_SAFE_INTEGER` exact, as a `bigint` (Breaking)**: `getMethod`, `createMethod`, `writeDraft`, `renameMethod`, `setMethodLayoutsOff`, `publishMethod` and `getMethodVersion` read such an integer as a `bigint` holding its digits, where they rounded it to a `number`, so a draft's inputs go back to `writeDraft` with the digits they were read with. `JSON.stringify` throws a `TypeError` on a `bigint`, so code that writes a method's inputs as JSON text calls `stringifyExactJson(method.input_data, 2)` instead, and reads that text back with `parseExactJson`; code that tests `typeof value === "number"` or does arithmetic on them handles a `bigint` too. Every other value reads as before (`docs/exact-integers.md`).
+
+### Fixed
+
+- **`pipelex-sdk run --inputs` sends an integer past `Number.MAX_SAFE_INTEGER` with its exact digits**: read from a file or from stdin, it was rounded, `12345678901234567891` sent as `12345678901234567000`. The Python command already sent it exactly.
+
 ## [v0.95.0] - 2026-12-27
 
 ### Changed

@@ -160,9 +160,15 @@ export interface MethodData {
   org_id: string;
   created_by_user_id: string;
   name: string;
-  /** The editor's form inputs, saved with the draft and outside its digest. */
+  /**
+   * The editor's form inputs, saved with the draft and outside its digest. **An integer past
+   * `Number.MAX_SAFE_INTEGER`, in either direction and at any depth, reads as a `bigint`** holding
+   * its exact digits, and goes back as those digits to `writeDraft`, `createMethod` or a run.
+   * `JSON.stringify` throws on a `bigint`: show the inputs as JSON text with `stringifyExactJson`,
+   * and read edited text back with `parseExactJson`.
+   */
   input_data?: Record<string, unknown> | null;
-  /** Legacy persisted output spec; optional. */
+  /** Legacy persisted output spec; optional. Its integers read as those of `input_data` do. */
   pipe_output?: Record<string, unknown> | null;
   /**
    * The draft's description, read from its files: the `description` of its `METHODS.toml`
