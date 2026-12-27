@@ -15,8 +15,9 @@
  * cannot read exactly with `ExactJsonUnsupportedError`, and the writer refuses a `bigint` with the
  * `TypeError` `JSON.stringify` throws for one.
  *
- * The client reads with `parseExactJson` every answer that carries a person's data, a method
- * example's inputs and a run's inputs, outputs and working memory, and writes every request body
+ * The client reads with `parseExactJson` every answer that carries a person's data, such as a saved
+ * method's form inputs, a method example's inputs and a run's inputs, outputs and working memory,
+ * and the `pipelex-sdk` command reads its `--inputs` with it. The client writes every request body
  * with `stringifyExactJson`, so such data goes back to the platform digit for digit. The barrel
  * exports both and the error, for a caller that shows such data as JSON text or reads it back from
  * it. This module imports nothing but the standard's problem builder.

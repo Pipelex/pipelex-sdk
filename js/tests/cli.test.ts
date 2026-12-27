@@ -623,6 +623,92 @@ describe("an interrupt that lands before any request", () => {
 });
 
 /**
+ * Integers past `Number.MAX_SAFE_INTEGER` in the inputs. The table cannot hold them: this suite
+ * reads the table, and compares the bodies sent, with `JSON.parse`, which rounds both sides.
+ */
+describe("an integer past the safe range in --inputs", () => {
+  const INPUTS = '{"n": 12345678901234567891, "nested": {"list": [-98765432109876543210]}}';
+
+  /** Run `testCase` in a fresh directory, check it, and hand back the text of its start's body. */
+  async function startBody(testCase: Case): Promise<string | undefined> {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pipelex-sdk-cli-")));
+    try {
+      const { outcome, api } = await runCase(testCase, root);
+      check(testCase, outcome, api);
+      const start = vi
+        .mocked(globalThis.fetch)
+        .mock.calls.find(([url]) => String(url).endsWith("/v1/start"));
+      return start === undefined ? undefined : String(start[1]?.body);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  const sources: Array<[string, string, Pick<Case, "stdin" | "files">]> = [
+    ["stdin", "-", { stdin: INPUTS }],
+    ["a file", "inputs.json", { files: [{ path: "inputs.json", text: INPUTS }] }],
+  ];
+
+  it.each(sources)("is sent with its exact digits, read from %s", async (_from, source, given) => {
+    const body = await startBody({
+      name: "inputs/big-integer",
+      summary: "",
+      argv: ["run", "--method", "mt_receipts01", "--inputs", source],
+      ...given,
+      routes: {
+        "POST /v1/pipe-io": [{ answer: "pipe-io/receipt-review" }],
+        "GET /v1/version": [{ answer: "version/hosted" }],
+        "POST /v1/start": [
+          {
+            status: 202,
+            body: {
+              pipeline_run_id: "run-7",
+              state: "STARTED",
+              created_at: "2026-10-08T10:00:00Z",
+            },
+          },
+        ],
+        "GET /v1/runs/run-7/results?artifacts=main_stuff": [
+          { status: 200, body: { pipeline_run_id: "run-7", main_stuff: { ok: true } } },
+        ],
+      },
+      expect: { exit_code: 0, stdout_includes: ['"ok": true'] },
+    });
+
+    expect(body).toContain(
+      '"inputs":{"n":12345678901234567891,"nested":{"list":[-98765432109876543210]}}',
+    );
+  });
+
+  it("is called a number where it stands in place of the whole object", async () => {
+    await startBody({
+      name: "inputs/big-integer-alone",
+      summary: "",
+      argv: ["run", "--method", "mt_receipts01", "--inputs", "-"],
+      stdin: "12345678901234567891",
+      expect: {
+        exit_code: 2,
+        stdout: "",
+        stderr: [
+          "Error: stdin must hold a JSON object, one entry per input, and holds a number.\n",
+        ],
+      },
+    });
+  });
+
+  it("is called a number where it stands at a file input", async () => {
+    await startBody({
+      name: "inputs/big-integer-at-a-file-input",
+      summary: "",
+      argv: ["run", "--method", "mt_receipts01", "--inputs", "-"],
+      stdin: '{"receipt": 12345678901234567891}',
+      routes: { "POST /v1/pipe-io": [{ answer: "pipe-io/receipt-review" }] },
+      expect: { exit_code: 2, stdout: "", stderr: ["a number"], stderr_excludes: ["bigint"] },
+    });
+  });
+});
+
+/**
  * A hosted run that completed with a stored text the command could not load. The table cannot hold
  * it: the concept re-read names its artifacts in each SDK's own order, so its route differs. Its
  * twin is `test_a_completed_run_whose_stored_text_does_not_load_is_not_said_to_be_going` in the
