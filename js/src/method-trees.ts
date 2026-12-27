@@ -481,7 +481,9 @@ export async function contentsTreeSource(
       }
       bytesByPath.set(treePath, UTF8_ENCODER.encode(content));
     } else if (content instanceof Uint8Array) {
-      bytesByPath.set(treePath, content);
+      // A copy, since the caller may write its buffer over while the files are hashed; `Uint8Array`'s
+      // own `slice`, a Node `Buffer`'s sharing its memory.
+      bytesByPath.set(treePath, Uint8Array.prototype.slice.call(content));
     } else {
       throw new RequestArgumentError(
         `${call}() got contents['${treePath}'] that is neither a string nor a Uint8Array.`,

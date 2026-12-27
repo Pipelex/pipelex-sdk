@@ -6,13 +6,15 @@
  *
  * The rule is the workshop's, pipelex-code-mcp's `src/capabilities/secret-guard.ts`, with the
  * refinements this copy is ahead on until the workshop takes them up (L-261022-b4770f): an SSH key
- * is found by its default name only when the name is exactly that, and a PEM private key block
- * only when a key's body follows its header. Every other rule is the workshop's, and changes with
+ * is found by its default name only when the name is exactly that, a PEM private key block only
+ * when a key's body follows its header, and an environment file by its name. Every other rule is the workshop's, and changes with
  * it. The Python SDK's `pipelex_sdk/secret_guard.py` is this rule too, held to the same answers by
  * the case file both suites run, `tests/fixtures/secret-files.json`.
  *
- * The membership rule already keeps the commonest secret files out by construction, since `.env`,
- * `.ssh/`, `.aws/` and every other dotfile start with a dot. What it cannot keep out is a key file
+ * The membership rule already keeps the commonest secret files out of a listed directory, since
+ * `.env`, `.ssh/`, `.aws/` and every other dotfile start with a dot. A tree a caller builds itself,
+ * as `contents` or a `tree` of its own, went through no such rule, which is why `.env` is a name
+ * here too. What the rule cannot keep out is a key file
  * under an ordinary name, or a key pasted into an ordinary file, a Python module being the usual
  * home of one, which is why the guard reads text and not names alone.
  * It is a tripwire for the well-known shapes, never a promise that a tree holds no secret: a
@@ -72,6 +74,7 @@ const SECRET_NAMES: readonly {
   },
   { pattern: /^credentials(\.json)?$/i, reason: "a credentials file" },
   { pattern: /^client_secret.*\.json$/i, reason: "an OAuth client secret export" },
+  { pattern: /^\.env(?:\.|(?:rc)?$)/i, reason: "an environment file (.env)" },
 ];
 
 /**

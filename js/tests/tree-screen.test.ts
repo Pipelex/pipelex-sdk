@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PipelexApiClient } from "../src/client.js";
 import { ApiResponseError, RequestArgumentError, SecretFileRefusedError } from "../src/errors.js";
-import { treeDigestOf } from "../src/method-trees.js";
+import { contentsTreeSource, treeDigestOf } from "../src/method-trees.js";
 import { screenTree, withheldFilesOf } from "../src/tree-screen.js";
 import { fake } from "./helpers/fake-secrets.js";
 import { problemDocument } from "./helpers/problems.js";
@@ -420,6 +420,19 @@ describe("what the screen leaves alone", () => {
       });
     },
   );
+
+  it("lists the contents it was given, whatever becomes of their buffers", async () => {
+    const buffer = new TextEncoder().encode("first");
+    const listing = contentsTreeSource({ "notes.txt": buffer }, "validate", {
+      unsent: "nothing was sent",
+    });
+    buffer.set(new TextEncoder().encode("after"));
+
+    const tree = await listing;
+
+    expect(decode(await tree.readFile("notes.txt"))).toBe("first");
+    expect(tree.files[0]!.sha256).toBe(createHash("sha256").update("first").digest("hex"));
+  });
 
   it("sends a files map as given, each entry being one its caller wrote", async () => {
     const sent = playApi();

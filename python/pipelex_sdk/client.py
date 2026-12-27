@@ -2961,7 +2961,9 @@ class PipelexAPIClient(MthdsAPIClient):
             BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`);
                 not this SDK's error, so it does not name the files left out.
         """
-        kept, withheld = await asyncio.to_thread(screen_contents, contents, call="prepare_files_from_contents", unsent=_NOTHING_SENT)
+        # Read once, here: the caller's mapping may change while the thread searches its values.
+        given = dict(contents)
+        kept, withheld = await asyncio.to_thread(screen_contents, given, call="prepare_files_from_contents", unsent=_NOTHING_SENT)
         with naming_withheld(withheld):
             return PreparedFiles(await super().prepare_files_from_contents(kept, inline_max_bytes=inline_max_bytes), withheld_files=withheld)
 

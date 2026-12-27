@@ -71,6 +71,7 @@ _SECRET_NAMES: tuple[_SecretName, ...] = (
     _SecretName(_name(r"\Aid_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?\Z"), "an SSH key under its default name"),
     _SecretName(_name(r"\Acredentials(?:\.json)?\Z"), "a credentials file"),
     _SecretName(_name(r"\Aclient_secret.*\.json\Z"), "an OAuth client secret export"),
+    _SecretName(_name(r"\A\.env(?:\.|(?:rc)?\Z)"), "an environment file (.env)"),
 )
 
 _KEY_FORMATS: tuple[_KeyFormat, ...] = (

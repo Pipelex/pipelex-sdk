@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections import UserDict
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -18,6 +19,7 @@ import pytest
 from mthds.method_tree.digest import tree_digest, tree_files_from_contents
 from mthds.method_tree.exceptions import TreeSourceError
 from mthds.method_tree.lister import list_method_tree
+from typing_extensions import override
 
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.crate_models import CodegenRequest, PipeIORequest, ResolveRequest
@@ -335,6 +337,24 @@ class TestClientSecretFiles:
         report = asyncio.run(_client(_Api(), mocker).validate(contents=contents))
 
         assert report.withheld_files == _WITHHELD
+
+    def test_contents_changed_while_they_are_searched_are_sent_as_searched(self, mocker: MockerFixture) -> None:
+        """The caller's mapping is read once, so a value it replaces meanwhile is neither searched nor sent."""
+
+        class ReplacedOnceRead(UserDict[str, bytes]):
+            @override
+            def __getitem__(self, key: str) -> bytes:
+                value = super().__getitem__(key)
+                self.data[key] = _ANTHROPIC_KEY
+                return value
+
+        contents = ReplacedOnceRead({"notes.txt": b"first"})
+        contents.data["main.mthds"] = _MAIN
+
+        files = asyncio.run(_client(_Api(), mocker).prepare_files_from_contents(contents))
+
+        assert files == {"notes.txt": "first", "main.mthds": _MAIN.decode()}
+        assert files.withheld_files == ()
 
     def test_a_files_map_is_sent_as_given(self, mocker: MockerFixture) -> None:
         """Its entries are ones the caller wrote, so none is left out."""

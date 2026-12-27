@@ -254,7 +254,7 @@ import type {
   MissingBlobsRequest,
   MissingBlobsResult,
 } from "mthds/protocol";
-import { namingWithheld, screenTree, secretRefusal } from "./tree-screen.js";
+import { namingWithheld, screenTree, secretRefusal, withheldFilesOf } from "./tree-screen.js";
 import type { WithheldFiles } from "./tree-screen.js";
 import type { SecretFinding } from "./secret-guard.js";
 import { buildUserAgent } from "./user-agent.js";
@@ -3638,52 +3638,61 @@ export class PipelexApiClient implements HostedProtocolSurface {
     // The handshake may have outlasted the caller's patience: an abort that landed during it
     // creates no run.
     throwIfAborted(signal);
+    // The tree's bytes are held by `beginRun` alone, so they are let go before the wait, which can
+    // last as long as the run.
+    const begun = await this.beginRun(options, target, waitOptions, onStarting);
+    if (begun.ack === undefined) return begun.results;
+    const { ack } = begun;
+    return namingWithheld(withheldFilesOf(ack), async () => {
+      onStarted?.(ack);
+      return this.waitForResult(ack.pipeline_run_id, waitOptions);
+    });
+  }
+
+  /**
+   * `startAndWaitForResult` up to its wait: the tree prepared, then the run started, answering its
+   * acknowledgement, or, on a runner without the durable routes, executed blocking, answering its
+   * results. Either names the files of the tree that stayed home, and so does an error.
+   */
+  private async beginRun(
+    options: PipelexStartOptions,
+    target: RunTarget,
+    waitOptions: WaitForResultOptions,
+    onStarting: (() => void) | undefined,
+  ): Promise<BegunRun> {
+    const { signal, loadStoredTexts } = waitOptions;
     const durable = target === "hosted" || (target === "other" && !this.durableStartDeclined);
     const sending = await this.prepareRunTree(durable ? "start" : "execute", options, signal);
-    return namingWithheld(withheldOf(sending.source), async () => {
-      if (durable) {
-        // A runner that is not confirmed hosted may lack the durable routes: `implementation` is an
-        // extension field, so a compliant runner may omit it. Such a runner declines the start BEFORE
-        // any run is created, with a missing-route 404 (`RunLifecycleUnavailableError`) or a 501
-        // naming `asynchronous execution`, so falling back to the blocking path cannot double-run.
-        // Only the 404 is remembered, so later calls skip the durable attempt: the route itself is
-        // absent. The 501 is not, since an open runner resolves its orchestration per request, so it
-        // can decline one start and take the next. A confirmed hosted target never falls back: its
-        // refusal is thrown as it is.
-        let ack: PipelexRunResultStart;
-        try {
-          throwIfAborted(signal);
-          onStarting?.();
-          ack = await this.startRun(options, signal, sending);
-        } catch (err) {
-          if (target === "hosted") throw err;
-          const routeMissing = err instanceof RunLifecycleUnavailableError;
-          if (!routeMissing && !declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY))
-            throw err;
-          if (routeMissing) this.durableStartDeclined = true;
-          throwIfAborted(signal);
-          onStarting?.();
-          return this.executeBlocking(
-            options,
-            signal,
-            sending,
-            waitOptions.loadStoredTexts,
-            "fallback",
-          );
-        }
-        onStarted?.(ack);
-        return this.waitForResult(ack.pipeline_run_id, waitOptions);
-      }
-
+    return namingWithheld(withheldOf(sending.source), async (): Promise<BegunRun> => {
       throwIfAborted(signal);
       onStarting?.();
-      return this.executeBlocking(
-        options,
-        signal,
-        sending,
-        waitOptions.loadStoredTexts,
-        this.durableStartDeclined ? "fallback" : "bare_runner",
-      );
+      if (!durable) {
+        const caller = this.durableStartDeclined ? "fallback" : "bare_runner";
+        return {
+          results: await this.executeBlocking(options, signal, sending, loadStoredTexts, caller),
+        };
+      }
+      // A runner that is not confirmed hosted may lack the durable routes: `implementation` is an
+      // extension field, so a compliant runner may omit it. Such a runner declines the start BEFORE
+      // any run is created, with a missing-route 404 (`RunLifecycleUnavailableError`) or a 501
+      // naming `asynchronous execution`, so falling back to the blocking path cannot double-run.
+      // Only the 404 is remembered, so later calls skip the durable attempt: the route itself is
+      // absent. The 501 is not, since an open runner resolves its orchestration per request, so it
+      // can decline one start and take the next. A confirmed hosted target never falls back: its
+      // refusal is thrown as it is.
+      try {
+        return { ack: await this.startRun(options, signal, sending) };
+      } catch (err) {
+        if (target === "hosted") throw err;
+        const routeMissing = err instanceof RunLifecycleUnavailableError;
+        if (!routeMissing && !declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY)) throw err;
+        if (routeMissing) this.durableStartDeclined = true;
+      }
+      throwIfAborted(signal);
+      onStarting?.();
+      return {
+        results: await this.executeBlocking(options, signal, sending, loadStoredTexts, "fallback"),
+      };
     });
   }
 
@@ -7716,7 +7725,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     sending: PreparedRunTree,
     loadStoredTexts: boolean | undefined,
     caller: ExecuteCaller,
-  ): Promise<RunResults> {
+  ): Promise<RunResults & WithheldFiles> {
     const response = await this.executeRun(
       {
         pipe_code: options.pipe_code ?? undefined,
@@ -7965,6 +7974,11 @@ interface PreparedRunTree {
   readonly source: TreeToSend;
   readonly initial: PreparedTreeSend | undefined;
 }
+
+/** What `startAndWaitForResult` has before its wait: the run's acknowledgement, or its results. */
+type BegunRun =
+  | { readonly ack: PipelexRunResultStart & WithheldFiles }
+  | { readonly ack?: undefined; readonly results: RunResults & WithheldFiles };
 
 /** A run's arguments as `runParts` checked them. */
 interface RunParts {
