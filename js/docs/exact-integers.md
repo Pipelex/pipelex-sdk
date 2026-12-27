@@ -6,14 +6,14 @@ So the client reads every answer that carries a person's data with `parseExactJs
 
 ## Which reads are exact
 
-| Read                                                                                                                                            | What it carries                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `getMethod`, `createMethod`, `writeDraft`, `renameMethod`, `setMethodLayoutsOff`, and `publishMethod` in the `method` of every outcome          | The method's `input_data`, the form inputs saved with its draft, and its `pipe_output`.                      |
-| `getMethodVersion`                                                                                                                              | The version, which holds no `input_data` today; it is read as `getMethod` is.                                |
-| `getRunDetail`                                                                                                                                  | The run's `inputs`.                                                                                          |
-| `getRunResult`, and `waitForResult` and `startAndWaitForResult` through it                                                                      | A completed run's results: `main_stuff`, `working_memory`, `graph_spec` and every other field of the answer. |
-| `execute`, and `startAndWaitForResult`'s blocking path through it                                                                               | The working memory in `pipe_output`, and so the `main_stuff` resolved from it.                               |
-| `createMethodExample`, `listMethodExamples`, `iterateMethodExamples`, `getMethodExample`, `updateMethodExample`, `recordMethodExampleLatestRun` | Each example's `inputs` ([method-examples.md](./method-examples.md#numbers-in-an-examples-inputs)).          |
+| Read | What it carries |
+|---|---|
+| `getMethod`, `createMethod`, `writeDraft`, `renameMethod`, `setMethodLayoutsOff`, and `publishMethod` in the `method` of every outcome | The method's `input_data`, the form inputs saved with its draft, and its `pipe_output`. |
+| `getMethodVersion` | The version, which holds no `input_data` today; it is read as `getMethod` is. |
+| `getRunDetail` | The run's `inputs`. |
+| `getRunResult`, and `waitForResult` and `startAndWaitForResult` through it | A completed run's results: `main_stuff`, `working_memory`, `graph_spec` and every other field of the answer. |
+| `execute`, and `startAndWaitForResult`'s blocking path through it | The working memory in `pipe_output`, and so the `main_stuff` resolved from it. |
+| `createMethodExample`, `listMethodExamples`, `iterateMethodExamples`, `getMethodExample`, `updateMethodExample`, `recordMethodExampleLatestRun` | Each example's `inputs` ([method-examples.md](./method-examples.md#numbers-in-an-examples-inputs)). |
 
 In these answers, an integer past the safe range in either direction, at any depth, reads as a `bigint` holding its exact digits, and every other value reads as `JSON.parse` reads it. Every other read uses `JSON.parse`: the run status read and the run history, whose fields are the run's bookkeeping rather than its data, and the rest of the product surface.
 
