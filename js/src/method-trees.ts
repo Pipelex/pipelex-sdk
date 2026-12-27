@@ -60,6 +60,10 @@ import { throwIfAborted } from "./runs.js";
  * files the receiver lacks are uploaded. A `files` map travels as given while its inline entries
  * weigh no more than 256 KiB; past that, its inline entries travel by hash after the same upload,
  * and its hash entries as given, never read (`docs/method-trees.md`).
+ *
+ * A file of a `directory`, `contents` or `tree` that looks like a secret is not sent, and the
+ * answer names it in `withheldFiles`; a bundle or the root manifest that looks like one refuses the
+ * call with `SecretFileRefusedError`.
  */
 export interface MethodTreeForms {
   /** The method's directory, listed by the standard's lister. Node only. */

@@ -6,14 +6,38 @@
  * matched whole, and a PEM private key block found only with a key's body after its header.
  */
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { secretFindings } from "../../src/hooks/secret-guard.js";
-import { fake, pemBlock, serviceAccountJson } from "../helpers/fake-secrets.js";
+import { secretFindings } from "../src/secret-guard.js";
+import { fake, pemBlock, serviceAccountJson } from "./helpers/fake-secrets.js";
 
 const text = (value: string) => new TextEncoder().encode(value);
 
+/** The files both SDKs' guards answer the same way for, shared with the Python SDK's suite. */
+const SHARED = JSON.parse(
+  readFileSync(new URL("./fixtures/secret-files.json", import.meta.url), "utf8"),
+) as { cases: { path: string; parts: string[]; reason: string | null }[] };
+
 describe("secretFindings", () => {
+  it.each(SHARED.cases)("answers for $path as the Python SDK does", ({ path, parts, reason }) => {
+    const bytes = new Uint8Array(Buffer.concat(parts.map((part) => Buffer.from(part, "base64"))));
+
+    expect(secretFindings([{ path, bytes }])).toEqual(reason === null ? [] : [{ path, reason }]);
+  });
+
+  it("reads through a run of millions of characters after a key's prefix", () => {
+    const run = "a".repeat(6 * 1024 * 1024);
+    const found = (content: string) => secretFindings([{ path: "data.txt", bytes: text(content) }]);
+
+    expect(found(`${["sk", "ant", ""].join("-")}${run}`)).toEqual([
+      { path: "data.txt", reason: "it holds an Anthropic API key" },
+    ]);
+    expect(found(`${["hf", ""].join("_")}${run}`)).toEqual([]);
+    expect(found(`-----BEGIN ${"A ".repeat(6 * 1024 * 1024)}`)).toEqual([]);
+  });
+
   it("finds a known secret file by its name, whatever its content, ignoring case", () => {
     const findings = secretFindings(
       [

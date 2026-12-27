@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator,
 
 from pipelex_sdk._pydantic_utils import empty_list_factory_of
 from pipelex_sdk.problem_items import ProblemItems
+from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 
 class CrateRequestBase(BaseModel):
@@ -122,7 +123,7 @@ class CrateRequestBase(BaseModel):
         return [name for name, value in (("files", self.files), ("tree", self.tree), ("contents", self.contents)) if value is not None]
 
 
-class CrateInvalidReport(BaseModel):
+class CrateInvalidReport(NamesWithheldFiles):
     """The `is_valid: false` arm shared by the crate routes — an unresolvable closure is a
     produced verdict on a `200`, never a thrown error. Branch on `is_valid`, not transport.
     """
@@ -189,7 +190,7 @@ class ResolveRequest(CrateToolingRequest):
     """
 
 
-class ResolveValidReport(BaseModel):
+class ResolveValidReport(NamesWithheldFiles):
     """The `/v1/resolve` valid arm — the normalized library crate.
 
     `crate` is the MTHDS **Library Crate Format**: fully qualified refs, refinement
@@ -252,7 +253,7 @@ class GeneratedArtifact(BaseModel):
     content: str
 
 
-class CodegenValidReport(BaseModel):
+class CodegenValidReport(NamesWithheldFiles):
     """The `/v1/codegen` valid arm — the stamped artifact set plus its lock.
 
     The trust chain: write every `artifacts` entry at its `path` and the `lock` content
@@ -316,7 +317,7 @@ class PipeIORequest(CrateToolingRequest):
     include_files: bool = False
 
 
-class PipeIOValidReport(BaseModel):
+class PipeIOValidReport(NamesWithheldFiles):
     """The `/v1/pipe-io` valid arm — a method's three I/O artifacts, with the selection and the
     runnability facts beside them.
 

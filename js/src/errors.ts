@@ -20,6 +20,7 @@ import { outcomeUnknownProblem, readHostedAnswer } from "./answer-reading.js";
 import { requestMayHaveLeft } from "./transport-reading.js";
 import type { ArtifactScope, DownloadArtifactsResult } from "./artifacts.js";
 import type { RunResults, RunStatus } from "./runs.js";
+import type { SecretFinding } from "./secret-guard.js";
 
 export { ProblemError };
 
@@ -157,6 +158,37 @@ export class RequestArgumentError extends PipelexRequestError {
       causeOption(options?.cause),
     );
     this.name = "RequestArgumentError";
+  }
+}
+
+/**
+ * A call refused to send a method's tree because a file every validation reads, a `.mthds` bundle
+ * or the `METHODS.toml` at the tree's root, looks like a secret, or because every file of the tree
+ * does. Nothing was sent. Any other file that looks like one is left out of the tree instead, and
+ * named in the answer's `withheldFiles`.
+ *
+ * `files` lists every file of the tree that looks like a secret, those that refuse it first, each
+ * with its tree path and why, in words that quote nothing of the file. Its problem is
+ * `client.argument_invalid`, naming the form the tree was given in, for the reason
+ * `holds_a_secret`.
+ */
+export class SecretFileRefusedError extends RequestArgumentError {
+  public readonly files: readonly SecretFinding[];
+
+  constructor(
+    message: string,
+    options?: {
+      form?: "directory" | "contents" | "tree";
+      files?: readonly SecretFinding[];
+      cause?: unknown;
+    },
+  ) {
+    super(message, {
+      cause: options?.cause,
+      problem: argumentInvalidProblem(options?.form ?? "tree", "holds_a_secret"),
+    });
+    this.name = "SecretFileRefusedError";
+    this.files = options?.files ?? [];
   }
 }
 

@@ -62,6 +62,13 @@ export type {
   MethodTreeLimits,
   TreeSendOptions,
 } from "./method-trees.js";
+// What of a method's tree stays home: the `withheldFiles` a call sending a tree adds to its answer,
+// read from an answer or an error by `withheldFilesOf`, and the secret guard itself, for a caller
+// holding files the client sends as given, such as a `files` map.
+export { withheldFilesOf } from "./tree-screen.js";
+export type { WithheldFiles } from "./tree-screen.js";
+export { secretFindings } from "./secret-guard.js";
+export type { SecretFinding } from "./secret-guard.js";
 // A method selector (`mt_…`, `mt_…@<n>`, `mt_…@draft`) → its bare id and the version it names.
 export { parseMethodSelector } from "./method-selector.js";
 export type { ParsedMethodSelector } from "./method-selector.js";
@@ -548,6 +555,7 @@ export type {
 export {
   PipelexRequestError,
   RequestArgumentError,
+  SecretFileRefusedError,
   ApiResponseError,
   ApiUnreachableError,
   MissingMainStuffError,

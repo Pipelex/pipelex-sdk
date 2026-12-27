@@ -16,9 +16,10 @@ from pydantic import StrictInt
 
 from pipelex_sdk.errors import MissingMainStuffError
 from pipelex_sdk.runs import MethodProvenance, RunResults
+from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 
-class PipelexExecuteResult(DictRunResultExecute):
+class PipelexExecuteResult(DictRunResultExecute, NamesWithheldFiles):
     """The SDK's blocking `execute()` result — a `DictRunResultExecute` that also exposes the
     resolved main output as `.main_stuff`.
 

@@ -79,7 +79,34 @@ An upload that fails raises `MethodFileTransferError`, as for a tree. Hashing is
 files = await client.prepare_files_map(workspace_files)
 ```
 
-To send one tree to several calls, a validation, a pipe I/O read and a run for instance, prepare it once with the base client's own calls, `files = await client.prepare_files(await client.list_method_tree(method_dir))`, and pass `files=files` to each: the map is then sent as given, with no further listing or round trip. A failed upload there raises `mthds`'s `BlobUploadError`, the call being the standard client's own.
+To send one tree to several calls, a validation, a pipe I/O read and a run for instance, prepare it once with the standard client's own calls, `files = await client.prepare_files(await client.list_method_tree(method_dir))`, and pass `files=files` to each: the map is then sent as given, with no further listing or round trip. This client's versions of those calls leave out the files that look like secrets ([below](#secret-files-stay-home)) and answer a `PreparedFiles`, a `dict` whose `withheld_files` names them; the calls the map is given to name nothing, so read the names there. A failed upload there raises `mthds`'s `BlobUploadError`, the call being the standard client's own.
+
+## Secret files stay home
+
+The standard's membership rule keeps out dotfiles and what a `.gitignore` inside the tree names, and nothing else, so a key file beside a method would travel with it. Every call that sends a tree given as `tree` or `contents` holds each of its files to the SDK's secret guard first: `validate`, `execute`, `start`, `start_and_wait`, `resolve`, `codegen`, `pipe_io`, `prepare_inputs`, `create_method`, `write_draft`, and `prepare_files` and `prepare_files_from_contents`, which prepare a tree for several calls. **A file that looks like a secret is left out of what is sent, and the call names it to you.** Neither its bytes nor its hash leave the machine, and the tree's digest is that of the files kept.
+
+A file looks like a secret when its name is a known secret file's (`credentials`, `credentials.json`, a `client_secret…json` export, an SSH key's default name, a `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx` or non-Keynote `.key` file), or when its bytes hold a well-known key format, in any encoding: a PEM private key block, or a key of AWS, GitHub, GitLab, Slack, Stripe, Google, Anthropic, OpenAI, Hugging Face, npm or Pipelex. The rule (`pipelex_sdk/secret_guard.py`) is `@pipelex/sdk`'s, both suites running the same case file, `tests/fixtures/secret-files.json`. It is a tripwire for the well-known shapes, never a promise that a tree holds no secret.
+
+The answer names what stayed home in `withheld_files`, a tuple of `SecretFinding`s, each a file's tree `path` and the `reason`, in words that never quote the file; it is empty when every file was sent. The list is the client's own, never the API's, so it is a property of the answer and no field: `model_dump` leaves it out. A file left out may be what a call then fails for want of, such as a step's template, so every `PipelexRequestError` has `withheld_files` too, and `start_and_wait` gives it on the acknowledgement `on_started` receives as well as on the results:
+
+```python
+from pipelex_sdk.errors import PipelexRequestError, SecretFileRefusedError
+
+try:
+    report = await client.validate(tree=method_dir)
+    for file in report.withheld_files:
+        print(f"{file.path} was not sent: {file.reason}.")  # "it holds a private key block (PEM)"
+except SecretFileRefusedError as exc:
+    print(exc, exc.files)  # nothing of the tree was sent
+except PipelexRequestError as exc:
+    print(exc, exc.withheld_files)
+```
+
+**A bundle or the root manifest refuses the call instead.** Every validation reads the method's `.mthds` files and the `METHODS.toml` at the tree's root, so a tree without one is another method, and a verdict on it would be wrong. When one of them looks like a secret, or when no file of the tree would be left, the call raises `SecretFileRefusedError`, a `RequestArgumentError`, before anything of the tree is sent: its message names the files that refuse the tree, and its `files` lists every file that looks like a secret, those first. Move the secret out of the file: a key belongs in the environment, never in a method.
+
+**A `files` map is sent as given**, by `prepare_files_map` too, and so are the `dependencies` of a crate request: each entry is one the caller wrote, one by hash cannot be read, and leaving one out of a `write_draft` would delete it from the stored draft without the caller asking. A caller building a map from a person's files can hold them to the same guard with `pipelex_sdk.secret_guard.secret_findings(files)`, which takes pairs of a path and its bytes.
+
+The guard reads each file of a listed tree off the event loop, one at a time, and checks it against its listing, as the preparation does when it reads the file again to send it, so the bytes sent are the bytes searched.
 
 ## The deployment's limits
 

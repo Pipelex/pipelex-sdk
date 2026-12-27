@@ -10,8 +10,9 @@
  *
  * Screened, because the listing reads no `.gitignore` above the tree's root, so a repository's
  * own ignore lines protect nothing in it: every file is read once, before any request, and one
- * that looks like a secret by the workshop's rule, as `secret-guard.ts` refines it, stays home.
- * The tree sent is the rest, over the bytes screened, never read again. A bundle or the manifest
+ * that looks like a secret stays home, by the screen every tree the client sends goes through
+ * (`../tree-screen.ts`), made here so the hook can name each file by its absolute path. The tree
+ * sent is the rest, over the bytes screened, never read again, nor screened again by the client. A bundle or the manifest
  * is read by every validation, so a tree without one is not the method: one that looks like a
  * secret refuses the whole tree, and nothing is sent. Any other file is left out and the method
  * validated without it, which only a step reading that file can notice, as a missing file the
@@ -26,10 +27,10 @@
 
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { MethodTreeSource, MethodTreeSourceFile } from "mthds/protocol";
-import { listDirectoryTree, treeDigestOf, type ListedMethodTree } from "../method-trees.js";
+import type { MethodTreeSource } from "mthds/protocol";
+import { listDirectoryTree, type ListedMethodTree } from "../method-trees.js";
+import { screenTree, type ScreenedTree } from "../tree-screen.js";
 import type { WithheldFile } from "./check-core.js";
-import { secretFindings } from "./secret-guard.js";
 
 /** The hook's own bounds on the tree it sends, whatever the deployment would take. */
 export interface GatherCaps {
@@ -92,36 +93,20 @@ export async function gatherMethodTree(
   }
 
   // The tree's reader checks each file against the hash it was listed with.
-  const bytesByPath = new Map<string, Uint8Array>();
+  let screened: ScreenedTree;
   try {
-    for (const file of tree.files) {
-      bytesByPath.set(file.path, await tree.readFile(file.path));
-    }
+    screened = await screenTree(tree);
   } catch {
     return { ok: false, reason: "unreadable" };
   }
-
-  const findings = secretFindings(
-    tree.files.map((file) => ({ path: file.path, bytes: bytesByPath.get(file.path)! })),
-  );
   const shownRoot = shownRootOf(editedAbs, root);
-  const withheld = findings.map((finding) => ({
-    path: join(shownRoot, ...finding.path.split("/")),
-    reason: finding.reason,
+  const withheld = screened.withheld.map((file) => ({
+    path: join(shownRoot, ...file.path.split("/")),
+    reason: file.reason,
   }));
-  if (findings.some((finding) => isReadByEveryValidation(finding.path))) {
-    // The files to fix first lead, so a note naming only the first few still names them.
-    const firsts = findings.map((finding) => isReadByEveryValidation(finding.path));
-    const ordered = [
-      ...withheld.filter((_, index) => firsts[index]),
-      ...withheld.filter((_, index) => !firsts[index]),
-    ];
-    return { ok: false, reason: "secret", root: shownRoot, withheld: ordered };
-  }
-  // A withheld file's bytes leave the map, so the tree sent cannot serve them.
-  for (const finding of findings) bytesByPath.delete(finding.path);
-  const files = tree.files.filter((file) => bytesByPath.has(file.path));
-  return { ok: true, tree: await treeOver(files, bytesByPath), withheld };
+  return screened.refused
+    ? { ok: false, reason: "secret", root: shownRoot, withheld }
+    : { ok: true, tree: screened.tree, withheld };
 }
 
 /**
@@ -140,31 +125,6 @@ function shownRootOf(editedAbs: string, root: string): string {
   } catch {
     return root;
   }
-}
-
-/** Whether every validation reads the file whole: a bundle, or the manifest at the root. */
-function isReadByEveryValidation(treePath: string): boolean {
-  return treePath.endsWith(".mthds") || treePath === "METHODS.toml";
-}
-
-/**
- * The tree of `files`, the listing's own entries, serving the bytes already read, which hold
- * those files' bytes alone, with the digest of that listing: the listed tree's digest when
- * nothing was left out.
- */
-async function treeOver(
-  files: readonly MethodTreeSourceFile[],
-  bytesByPath: ReadonlyMap<string, Uint8Array>,
-): Promise<MethodTreeSource> {
-  return {
-    files,
-    digest: await treeDigestOf(files),
-    readFile: async (treePath) => {
-      const bytes = bytesByPath.get(treePath);
-      if (bytes === undefined) throw new Error(`The tree holds no file '${treePath}'.`);
-      return bytes;
-    },
-  };
 }
 
 /** The edited file's tree path under `root`, or `undefined` when it lies outside it. */

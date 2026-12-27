@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Files that look like secrets are left out of what a call sends, and named**: every call that sends a method's tree given as a `directory`, `contents` or `tree` (`validate`, `execute`, `start`, `startAndWaitForResult`, `resolve`, `codegen`, `pipeIo`, `prepareInputs`, `createMethod`, `writeDraft`) now leaves out each file that looks like a secret, by its name or by a key it holds. It names them: the answer, the acknowledgement `onStarted` receives and any SDK error thrown carry `withheldFiles`, each file's `path` and the `reason`, never the text found. `withheldFilesOf(outcome)` reads the list from either. A `files` map is still sent as given; `secretFindings` holds a caller's own files to the same guard.
+- **`SecretFileRefusedError`**, a `RequestArgumentError`: a `.mthds` bundle or the root `METHODS.toml` that looks like a secret refuses the call before anything of the tree is sent, since the method without it is another method. So does a tree whose every file looks like a secret. Its `files` lists each one and why.
+- **`pipelex-sdk run` refuses a bundle holding a file that looks like a secret**: it names each file and why as a usage error, exit code 2, and sends nothing.
+- **A tree's files are read once, before anything is sent**: a call used to read each file as it sent it, and to refuse a tree past the inline limit of an API keeping no blob store before reading any.
+
 ## [v0.94.0] - 2026-12-25
 
 ### Changed
