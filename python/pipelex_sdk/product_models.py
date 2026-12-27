@@ -54,6 +54,7 @@ from pipelex_sdk._pydantic_utils import empty_list_factory_of, false_when_it_doe
 from pipelex_sdk.answer_reading import LenientProblem
 from pipelex_sdk.runs import RunStatus
 from pipelex_sdk.validation_models import PipelexValidationResult
+from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 # ── User profile (`/v1/me`) ─────────────────────────────────────────────
 
@@ -260,7 +261,7 @@ class MethodCopiedFrom(BaseModel):
     of a draft."""
 
 
-class MethodData(BaseModel):
+class MethodData(NamesWithheldFiles):
     """One saved method — `create_method`, `write_draft`, `rename_method`, and the `method` of every
     publish outcome. `get_method` answers a `MethodDetail` for the caller's own method, which adds the
     draft's files, or a `PublicMethodDetail` for another organization's public one.

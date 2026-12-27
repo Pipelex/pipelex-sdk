@@ -11,6 +11,7 @@
 import type { DictPipeOutput, DictRunResultExecute, MethodProvenance } from "./models.js";
 import { MissingMainStuffError } from "./errors.js";
 import type { RunResults } from "./runs.js";
+import { nameWithheld, withheldFilesOf, type WithheldFiles } from "./tree-screen.js";
 
 /**
  * Keys the extension-copy loop must never assign from wire data:
@@ -129,9 +130,10 @@ export class PipelexExecuteResult implements DictRunResultExecute {
  * `pipe_output` onto their own fields, so `working_memory`, `graph_spec`, the artifacts and the
  * usage pair read the same on both paths, and `pipe_output` itself still rides whole (blocking
  * only). `graph_assembly_error` and `pipe_io_artifacts_error` do not read the same yet: both are
- * lifted here but absent from the hosted body.
+ * lifted here but absent from the hosted body. The `withheldFiles` the client named on the answer
+ * are named on the results.
  */
-export function resultsFromExecute(response: PipelexExecuteResult): RunResults {
+export function resultsFromExecute(response: PipelexExecuteResult): RunResults & WithheldFiles {
   // `working_memory` is a declared field of `DictPipeOutput`, so it lifts without a cast. The
   // client's `execute` refuses an answer whose `pipe_output` carries no working memory as one it
   // cannot read, so `pipe_output` and its working memory are objects here; the `?? null` keeps the
@@ -153,7 +155,7 @@ export function resultsFromExecute(response: PipelexExecuteResult): RunResults {
     input_form?: RunResults["input_form"];
     output_form?: RunResults["output_form"];
   } | null;
-  return {
+  const results: RunResults = {
     pipeline_run_id: response.pipeline_run_id,
     main_stuff: response.main_stuff,
     working_memory: response.pipe_output.working_memory ?? null,
@@ -170,4 +172,5 @@ export function resultsFromExecute(response: PipelexExecuteResult): RunResults {
     usage_assembly_error: (response.pipe_output["usage_assembly_error"] ??
       null) as RunResults["usage_assembly_error"],
   };
+  return nameWithheld(results, withheldFilesOf(response));
 }

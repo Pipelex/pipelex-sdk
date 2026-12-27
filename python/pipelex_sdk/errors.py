@@ -15,6 +15,7 @@ The errors raised over a request derive from `PipelexRequestError`, itself the p
 (`mthds.protocol.exceptions`), mirroring `@pipelex/sdk`'s `errors.ts`:
 
 - `RequestArgumentError` — the client refused a call's arguments before sending any request.
+- `SecretFileRefusedError` — a method's tree that cannot be sent without a file that looks like a secret.
 - `ApiUnreachableError` — the HTTP exchange never produced a response (DNS / connect / TLS / timeout). It also
   subclasses `mthds`'s own `ApiTransportError`.
 - `ApiResponseError` — an answer that came back and is a failure: a non-2xx, a body that could not be decoded,
@@ -82,6 +83,7 @@ if TYPE_CHECKING:
 
     from pipelex_sdk.artifact_models import ArtifactScope, DownloadArtifactsResult
     from pipelex_sdk.runs import RunResults, RunStatus
+    from pipelex_sdk.secret_guard import SecretFinding
 
 #: The `ApiUnreachableError.network_code` of a request that reached the API and that the client's own time limit
 #: cut off while it was sent or answered — `@pipelex/sdk`'s code for the same case. Every other transport failure
@@ -213,6 +215,10 @@ class PipelexRequestError(PipelineRequestError):
         # The standard's base appended the problem's next step; the SDK's message is its own. Pickling rebuilds
         # the error from these args, so it keeps the same message.
         self.args = (message,)
+        self.withheld_files: tuple[SecretFinding, ...] = ()
+        """The files of the method's tree the failed call left home, since each looks like a secret: its tree path, and
+        why. One of them may be what the call failed for want of. Empty when every file was sent, and on the error of a
+        call that sends no tree."""
 
 
 # ── Argument refusals ─────────────────────────────────────────────────
@@ -238,6 +244,22 @@ class RequestArgumentError(PipelexRequestError):
 
     def __init__(self, message: str, *, problem: Problem | None = None) -> None:
         super().__init__(message, problem=problem or argument_invalid_problem(argument="arguments", reason=_UNSPECIFIED_REASON))
+
+
+class SecretFileRefusedError(RequestArgumentError):
+    """A call refused to send a method's tree because a file every validation reads, a `.mthds` bundle or the
+    `METHODS.toml` at the tree's root, looks like a secret, or because every file of the tree does. Nothing of the tree
+    was sent. Any other file that looks like one is left out of the tree instead, and named in the answer's
+    `withheld_files`.
+
+    `files` lists every file of the tree that looks like a secret, those that refuse it first, each with its tree path
+    and why, in words that quote nothing of the file. Its problem is `client.argument_invalid`, naming the form the
+    tree was given in (`tree` or `contents`), for the reason `holds_a_secret`.
+    """
+
+    def __init__(self, message: str, *, form: str = "tree", files: tuple[SecretFinding, ...] = ()) -> None:
+        super().__init__(message, problem=argument_invalid_problem(argument=form, reason="holds_a_secret"))
+        self.files = files
 
 
 # ── Transport ─────────────────────────────────────────────────────────

@@ -60,6 +60,8 @@ import type {
 } from "./models.js";
 import { treeShapeFault } from "./method-trees.js";
 import type { MethodTreeForm } from "./method-trees.js";
+import { nameWithheld, namingWithheld, withheldFilesOf } from "./tree-screen.js";
+import type { WithheldFiles } from "./tree-screen.js";
 import type { UploadCapableClient, UploadKindOptions, UploadRecord } from "./upload.js";
 import { uploadFile, uploadKindFields } from "./upload.js";
 
@@ -198,7 +200,7 @@ export type PrepareInputsClosure =
 export type PrepareInputsRequest = PrepareInputsBase & PrepareInputsClosure;
 
 /** The result of `prepareInputs`: rewritten inputs (copy-on-write) plus upload records. */
-export interface PreparedInputs {
+export interface PreparedInputs extends WithheldFiles {
   /** A copy of `inputs` with each file-bearing value rewritten to canonical content carrying `pipelex-storage://` in `url`. */
   inputs: Record<string, unknown>;
   /** One record per uploaded asset, exposing `uri`. Pass-through references (http(s), existing storage URIs) produce no record. */
@@ -807,8 +809,9 @@ function resolveUploadAs(raw: unknown): UploadKindOptions {
 }
 
 /**
- * Ask `POST /v1/pipe-io` for the pipe and its signature, whatever the selector,
- * and hand back the valid report.
+ * Ask `POST /v1/pipe-io` for the pipe and its signature, whatever the selector. The
+ * answer, checked by {@link validSignature}, names the files of the method's tree the
+ * client kept home.
  *
  * The route runs no dry run and does not refuse a method with pending
  * signatures elsewhere: preparation needs a pipe's DECLARED inputs, and whether
@@ -817,32 +820,40 @@ function resolveUploadAs(raw: unknown): UploadKindOptions {
  * selection the route refuses — an unknown `pipe_ref`, or none for a method whose
  * manifest declares no `main_pipe` or, with no manifest, whose bundles declare none or
  * several — which it answers with a problem of one of {@link PIPE_SELECTION_CODES}; every
- * other failure is re-thrown unchanged. An answer with no boolean `is_valid` is
- * neither arm, so it fails the preparation with `client.response_unreadable`, as an
- * `input_form` that does not describe the selected pipe does, and one whose
- * descriptor is malformed where the walk reads it.
+ * other failure is re-thrown unchanged.
  */
 async function fetchSignature(
   client: PrepareCapableClient,
   selector: ResolvedSelector,
   pipeRef: string | undefined,
   signal: AbortSignal | undefined,
-): Promise<PipeIOValidReport> {
+): Promise<PipeIOResponse> {
   const request: PipeIORequest =
     pipeRef === undefined ? { ...selector } : { ...selector, pipe_ref: pipeRef };
-  let result: PipeIOResponse;
   try {
-    result = await client.pipeIo(request, signal === undefined ? {} : { signal });
+    return await client.pipeIo(request, signal === undefined ? {} : { signal });
   } catch (error) {
     if (error instanceof ApiResponseError && PIPE_SELECTION_CODES.has(error.code)) {
-      throw new InputPreparationError(`Cannot prepare inputs: ${error.problem.detail}`, {
-        cause: error,
-        problem: error.problem,
-      });
+      throw nameWithheld(
+        new InputPreparationError(`Cannot prepare inputs: ${error.problem.detail}`, {
+          cause: error,
+          problem: error.problem,
+        }),
+        withheldFilesOf(error),
+      );
     }
     throw error;
   }
+}
 
+/**
+ * The valid arm of a pipe I/O answer. The `is_valid: false` arm fails the preparation
+ * with a `MethodLoadError`. An answer with no boolean `is_valid` is
+ * neither arm, so it fails the preparation with `client.response_unreadable`, as an
+ * `input_form` that does not describe the selected pipe does, and one whose
+ * descriptor is malformed where the walk reads it.
+ */
+function validSignature(result: PipeIOResponse): PipeIOValidReport {
   const answer: unknown = result;
   if (!isPlainObject(answer) || typeof answer.is_valid !== "boolean") {
     // An answer with no boolean discriminant is neither arm: the route broke its own contract,
@@ -1057,38 +1068,41 @@ export async function prepareInputs(
   const allowUploads = resolveAllowUploads((request as { allowUploads?: unknown }).allowUploads);
   const uploadAs = resolveUploadAs((request as { upload?: unknown }).upload);
   throwIfAborted(request.signal);
-  const report = await fetchSignature(client, selector, pipeRef, request.signal);
-  throwIfAborted(request.signal);
-  const descriptor = selectedDescriptor(report);
+  const answer = await fetchSignature(client, selector, pipeRef, request.signal);
+  return namingWithheld(withheldFilesOf(answer), async () => {
+    throwIfAborted(request.signal);
+    const report = validSignature(answer);
+    const descriptor = selectedDescriptor(report);
 
-  const declared = new Map<string, InputFormTopLevelField>(
-    descriptor.fields.map((field) => [field.name, field]),
-  );
+    const declared = new Map<string, InputFormTopLevelField>(
+      descriptor.fields.map((field) => [field.name, field]),
+    );
 
-  const ctx: PrepareContext = {
-    client,
-    signal: request.signal,
-    allowUploads,
-    uploadAs,
-    uploads: [],
-    dedup: new Map(),
-  };
-  const rewritten: Record<string, unknown> = { ...request.inputs };
-  for (const [name, callerValue] of Object.entries(request.inputs)) {
-    const field = declared.get(name);
-    if (field === undefined) {
-      continue; // Not a declared input — pass through untouched, as today.
+    const ctx: PrepareContext = {
+      client,
+      signal: request.signal,
+      allowUploads,
+      uploadAs,
+      uploads: [],
+      dedup: new Map(),
+    };
+    const rewritten: Record<string, unknown> = { ...request.inputs };
+    for (const [name, callerValue] of Object.entries(request.inputs)) {
+      const field = declared.get(name);
+      if (field === undefined) {
+        continue; // Not a declared input — pass through untouched, as today.
+      }
+      if (isExplicitEnvelope(callerValue)) {
+        // The caller filled the explicit `{ concept, content }` envelope: walk the
+        // inner content against the same node, then re-wrap so the concept
+        // annotation rides through to the run (the runtime accepts the envelope).
+        const walked = await resolveNode(ctx, field, callerValue.content, { name, path: name });
+        rewritten[name] = { ...callerValue, content: walked };
+      } else {
+        rewritten[name] = await resolveNode(ctx, field, callerValue, { name, path: name });
+      }
     }
-    if (isExplicitEnvelope(callerValue)) {
-      // The caller filled the explicit `{ concept, content }` envelope: walk the
-      // inner content against the same node, then re-wrap so the concept
-      // annotation rides through to the run (the runtime accepts the envelope).
-      const walked = await resolveNode(ctx, field, callerValue.content, { name, path: name });
-      rewritten[name] = { ...callerValue, content: walked };
-    } else {
-      rewritten[name] = await resolveNode(ctx, field, callerValue, { name, path: name });
-    }
-  }
 
-  return { inputs: rewritten, uploads: ctx.uploads };
+    return { inputs: rewritten, uploads: ctx.uploads };
+  });
 }

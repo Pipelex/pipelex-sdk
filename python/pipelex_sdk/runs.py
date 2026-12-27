@@ -53,6 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidatorFunctionW
 
 from pipelex_sdk._pydantic_utils import none_when_it_does_not_fit
 from pipelex_sdk.answer_reading import LenientProblem
+from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -164,7 +165,7 @@ class MethodProvenance(BaseModel):
     commit_sha: str
 
 
-class PipelexRunResultStart(RunResultStart):
+class PipelexRunResultStart(RunResultStart, NamesWithheldFiles):
     """The `POST /v1/start` 202 ack as the Pipelex API returns it — the protocol's
     `RunResultStart` plus the server's `method_provenance` extension, populated for
     `method_ref` runs and absent (`None`) otherwise, and the hosted platform's
@@ -682,7 +683,7 @@ class RunArtifactLink(BaseModel):
     expires_at: str
 
 
-class RunResults(BaseModel):
+class RunResults(NamesWithheldFiles):
     """Result artifacts for a completed run — `GET /v1/runs/{pipeline_run_id}/results`.
 
     `main_stuff` is the resolved main output content, and a completed run read in full ALWAYS

@@ -10,6 +10,7 @@
 import { describe, it, expect } from "vitest";
 
 import { PipelexExecuteResult, resultsFromExecute } from "../src/execute-result.js";
+import { withheldFilesOf } from "../src/tree-screen.js";
 import { MissingMainStuffError } from "../src/errors.js";
 import { summarizeUsage } from "../src/usage.js";
 import type { DictRunResultExecute } from "../src/models.js";
@@ -63,6 +64,17 @@ function executeResult(pipeOutputExtensions: Record<string, unknown> = {}): Pipe
 }
 
 describe("resultsFromExecute", () => {
+  it("carries the names of the files the call left home, and no such member when there is none", () => {
+    const withheldFiles = [
+      { path: "credentials.json", reason: "it is named like a credentials file" },
+    ];
+
+    const results = resultsFromExecute(Object.assign(executeResult(), { withheldFiles }));
+
+    expect(withheldFilesOf(results)).toEqual(withheldFiles);
+    expect(resultsFromExecute(executeResult())).not.toHaveProperty("withheldFiles");
+  });
+
   it("lifts every extension field off pipe_output onto its own field", () => {
     const results = resultsFromExecute(
       executeResult({

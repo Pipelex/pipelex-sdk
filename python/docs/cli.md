@@ -102,6 +102,7 @@ A `--method` path is read by the command's own reader (`command/bundle.py`), who
 - **Any file not named `.mthds`** is ignored, Python files included: the command sends only the MTHDS sources.
 - **A symbolic link** is judged by its own name. One named `.mthds` that leads to a file is read through, under the link's name; one that leads to a directory is not descended into, which keeps a link cycle from looping; one that leads nowhere is refused. The `--method` path itself may be a link, and is followed.
 - **A directory with no `.mthds` file** under it is refused, and so is a file that is not UTF-8 text and a directory that cannot be listed. A byte-order mark is kept as the file's first character, as it is on disk.
+- **A file that looks like a secret** refuses the bundle, by the guard every tree the SDK sends is held to ([method-trees.md](./method-trees.md#secret-files-stay-home)): the command names each one and why, never what it holds, and nothing is sent. A tree's other files can be left out, but every file of a bundle is one the method cannot do without.
 
 ## The case table
 

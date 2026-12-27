@@ -52,6 +52,11 @@ export const SETS = [
     copies: ["python/tests/fixtures/live-account-cases.json"],
   },
   {
+    // The files both SDKs' secret guards find (js/docs/method-trees.md, python/docs/method-trees.md).
+    source: "js/tests/fixtures/secret-files.json",
+    copies: ["python/tests/fixtures/secret-files.json"],
+  },
+  {
     // The input-form descriptors both SDKs refuse (js/docs/input-preparation.md, python/docs/input-preparation.md).
     source: "js/tests/fixtures/malformed-input-forms.json",
     copies: ["python/tests/fixtures/malformed-input-forms.json"],

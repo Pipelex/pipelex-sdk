@@ -53,6 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from pipelex_sdk._pydantic_utils import empty_list_factory_of
 from pipelex_sdk.method_layout_models import MethodLayouts
 from pipelex_sdk.problem_items import ProblemItems
+from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 VALIDATION_VIEW_INPUT_FORM: Final[str] = "input_form"
 """A `views` token — asks for `PipelexValidationReport.input_form`.
@@ -150,7 +151,7 @@ class ValidatedPipeEntry(BaseModel):
     status: DryRunStatus
 
 
-class PipelexValidationReport(BaseModel):
+class PipelexValidationReport(NamesWithheldFiles):
     """The valid arm with pipelex's structural artifacts (`is_valid: true`).
 
     Extension-open: a member a later server adds rides `model_extra`.
@@ -294,7 +295,7 @@ class PipelexValidationReport(BaseModel):
     present only when the request asked for it (`render: ["markdown"]`); absent (None) otherwise."""
 
 
-class PipelexInvalidReport(BaseModel):
+class PipelexInvalidReport(NamesWithheldFiles):
     """The invalid arm listing its faults as problem items (`is_valid: false`).
 
     It carries one problem item per fault (`errors[]`, non-empty on every invalid verdict the server sends,

@@ -331,11 +331,13 @@ ignore = [
 # and the `execute` acknowledgement in `client.py` extend `RunResultStart`, and `PipelexExecuteResult`
 # extends `DictRunResultExecute`. Without these entries, an annotation such a model imports is misread as
 # type-only and pushed into a `TYPE_CHECKING` block, where pydantic cannot resolve it when it builds
-# the model — a runtime failure the linter would have introduced.
+# the model — a runtime failure the linter would have introduced. The answers of the calls that send a
+# method's tree extend this SDK's own `NamesWithheldFiles`, which extends `BaseModel`.
 runtime-evaluated-base-classes = [
   "pydantic.BaseModel",
   "mthds.protocol.models.RunResultStart",
   "mthds.runners.api.models.DictRunResultExecute",
+  "pipelex_sdk.withheld_files.NamesWithheldFiles",
 ]
 
 [tool.ruff.lint.pydocstyle]
