@@ -8,7 +8,7 @@ So the client reads every answer that carries a person's data with `parseExactJs
 
 | Read | What it carries |
 |---|---|
-| `getMethod`, `createMethod`, `writeDraft`, `renameMethod`, `setMethodLayoutsOff`, and `publishMethod` in the `method` of every outcome | The method's `input_data`, the form inputs saved with its draft, and its `pipe_output`. |
+| `getMethod`, `createMethod`, `writeDraft`, `renameMethod`, `setMethodLayoutsOff`, and the `method` that `publishMethod`, `copyMethod` and `copyFileIntoDraft` answer | The method's `input_data`, the form inputs saved with its draft, and its `pipe_output`. |
 | `getMethodVersion` | The version, which holds no `input_data` today; it is read as `getMethod` is. |
 | `getRunDetail` | The run's `inputs`. |
 | `getRunResult`, and `waitForResult` and `startAndWaitForResult` through it | A completed run's results: `main_stuff`, `working_memory`, `graph_spec` and every other field of the answer. |

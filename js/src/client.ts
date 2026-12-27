@@ -5591,7 +5591,14 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     const idempotencyKey = idempotencyKeyOf(options, "copy the method");
     const res = await this.requestProductAnswer("POST", endpoint, body, { idempotencyKey });
-    const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+    // Read exactly, as every answer carrying a method is: its `input_data` is a person's data.
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      "POST",
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
     let fault: string | undefined;
     switch (answer.outcome) {
       case "copied":
@@ -7358,7 +7365,14 @@ export class PipelexApiClient implements HostedProtocolSurface {
       body.expected_updated_at = token;
     }
     const res = await this.requestProductAnswer("POST", endpoint, body);
-    const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+    // Read exactly, as every answer carrying a method is: its `input_data` is a person's data.
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      "POST",
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
     let fault: string | undefined;
     if (!(DRAFT_FILE_BLOBS as readonly unknown[]).includes(answer.blob)) {
       fault = `whose \`blob\` is not ${inWords(

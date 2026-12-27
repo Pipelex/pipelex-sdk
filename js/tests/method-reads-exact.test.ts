@@ -60,6 +60,17 @@ async function publish(client: PipelexApiClient): Promise<MethodData> {
   return (await client.publishMethod(METHOD_ID, { expected_draft_updated_at: TOKEN })).method;
 }
 
+async function copy(client: PipelexApiClient): Promise<MethodData> {
+  const result = await client.copyMethod(METHOD_ID, { destination_org_id: "org_2" });
+  if (result.outcome !== "copied") throw new Error(`expected a copy, got ${result.outcome}`);
+  return result.method;
+}
+
+async function addFile(client: PipelexApiClient): Promise<MethodData> {
+  const input = { file_id: "file_logo01", path: "assets/logo.png" };
+  return (await client.copyFileIntoDraft(METHOD_ID, input)).method;
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -89,6 +100,17 @@ describe("a method's input_data and pipe_output", () => {
       '{"outcome":"refused","reason":"invalid","message":"no","validation":{"is_valid":false},' +
         `"method":${METHOD_TEXT}}`,
       publish,
+    ],
+    [
+      "copyMethod",
+      `{"outcome":"copied","method":${METHOD_TEXT},"examples_copied":0,"stored_files_copied":0}`,
+      copy,
+    ],
+    [
+      "copyFileIntoDraft",
+      `{"blob":"copied","file":{"path":"assets/logo.png","sha256":"${"5f".repeat(32)}","size":3},` +
+        `"method":${METHOD_TEXT}}`,
+      addFile,
     ],
   ];
 
