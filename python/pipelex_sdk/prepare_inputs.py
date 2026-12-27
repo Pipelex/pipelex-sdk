@@ -46,7 +46,7 @@ from mthds.protocol.input_form import (
     TextItem,
     UnknownItem,
 )
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from pipelex_sdk.crate_models import CrateInvalidReport, PipeIORequest, PipeIOValidReport
 from pipelex_sdk.errors import (
@@ -59,7 +59,9 @@ from pipelex_sdk.errors import (
     argument_invalid_problem,
     response_unreadable_problem,
 )
+from pipelex_sdk.tree_screen import naming_withheld
 from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource, checked_upload_kind, upload_file
+from pipelex_sdk.withheld_files import NamesWithheldFiles, name_withheld
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -80,7 +82,7 @@ _HTTP_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 _PIPE_SELECTION_CODES: frozenset[str] = frozenset({"request.pipe_not_found", "request.pipe_ambiguous", "request.pipe_unspecified"})
 
 
-class PreparedInputs(BaseModel):
+class PreparedInputs(NamesWithheldFiles):
     """The result of `prepare_inputs`: rewritten inputs (copy-on-write) plus upload records.
 
     `inputs` is a copy of the caller's inputs with each file-bearing value rewritten to
@@ -660,7 +662,8 @@ async def _fetch_signature(client: _PrepareClient, *, request: PipeIORequest) ->
         if not _is_pipe_selection_refusal(exc):
             raise
         msg = f"Cannot prepare inputs: the pipe could not be selected — {exc.problem.detail}"
-        raise InputPreparationError(msg, problem=exc.problem) from exc
+        with naming_withheld(exc.withheld_files):
+            raise InputPreparationError(msg, problem=exc.problem) from exc
     except MethodTreeError as exc:
         msg = f"Cannot prepare inputs: the method's tree cannot be sent — {exc.message}"
         raise InputPreparationError(msg, problem=argument_invalid_problem(argument="tree", reason=_tree_refusal_reason(exc))) from exc
@@ -668,7 +671,8 @@ async def _fetch_signature(client: _PrepareClient, *, request: PipeIORequest) ->
     if isinstance(response, CrateInvalidReport):
         first = response.errors[0].detail if response.errors else response.message
         msg = f"Cannot prepare inputs: the method signature did not resolve — {first}"
-        raise MethodLoadError(msg, errors=list(response.errors), server_message=response.message)
+        with naming_withheld(response.withheld_files):
+            raise MethodLoadError(msg, errors=list(response.errors), server_message=response.message)
     return response
 
 
@@ -801,31 +805,32 @@ async def prepare_inputs(
         raise InputPreparationError(msg, problem=argument_invalid_problem(argument=argument, reason="invalid")) from exc
     report = await _fetch_signature(client, request=request)
 
-    selected_pipe_ref = report.pipe_ref
-    descriptor = report.input_form.get(selected_pipe_ref) if selected_pipe_ref is not None else None
-    if descriptor is None:
-        # The route promises the selected pipe's descriptor on every single-pipe valid answer.
-        # Never a silent degrade to "no uploads": without it there is no signature to prepare
-        # against, and the caller's local paths would travel to the runner verbatim.
-        # The API broke its own contract here, so the problem is `client.response_unreadable`, not the inputs'.
-        msg = f"Cannot prepare inputs: the pipe-io answer carries no input-form descriptor for the selected pipe ({selected_pipe_ref!r})."
-        raise InputPreparationError(msg, problem=response_unreadable_problem(status=200))
-    declared = {field.name: field for field in descriptor.fields}
+    with naming_withheld(report.withheld_files):
+        selected_pipe_ref = report.pipe_ref
+        descriptor = report.input_form.get(selected_pipe_ref) if selected_pipe_ref is not None else None
+        if descriptor is None:
+            # The route promises the selected pipe's descriptor on every single-pipe valid answer.
+            # Never a silent degrade to "no uploads": without it there is no signature to prepare
+            # against, and the caller's local paths would travel to the runner verbatim.
+            # The API broke its own contract here, so the problem is `client.response_unreadable`, not the inputs'.
+            msg = f"Cannot prepare inputs: the pipe-io answer carries no input-form descriptor for the selected pipe ({selected_pipe_ref!r})."
+            raise InputPreparationError(msg, problem=response_unreadable_problem(status=200))
+        declared = {field.name: field for field in descriptor.fields}
 
-    ctx = _PrepareContext(client, allow_uploads=uploads_allowed, upload_as=upload_as)
-    rewritten = dict(inputs)
-    for name, caller_value in inputs.items():
-        field = declared.get(name)
-        if field is None:
-            # Not a declared input — pass through untouched.
-            continue
-        if _is_explicit_envelope(caller_value):
-            # Unwrap, walk the content against the same node, re-wrap: the concept annotation
-            # rides through to the run, which accepts the envelope as an input.
-            envelope = cast("dict[str, Any]", caller_value)
-            walked = await _resolve_node(ctx, field, envelope["content"], _InputPosition(name=name, path=name))
-            rewritten[name] = {**envelope, "content": walked}
-        else:
-            rewritten[name] = await _resolve_node(ctx, field, caller_value, _InputPosition(name=name, path=name))
+        ctx = _PrepareContext(client, allow_uploads=uploads_allowed, upload_as=upload_as)
+        rewritten = dict(inputs)
+        for name, caller_value in inputs.items():
+            field = declared.get(name)
+            if field is None:
+                # Not a declared input — pass through untouched.
+                continue
+            if _is_explicit_envelope(caller_value):
+                # Unwrap, walk the content against the same node, re-wrap: the concept annotation
+                # rides through to the run, which accepts the envelope as an input.
+                envelope = cast("dict[str, Any]", caller_value)
+                walked = await _resolve_node(ctx, field, envelope["content"], _InputPosition(name=name, path=name))
+                rewritten[name] = {**envelope, "content": walked}
+            else:
+                rewritten[name] = await _resolve_node(ctx, field, caller_value, _InputPosition(name=name, path=name))
 
-    return PreparedInputs(inputs=rewritten, uploads=ctx.uploads)
+        return name_withheld(PreparedInputs(inputs=rewritten, uploads=ctx.uploads), report.withheld_files)

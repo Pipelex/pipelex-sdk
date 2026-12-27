@@ -23,6 +23,9 @@
  * - **A directory with no `.mthds` file** under it is refused, as is a file that is not UTF-8
  *   text and a directory that cannot be listed. A byte-order mark is kept as the file's first
  *   character, as it is on disk.
+ * - **A file that looks like a secret**, by the secret guard every tree the SDK sends is held to,
+ *   refuses the bundle, naming each one and why, since every file of a bundle is one the method
+ *   cannot do without.
  *
  * Every refusal is a usage error, raised before any request.
  */
@@ -31,6 +34,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
+import { secretFindings } from "../index.js";
 import { usageError } from "./io.js";
 
 /** The extension of a bundle's files. */
@@ -75,6 +79,7 @@ export async function readBundle(given: string): Promise<BundleFile[]> {
         content: await readText(entry.path, under(shown, entry.name)),
       });
     }
+    refuseSecrets(files, (name) => under(shown, name));
     return files;
   }
   if (!found.isFile()) {
@@ -85,7 +90,22 @@ export async function readBundle(given: string): Promise<BundleFile[]> {
       "Name a .mthds file, a directory of them, an address (github.com/...) or a catalog id (mt_...).",
     ]);
   }
-  return [{ name: basename(absolute), content: await readText(absolute, given) }];
+  const file = { name: basename(absolute), content: await readText(absolute, given) };
+  refuseSecrets([file], () => given);
+  return [file];
+}
+
+/** Refuse a bundle holding a file that looks like a secret, naming each as `shownAs` spells it. */
+function refuseSecrets(files: readonly BundleFile[], shownAs: (name: string) => string): void {
+  const encoder = new TextEncoder();
+  const findings = secretFindings(
+    files.map((file) => ({ path: file.name, bytes: encoder.encode(file.content) })),
+  );
+  if (findings.length === 0) return;
+  throw usageError("the bundle holds what looks like a secret, so nothing was sent.", [
+    ...findings.map((finding) => `"${shownAs(finding.path)}": ${finding.reason}.`),
+    "Move the secret out of the file: a key belongs in the environment, never in a method.",
+  ]);
 }
 
 /** Gather the `.mthds` files under `directory`, each with its name relative to the bundle's root. */

@@ -254,6 +254,9 @@ import type {
   MissingBlobsRequest,
   MissingBlobsResult,
 } from "mthds/protocol";
+import { namingWithheld, screenTree, secretRefusal, withheldFilesOf } from "./tree-screen.js";
+import type { WithheldFiles } from "./tree-screen.js";
+import type { SecretFinding } from "./secret-guard.js";
 import { buildUserAgent } from "./user-agent.js";
 import type { AppInfo } from "./user-agent.js";
 import type {
@@ -2537,7 +2540,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * list) is a `RequestArgumentError`, and a file that fails to upload a `MethodFileTransferError`,
    * each before the run is asked.
    */
-  async execute(options: PipelexRunOptions): Promise<PipelexExecuteResult> {
+  async execute(options: PipelexRunOptions): Promise<PipelexExecuteResult & WithheldFiles> {
     // The arguments `runParts` refuses first: a refusal of them is the caller's to fix, whatever the target.
     this.runParts("execute", options);
     if ((await this.readRunTarget()) === "hosted") {
@@ -2567,54 +2570,56 @@ export class PipelexApiClient implements HostedProtocolSurface {
     signal?: AbortSignal,
     sending?: PreparedRunTree,
     caller: ExecuteCaller = "execute",
-  ): Promise<PipelexExecuteResult> {
+  ): Promise<PipelexExecuteResult & WithheldFiles> {
     const parts = this.runParts("execute", options);
     const source =
       sending?.source ?? (await this.treeToSend("execute", parts.forms, REQUEST_SENDING, signal));
-    const res = await this.postMethodRequest(
-      source,
-      "execute",
-      REQUEST_SENDING,
-      { signal },
-      async (files) => {
-        const request = runRequestBody("execute", options, files, parts);
-        throwIfAborted(signal);
-        return this.requestRaw("POST", this.url("execute"), {
-          body: request,
-          ...STARTS_RUN,
-        });
-      },
-      sending?.initial,
-    );
-    this.throwIfExecuteDegraded(res);
-    if (res.status < 200 || res.status >= 300) {
-      try {
-        this.throwApiResponseError("POST", "execute", res, STARTS_RUN);
-      } catch (err) {
-        throw this.executeRefusal(err, caller);
-      }
-    }
-    // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
-    // `main_stuff_name` extension + working memory ride `pipe_output`). Read exactly: the working
-    // memory holds the run's inputs and outputs.
-    const answer = this.readObjectAnswer<DictRunResultExecute>(
-      "POST",
-      "execute",
-      res,
-      STARTS_RUN,
-      parseExactJson,
-    );
-    if (!isCompletedRunAnswer(answer)) {
-      throw this.unreadableAnswer(
-        "POST",
-        `/${API_PREFIX}/execute`,
-        res,
-        "a body that is not the answer the route returns",
-        undefined,
-        STARTS_RUN,
+    return namingWithheld(withheldOf(source), async () => {
+      const res = await this.postMethodRequest(
+        source,
+        "execute",
+        REQUEST_SENDING,
+        { signal },
+        async (files) => {
+          const request = runRequestBody("execute", options, files, parts);
+          throwIfAborted(signal);
+          return this.requestRaw("POST", this.url("execute"), {
+            body: request,
+            ...STARTS_RUN,
+          });
+        },
+        sending?.initial,
       );
-    }
-    return new PipelexExecuteResult(answer);
+      this.throwIfExecuteDegraded(res);
+      if (res.status < 200 || res.status >= 300) {
+        try {
+          this.throwApiResponseError("POST", "execute", res, STARTS_RUN);
+        } catch (err) {
+          throw this.executeRefusal(err, caller);
+        }
+      }
+      // Wrap the base result in the enriched subtype (adds the `.main_stuff` accessor; the
+      // `main_stuff_name` extension + working memory ride `pipe_output`). Read exactly: the working
+      // memory holds the run's inputs and outputs.
+      const answer = this.readObjectAnswer<DictRunResultExecute>(
+        "POST",
+        "execute",
+        res,
+        STARTS_RUN,
+        parseExactJson,
+      );
+      if (!isCompletedRunAnswer(answer)) {
+        throw this.unreadableAnswer(
+          "POST",
+          `/${API_PREFIX}/execute`,
+          res,
+          "a body that is not the answer the route returns",
+          undefined,
+          STARTS_RUN,
+        );
+      }
+      return new PipelexExecuteResult(answer);
+    });
   }
 
   /**
@@ -2672,7 +2677,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * with a `422` `request.blobs_missing`, which releases its key: send it again unchanged, which asks the
    * blob route and uploads what is missing first.
    */
-  async start(options: PipelexStartOptions): Promise<PipelexRunResultStart> {
+  async start(options: PipelexStartOptions): Promise<PipelexRunResultStart & WithheldFiles> {
     return this.startRun(options);
   }
 
@@ -2683,66 +2688,68 @@ export class PipelexApiClient implements HostedProtocolSurface {
     options: PipelexStartOptions,
     signal?: AbortSignal,
     sending?: PreparedRunTree,
-  ): Promise<PipelexRunResultStart> {
+  ): Promise<PipelexRunResultStart & WithheldFiles> {
     const idempotencyKey = idempotencyKeyOf(options);
     const parts = this.runParts("start", options);
     const source =
       sending?.source ?? (await this.treeToSend("start", parts.forms, REQUEST_SENDING, signal));
-    const url = this.url("start");
-    const res = await this.postMethodRequest(
-      source,
-      "start",
-      REQUEST_SENDING,
-      // A start under a key is bound to the refusal the platform stores, so it is not sent again.
-      { signal, retryTooLarge: idempotencyKey === undefined },
-      async (files) => {
-        const request = runRequestBody("start", options, files, parts);
-        // `start` returns a 202 fast, so the poll timeout normally fits — with exceptions that get
-        // the blocking-execute ceiling instead. A method's tree sent inline can make the request
-        // *body* multi-megabyte when the API keeps no blob store, and so can a bundle riding
-        // `extra` as a runner's `mthds_contents` or `bundle_b64`, as the CLI sends one; the whole
-        // upload is charged against this budget — the same payload must not time out on the
-        // durable path yet succeed on the fallback. And a `method_ref` start makes the server FETCH
-        // the package before the ack (provenance rides the 202), whose clone timeout runs well past
-        // 30s on a cold cache — aborting it here would surface as `ApiUnreachableError`, blaming
-        // the network for a healthy server that is still cloning.
-        const needsLongCeiling =
-          files !== undefined ||
-          parts.api.method_ref !== undefined ||
-          carriesExtraBundle(parts.extensions);
-        throwIfAborted(signal);
-        return this.requestRaw("POST", url, {
-          body: request,
-          timeoutMs: needsLongCeiling ? this.requestTimeoutMs : POLL_REQUEST_TIMEOUT_MS,
-          idempotencyKey,
-          ...STARTS_RUN,
-        });
-      },
-      sending?.initial,
-    );
-    // A bare runner with no run store 404s here just as it does on the result
-    // routes — surface the same clear `RunLifecycleUnavailableError` (and let
-    // `startAndWaitForResult` fall back to the blocking `execute`). On a target whose handshake
-    // names the Pipelex Hosted API, the 404 is not a bare runner's: it is the `ApiResponseError` it is.
-    await this.throwIfLifecycleUnavailableOffHosted(res, url);
-    if (res.status < 200 || res.status >= 300) {
-      this.throwApiResponseError("POST", "start", res, STARTS_RUN);
-    }
-    const ack = this.readObjectAnswer<PipelexRunResultStart>("POST", "start", res, STARTS_RUN);
-    // The acknowledgement's one job is to name the run: without its id, the run the server
-    // accepted is lost to the caller, as surely as behind a body that is not JSON, and an empty id
-    // names no run either. Worded as the Python SDK words an answer its model refuses.
-    if (typeof ack.pipeline_run_id !== "string" || ack.pipeline_run_id === "") {
-      throw this.unreadableAnswer(
-        "POST",
-        `/${API_PREFIX}/start`,
-        res,
-        "a body that is not the answer the route returns",
-        undefined,
-        STARTS_RUN,
+    return namingWithheld(withheldOf(source), async () => {
+      const url = this.url("start");
+      const res = await this.postMethodRequest(
+        source,
+        "start",
+        REQUEST_SENDING,
+        // A start under a key is bound to the refusal the platform stores, so it is not sent again.
+        { signal, retryTooLarge: idempotencyKey === undefined },
+        async (files) => {
+          const request = runRequestBody("start", options, files, parts);
+          // `start` returns a 202 fast, so the poll timeout normally fits — with exceptions that get
+          // the blocking-execute ceiling instead. A method's tree sent inline can make the request
+          // *body* multi-megabyte when the API keeps no blob store, and so can a bundle riding
+          // `extra` as a runner's `mthds_contents` or `bundle_b64`, as the CLI sends one; the whole
+          // upload is charged against this budget — the same payload must not time out on the
+          // durable path yet succeed on the fallback. And a `method_ref` start makes the server FETCH
+          // the package before the ack (provenance rides the 202), whose clone timeout runs well past
+          // 30s on a cold cache — aborting it here would surface as `ApiUnreachableError`, blaming
+          // the network for a healthy server that is still cloning.
+          const needsLongCeiling =
+            files !== undefined ||
+            parts.api.method_ref !== undefined ||
+            carriesExtraBundle(parts.extensions);
+          throwIfAborted(signal);
+          return this.requestRaw("POST", url, {
+            body: request,
+            timeoutMs: needsLongCeiling ? this.requestTimeoutMs : POLL_REQUEST_TIMEOUT_MS,
+            idempotencyKey,
+            ...STARTS_RUN,
+          });
+        },
+        sending?.initial,
       );
-    }
-    return ack;
+      // A bare runner with no run store 404s here just as it does on the result
+      // routes — surface the same clear `RunLifecycleUnavailableError` (and let
+      // `startAndWaitForResult` fall back to the blocking `execute`). On a target whose handshake
+      // names the Pipelex Hosted API, the 404 is not a bare runner's: it is the `ApiResponseError` it is.
+      await this.throwIfLifecycleUnavailableOffHosted(res, url);
+      if (res.status < 200 || res.status >= 300) {
+        this.throwApiResponseError("POST", "start", res, STARTS_RUN);
+      }
+      const ack = this.readObjectAnswer<PipelexRunResultStart>("POST", "start", res, STARTS_RUN);
+      // The acknowledgement's one job is to name the run: without its id, the run the server
+      // accepted is lost to the caller, as surely as behind a body that is not JSON, and an empty id
+      // names no run either. Worded as the Python SDK words an answer its model refuses.
+      if (typeof ack.pipeline_run_id !== "string" || ack.pipeline_run_id === "") {
+        throw this.unreadableAnswer(
+          "POST",
+          `/${API_PREFIX}/start`,
+          res,
+          "a body that is not the answer the route returns",
+          undefined,
+          STARTS_RUN,
+        );
+      }
+      return ack;
+    });
   }
 
   /**
@@ -2822,7 +2829,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     source: PipelexValidateSource,
     allowSignatures = false,
     options: ValidateOptions = {},
-  ): Promise<PipelexValidationResult> {
+  ): Promise<PipelexValidationResult & WithheldFiles> {
     // The illegal shapes are partly compile errors for typed callers; the runtime checks back them
     // for untyped (JS) callers — a typed `RequestArgumentError`, never a native TypeError off a
     // null source — mirroring the server's strict tooling XOR instead of silently picking.
@@ -2848,34 +2855,36 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     const signal = options.signal;
     const sent = await this.treeToSend("validate", forms, REQUEST_SENDING, signal);
-    const res = await this.postMethodRequest(
-      sent,
-      "validate",
-      REQUEST_SENDING,
-      { signal },
-      (files) => {
-        const body: Record<string, unknown> = { allow_signatures: allowSignatures };
-        if (files != null) body.files = files;
-        if (methodRef !== undefined) body.method_ref = methodRef;
-        if (methodId !== undefined) body.method_id = methodId;
-        body.render = withValidateMarkdownRender(options.render);
-        if (options.views !== undefined) {
-          body.views = options.views;
-        }
-        throwIfAborted(signal);
-        return this.requestRaw("POST", this.url("validate"), {
-          body,
-          timeoutMs: options.timeoutMs,
-          signal,
-        });
-      },
-    );
-    if (res.status < 200 || res.status >= 300) {
-      this.throwApiResponseError("POST", "validate", res);
-    }
-    return withReadLayouts(
-      withVerdictItems(this.readObjectAnswer<PipelexValidationResult>("POST", "validate", res)),
-    );
+    return namingWithheld(withheldOf(sent), async () => {
+      const res = await this.postMethodRequest(
+        sent,
+        "validate",
+        REQUEST_SENDING,
+        { signal },
+        (files) => {
+          const body: Record<string, unknown> = { allow_signatures: allowSignatures };
+          if (files != null) body.files = files;
+          if (methodRef !== undefined) body.method_ref = methodRef;
+          if (methodId !== undefined) body.method_id = methodId;
+          body.render = withValidateMarkdownRender(options.render);
+          if (options.views !== undefined) {
+            body.views = options.views;
+          }
+          throwIfAborted(signal);
+          return this.requestRaw("POST", this.url("validate"), {
+            body,
+            timeoutMs: options.timeoutMs,
+            signal,
+          });
+        },
+      );
+      if (res.status < 200 || res.status >= 300) {
+        this.throwApiResponseError("POST", "validate", res);
+      }
+      return withReadLayouts(
+        withVerdictItems(this.readObjectAnswer<PipelexValidationResult>("POST", "validate", res)),
+      );
+    });
   }
 
   // ── Tools extensions (Pipelex API — `/v1/lint`, `/v1/format`) ─────────
@@ -3127,7 +3136,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   async resolve(
     request: ResolveRequest,
     options: CrateRouteOptions = {},
-  ): Promise<ResolveResponse> {
+  ): Promise<ResolveResponse & WithheldFiles> {
     return this.crateRequest<ResolveResponse>("resolve", "resolve", request, options);
   }
 
@@ -3150,7 +3159,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   async codegen(
     request: CodegenRequest,
     options: CrateRouteOptions = {},
-  ): Promise<CodegenResponse> {
+  ): Promise<CodegenResponse & WithheldFiles> {
     return this.crateRequest<CodegenResponse>("codegen", "codegen", request, options);
   }
 
@@ -3196,7 +3205,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * so a cold `method_ref` clone can answer a `502` that a retry clears once the runner
    * has cached the clone.
    */
-  async pipeIo(request: PipeIORequest, options: CrateRouteOptions = {}): Promise<PipeIOResponse> {
+  async pipeIo(
+    request: PipeIORequest,
+    options: CrateRouteOptions = {},
+  ): Promise<PipeIOResponse & WithheldFiles> {
     return this.crateRequest<PipeIOResponse>("pipe-io", "pipeIo", request, options);
   }
 
@@ -3217,7 +3229,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     call: string,
     request: CrateRequestBase,
     options: CrateRouteOptions,
-  ): Promise<T> {
+  ): Promise<T & WithheldFiles> {
     const signal = options.signal;
     throwIfAborted(signal);
     if (typeof request !== "object" || request === null) {
@@ -3236,26 +3248,28 @@ export class PipelexApiClient implements HostedProtocolSurface {
       signal,
     );
     const packages = presentMap(dependencies);
-    const res = await this.postMethodRequest(
-      source,
-      call,
-      REQUEST_SENDING,
-      { signal, readScope: nonEmptyString(request.read_scope) },
-      (sent) => {
-        const body: Record<string, unknown> = { ...rest };
-        if (sent != null) body.files = sent;
-        if (packages !== undefined) body.dependencies = packages;
-        throwIfAborted(signal);
-        return this.requestRaw("POST", this.url(endpoint), {
-          body,
-          timeoutMs: this.crateRequestTimeoutMs(request, sent),
-        });
-      },
-    );
-    if (res.status < 200 || res.status >= 300) {
-      this.throwApiResponseError("POST", endpoint, res);
-    }
-    return withVerdictItems(this.readObjectAnswer<T>("POST", endpoint, res));
+    return namingWithheld(withheldOf(source), async () => {
+      const res = await this.postMethodRequest(
+        source,
+        call,
+        REQUEST_SENDING,
+        { signal, readScope: nonEmptyString(request.read_scope) },
+        (sent) => {
+          const body: Record<string, unknown> = { ...rest };
+          if (sent != null) body.files = sent;
+          if (packages !== undefined) body.dependencies = packages;
+          throwIfAborted(signal);
+          return this.requestRaw("POST", this.url(endpoint), {
+            body,
+            timeoutMs: this.crateRequestTimeoutMs(request, sent),
+          });
+        },
+      );
+      if (res.status < 200 || res.status >= 300) {
+        this.throwApiResponseError("POST", endpoint, res);
+      }
+      return withVerdictItems(this.readObjectAnswer<T>("POST", endpoint, res));
+    });
   }
 
   /**
@@ -3611,7 +3625,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   async startAndWaitForResult(
     options: PipelexStartOptions,
     pollOptions?: StartAndWaitForResultOptions,
-  ): Promise<RunResults> {
+  ): Promise<RunResults & WithheldFiles> {
     // Before the run starts: a refusal after it would carry no run id to re-poll by.
     assertWaitOptions(pollOptions);
     // Before the handshake too: a key or an argument the start would refuse is the caller's to fix,
@@ -3624,9 +3638,40 @@ export class PipelexApiClient implements HostedProtocolSurface {
     // The handshake may have outlasted the caller's patience: an abort that landed during it
     // creates no run.
     throwIfAborted(signal);
+    // The tree's bytes are held by `beginRun` alone, so they are let go before the wait, which can
+    // last as long as the run.
+    const begun = await this.beginRun(options, target, waitOptions, onStarting);
+    if (begun.ack === undefined) return begun.results;
+    const { ack } = begun;
+    return namingWithheld(withheldFilesOf(ack), async () => {
+      onStarted?.(ack);
+      return this.waitForResult(ack.pipeline_run_id, waitOptions);
+    });
+  }
+
+  /**
+   * `startAndWaitForResult` up to its wait: the tree prepared, then the run started, answering its
+   * acknowledgement, or, on a runner without the durable routes, executed blocking, answering its
+   * results. Either names the files of the tree that stayed home, and so does an error.
+   */
+  private async beginRun(
+    options: PipelexStartOptions,
+    target: RunTarget,
+    waitOptions: WaitForResultOptions,
+    onStarting: (() => void) | undefined,
+  ): Promise<BegunRun> {
+    const { signal, loadStoredTexts } = waitOptions;
     const durable = target === "hosted" || (target === "other" && !this.durableStartDeclined);
     const sending = await this.prepareRunTree(durable ? "start" : "execute", options, signal);
-    if (durable) {
+    return namingWithheld(withheldOf(sending.source), async (): Promise<BegunRun> => {
+      throwIfAborted(signal);
+      onStarting?.();
+      if (!durable) {
+        const caller = this.durableStartDeclined ? "fallback" : "bare_runner";
+        return {
+          results: await this.executeBlocking(options, signal, sending, loadStoredTexts, caller),
+        };
+      }
       // A runner that is not confirmed hosted may lack the durable routes: `implementation` is an
       // extension field, so a compliant runner may omit it. Such a runner declines the start BEFORE
       // any run is created, with a missing-route 404 (`RunLifecycleUnavailableError`) or a 501
@@ -3635,39 +3680,20 @@ export class PipelexApiClient implements HostedProtocolSurface {
       // absent. The 501 is not, since an open runner resolves its orchestration per request, so it
       // can decline one start and take the next. A confirmed hosted target never falls back: its
       // refusal is thrown as it is.
-      let ack: PipelexRunResultStart;
       try {
-        throwIfAborted(signal);
-        onStarting?.();
-        ack = await this.startRun(options, signal, sending);
+        return { ack: await this.startRun(options, signal, sending) };
       } catch (err) {
         if (target === "hosted") throw err;
         const routeMissing = err instanceof RunLifecycleUnavailableError;
         if (!routeMissing && !declinesCapability(err, ASYNCHRONOUS_EXECUTION_CAPABILITY)) throw err;
         if (routeMissing) this.durableStartDeclined = true;
-        throwIfAborted(signal);
-        onStarting?.();
-        return this.executeBlocking(
-          options,
-          signal,
-          sending,
-          waitOptions.loadStoredTexts,
-          "fallback",
-        );
       }
-      onStarted?.(ack);
-      return this.waitForResult(ack.pipeline_run_id, waitOptions);
-    }
-
-    throwIfAborted(signal);
-    onStarting?.();
-    return this.executeBlocking(
-      options,
-      signal,
-      sending,
-      waitOptions.loadStoredTexts,
-      this.durableStartDeclined ? "fallback" : "bare_runner",
-    );
+      throwIfAborted(signal);
+      onStarting?.();
+      return {
+        results: await this.executeBlocking(options, signal, sending, loadStoredTexts, "fallback"),
+      };
+    });
   }
 
   /**
@@ -3683,9 +3709,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
     const parts = this.runParts(call, options);
     const source = await this.treeToSend(call, parts.forms, REQUEST_SENDING, signal);
     if (source === undefined) return { source, initial: undefined };
-    const read = new Map<string, Uint8Array>();
-    const prepared = await this.preparedFilesOf(source, call, REQUEST_SENDING, { signal }, read);
-    return { source, initial: { prepared, read } };
+    return namingWithheld(withheldOf(source), async () => {
+      const read = new Map<string, Uint8Array>();
+      const prepared = await this.preparedFilesOf(source, call, REQUEST_SENDING, { signal }, read);
+      return { source, initial: { prepared, read } };
+    });
   }
 
   // ── Pipelex product surface (hosted management routes) ─────────────────
@@ -3961,7 +3989,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
   async createMethod(
     input: MethodWriteInput,
     options: MethodSaveOptions = {},
-  ): Promise<MethodData> {
+  ): Promise<MethodData & WithheldFiles> {
     const { signal } = options;
     const source = await this.treeToSend("createMethod", input, SAVE_SENDING, signal);
     return this.saveMethodTree("POST", "methods", "createMethod", source, signal, (files) => {
@@ -3985,6 +4013,10 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * moved since is refused with a `409` whose `code` is `pipelex.catalog.update_conflict`, and nothing is
    * written. Without it, last writer wins.
    *
+   * A file of a `directory`, `contents` or `tree` that looks like a secret is left out of what is
+   * sent, so the draft written no longer holds it, even if the draft before did; the answer's
+   * `withheldFiles` names it.
+   *
    * Takes a bare catalog id, as `getMethod` does. Throws `RequestArgumentError` for a draft that
    * gives its tree in no form or in two, or `contents` holding no file, before any request;
    * `MethodFileTransferError` when a file the organization lacks could not be uploaded. Throws
@@ -3998,7 +4030,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     methodId: string,
     input: MethodDraftInput,
     options: MethodSaveOptions = {},
-  ): Promise<MethodData> {
+  ): Promise<MethodData & WithheldFiles> {
     const { signal } = options;
     const endpoint = `${methodPath(methodId, "writeDraft")}/draft`;
     if (treeFormsGiven(input).length === 0) {
@@ -4034,18 +4066,20 @@ export class PipelexApiClient implements HostedProtocolSurface {
     source: TreeToSend,
     signal: AbortSignal | undefined,
     bodyOf: (files: MethodFiles | null | undefined) => Record<string, unknown>,
-  ): Promise<MethodData> {
-    const res = await this.postMethodRequest(source, call, SAVE_SENDING, { signal }, (files) =>
-      this.requestRaw(method, this.url(endpoint), {
-        body: bodyOf(files),
-        timeoutMs: this.saveTimeoutMs(files),
-        signal,
-      }),
-    );
-    if (res.status < 200 || res.status >= 300) {
-      this.throwApiResponseError(method, endpoint, res);
-    }
-    return this.readObjectAnswer<MethodData>(method, endpoint, res);
+  ): Promise<MethodData & WithheldFiles> {
+    return namingWithheld(withheldOf(source), async () => {
+      const res = await this.postMethodRequest(source, call, SAVE_SENDING, { signal }, (files) =>
+        this.requestRaw(method, this.url(endpoint), {
+          body: bodyOf(files),
+          timeoutMs: this.saveTimeoutMs(files),
+          signal,
+        }),
+      );
+      if (res.status < 200 || res.status >= 300) {
+        this.throwApiResponseError(method, endpoint, res);
+      }
+      return this.readObjectAnswer<MethodData>(method, endpoint, res);
+    });
   }
 
   /**
@@ -4140,6 +4174,11 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * announces, so a tree past one is refused while it is listed, before any file is hashed; the
    * handshake that announces them is asked under `signal`. It is listed once per call: a request
    * sent again sends the tree this listing read.
+   *
+   * Every tree but a `files` map is held to the secret guard here, whatever call sends it
+   * (`screenTree`): a file that looks like a secret is left out and listed as `withheld`, which the
+   * call names to its caller (`namingWithheld`), and a bundle or the root manifest that looks like
+   * one is refused with `SecretFileRefusedError`.
    */
   private async treeToSend(
     call: string,
@@ -4166,13 +4205,31 @@ export class PipelexApiClient implements HostedProtocolSurface {
       throwIfAborted(signal);
       const limits = listerLimitsOf(announcedTreeLimits(await this.cachedVersion(signal)));
       throwIfAborted(signal);
-      return { tree: await listDirectoryTree(directory, limits, call) };
+      const tree = await listDirectoryTree(directory, limits, call);
+      return this.screenedTree(call, "directory", tree, sending, signal);
     }
-    if (input.tree != null) return { tree: checkedTreeSource(call, input.tree) };
+    if (input.tree != null) {
+      const tree = checkedTreeSource(call, input.tree);
+      return this.screenedTree(call, "tree", tree, sending, signal);
+    }
     if (input.contents != null) {
-      return { tree: await contentsTreeSource(input.contents, call, sending) };
+      const tree = await contentsTreeSource(input.contents, call, sending);
+      return this.screenedTree(call, "contents", tree, sending, signal);
     }
     return input.files === undefined ? undefined : { files: input.files };
+  }
+
+  /** `tree`, given to `call` as its `form`, without the files that look like secrets (`treeToSend`). */
+  private async screenedTree(
+    call: string,
+    form: "directory" | "contents" | "tree",
+    tree: MethodTreeSource,
+    sending: TreeSending,
+    signal: AbortSignal | undefined,
+  ): Promise<TreeToSend> {
+    const screened = await screenTree(tree, signal);
+    if (screened.refused) throw secretRefusal(call, form, sending, screened);
+    return { tree: screened.tree, withheld: screened.withheld };
   }
 
   /**
@@ -4376,8 +4433,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * When the handshake declares a blob store, a tree whose inline map weighs no more than the
    * inline threshold travels inline, measured as the request spends it, its JSON with no
    * whitespace in UTF-8; the threshold is the lower of 256 KiB (`INLINE_TREE_MAX_BYTES`) and the
-   * `max_inline_bytes` the handshake announces, and a tree whose files alone pass it is not read
-   * to be weighed. A heavier tree travels by hash: `POST /v1/blobs/missing` is asked which files
+   * `max_inline_bytes` the handshake announces, and a tree whose files alone pass it is not
+   * encoded to be weighed. A heavier tree travels by hash: `POST /v1/blobs/missing` is asked which files
    * the receiver lacks, naming the tree's digest, each one it lacks is uploaded once, and every
    * file travels by hash. A `404` from the blob route says the handshake that declared the store
    * is stale, so it is forgotten and the tree prepared once more on a fresh one. When the
@@ -4409,7 +4466,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     const threshold = inlineThreshold(announced);
     // An inline map is never smaller than the bytes it carries, so a tree whose bytes alone pass
-    // the threshold is not read in full just to be measured.
+    // the threshold is not encoded just to be measured.
     if (treeTotalSize(tree) <= threshold) {
       const inline = inlineFilesOf(tree, await readTreeBytesInto(tree, read, signal));
       if (inlineMapBytes(inline) <= threshold) return { files: inline, byHashTree: undefined };
@@ -7668,7 +7725,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     sending: PreparedRunTree,
     loadStoredTexts: boolean | undefined,
     caller: ExecuteCaller,
-  ): Promise<RunResults> {
+  ): Promise<RunResults & WithheldFiles> {
     const response = await this.executeRun(
       {
         pipe_code: options.pipe_code ?? undefined,
@@ -7884,11 +7941,18 @@ function carriesLargeInlineTree(files: MethodFiles | null | undefined): boolean 
 
 /**
  * A method's tree as a call gave it, ready to send: a tree to prepare (listed from a `directory`,
- * built from `contents`, or given), a `files` map to prepare (`null` emptying a draft), or
- * `undefined` for a call that gives none.
+ * built from `contents`, or given) with the files of it that stay home, a `files` map to prepare
+ * (`null` emptying a draft), or `undefined` for a call that gives none.
  */
 type TreeToSend =
-  { readonly tree: MethodTreeSource } | { readonly files: MethodFiles | null } | undefined;
+  | { readonly tree: MethodTreeSource; readonly withheld: readonly SecretFinding[] }
+  | { readonly files: MethodFiles | null }
+  | undefined;
+
+/** The files of the tree a call sends that stay home, for `namingWithheld`. */
+function withheldOf(source: TreeToSend): readonly SecretFinding[] {
+  return source !== undefined && "tree" in source ? source.withheld : [];
+}
 
 /** A tree prepared for one send: the `files` map it carries, and the tree when it went by hash. */
 interface PreparedFiles {
@@ -7910,6 +7974,11 @@ interface PreparedRunTree {
   readonly source: TreeToSend;
   readonly initial: PreparedTreeSend | undefined;
 }
+
+/** What `startAndWaitForResult` has before its wait: the run's acknowledgement, or its results. */
+type BegunRun =
+  | { readonly ack: PipelexRunResultStart & WithheldFiles }
+  | { readonly ack?: undefined; readonly results: RunResults & WithheldFiles };
 
 /** A run's arguments as `runParts` checked them. */
 interface RunParts {
@@ -7994,7 +8063,7 @@ function checkedTreeSource(call: string, value: unknown): MethodTreeSource {
 /**
  * The whole tree inline, for a receiver keeping no blob store, held to the inline limit it
  * announces as `mthds`'s `MthdsApiClient` holds it: its files' declared sizes are checked before
- * anything is read, since the inline map weighs at least that much, then the encoded map, so a
+ * anything is encoded, since the inline map weighs at least that much, then the encoded map, so a
  * tree the receiver would refuse is refused here with `RequestArgumentError`, naming the limit,
  * without being sent. Each file is read into `read`, under `signal`.
  */

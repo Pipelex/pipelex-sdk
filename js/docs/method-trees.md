@@ -42,7 +42,7 @@ const verdict = await client.validate({
 A tree given as a `directory`, `contents` or `tree` is sent by the rule the `mthds` package's `MthdsApiClient` follows, so the tree a save sends is the tree a run would send. The client reads the API's version handshake first (`GET /v1/version`) and keeps its answer for five minutes, so every call in that time reads the same answer and a deployment that changes is read afresh soon after ([below](#the-deployments-limits)):
 
 - **When the API keeps a blob store** (`blob_store: true`), a tree whose inline map weighs no more than the inline threshold travels **inline**, with no further round trip. The map is weighed as the request spends it, its JSON with no whitespace, in UTF-8, and the threshold is the lower of `INLINE_TREE_MAX_BYTES` (256 KiB) and the `max_inline_bytes` the handshake announces. Inline, a file whose bytes are UTF-8 travels as its text and any other as `{ base64 }`, so a binary file weighs its Base64. A heavier tree travels **by hash**: the client asks `POST /v1/blobs/missing` which files the receiver lacks, naming the tree's digest, uploads each one it lacks once, at most eight at a time, straight to the upload target the platform names, under the client's request time limit (`requestTimeoutMs`, twenty minutes unless the client was built with another), and sends every file as `{ sha256, size }`. A file uploaded once is never uploaded again, by this method or any other of the organization. A `404` from the blob route says the kept handshake is stale, the API having lost its blob store since it was read: the client forgets the handshake and prepares the tree once more on a fresh one.
-- **When the API keeps no blob store**, which a bare runner usually does, the whole tree travels inline whatever its weight, held to the `max_inline_bytes` the handshake announces: a heavier tree is refused with a `RequestArgumentError` before anything is sent, since the API would refuse it. The files' listed sizes are checked first, since the inline map weighs at least that much, so a tree whose files alone pass the limit is refused before any of them is read; the message says which was measured, the files alone or the inline map, with its weight and the limit.
+- **When the API keeps no blob store**, which a bare runner usually does, the whole tree travels inline whatever its weight, held to the `max_inline_bytes` the handshake announces: a heavier tree is refused with a `RequestArgumentError` before anything is sent, since the API would refuse it. The files' listed sizes are checked first, since the inline map weighs at least that much, so a tree whose files alone pass the limit is refused with no inline map written; the message says which was measured, the files alone or the inline map, with its weight and the limit.
 
 A `files` map is sent as [the next section](#a-files-map) says. A run's `start` carrying a tree, a run that names a `method_ref`, and a start whose `extra` carries a method bundle (`mthds_contents` or `bundle_b64`, as the `pipelex-sdk` command sends one) get the client's request ceiling rather than the 30-second start budget, since the body can be large. On the crate routes, a request whose `files` carry more than `INLINE_TREE_MAX_BYTES` inline, as a tree or a `files` map sent to an API keeping no blob store may, gets the request ceiling too rather than the 30-second budget of a static route ([crate-routes.md](./crate-routes.md)). A save carrying a tree (`createMethod`, `writeDraft`), inline or by hash, gets the request ceiling as well, rather than the 30-second budget of a save sending none, since a tree sent inline to an API keeping no blob store can be large and its whole upload is charged against the budget.
 
@@ -50,13 +50,44 @@ A `files` map is sent as [the next section](#a-files-map) says. A run's `start` 
 
 **Stopping a call.** A call that takes a `signal` (`validate`, `startAndWaitForResult`, the crate routes, `prepareInputs`, `prepareFilesMap`, and the saves `createMethod` and `writeDraft` as their last argument) reads it before each step a tree costs and hands it to the step's request, so an abort stops the version handshake, the directory's listing, the blob route, a file's read and an upload already under way, and nothing further starts.
 
-A `MethodTree` reads a file again whenever its bytes are sent, inline or as an upload, and checks it against the hash its listing recorded, so a file changed since the listing is refused by `mthds` rather than sent as another tree than the one listed. Apart from listing a directory, sending a tree reads no Node module: hashing is Web Crypto's, and Base64 is written by the SDK.
+The client reads each file of a tree once, before anything of the tree is sent, holds its bytes until the call ends, or until the run has started for `startAndWaitForResult`, and sends the bytes it read, so what the secret guard searched ([below](#secret-files-stay-home)) is what travels. A `MethodTree` checks the bytes it reads against the hash its listing recorded, so a file changed since the listing is refused by `mthds` rather than sent as another tree than the one listed. Apart from listing a directory, sending a tree reads no Node module: hashing is Web Crypto's, and Base64 is written by the SDK.
 
 **What is uploaded is what the listing names.** Before each upload the client hashes the bytes a tree's `readFile` gives and refuses them, with a `RequestArgumentError`, unless they have the size and the SHA-256 the tree lists for them: a blob is stored under its hash for the whole organization, so a hand-built `MethodTreeSource` whose `readFile` disagrees with its listing never stores other bytes under that hash. An answer of `POST /v1/blobs/missing` asking for a blob the tree does not hold is the platform's fault, not the caller's: it is an `ApiResponseError` of an answer the SDK cannot read, `client.response_unreadable`, thrown before any upload. An upload that fails throws `MethodFileTransferError` with `operation` `upload`, and the request is not sent or the method not saved ([below](#when-a-transfer-fails)).
 
 **A blob that went missing.** A request whose hash entries name a blob the API does not hold is refused with a `422` `request.blobs_missing` whose `params.missing_blobs` lists them all, which also releases a start's idempotency key. A request built from a `directory`, `contents` or `tree` uploads every blob it names first, so it meets this only if a blob was removed between the upload and the request. The client answers it as `mthds`'s client does: when the listed blobs are ones the tree holds, it asks the blob route for them again, uploads them and sends the request once more; any other answer is thrown, so sending the same call again asks the blob route afresh and uploads what is missing.
 
 On the crate routes, `read_scope` is the scope the blob route is asked under, so the blobs are uploaded into the store the request's hash entries are read from; the hosted platform reads the caller's organization whatever the request says ([crate-routes.md](./crate-routes.md#the-shared-envelope)).
+
+### Secret files stay home
+
+Listing a directory keeps out dotfiles and what a `.gitignore` inside the tree names, and nothing else, so a key file beside a method would travel with it. Every call that sends a tree given as a `directory`, `contents` or `tree` holds each of its files to the SDK's secret guard first: `validate`, `execute`, `start`, `startAndWaitForResult`, `resolve`, `codegen`, `pipeIo`, `prepareInputs`, `createMethod` and `writeDraft`. **A file that looks like a secret is left out of what is sent, and the call names it to you.** It is neither uploaded nor listed in the request, and the tree's digest is that of the files kept. A copy of it under an ordinary name is another file, held to the same rule: it is sent unless what it holds gives it away.
+
+A file looks like a secret when its name is a known secret file's (`credentials`, `credentials.json`, a `client_secret…json` export, an SSH key's default name, a `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx` or non-Keynote `.key` file, a `.env`, `.env.*` or `.envrc`, which only `contents` or a `tree` of your own can hold, since listing a directory leaves every dotfile out), or when its bytes hold a well-known key format, in any encoding: a PEM private key block, or a key of AWS, GitHub, GitLab, Slack, Stripe, Google, Anthropic, OpenAI, Hugging Face, npm or Pipelex. The rule is the post-edit hook's, which [hook-bundle.md](./hook-bundle.md#secrets-stay-home) describes in full. It is a tripwire for the well-known shapes, never a promise that a tree holds no secret.
+
+The answer carries what stayed home as `withheldFiles`, each file's tree `path` and the `reason`, in words that never quote the file. The member is absent when every file was sent, and it is the client's own, never the API's, which its camelCase says. A file left out may be what a call then fails for want of, such as a step's template, so an SDK error thrown after files were left out carries `withheldFiles` too, and `startAndWaitForResult` gives it on the acknowledgement `onStarted` receives as well as on the results. `withheldFilesOf(outcome)` reads the list from an answer or from a caught error, empty when there is none:
+
+```ts
+import { SecretFileRefusedError, withheldFilesOf } from "@pipelex/sdk";
+
+try {
+  const verdict = await client.validate({ tree });
+  for (const file of verdict.withheldFiles ?? []) {
+    console.warn(`${file.path} was not sent: ${file.reason}.`); // "it holds a private key block (PEM)"
+  }
+} catch (err) {
+  if (err instanceof SecretFileRefusedError) {
+    console.error(err.message, err.files); // nothing was sent
+  } else {
+    console.error(err, withheldFilesOf(err));
+  }
+}
+```
+
+**A bundle or the root manifest refuses the call instead.** Every validation reads the method's `.mthds` files and the `METHODS.toml` at the tree's root, so a tree without one is another method, and a verdict on it would be wrong. When one of them looks like a secret, or when no file of the tree would be left, the call throws `SecretFileRefusedError` before anything of the tree is sent: its message names the files that refuse the tree, and its `files` lists every file that looks like a secret, those first. Move the secret out of the file: a key belongs in the environment, never in a method.
+
+**A `files` map is sent as given**, by `prepareFilesMap` too, and so are the `dependencies` of a crate request: each entry is one the caller wrote, one by hash cannot be read, and leaving one out of a `writeDraft` would delete it from the stored draft without the caller asking. A caller building a map from a person's files can hold them to the same guard with `secretFindings(files)`, which takes `{ path, bytes }` entries and answers the same `{ path, reason }` list.
+
+A tree of ordinary size is searched in milliseconds. A tree the client's guard already searched, as the post-edit hook's is, is not read or searched again.
 
 ### A `files` map
 
@@ -143,7 +174,7 @@ const draft = await client.writeDraft(method.method_id, {
 });
 ```
 
-**A draft write replaces the whole tree.** `writeDraft` refuses a draft that gives no tree, and `files: null` empties the draft. `createMethod` with no tree creates a method with an empty draft. A `contents` or `tree` holding no file is refused before anything is sent.
+**A draft write replaces the whole tree.** A file left out because it looks like a secret is therefore gone from the stored draft too, if an earlier write had put it there: the answer's `withheldFiles` names it, and a caller that wants to know before it writes holds the files to `secretFindings` first ([above](#secret-files-stay-home)). `writeDraft` refuses a draft that gives no tree, and `files: null` empties the draft. `createMethod` with no tree creates a method with an empty draft. A `contents` or `tree` holding no file is refused before anything is sent.
 
 The save is refused, with the `ApiResponseError` of its problem, when the platform will not take the tree:
 

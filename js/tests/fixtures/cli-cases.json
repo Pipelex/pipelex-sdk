@@ -867,6 +867,29 @@
       }
     },
     {
+      "name": "bundle/looks-like-a-secret",
+      "summary": "A bundle file holding a key is refused by its name and what it holds, never the key, before any request.",
+      "argv": ["run", "--method", "bundle", "--inputs-template"],
+      "files": [
+        {
+          "path": "bundle/main.mthds",
+          "text": "domain = \"receipts\"\nmain_pipe = \"review_receipt\"\n"
+        },
+        {
+          "path": "bundle/steps/score.mthds",
+          "base64": "ZG9tYWluID0gInJlY2VpcHRzIgptYWluX3BpcGUgPSAicmV2aWV3X3JlY2VpcHQiCiMgc2stYW50LWFwaTAzLWNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MK"
+        }
+      ],
+      "expect": {
+        "exit_code": 2,
+        "stdout": "",
+        "stderr": [
+          "Error: the bundle holds what looks like a secret, so nothing was sent.\n\"bundle/steps/score.mthds\": it holds an Anthropic API key.\nMove the secret out of the file: a key belongs in the environment, never in a method.\n"
+        ],
+        "stderr_excludes": ["sk-ant"]
+      }
+    },
+    {
       "name": "inputs/file-missing",
       "summary": "An inputs file that cannot be read is a usage error.",
       "argv": [
@@ -3286,9 +3309,7 @@
       "expect": {
         "exit_code": 0,
         "stdout": "{\n  \"tags\": [\n    \"text_value\"\n  ],\n  \"notes\": [\n    \"text_value\"\n  ]\n}\n",
-        "stderr": [
-          "The input \"tags\" takes exactly 3 items, and the template shows one.\n"
-        ],
+        "stderr": ["The input \"tags\" takes exactly 3 items, and the template shows one.\n"],
         "stderr_excludes": ["\"notes\"", "Run started", "Error"]
       }
     },

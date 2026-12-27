@@ -1,28 +1,34 @@
 /**
- * The hook's secret guard: before the validate stage sends a method's tree, it finds each file
- * whose NAME is a known secret file, or whose TEXT holds a well-known key format, in whatever
- * encoding the file is written, so that file never leaves the machine.
+ * The secret guard: before a method's tree is sent, by the client (`tree-screen.ts`), the
+ * `pipelex-sdk` command (`cli/bundle.ts`) or the post-edit hook, it finds each file whose name is a
+ * known secret file's, or whose text holds a well-known key format, in whatever encoding the file
+ * is written, so that file never leaves the machine.
  *
  * The rule is the workshop's, pipelex-code-mcp's `src/capabilities/secret-guard.ts`, with the
  * refinements this copy is ahead on until the workshop takes them up (L-261022-b4770f): an SSH key
- * is found by its default name only when the name is exactly that, and a PEM private key block
- * only when a key's body follows its header. Every other rule is the workshop's, and changes with
- * it. The membership rule already keeps the commonest secret files out by construction,
- * since `.env`, `.ssh/`, `.aws/` and every other dotfile start with a dot. What it cannot keep
- * out is a key file under an ordinary name, or a key pasted into an ordinary file, a Python
- * module being the usual home of one, which is why the guard reads text and not names alone.
+ * is found by its default name only when the name is exactly that, a PEM private key block only
+ * when a key's body follows its header, and an environment file by its name. Every other rule is the workshop's, and changes with
+ * it. The Python SDK's `pipelex_sdk/secret_guard.py` is this rule too, held to the same answers by
+ * the case file both suites run, `tests/fixtures/secret-files.json`.
+ *
+ * The membership rule already keeps the commonest secret files out of a listed directory, since
+ * `.env`, `.ssh/`, `.aws/` and every other dotfile start with a dot. A tree a caller builds itself,
+ * as `contents` or a `tree` of its own, went through no such rule, which is why `.env` is a name
+ * here too. What the rule cannot keep out is a key file
+ * under an ordinary name, or a key pasted into an ordinary file, a Python module being the usual
+ * home of one, which is why the guard reads text and not names alone.
  * It is a tripwire for the well-known shapes, never a promise that a tree holds no secret: a
  * password in prose, a scanned contract or a payslip goes through it.
  *
- * A finding names the file and what matched, and **never the matched text**, since the hook's
- * output is shown to a model and may be logged.
+ * A finding names the file and what matched, and **never the matched text**, since a finding is
+ * shown to a person or to a model and may be logged.
  *
  * Pure: it reads the bytes it is handed and nothing else.
  */
 
 /** One file the guard finds, and why, in words that quote nothing of the file. */
 export interface SecretFinding {
-  /** The file's tree path. */
+  /** The file's path as it was given, its tree path for a file of a method's tree. */
   path: string;
   /** What it is, or what it holds: "it holds a private key block (PEM)". */
   reason: string;
@@ -68,6 +74,7 @@ const SECRET_NAMES: readonly {
   },
   { pattern: /^credentials(\.json)?$/i, reason: "a credentials file" },
   { pattern: /^client_secret.*\.json$/i, reason: "an OAuth client secret export" },
+  { pattern: /^\.env(?:\.|(?:rc)?$)/i, reason: "an environment file (.env)" },
 ];
 
 /**
@@ -82,29 +89,34 @@ const SECRET_NAMES: readonly {
  * the `Proc-Type` and `DEK-Info` headers of an encrypted legacy key. A header named in prose, such
  * as a prompt telling a model what a key looks like, has no such run there, even when a long path
  * or link follows it in the sentence, so it goes.
+ *
+ * No repetition is unbounded: a run of millions of characters, as a file of encoded data holds,
+ * overflows the stack of V8's matcher, which would fail the call that sends the tree. A pattern
+ * whose key may be longer than what it asks for stops at the least it asks for, and one that must
+ * see the key's end stops at a length no key reaches.
  */
 const KEY_FORMATS: readonly { pattern: RegExp; reason: string }[] = [
   {
     pattern:
-      /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:[ \t]*|[\s\S]{0,200}?(?:\n|\\n)[ \t]*)[A-Za-z0-9+/]{40,}/,
+      /-----BEGIN (?:[A-Z0-9]{1,32} ){0,8}PRIVATE KEY(?: BLOCK)?-----(?:[ \t]*|[\s\S]{0,200}?(?:\n|\\n)[ \t]*)[A-Za-z0-9+/]{40}/,
     reason: "a private key block (PEM)",
   },
   { pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, reason: "an AWS access key id" },
-  { pattern: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/, reason: "a GitHub token" },
-  { pattern: /\bgithub_pat_[A-Za-z0-9_]{22,}/, reason: "a GitHub fine-grained token" },
-  { pattern: /\bglpat-[A-Za-z0-9_-]{20,}/, reason: "a GitLab token" },
-  { pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/, reason: "a Slack token" },
-  { pattern: /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}/, reason: "a Stripe live key" },
+  { pattern: /\bgh[pousr]_[A-Za-z0-9]{36,1024}\b/, reason: "a GitHub token" },
+  { pattern: /\bgithub_pat_[A-Za-z0-9_]{22}/, reason: "a GitHub fine-grained token" },
+  { pattern: /\bglpat-[A-Za-z0-9_-]{20}/, reason: "a GitLab token" },
+  { pattern: /\bxox[abprs]-[A-Za-z0-9-]{10}/, reason: "a Slack token" },
+  { pattern: /\b(?:sk|rk)_live_[A-Za-z0-9]{16}/, reason: "a Stripe live key" },
   { pattern: /\bAIza[0-9A-Za-z_-]{35}/, reason: "a Google API key" },
-  { pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/, reason: "an Anthropic API key" },
+  { pattern: /\bsk-ant-[A-Za-z0-9_-]{20}/, reason: "an Anthropic API key" },
   {
-    pattern: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}/,
+    pattern: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20}/,
     reason: "an OpenAI API key",
   },
-  { pattern: /\bsk-[A-Za-z0-9]{32,}\b/, reason: "an OpenAI-style secret key" },
-  { pattern: /\bhf_[A-Za-z0-9]{30,}\b/, reason: "a Hugging Face token" },
+  { pattern: /\bsk-[A-Za-z0-9]{32,1024}\b/, reason: "an OpenAI-style secret key" },
+  { pattern: /\bhf_[A-Za-z0-9]{30,1024}\b/, reason: "a Hugging Face token" },
   { pattern: /\bnpm_[A-Za-z0-9]{36}\b/, reason: "an npm token" },
-  { pattern: /\bplx_sk_[A-Za-z0-9_-]{16,}/, reason: "a Pipelex API key" },
+  { pattern: /\bplx_sk_[A-Za-z0-9_-]{16}/, reason: "a Pipelex API key" },
 ];
 
 /**

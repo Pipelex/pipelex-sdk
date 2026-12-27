@@ -2,7 +2,7 @@
  * How the client sends a method's tree beyond choosing inline or by hash (`run-trees.test.ts`):
  * the caller's signal reaching every step before a run is created, the tree prepared once for a
  * start and its blocking fallback, the budgets a request carrying a tree gets, the inline limit
- * checked before a file is read, the version handshake kept for `HANDSHAKE_TTL_MS` and forgotten
+ * checked before the request is sent, the version handshake kept for `HANDSHAKE_TTL_MS` and forgotten
  * when a refusal shows it stale, the two refusals answered by sending the request once more as
  * `mthds`'s `MthdsApiClient` answers them, and the refusal of a tree or a directory that is not
  * one — against a fetch scripted per test that plays the API and its storage.
@@ -187,7 +187,9 @@ describe("an abort before the run is created", () => {
       .catch((thrown: unknown) => thrown);
 
     expect(err).toBe(controller.signal.reason);
-    expect(api.paths).toEqual(["/v1/version", "/v1/blobs/missing"]);
+    // The files are read to be held to the secret guard, before the blob route is asked anything.
+    expect(tree.reads).toEqual(["data/big.bin"]);
+    expect(api.paths).toEqual(["/v1/version"]);
     expect(api.uploads).toEqual([]);
   });
 
@@ -344,13 +346,11 @@ describe("the budget of a request carrying a tree", () => {
 });
 
 describe("the inline limit of an API keeping no blob store", () => {
-  it("refuses a tree whose files alone pass the limit before reading any of them", async () => {
+  it("refuses a tree whose files alone pass the limit, saying so", async () => {
     const api = playApi({
       version: () => ({ blob_store: false, limits: { method_tree: { max_inline_bytes: 1024 } } }),
     });
-    const tree = treeOf({ "data/big.bin": new Uint8Array(2048) }, () => {
-      throw new Error("the tree was read");
-    });
+    const tree = treeOf({ "data/big.bin": new Uint8Array(2048) });
 
     const err = await asBareRunner(makeClient())
       .execute({ tree })
@@ -362,7 +362,6 @@ describe("the inline limit of an API keeping no blob store", () => {
         "inline, and its files alone weigh 2048 bytes, past the 1024 bytes it takes inline (its " +
         "max_inline_bytes), so the request was not sent.",
     );
-    expect(tree.reads).toEqual([]);
     expect(api.paths).toEqual(["/v1/version"]);
   });
 

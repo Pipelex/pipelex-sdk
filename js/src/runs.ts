@@ -13,6 +13,7 @@ import { MAX_TIMER_DELAY_MS, isTimerDelay } from "./timers.js";
 import { eitherSignal } from "./signals.js";
 import { dropUnfit, isPlainObject } from "./records.js";
 import type { DictPipeOutput, DictWorkingMemory, PipelexRunResultStart } from "./models.js";
+import type { WithheldFiles } from "./tree-screen.js";
 
 /**
  * Run-lifecycle types + polling for the hosted polling surface (`/v1/runs/*`).
@@ -1008,9 +1009,10 @@ export interface StartAndWaitForResultOptions extends WaitForResultOptions {
    * runner's `POST /v1/execute`, which has no run id to give before it answers. The callback runs
    * synchronously and its return value is ignored; an exception it throws propagates out of
    * `startAndWaitForResult` before anything is polled, and the run it was told about keeps going
-   * on the server.
+   * on the server. The acknowledgement names the files of the method's tree that stayed home, as its
+   * `withheldFiles`.
    */
-  onStarted?: (ack: PipelexRunResultStart) => void;
+  onStarted?: (ack: PipelexRunResultStart & WithheldFiles) => void;
   /**
    * Called right before each request that may create a run is sent: the `POST /v1/start`, and the
    * blocking `POST /v1/execute` of a bare runner or of the fallback to it. Until it is called, no

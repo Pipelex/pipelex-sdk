@@ -12,7 +12,9 @@ import pytest
 
 from pipelex_sdk.errors import MissingMainStuffError
 from pipelex_sdk.execute_result import PipelexExecuteResult, results_from_execute
+from pipelex_sdk.secret_guard import SecretFinding
 from pipelex_sdk.usage import UsageSummaryState, summarize_usage
+from pipelex_sdk.withheld_files import name_withheld
 
 _TOKENS_USAGES: list[dict[str, Any]] = [
     {
@@ -66,6 +68,12 @@ def _execute_result(**pipe_output_extension_fields: Any) -> PipelexExecuteResult
 
 
 class TestResultsFromExecute:
+    def test_carries_the_names_of_the_files_the_call_left_home(self) -> None:
+        """A file the client did not send is named on the lifted results, as on the answer."""
+        withheld = (SecretFinding(path="credentials.json", reason="it is named like a credentials file"),)
+
+        assert results_from_execute(name_withheld(_execute_result(), withheld)).withheld_files == withheld
+
     def test_lifts_every_extension_field_onto_its_own_field(self) -> None:
         """The usage pair, the graph pair and the `pipe_io_artifacts` envelope all come off `model_extra`."""
         results = results_from_execute(

@@ -213,11 +213,13 @@ from pipelex_sdk.runs import (
     WaitForResultOptions,
     is_fresher_run_progress,
 )
+from pipelex_sdk.tree_screen import PreparedFiles, naming_withheld, screen_contents, screen_tree
 from pipelex_sdk.upload import UploadKindOptions, UploadRecord, UploadSource, workspace_id_fault
 from pipelex_sdk.upload import upload_file as _upload_file_impl
 from pipelex_sdk.user_agent import AppInfo, build_user_agent
 from pipelex_sdk.validation_models import PipelexValidationResultAdapter
 from pipelex_sdk.webhooks import WebhookDeliveryDetail, WebhookDeliveryList, WebhookReplayAccepted, WebhookSecret
+from pipelex_sdk.withheld_files import name_withheld
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Generator
@@ -250,6 +252,7 @@ if TYPE_CHECKING:
         UploadKind,
     )
     from pipelex_sdk.runs import RunResultState
+    from pipelex_sdk.secret_guard import SecretFinding
     from pipelex_sdk.validation_models import PipelexValidationResult
 
 # The client composes every endpoint from one origin (PIPELEX_BASE_URL): `{base}/v1/{endpoint}`.
@@ -403,6 +406,7 @@ _FILES_MAP_PREPARED: ContextVar[bool] = ContextVar("_FILES_MAP_PREPARED", defaul
 _METHOD_NOT_SAVED = "the method was not saved"
 _RUN_NOT_STARTED = "the run was not started"
 _REQUEST_NOT_SENT = "the request was not sent"
+_NOTHING_SENT = "nothing was sent"
 
 # What stands in for a signed link in an error: its query is a bearer credential, valid until it expires.
 _REDACTED = "[redacted]"
@@ -1317,8 +1321,9 @@ class PipelexAPIClient(MthdsAPIClient):
                 of a directory or of a `.mthds` file, a `Path` or a `str`, which the client lists the same way, with
                 `mthds`'s lister under the limits the deployment announces, so the standard's
                 membership rule decides what is sent and a run's `inputs.json` or `inputs.toml`
-                never is.
-            contents: The method's files, each one's bytes or text by tree path.
+                never is. A file that looks like a secret is not sent, and the answer names it in
+                `withheld_files` (`docs/method-trees.md`, "Secret files stay home").
+            contents: The method's files, each one's bytes or text by tree path, screened as a `tree` is.
             method_ref: A published method's address —
                 `github.com/<owner>/<repo>[/<selector>][@<tag>]` (e.g.
                 `github.com/Pipelex/methods/documents@v0.1.0`) — a layer-2 Pipelex-API
@@ -1382,6 +1387,8 @@ class PipelexAPIClient(MthdsAPIClient):
                 present and is not a string, `method_ref` is combined with the tree or with
                 `method_id`, a suffixed `method_id` is combined with the tree, `callback_urls` is no
                 sequence of strings, or `workspace_id` is present and is not a non-empty string.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the run was not started.
             TreeSourceError: A file of `tree` cannot be read, or changed since it was listed
@@ -1474,10 +1481,15 @@ class PipelexAPIClient(MthdsAPIClient):
             callback_urls=callback_urls,
             workspace_id=workspace_id,
         )
-        method_files = await self._method_tree_files(
+        method_files, withheld = await self._method_tree_files(
             call="execute", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
-        with _creating_run(), _sending_members(run_arguments.body_members), self._reading_inherited_answer(method="POST", endpoint="execute"):
+        with (
+            naming_withheld(withheld),
+            _creating_run(),
+            _sending_members(run_arguments.body_members),
+            self._reading_inherited_answer(method="POST", endpoint="execute"),
+        ):
             try:
                 result = await super().execute(
                     pipe_code=pipe_code,
@@ -1501,7 +1513,7 @@ class PipelexAPIClient(MthdsAPIClient):
             # Re-validate the base result into the enriched subclass (adds the `.main_stuff` accessor;
             # the `main_stuff_name` extension + working memory ride `model_extra`/`pipe_output`). Inside
             # the block, so an answer the subclass cannot read is reported as one the base cannot.
-            return PipelexExecuteResult.model_validate(result.model_dump())
+            return name_withheld(PipelexExecuteResult.model_validate(result.model_dump()), withheld)
 
     # ── Protocol surface: `start` override (bare-runner 404 → typed error) ──
 
@@ -1582,6 +1594,8 @@ class PipelexAPIClient(MthdsAPIClient):
                 `method_id` is combined with the tree, `callback_urls` is no sequence of strings,
                 `workspace_id` is present and is not a non-empty string, or `idempotency_key` is not 1 to 255 visible
                 ASCII characters.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the run was not started.
             TreeSourceError: A file of `tree` cannot be read, with the listing's own refusals, as on `execute`.
@@ -1606,7 +1620,7 @@ class PipelexAPIClient(MthdsAPIClient):
         )
         # Prepared before the start's own time limit and idempotency key are set: the blob routes and
         # the uploads are requests of their own, which create no run.
-        method_files = await self._method_tree_files(
+        method_files, withheld = await self._method_tree_files(
             call="start", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
         token = _REQUEST_TIMEOUT_OVERRIDE.set(
@@ -1617,7 +1631,12 @@ class PipelexAPIClient(MthdsAPIClient):
         # handshake, which may have to be read, and that request creates no run.
         missing_route: ApiResponseError | None = None
         try:
-            with _creating_run(), _sending_members(run_arguments.body_members), self._reading_inherited_answer(method="POST", endpoint="start"):
+            with (
+                naming_withheld(withheld),
+                _creating_run(),
+                _sending_members(run_arguments.body_members),
+                self._reading_inherited_answer(method="POST", endpoint="start"),
+            ):
                 try:
                     result = await super().start(
                         pipe_code=pipe_code,
@@ -1643,19 +1662,20 @@ class PipelexAPIClient(MthdsAPIClient):
                     # Re-validate the base ack into the Pipelex-branded subtype (types `method_provenance`;
                     # any other implementation extra keeps riding `model_extra`). Inside the block, so an
                     # answer the subtype cannot read is reported as one the base cannot.
-                    return PipelexRunResultStart.model_validate(result.model_dump())
+                    return name_withheld(PipelexRunResultStart.model_validate(result.model_dump()), withheld)
         finally:
             _IDEMPOTENCY_KEY.reset(key_token)
             _REQUEST_TIMEOUT_OVERRIDE.reset(token)
         # On a target whose handshake names the Pipelex Hosted API, the 404 is not a bare runner's: it is the error it is.
         # Raised and caught again so a `RunLifecycleUnavailableError` keeps the typed error as its `__context__`.
-        try:
-            raise missing_route
-        except ApiResponseError:
-            await self._raise_if_lifecycle_unavailable_off_hosted(
-                status=missing_route.status, body=missing_route.response_body, url=missing_route.request_url or self._url("start")
-            )
-            raise
+        with naming_withheld(withheld):
+            try:
+                raise missing_route
+            except ApiResponseError:
+                await self._raise_if_lifecycle_unavailable_off_hosted(
+                    status=missing_route.status, body=missing_route.response_body, url=missing_route.request_url or self._url("start")
+                )
+                raise
 
     @override
     async def validate(  # type: ignore[override]
@@ -1747,6 +1767,8 @@ class PipelexAPIClient(MthdsAPIClient):
             RequestArgumentError: Zero or several selectors were supplied, the tree is given in
                 two forms or in one of the wrong type, as on `execute`, a `MethodTree` or `contents`
                 holds no file, `contents` holds a lone surrogate, or a selector is not a string.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so the request was not sent.
             TreeSourceError: A file of `tree` cannot be read, with the listing's own refusals, as on `execute`.
@@ -1763,8 +1785,9 @@ class PipelexAPIClient(MthdsAPIClient):
             raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="files", reason="not_exactly_one_selector"))
         render_tokens = _with_validate_markdown_render(render)
         response: httpx.Response
+        withheld: tuple[SecretFinding, ...] = ()
         if carries_tree:
-            method_files = await self._method_tree_files(
+            method_files, withheld = await self._method_tree_files(
                 call="validate", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_REQUEST_NOT_SENT
             )
             extensions: dict[str, Any] = {"render": render_tokens}
@@ -1773,7 +1796,8 @@ class PipelexAPIClient(MthdsAPIClient):
             try:
                 # The base's own seam sends the tree, refusing an empty one, and raises a refusal through
                 # this client's `_raise_api_response_error`.
-                response = await self._post_validate(method_files or {}, allow_signatures, extensions)
+                with naming_withheld(withheld):
+                    response = await self._post_validate(method_files or {}, allow_signatures, extensions)
             except PipelineRequestError as exc:
                 refined = _as_sdk_error(exc)
                 if refined is exc:
@@ -1793,7 +1817,9 @@ class PipelexAPIClient(MthdsAPIClient):
             response = await self._send("POST", self._url("validate"), content=_json_body(body), request_timeout=self.request_timeout_seconds)
             if not response.is_success:
                 self._raise_v1_refusal(method="POST", endpoint="validate", response=response)
-        return self._read_v1_answer(PipelexValidationResultAdapter.validate_python, method="POST", endpoint="validate", response=response)
+        with naming_withheld(withheld):
+            verdict = self._read_v1_answer(PipelexValidationResultAdapter.validate_python, method="POST", endpoint="validate", response=response)
+        return name_withheld(verdict, withheld)
 
     # ── Hosted extension: durable run lifecycle (NOT part of the protocol) ──
     #
@@ -2339,6 +2365,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: The arguments are refused, as on `start` and `execute`, before
                 anything is sent.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be
                 uploaded, so no run was started.
             RunFailedError: If the run reaches a terminal status other than COMPLETED.
@@ -2363,11 +2391,11 @@ class PipelexAPIClient(MthdsAPIClient):
             callback_urls=callback_urls,
             workspace_id=workspace_id,
         )
-        method_files = await self._method_tree_files(
+        method_files, withheld = await self._method_tree_files(
             call="start_and_wait", files=files, files_given=files is not None, tree=tree, contents=contents, unsent=_RUN_NOT_STARTED
         )
         # The map is prepared: the start, or the execute it falls back to, sends it as it stands.
-        with _files_map_prepared():
+        with naming_withheld(withheld), _files_map_prepared():
             target = await self._read_run_target()
             durable = target is _RunTarget.HOSTED or (target is _RunTarget.OTHER and not self._durable_start_declined)
             blocking = functools.partial(
@@ -2418,21 +2446,23 @@ class PipelexAPIClient(MthdsAPIClient):
                     await asyncio.sleep(0)
                     if on_starting is not None:
                         on_starting()
-                    return await blocking(caller=_ExecuteCaller.FALLBACK)
+                    return name_withheld(await blocking(caller=_ExecuteCaller.FALLBACK), withheld)
                 if on_started is not None:
-                    on_started(started)
-                return await self.wait_for_result(
+                    on_started(name_withheld(started, withheld))
+                results = await self.wait_for_result(
                     started.pipeline_run_id,
                     options=wait_options,
                     artifacts=artifacts,
                     load_stored_texts=load_stored_texts,
                     follow_artifact_links=follow_artifact_links,
                 )
+                return name_withheld(results, withheld)
 
             await asyncio.sleep(0)
             if on_starting is not None:
                 on_starting()
-            return await blocking(caller=_ExecuteCaller.FALLBACK if self._durable_start_declined else _ExecuteCaller.BARE_RUNNER)
+            caller = _ExecuteCaller.FALLBACK if self._durable_start_declined else _ExecuteCaller.BARE_RUNNER
+            return name_withheld(await blocking(caller=caller), withheld)
 
     async def _execute_blocking(
         self,
@@ -2710,6 +2740,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: Two forms of the tree were given, `contents` holds no file, or
                 `contents` holds a value that is neither bytes nor text.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file the organization lacks could not be uploaded.
             TreeLimitError: A `tree` given as a path passes a limit the deployment announces
                 (`mthds.method_tree.exceptions`).
@@ -2724,7 +2756,7 @@ class PipelexAPIClient(MthdsAPIClient):
                 whose bytes the organization does not hold; `413` `request.too_large` for a method that
                 would leave no room for a publish.
         """
-        files = await self._method_tree_files(
+        files, withheld = await self._method_tree_files(
             call="create_method",
             files=write_input.files,
             files_given="files" in write_input.model_fields_set,
@@ -2737,7 +2769,8 @@ class PipelexAPIClient(MthdsAPIClient):
             body["files"] = files
         if write_input.input_data is not None:
             body["input_data"] = write_input.input_data
-        return await self._request_product("POST", "methods", body=body, read=MethodData.model_validate)
+        with naming_withheld(withheld):
+            return name_withheld(await self._request_product("POST", "methods", body=body, read=MethodData.model_validate), withheld)
 
     async def write_draft(self, method_id: str, draft: MethodDraftInput) -> MethodData:
         """Replace a method's draft — `PUT /v1/methods/{id}/draft`.
@@ -2751,6 +2784,9 @@ class PipelexAPIClient(MthdsAPIClient):
         the write is a compare-and-swap on the draft token: a draft that moved since is refused, and
         nothing is written. Without it, last writer wins.
 
+        A file of a `tree` or `contents` that looks like a secret is left out of what is sent, so the draft written
+        no longer holds it, even if the draft before did; the answer's `withheld_files` names it.
+
         Args:
             method_id: The method's bare catalog id.
             draft: The draft to write.
@@ -2761,6 +2797,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: The draft gives its tree in no form or in two, `contents` holds
                 no file, or `contents` holds a value that is neither bytes nor text.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file the organization lacks could not be uploaded.
             TreeLimitError: A `tree` given as a path passes a limit the deployment announces.
             MethodTreeRefusedError: A `tree` given as a path breaks the standard's rules, or holds
@@ -2779,7 +2817,7 @@ class PipelexAPIClient(MthdsAPIClient):
         if not files_given and draft.tree is None and draft.contents is None:
             msg = "write_draft() replaces the draft's whole tree: give it as files (files=None empties the draft), tree or contents."
             raise RequestArgumentError(msg, problem=argument_invalid_problem(argument="files", reason="missing"))
-        files = await self._method_tree_files(
+        files, withheld = await self._method_tree_files(
             call="write_draft", files=draft.files, files_given=files_given, tree=draft.tree, contents=draft.contents, unsent=_METHOD_NOT_SAVED
         )
         body: dict[str, Any] = {"files": files}
@@ -2787,7 +2825,8 @@ class PipelexAPIClient(MthdsAPIClient):
             body["input_data"] = draft.input_data
         if "expected_updated_at" in draft.model_fields_set:
             body["expected_updated_at"] = draft.expected_updated_at
-        return await self._request_product("PUT", endpoint, body=body, read=MethodData.model_validate)
+        with naming_withheld(withheld):
+            return name_withheld(await self._request_product("PUT", endpoint, body=body, read=MethodData.model_validate), withheld)
 
     async def _method_tree_files(
         self,
@@ -2799,8 +2838,9 @@ class PipelexAPIClient(MthdsAPIClient):
         contents: Mapping[str, bytes | str] | None,
         unsent: str,
         read_scope: str | None = None,
-    ) -> dict[str, FileEntry] | None:
-        """The `files` a call sends: `files` as given, or `tree` or `contents` prepared, uploading what the API lacks.
+    ) -> tuple[dict[str, FileEntry] | None, tuple[SecretFinding, ...]]:
+        """The `files` a call sends, and the files of the tree left out of them: `files` as given, or `tree` or
+        `contents` screened (`tree_screen.py`), then prepared, uploading what the API lacks.
 
         Every call taking a method's tree goes through here: the runs (`execute`, `start`,
         `start_and_wait`), `validate`, the crate requests and the saves. Each form is checked first, so
@@ -2823,6 +2863,10 @@ class PipelexAPIClient(MthdsAPIClient):
         sends one and as the command-line cases both SDKs run record it: `mthds` asks the handshake
         only for a tree whose inline map passes that threshold.
 
+        The files of a `tree` or `contents` that look like secrets are left out before anything of the tree
+        is sent, and answered beside the map for the call to name; a `files` map is sent as given, its
+        entries being ones the caller wrote.
+
         `unsent` says, in an upload's failure, what did not happen because of it: `the method was not
         saved` for a save, `the run was not started` for a run, `the request was not sent` for
         `validate` or a crate request. `read_scope`, a crate request's, is the scope
@@ -2832,6 +2876,7 @@ class PipelexAPIClient(MthdsAPIClient):
             RequestArgumentError: Two forms were given, a form is of the wrong type, a `MethodTree`
                 holds no file, or `contents` holds no file, a value that is neither bytes nor text,
                 or a text no UTF-8 encoder takes.
+            SecretFileRefusedError: A file every validation reads looks like a secret, or every file does.
             MethodFileTransferError: A file the API lacks could not be uploaded.
             TreeLimitError: A path's tree passes a limit the deployment announces.
             MethodTreeRefusedError: A path's tree breaks the standard's rules, or holds no file.
@@ -2846,8 +2891,11 @@ class PipelexAPIClient(MthdsAPIClient):
         data = _contents_as_bytes(contents, call=call, remedy=empty_draft) if contents is not None else None
         if given_tree is None and data is None:
             if given_files is None or _FILES_MAP_PREPARED.get():
-                return given_files
-            return await self._files_map_to_send(given_files, unsent=unsent, read_scope=read_scope)
+                return given_files, ()
+            return await self._files_map_to_send(given_files, unsent=unsent, read_scope=read_scope), ()
+        withheld: tuple[SecretFinding, ...] = ()
+        if data is not None:
+            data, withheld = await asyncio.to_thread(screen_contents, data, call=call, unsent=unsent)
         listed_tree: MethodTree | None = None
         version_info: VersionInfo | None = None
         inline_max_bytes = DEFAULT_INLINE_TREE_MAX_BYTES
@@ -2858,19 +2906,66 @@ class PipelexAPIClient(MthdsAPIClient):
                 listed_tree = await asyncio.to_thread(list_method_tree, given_tree, limits=_announced_tree_limits(version_info))
             else:
                 listed_tree = given_tree
+            listed_tree, withheld = await asyncio.to_thread(screen_tree, listed_tree, call=call, unsent=unsent)
+        # The base's own preparation, since this class's, a caller's entry point, screens what it is given.
+        prepare_tree = super().prepare_files
+        prepare_contents = super().prepare_files_from_contents
         read_scope_token = _TREE_READ_SCOPE.set(read_scope or None)
         handshake_token = _TREE_HANDSHAKE.set(version_info)
         try:
-            if listed_tree is not None:
-                method_tree = listed_tree
-                return await self._prepared_tree_files(lambda: self.prepare_files(method_tree, inline_max_bytes=inline_max_bytes), unsent=unsent)
-            file_bytes = cast("dict[str, bytes]", data)
-            return await self._prepared_tree_files(
-                lambda: self.prepare_files_from_contents(file_bytes, inline_max_bytes=inline_max_bytes), unsent=unsent
-            )
+            with naming_withheld(withheld):
+                prepare: Callable[[], Awaitable[dict[str, FileEntry]]]
+                if listed_tree is not None:
+                    prepare = functools.partial(prepare_tree, listed_tree, inline_max_bytes=inline_max_bytes)
+                else:
+                    prepare = functools.partial(prepare_contents, cast("dict[str, bytes]", data), inline_max_bytes=inline_max_bytes)
+                return await self._prepared_tree_files(prepare, unsent=unsent), withheld
         finally:
             _TREE_HANDSHAKE.reset(handshake_token)
             _TREE_READ_SCOPE.reset(read_scope_token)
+
+    @override
+    async def prepare_files(self, tree: MethodTree, *, inline_max_bytes: int = DEFAULT_INLINE_TREE_MAX_BYTES) -> PreparedFiles:
+        """The `files` map that sends a tree listed from a directory, for a caller sending one tree to several calls.
+
+        `mthds`'s own preparation, inline when small and by hash otherwise, uploading the blobs the platform
+        lacks, over the files the secret guard lets through: a file that looks like a secret is neither
+        uploaded nor in the map, and the map's `withheld_files` names it. The calls the map is given to send it
+        as it is and name nothing, so read the names here (`docs/method-trees.md`, "Secret files stay home").
+
+        Raises:
+            SecretFileRefusedError: A file every validation reads looks like a secret, or every file does.
+            PipelineRequestError: The tree was not listed from a directory or holds no file.
+            TreeSourceError: A file cannot be read, or changed since the tree was listed.
+            ApiResponseError: The handshake or the blob route answered non-2xx.
+            ApiUnreachableError: The handshake or the blob route got no answer.
+            BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`);
+                not this SDK's error, so it does not name the files left out.
+        """
+        kept_tree, withheld = await asyncio.to_thread(screen_tree, tree, call="prepare_files", unsent=_NOTHING_SENT)
+        with naming_withheld(withheld):
+            return PreparedFiles(await super().prepare_files(kept_tree, inline_max_bytes=inline_max_bytes), withheld_files=withheld)
+
+    @override
+    async def prepare_files_from_contents(
+        self, contents: Mapping[str, bytes], *, inline_max_bytes: int = DEFAULT_INLINE_TREE_MAX_BYTES
+    ) -> PreparedFiles:
+        """The `files` map that sends a tree whose bytes are at hand, by tree path, by the rule of `prepare_files`,
+        the files that look like secrets left out and named the same way.
+
+        Raises:
+            SecretFileRefusedError: A file every validation reads looks like a secret, or every file does.
+            PipelineRequestError: `contents` holds no file.
+            ApiResponseError: The handshake or the blob route answered non-2xx.
+            ApiUnreachableError: The handshake or the blob route got no answer.
+            BlobUploadError: An upload failed, as the standard's own client raises it (`mthds.runners.api.exceptions`);
+                not this SDK's error, so it does not name the files left out.
+        """
+        # Read once, here: the caller's mapping may change while the thread searches its values.
+        given = dict(contents)
+        kept, withheld = await asyncio.to_thread(screen_contents, given, call="prepare_files_from_contents", unsent=_NOTHING_SENT)
+        with naming_withheld(withheld):
+            return PreparedFiles(await super().prepare_files_from_contents(kept, inline_max_bytes=inline_max_bytes), withheld_files=withheld)
 
     async def prepare_files_map(self, files: MethodFiles, *, read_scope: str | None = None) -> dict[str, FileEntry]:
         """Make a `files` map one the platform takes inline, for a caller posting it to a route of its own.
@@ -5389,6 +5484,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `tree` holds no file, or `contents` holds a text no UTF-8 encoder
                 takes, refused before any request.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be uploaded.
             TreeLimitError: A `tree` given as a path passes a limit the deployment announces.
             MethodTreeRefusedError: A `tree` given as a path breaks the standard's rules, or holds no file.
@@ -5397,13 +5494,16 @@ class PipelexAPIClient(MthdsAPIClient):
             ApiResponseError: No verdict could be produced.
             ApiUnreachableError: No answer came back.
         """
-        return await self._request_product(
-            "POST",
-            "resolve",
-            body=await self._crate_body(request, call="resolve"),
-            read=ResolveResponseAdapter.validate_python,
-            request_timeout=_crate_request_timeout_seconds(request.method_ref),
-        )
+        body, withheld = await self._crate_body(request, call="resolve")
+        with naming_withheld(withheld):
+            answer = await self._request_product(
+                "POST",
+                "resolve",
+                body=body,
+                read=ResolveResponseAdapter.validate_python,
+                request_timeout=_crate_request_timeout_seconds(request.method_ref),
+            )
+        return name_withheld(answer, withheld)
 
     async def codegen(self, request: CodegenRequest) -> CodegenResponse:
         """Project a closure's crate into stamped typed artifacts — `POST /v1/codegen`.
@@ -5424,6 +5524,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `tree` holds no file, or `contents` holds a text no UTF-8 encoder
                 takes, refused before any request.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be uploaded.
             TreeLimitError: A `tree` given as a path passes a limit the deployment announces.
             MethodTreeRefusedError: A `tree` given as a path breaks the standard's rules, or holds no file.
@@ -5432,13 +5534,16 @@ class PipelexAPIClient(MthdsAPIClient):
             ApiResponseError: No verdict could be produced.
             ApiUnreachableError: No answer came back.
         """
-        return await self._request_product(
-            "POST",
-            "codegen",
-            body=await self._crate_body(request, call="codegen"),
-            read=CodegenResponseAdapter.validate_python,
-            request_timeout=_crate_request_timeout_seconds(request.method_ref),
-        )
+        body, withheld = await self._crate_body(request, call="codegen")
+        with naming_withheld(withheld):
+            answer = await self._request_product(
+                "POST",
+                "codegen",
+                body=body,
+                read=CodegenResponseAdapter.validate_python,
+                request_timeout=_crate_request_timeout_seconds(request.method_ref),
+            )
+        return name_withheld(answer, withheld)
 
     async def pipe_io(self, request: PipeIORequest) -> PipeIOResponse:
         """Read a method's I/O artifacts without validating it — `POST /v1/pipe-io`.
@@ -5472,6 +5577,8 @@ class PipelexAPIClient(MthdsAPIClient):
         Raises:
             RequestArgumentError: `tree` holds no file, or `contents` holds a text no UTF-8 encoder
                 takes, refused before any request.
+            SecretFileRefusedError: A `.mthds` bundle or the root `METHODS.toml` of a `tree` or `contents` looks like a
+                secret, or every file does, so nothing of the tree was sent.
             MethodFileTransferError: A file of a `tree` or `contents` the API lacks could not be uploaded.
             TreeLimitError: A `tree` given as a path passes a limit the deployment announces.
             MethodTreeRefusedError: A `tree` given as a path breaks the standard's rules, or holds no file.
@@ -5483,16 +5590,22 @@ class PipelexAPIClient(MthdsAPIClient):
         # `all_pipes` and `include_files` default to False on the server too, so a flag left at its
         # default is not sent, as `@pipelex/sdk` leaves it off. A step's files ride in the method's tree
         # itself, as the protocol sends them, never in the `resources` member `@pipelex/sdk` names.
-        return await self._request_product(
-            "POST",
-            "pipe-io",
-            body=await self._crate_body(request, call="pipe_io", exclude_defaults=True),
-            read=PipeIOResponseAdapter.validate_python,
-            request_timeout=_crate_request_timeout_seconds(request.method_ref),
-        )
+        body, withheld = await self._crate_body(request, call="pipe_io", exclude_defaults=True)
+        with naming_withheld(withheld):
+            answer = await self._request_product(
+                "POST",
+                "pipe-io",
+                body=body,
+                read=PipeIOResponseAdapter.validate_python,
+                request_timeout=_crate_request_timeout_seconds(request.method_ref),
+            )
+        return name_withheld(answer, withheld)
 
-    async def _crate_body(self, request: CrateToolingRequest, *, call: str, exclude_defaults: bool = False) -> dict[str, Any]:
-        """The body a crate request posts: its members as given, its tree as the `files` map a save would send.
+    async def _crate_body(
+        self, request: CrateToolingRequest, *, call: str, exclude_defaults: bool = False
+    ) -> tuple[dict[str, Any], tuple[SecretFinding, ...]]:
+        """The body a crate request posts, its members as given and its tree as the `files` map a save would send,
+        and the files of the tree left out of it.
 
         A `tree` or `contents` is prepared here, inline when small and by hash otherwise, uploading the
         files the API lacks first, through the helper `create_method` and `write_draft` send a tree
@@ -5503,7 +5616,7 @@ class PipelexAPIClient(MthdsAPIClient):
         body = request.model_dump(
             mode="json", exclude_none=True, exclude_defaults=exclude_defaults, exclude={"files", "tree", "contents", "dependencies"}
         )
-        files = await self._method_tree_files(
+        files, withheld = await self._method_tree_files(
             call=call,
             files=request.files,
             files_given=request.files is not None,
@@ -5516,7 +5629,7 @@ class PipelexAPIClient(MthdsAPIClient):
             body["files"] = files
         if request.dependencies is not None:
             body["dependencies"] = request.dependencies
-        return body
+        return body, withheld
 
     # ── Model reference check (Pipelex API — `/v1/models/check`) ────────────
     #

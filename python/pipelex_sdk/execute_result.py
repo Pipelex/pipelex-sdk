@@ -16,9 +16,10 @@ from pydantic import StrictInt
 
 from pipelex_sdk.errors import MissingMainStuffError
 from pipelex_sdk.runs import MethodProvenance, RunResults
+from pipelex_sdk.withheld_files import NamesWithheldFiles, name_withheld
 
 
-class PipelexExecuteResult(DictRunResultExecute):
+class PipelexExecuteResult(DictRunResultExecute, NamesWithheldFiles):
     """The SDK's blocking `execute()` result — a `DictRunResultExecute` that also exposes the
     resolved main output as `.main_stuff`.
 
@@ -97,13 +98,15 @@ def results_from_execute(result: PipelexExecuteResult) -> RunResults:
     Every lifted field is passed explicitly, so on this path each is in `model_fields_set` whether
     or not the runner carried the key — the blocking path always answers, as the JS twin writes
     `null` there; only the hosted path leaves a field unset when the body did not carry its key.
+
+    The `withheld_files` the client named on the answer are named on the results.
     """
     pipe_output_extras: dict[str, Any] = result.pipe_output.model_extra or {}
     pipe_io_artifacts: dict[str, Any] = {}
     raw_pipe_io_artifacts = pipe_output_extras.get("pipe_io_artifacts")
     if isinstance(raw_pipe_io_artifacts, dict):
         pipe_io_artifacts = cast("dict[str, Any]", raw_pipe_io_artifacts)
-    return RunResults(
+    results = RunResults(
         pipeline_run_id=result.pipeline_run_id,
         main_stuff=result.main_stuff,
         graph_spec=pipe_output_extras.get("graph_spec"),
@@ -117,3 +120,4 @@ def results_from_execute(result: PipelexExecuteResult) -> RunResults:
         tokens_usages=pipe_output_extras.get("tokens_usages"),
         usage_assembly_error=pipe_output_extras.get("usage_assembly_error"),
     )
+    return name_withheld(results, result.withheld_files)
