@@ -872,8 +872,9 @@ interface RawResponse {
 /**
  * How a 2xx answer's JSON text becomes a value: `readJson` for every answer but one carrying a
  * person's data, which is read with `parseExactJson`, since an integer in it may be one a double
- * cannot hold: a method example (its inputs), a run's record (its inputs), a run's results and the
- * blocking execute's answer (its outputs and working memory).
+ * cannot hold: a saved method (its `input_data` and `pipe_output`), a method example (its inputs),
+ * a run's record (its inputs), a run's results and the blocking execute's answer (its outputs and
+ * working memory).
  */
 type JsonReader = (text: string) => unknown;
 
@@ -2004,7 +2005,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
 
   /**
    * A methods-catalog route answering one stored method (`createMethod`, `writeDraft`,
-   * `renameMethod`, `setMethodLayoutsOff`), read as `readObjectAnswer` reads it.
+   * `renameMethod`, `setMethodLayoutsOff`), read by `readMethodData`.
    */
   private async requestMethodData(
     method: HttpMethod,
@@ -2013,12 +2014,22 @@ export class PipelexApiClient implements HostedProtocolSurface {
     options: { timeoutMs?: number; idempotencyKey?: string } = {},
   ): Promise<MethodData> {
     const res = await this.requestProductAnswer(method, endpoint, body, options);
-    return this.readObjectAnswer<MethodData>(method, endpoint, res);
+    return this.readMethodData(method, endpoint, res);
+  }
+
+  /**
+   * One stored method as `res` carried it, read as `readObjectAnswer` reads it and with
+   * `parseExactJson`, so an integer past the safe range in its `input_data` or `pipe_output` is a
+   * `bigint` holding its exact digits.
+   */
+  private readMethodData(method: HttpMethod, endpoint: string, res: RawResponse): MethodData {
+    return this.readObjectAnswer<MethodData>(method, endpoint, res, {}, parseExactJson);
   }
 
   /**
    * A route answering a saved tree's listing beside what names it (`getMethod`,
-   * `getMethodVersion`), read as `readObjectAnswer` reads it, then its `files` checked: a listing
+   * `getMethodVersion`), read as `readObjectAnswer` reads it and with `parseExactJson`, since a
+   * method carries a person's `input_data`, then its `files` checked: a listing
    * that is not an array of `{ path, sha256, size, url, expires_at }`, each a string but `size`, a
    * non-negative integer, is an answer the SDK cannot read, since `writeMethodTree` would write
    * from it. Throws the `ApiResponseError` `unreadableAnswer` builds, `subject` naming the answer.
@@ -2029,7 +2040,13 @@ export class PipelexApiClient implements HostedProtocolSurface {
     res: RawResponse,
     subject: string,
   ): T {
-    const answer = this.readObjectAnswer<Record<string, unknown>>(method, endpoint, res);
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      method,
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
     const fault = savedFilesFault(answer.files);
     if (fault !== null) {
       throw this.unreadableAnswer(
@@ -3919,7 +3936,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * the publish state. A method never published reads with both `null`, never as an error.
    * `files` lists the draft's tree in tree path order, each file with its SHA-256, its size and a
    * link to its bytes valid for about fifteen minutes, and is empty for an empty draft;
-   * `writeMethodTree` brings the tree to disk.
+   * `writeMethodTree` brings the tree to disk. An integer past `Number.MAX_SAFE_INTEGER` in
+   * `input_data` or `pipe_output` is a `bigint` holding its exact digits, which `writeDraft` and a
+   * run send back unchanged and `JSON.stringify` throws on: use `stringifyExactJson`.
    *
    * **Another organization's public method reads too, in a narrower shape**, a
    * `PublicMethodDetail`: its latest published version, that version's description, categories
@@ -4055,7 +4074,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
    * Send a save carrying a method's tree (`createMethod`, `writeDraft`) through the path every
    * request sends a tree by (`postMethodRequest`), its body built by `bodyOf` from the `files`
    * prepared, under `saveTimeoutMs`, and read the stored method it answers as
-   * `requestMethodData` reads it. `signal` is read before each step of the tree's preparation and
+   * `readMethodData` reads it. `signal` is read before each step of the tree's preparation and
    * reaches the save itself, so an abort stops the handshake, the blob route, an upload or the save
    * under way and is thrown as is.
    */
@@ -4078,7 +4097,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       if (res.status < 200 || res.status >= 300) {
         this.throwApiResponseError(method, endpoint, res);
       }
-      return this.readObjectAnswer<MethodData>(method, endpoint, res);
+      return this.readMethodData(method, endpoint, res);
     });
   }
 
@@ -4684,6 +4703,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       verdict: "a publish result",
       outcomes: ["published", "unchanged", "refused"],
       member: "method",
+      parse: parseExactJson,
     });
     const method = subject as unknown as MethodData;
     if (outcome !== "refused") {
@@ -5571,7 +5591,14 @@ export class PipelexApiClient implements HostedProtocolSurface {
     }
     const idempotencyKey = idempotencyKeyOf(options, "copy the method");
     const res = await this.requestProductAnswer("POST", endpoint, body, { idempotencyKey });
-    const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+    // Read exactly, as every answer carrying a method is: its `input_data` is a person's data.
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      "POST",
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
     let fault: string | undefined;
     switch (answer.outcome) {
       case "copied":
@@ -7338,7 +7365,14 @@ export class PipelexApiClient implements HostedProtocolSurface {
       body.expected_updated_at = token;
     }
     const res = await this.requestProductAnswer("POST", endpoint, body);
-    const answer = this.readObjectAnswer<Record<string, unknown>>("POST", endpoint, res);
+    // Read exactly, as every answer carrying a method is: its `input_data` is a person's data.
+    const answer = this.readObjectAnswer<Record<string, unknown>>(
+      "POST",
+      endpoint,
+      res,
+      {},
+      parseExactJson,
+    );
     let fault: string | undefined;
     if (!(DRAFT_FILE_BLOBS as readonly unknown[]).includes(answer.blob)) {
       fault = `whose \`blob\` is not ${inWords(

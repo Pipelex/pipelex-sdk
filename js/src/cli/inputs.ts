@@ -7,6 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { parseExactJson } from "../index.js";
 import { systemReason } from "./bundle.js";
 import { untilInterrupted, usageError } from "./io.js";
 import type { CommandIO } from "./io.js";
@@ -16,7 +17,9 @@ import type { CommandIO } from "./io.js";
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
 /**
- * Read and parse the inputs. A relative path resolves against the current directory.
+ * Read and parse the inputs. A relative path resolves against the current directory. The text is
+ * read with `parseExactJson`, so an integer past `Number.MAX_SAFE_INTEGER` is a `bigint` holding
+ * its exact digits, and the run gets the integer the person wrote.
  *
  * @throws {CommandError} A usage error for an unreadable file or stdin, text that is not UTF-8 or
  *   not JSON, and JSON that is not an object.
@@ -41,7 +44,7 @@ export async function readInputs(source: string, io: CommandIO): Promise<Record<
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = parseExactJson(text);
   } catch (error) {
     throw usageError(`${label} is not valid JSON.`, [
       `Reason: ${error instanceof Error ? error.message : String(error)}`,
@@ -64,6 +67,7 @@ function jsonKind(value: unknown): string {
     case "string":
       return "a string";
     case "number":
+    case "bigint":
       return "a number";
     case "boolean":
       return "a boolean";
