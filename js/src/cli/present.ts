@@ -29,6 +29,8 @@ import {
   UploadAuthenticationError,
   UploadTransportError,
   absenceReason,
+  isAbsenceDocument,
+  listEntries,
   readAbsence,
   stringifyExactJson,
 } from "../index.js";
@@ -231,7 +233,8 @@ export function problemItemLine(item: ProblemItem): string {
  * unvalidated and unrepaired, a list included whichever shape it arrived in, an integer past
  * `Number.MAX_SAFE_INTEGER`, which the client reads as a `bigint`, printed with its exact digits.
  * An output the run left absent, a failure the method accepted included, prints `null`, and a line
- * on stderr says why.
+ * on stderr says why. A list with gaps is printed whole, each gap the absence document that says why
+ * its item is missing, and a line on stderr counts them and gives the reason of the first.
  */
 export function printResult(mainStuff: unknown, io: CommandIO): void {
   if (mainStuff === null || mainStuff === undefined) {
@@ -250,4 +253,19 @@ export function printResult(mainStuff: unknown, io: CommandIO): void {
     return;
   }
   io.writeStdout(`${stringifyExactJson(mainStuff, 2)}\n`);
+  writeGaps(mainStuff, io);
+}
+
+/** Say on stderr how many items of a list result are missing, and why the first one is. */
+function writeGaps(mainStuff: unknown, io: CommandIO): void {
+  const entries = listEntries(mainStuff) ?? [];
+  const gaps = entries.filter(isAbsenceDocument);
+  const [first] = gaps;
+  if (first === undefined) return;
+  const reason = absenceReason(first);
+  const because = reason ? ` (${reason})` : "";
+  io.writeStderr(
+    `The result is missing ${gaps.length} of its ${entries.length} items. ` +
+      `First missing: item ${entries.indexOf(first) + 1}${because}.\n`,
+  );
 }

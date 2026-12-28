@@ -358,6 +358,35 @@ describe("prepareInputs", () => {
     expect(prepared.uploads).toHaveLength(2);
   });
 
+  it("copies the gaps of a list declared `Document?[]` through, and uploads its files", async () => {
+    const exhibits = { ...list(document()), optional_items: true } as InputFormItem;
+    const client = makeClient([topLevel("exhibits", exhibits)]);
+    const gap = {
+      _absent: true,
+      variable_name: "exhibits",
+      kind: "not_provided",
+      reason: "No scan.",
+    };
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { exhibits: [gap, new Uint8Array([1])] },
+    });
+
+    expect(prepared.inputs).toEqual({
+      exhibits: [gap, { url: "pipelex-storage://user/assets/1.bin" }],
+    });
+  });
+
+  it("refuses a gap in a list whose items may not be missing", async () => {
+    const client = makeClient([topLevel("exhibits", list(document()))]);
+    const inputs = { exhibits: [{ _absent: true, kind: "not_provided", reason: "No scan." }] };
+
+    await expect(prepareInputs(client, { files: FILES, inputs })).rejects.toThrow(
+      InvalidInputValueError,
+    );
+  });
+
   it("leaves a Text input untouched even when it looks like a path", async () => {
     const client = makeClient([topLevel("question", text())]);
 

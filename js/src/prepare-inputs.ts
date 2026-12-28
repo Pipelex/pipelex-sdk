@@ -41,6 +41,7 @@ import type {
   PipeInputFormDescriptor,
   ProblemItem,
 } from "mthds/protocol";
+import { isAbsenceDocument } from "mthds/protocol";
 import { readProblemItems } from "./problem-items.js";
 import { throwIfAborted } from "./runs.js";
 import {
@@ -484,7 +485,8 @@ async function resolveFilePosition(
  * - `document` / `image` / `audio` — a file position, whatever the value's shape;
  * - `object` — walk the declared `fields` by name; keys the descriptor does not
  *   name are copied through untouched;
- * - `list` — walk `item` against each element;
+ * - `list` — walk `item` against each element, less the gaps of a list declared `X?[]`, absence
+ *   documents, which are copied through untouched;
  * - every other kind (`text`, `prose`, `date`, `number`, `boolean`, `enum`,
  *   `unknown`) — pass through at any depth. `unknown` is the standard's escape
  *   hatch for a `Dynamic` / `Composite` input, and it is NOT interpreted: the
@@ -532,6 +534,10 @@ async function resolveNode(
       // whole link, so uploads sent at once would share it and could each run out.
       const resolved: unknown[] = [];
       for (const [index, element] of callerValue.entries()) {
+        if (node.optional_items === true && isAbsenceDocument(element)) {
+          resolved.push(element);
+          continue;
+        }
         resolved.push(
           await resolveNode(ctx, node.item, element, {
             name: at.name,
@@ -958,8 +964,10 @@ export interface InputFormFault {
  * every field, at the top level or in an `object` node, is an object with a string
  * `name`; every node, a field or a `list` node's `item`, has a string `kind` this
  * SDK walks, the standard's vocabulary at the `mthds` it pins; an `object` node's
- * `fields` is a list and a `list` node's `item` is a node. Members the walk does
- * not read (`concept_ref`, `presence`, `hints`, …) are not checked. `prepareInputs`
+ * `fields` is a list and a `list` node's `item` is a node; a node's
+ * `optional_items`, which lets a gap through, is `true` or left out, and stands only
+ * where the standard allows it: a top-level list with no `item_count`, whose
+ * `presence` is `plain`. Other members (`concept_ref`, `hints`, …) are not checked. `prepareInputs`
  * refuses an entry with a fault before it uploads anything; a caller that reads an
  * entry itself, to render a form or a template, checks it here first.
  */
@@ -967,7 +975,7 @@ export function inputFormFault(entry: unknown): InputFormFault | undefined {
   if (!isPlainObject(entry)) {
     return fault("", `expected an object with a list of fields, got ${described(entry)}`);
   }
-  return fieldsFault(entry.fields, "fields");
+  return fieldsFault(entry.fields, "fields", true);
 }
 
 function fault(path: string, problem: string): InputFormFault {
@@ -978,7 +986,11 @@ function fault(path: string, problem: string): InputFormFault {
   };
 }
 
-function fieldsFault(fields: unknown, path: string): InputFormFault | undefined {
+function fieldsFault(
+  fields: unknown,
+  path: string,
+  isTopLevel: boolean,
+): InputFormFault | undefined {
   if (!Array.isArray(fields)) {
     return fault(path, `expected a list of fields, got ${described(fields)}`);
   }
@@ -990,13 +1002,13 @@ function fieldsFault(fields: unknown, path: string): InputFormFault | undefined 
     if (typeof field.name !== "string") {
       return fault(`${at}.name`, `expected a string, got ${described(field.name)}`);
     }
-    const found = nodeFault(field, at);
+    const found = nodeFault(field, at, isTopLevel);
     if (found !== undefined) return found;
   }
   return undefined;
 }
 
-function nodeFault(node: unknown, path: string): InputFormFault | undefined {
+function nodeFault(node: unknown, path: string, isTopLevel: boolean): InputFormFault | undefined {
   if (!isPlainObject(node)) {
     return fault(path, `expected a node with a string kind, got ${described(node)}`);
   }
@@ -1011,8 +1023,37 @@ function nodeFault(node: unknown, path: string): InputFormFault | undefined {
         `(${[...KNOWN_KINDS].join(", ")}); a newer API may need a newer SDK`,
     );
   }
-  if (kind === "object") return fieldsFault(node.fields, `${path}.fields`);
-  if (kind === "list") return nodeFault(node.item, `${path}.item`);
+  const misplaced = optionalItemsFault(node, `${path}.optional_items`, isTopLevel);
+  if (misplaced !== undefined) return misplaced;
+  if (kind === "object") return fieldsFault(node.fields, `${path}.fields`, false);
+  if (kind === "list") return nodeFault(node.item, `${path}.item`, false);
+  return undefined;
+}
+
+/**
+ * The fault of a node's `optional_items`, which lets the walk copy a gap through: the
+ * standard writes it as `true` or not at all, and only on the list of an input declared `X?[]`,
+ * so at the top level, with no fixed count and the presence `plain`.
+ */
+function optionalItemsFault(
+  node: Record<string, unknown>,
+  path: string,
+  isTopLevel: boolean,
+): InputFormFault | undefined {
+  const optionalItems = node.optional_items;
+  if (optionalItems === undefined) return undefined;
+  if (optionalItems !== true) {
+    return fault(path, `expected true or no such member, got ${described(optionalItems)}`);
+  }
+  if (!isTopLevel || node.kind !== "list") {
+    return fault(path, "only the list of the pipe's own input has items that may be absent");
+  }
+  if (node.item_count !== undefined) {
+    return fault(path, "a list that states an item_count has no items that may be absent");
+  }
+  if (node.presence !== "plain") {
+    return fault(path, `expected beside the presence "plain", got ${described(node.presence)}`);
+  }
   return undefined;
 }
 

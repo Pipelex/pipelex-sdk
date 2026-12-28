@@ -18,9 +18,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from mthds.protocol.absence import is_absence_document
 from mthds.protocol.exceptions import PipelineRequestError
 
-from pipelex_sdk.absence import absence_reason, read_absence
+from pipelex_sdk.absence import absence_reason, list_entries, read_absence
 from pipelex_sdk.command.io import EXIT_FAILED, EXIT_USAGE, CommandError
 from pipelex_sdk.command.json_text import to_json_text
 from pipelex_sdk.errors import (
@@ -202,7 +203,9 @@ def problem_item_line(item: ProblemItem) -> str:
 def print_result(main_stuff: Any, io: CommandIO) -> None:
     """Print a finished run's main output on stdout, as the method produced it: indented JSON,
     unvalidated and unrepaired, a list included whichever shape it arrived in. An output the run left
-    absent, a failure the method accepted included, prints `null`, and a line on stderr says why.
+    absent, a failure the method accepted included, prints `null`, and a line on stderr says why. A list
+    with gaps is printed whole, each gap the absence document that says why its item is missing, and a line on
+    stderr counts them and gives the reason of the first.
     """
     if main_stuff is None:
         io.write_stdout("null\n")
@@ -218,3 +221,16 @@ def print_result(main_stuff: Any, io: CommandIO) -> None:
         io.write_stderr(f"The method left its output{named} absent{because}, so the result is null.\n")
         return
     io.write_stdout(f"{to_json_text(main_stuff)}\n")
+    _write_gaps(main_stuff, io)
+
+
+def _write_gaps(main_stuff: Any, io: CommandIO) -> None:
+    """Say on stderr how many items of a list result are missing, and why the first one is."""
+    entries = list_entries(main_stuff) or []
+    gaps = [(position, entry) for position, entry in enumerate(entries, start=1) if is_absence_document(entry)]
+    if not gaps:
+        return
+    position, first = gaps[0]
+    reason = absence_reason(first)
+    because = f" ({reason})" if reason else ""
+    io.write_stderr(f"The result is missing {len(gaps)} of its {len(entries)} items. First missing: item {position}{because}.\n")

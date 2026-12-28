@@ -85,8 +85,16 @@ export { PipelexExecuteResult, resultsFromExecute } from "./execute-result.js";
 
 // The absence a run delivers in place of its main output, read from either form a runtime writes,
 // and the reason to show for it. `isAbsenceDocument`, from the `mthds/protocol` re-export above,
-// reads the present form alone.
-export { absenceReason, readAbsence } from "./absence.js";
+// reads the present form alone. A list output declared `X?[]` holds the absence of each missing item
+// in its slot: `readListWithGaps` reads one, typed `ListWithGaps`.
+export {
+  absenceReason,
+  listEntries,
+  pairWithInputs,
+  readAbsence,
+  readListWithGaps,
+  withoutGaps,
+} from "./absence.js";
 
 // ── Input preparation (client.uploadFile / client.prepareInputs — hosted upload capability) ──
 // The operations are client methods; only their public types travel with the barrel.

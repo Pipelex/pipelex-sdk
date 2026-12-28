@@ -234,7 +234,7 @@ async function refresh(runId: string): Promise<void> {
 
 It is typed `unknown` because the content is polymorphic: a structured output arrives as an object of the concept's fields, and a multiple output as the envelope `{ items: [...] }` that the runtime's `ListContent` serialises to. Every content type serialises to an object, natives included — a text output is `{ "text": "…" }` and a number `{ "number": 0 }` — so a guard written for a bare `""` or `0` never fires, and an empty multiple output is `{ "items": [] }` rather than `[]`. Narrow it where you read it, ideally through the types generated for the method rather than a hand-written cast.
 
-For a multiple output that means reading `items` off the object and mapping the generated per-concept parser over its members, because codegen emits a parser per concept and no wrapper type for the envelope. **Do not rely on the parser to catch the mistake for you.** The generated schemas are not strict, so a concept with a required field rejects the envelope loudly, while one whose fields are all optional parses it to `{}` and discards the output in silence.
+For a multiple output that means reading `items` off the object and mapping the generated per-concept parser over its members, because codegen emits a parser per concept and no wrapper type for the envelope. **Do not rely on the parser to catch the mistake for you.** The generated schemas are not strict, so a concept with a required field rejects the envelope loudly, while one whose fields are all optional parses it to `{}` and discards the output in silence. An output declared `X?[]` may also hold gaps, which [`readListWithGaps`](#a-list-with-gaps--readlistwithgaps) tells from the values.
 
 **An integer past `Number.MAX_SAFE_INTEGER` reads as a `bigint`.** The results are read with `parseExactJson`, on both paths, so such an integer anywhere in them, in `main_stuff`, `working_memory` or `graph_spec`, holds its exact digits, and an output passed back to `start` goes back as the run produced it. `JSON.stringify` throws on a `bigint`, so code showing the results as JSON text writes them with `stringifyExactJson` ([exact-integers.md](./exact-integers.md)).
 
@@ -283,6 +283,50 @@ if (absence === null) {
 - **The kind `failed` is a failure the method accepted, and its run completed.** The document's `problem` is the one the run would have failed with, without a `status`.
 - **`absenceReason` gives the reason to show a person.** An absence of the kind `skipped` says only that a step was skipped, so its reason is that of the absence it comes from, its `upstream`.
 - **Use `readAbsence` rather than the standard's `isAbsenceDocument`.** `main_stuff` is relayed as the run wrote it, and a runtime older than the standard 13.0.0 marks an absence `absent: true`, with its members that hold nothing written as `null`. `readAbsence` matches that document by its whole shape and answers it in the present form.
+
+### A list with gaps — `readListWithGaps`
+
+A method that runs a pipe once per item of a list can keep going when an item fails: it declares the pipe's output `X??` and its own `X?[]`. As long as one item gives a value, the run completes, and the list keeps **one entry per slot**: the item's value, or a **gap**, the absence document of [the section above](#an-output-the-run-left-absent--readabsence), which says why the item is missing. A gap is never an error, and an entry's index is its item's position. A batch whose every item failed fails the run instead, with the problem of the first failed item, so handle a failed run as well.
+
+`readListWithGaps(content, parse)` reads such an output with the generated parser of the item's concept, and types it `ListWithGaps<X>`, an array whose entries are `X | AbsenceDocument`. TypeScript refuses to read a field of an entry before `isAbsenceDocument` has told which one it is:
+
+```ts
+import { absenceReason, isAbsenceDocument, readListWithGaps } from "@pipelex/sdk";
+import { parseGroupReading } from "./generated/binder.js";
+
+const readings = readListWithGaps(results.main_stuff, parseGroupReading);
+for (const entry of readings) {
+  if (isAbsenceDocument(entry)) console.warn(`Missing: ${absenceReason(entry)}`);
+  else save(entry.readings);
+}
+```
+
+**Pairing the results with the inputs.** When the output is the list of a batch, its entries are in the order of the items the batch ran over, and `pairWithInputs(inputs, list)` gives each input with its entry:
+
+```ts
+import { absenceReason, isAbsenceDocument, pairWithInputs, readListWithGaps } from "@pipelex/sdk";
+
+const results = await client.startAndWaitForResult({ method_id, inputs: { groups } });
+const readings = readListWithGaps(results.main_stuff, parseGroupReading);
+
+for (const [group, reading] of pairWithInputs(groups, readings)) {
+  if (isAbsenceDocument(reading)) {
+    retryLater(group, absenceReason(reading));
+  } else {
+    save(group, reading.readings);
+  }
+}
+```
+
+**Pair only when the method gives exactly one entry per input**, which you know from the method and not from the list: its batch runs over the very list you sent, and the pipe it runs gives one item, not a list. A batch over a pipe that itself gives a list joins those lists into one, and its positions say nothing about the inputs. `pairWithInputs` throws a `RangeError` when the counts differ, but equal counts prove nothing: if the first of two inputs gave no item and the second gave two, each input would be paired with one of the second's, without an error.
+
+**Keeping the values only.** `withoutGaps(readings)` gives them as an `X[]`. Their indexes are no longer the items' positions, so pair first when the position matters.
+
+- **Read every entry through `readListWithGaps`, not through the parser alone.** A generated schema whose fields are all optional parses a gap to `{}`, a value that does not exist. The marker is tested first, so the parser never receives a gap.
+- **The contract says beforehand whether to expect gaps**: `output.optional_items` is `true` on an output declared `X?[]`, and left out otherwise. A list without gaps reads the same way.
+- **A gap of the kind `not_attempted`** is an item the batch never started, because the credit or a provider's quota ran out on an earlier one.
+- **No older runtime writes a gap**, so there is no older form to convert, and `isAbsenceDocument` is the right test on an entry.
+- **Both renderings of a list are read**, the `{ items: [...] }` envelope and a bare array. `listEntries(content)` gives the raw entries of either, or `null` when the content is no list, and `readListWithGaps` throws a `TypeError` then.
 
 ## Stored texts — loaded by default
 
