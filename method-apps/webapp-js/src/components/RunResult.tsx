@@ -8,6 +8,7 @@ import {
   type StuffViewerView,
 } from "@pipelex/mthds-form/react";
 import { useMethodSlot } from "./MethodSlot";
+import { MissingItems } from "./MissingItems";
 
 /**
  * Both views, named rather than left to the kernel's default: under
@@ -96,6 +97,7 @@ export function RunResult({ field, value, name }: RunResultProps) {
     // content a screen reader cannot jump to or name. One per screen — a hidden
     // tab panel is out of the accessibility tree, so the tabs cannot collide.
     <section aria-label={humanizeFieldName(name)}>
+      <MissingItems value={value} />
       {result === null ? (
         plain
       ) : (

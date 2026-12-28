@@ -5,7 +5,13 @@
 import "server-only";
 
 import { z } from "zod";
-import type { RunResults } from "@pipelex/sdk";
+import {
+  absenceReason,
+  isAbsenceDocument,
+  listEntries,
+  type AbsenceDocument,
+  type RunResults,
+} from "@pipelex/sdk";
 
 /**
  * The adapters every `parseXxx()` narrower needs between a run's wire output and
@@ -22,11 +28,6 @@ import type { RunResults } from "@pipelex/sdk";
  * schema accepts the runtime's own payload unaided — nothing here normalizes
  * values for a single output.
  */
-
-/** A JSON object — not an array, not null. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** The wire payload a narrower should hand to its generated binder: the run's main output. */
 export function wireOutput(results: RunResults): unknown {
@@ -58,8 +59,55 @@ export function wireOutput(results: RunResults): unknown {
  * message naming what it got.
  */
 export function wireListOutput(results: RunResults): unknown {
-  const wire = results.main_stuff;
-  return isPlainObject(wire) && Array.isArray(wire.items) ? wire.items : wire;
+  const list = listEntries(results.main_stuff);
+  if (list === null) return results.main_stuff;
+  refuseGaps(list);
+  return list;
+}
+
+/**
+ * A gap is the absence document standing in the place of a missing item, and a
+ * schema whose fields are all optional would parse one as an item of empty
+ * fields. So a list the method declares without gaps refuses one by name.
+ */
+function refuseGaps(list: readonly unknown[]): void {
+  const position = list.findIndex(isAbsenceDocument);
+  if (position === -1) return;
+  const reason = absenceReason(list[position] as AbsenceDocument);
+  throw new Error(
+    `Item ${position + 1} of the list is missing${reason ? ` (${reason})` : ""}, which this method's ` +
+      "contract did not allow when this app was written. If the method now declares its list with " +
+      "gaps (`X?[]`), read it through `wireListWithGaps` and `itemOrGap`.",
+  );
+}
+
+/**
+ * The wire payload a narrower for a list declared `X?[]` should hand to
+ * `z.array(itemOrGap(<Code>Schema))`: one entry per item, a value or a **gap**,
+ * the absence document that says why the item is missing, as when a batch goes on
+ * after one item failed. An entry's index is its item's position. Both renderings
+ * of a list are accepted, as `wireListOutput` accepts them.
+ */
+export function wireListWithGaps(results: RunResults): unknown {
+  return listEntries(results.main_stuff) ?? results.main_stuff;
+}
+
+/**
+ * The schema of one entry of a list with gaps: a gap passes as it came, and
+ * anything else is parsed by the item's generated schema, whose issues keep
+ * their paths. The marker `_absent` decides alone, before the item's schema is
+ * asked, so a gap is never parsed as a value.
+ */
+export function itemOrGap<Item>(
+  itemSchema: z.ZodType<Item>,
+): z.ZodType<Item | AbsenceDocument, unknown> {
+  return z.unknown().transform((entry, context): Item | AbsenceDocument => {
+    if (isAbsenceDocument(entry)) return entry;
+    const parsed = itemSchema.safeParse(entry);
+    if (parsed.success) return parsed.data;
+    for (const issue of parsed.error.issues) context.addIssue({ ...issue });
+    return z.NEVER;
+  });
 }
 
 /**

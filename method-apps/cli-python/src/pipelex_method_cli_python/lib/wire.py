@@ -426,6 +426,27 @@ def _is_empty_after_pruning(value: object) -> bool:
     return members is not None and not members
 
 
+def fillable_schema(contract: PipeInputContract) -> JsonSchema:
+    """The schema of what fills an input, as `wire-format.ts`'s `fillableSchema`: its contract's own, but for a list with gaps.
+
+    The items of an input declared `Concept?[]` are a value or an absence document, stated as
+    `anyOf: [<the element schema>, <the schema of an absence document>]` in that order. A command line
+    gives values, so the items are read as the element schema alone, which makes the input behave like
+    one declared `Concept[]`. A gap that a caller writes itself in `--inputs` is no value of the schema's,
+    and passes through as it is.
+    """
+    schema = contract.json_schema
+    items = schema.get("items")
+    if not contract.optional_items or not isinstance(items, dict):
+        return schema
+    item_schema = cast("JsonSchema", items)
+    branches = item_schema.get("anyOf")
+    if not isinstance(branches, list) or len(cast("list[Any]", branches)) != 2:
+        return schema
+    element = cast("JsonSchema", branches[0])
+    return {**schema, "items": {**{key: value for key, value in item_schema.items() if key != "anyOf"}, **element}}
+
+
 def runs_schema(inputs: dict[str, PipeInputContract], gating: frozenset[str]) -> JsonSchema:
     """The one object schema a run's inputs are repaired against, as `gate.ts`'s `buildRunInputsSchema`.
 
@@ -434,7 +455,7 @@ def runs_schema(inputs: dict[str, PipeInputContract], gating: frozenset[str]) ->
     """
     return {
         "type": "object",
-        "properties": {name: contract.json_schema for name, contract in inputs.items()},
+        "properties": {name: fillable_schema(contract) for name, contract in inputs.items()},
         "required": sorted(gating),
     }
 

@@ -213,7 +213,8 @@ async def deliver(
     raised on the way included. A result in a shape the binding does not declare, or one the output
     model refuses, is not printed, but the run's files still come down, since they are paid for and
     their links expire, and the error is raised once the cost report is out. An optional output the
-    method left absent is printed as `null`, and a line on stderr says so. A file that did not come
+    method left absent is printed as `null`, and a line on stderr says so. A list with gaps is printed
+    whole, each gap in its item's place, and a line on stderr says how many items are missing. A file that did not come
     down makes the exit code 1, since the command did not do all it was asked, and so does a default
     directory an earlier download left short; the hint says how to fetch the files again where that
     is possible, and whether the result above is complete, and a Ctrl-C while they come down says it
@@ -232,6 +233,7 @@ async def deliver(
                 output_model=binding.output_model,
                 output_is_list=binding.output_is_list,
                 output_optional=binding.contracts.io.output.optional,
+                output_optional_items=binding.contracts.io.output.optional_items,
                 resume_hint=resume_command(results.pipeline_run_id),
             )
         except (OutputShapeError, OutputValidationError) as exc:
@@ -240,6 +242,8 @@ async def deliver(
             print_payload(narrowed.payload)
             if narrowed.absent:
                 stderr.print(absence_note(narrowed))
+            if narrowed.missing_items:
+                stderr.print(missing_items_note(narrowed))
         if plan.download:
             try:
                 downloaded = await download_produced_files(client, results, out_dir=plan.out_dir)
@@ -280,6 +284,13 @@ def absence_note(narrowed: NarrowedOutput) -> str:
     """What stderr says when the method left its optional output absent, as Rich markup."""
     reason = f" ({escape(narrowed.absence_reason)})" if narrowed.absence_reason else ""
     return f"The method produced no output this time{reason}. Its output is optional, so the result is null."
+
+
+def missing_items_note(narrowed: NarrowedOutput) -> str:
+    """What stderr says when a list the method declares `X?[]` has gaps, as Rich markup."""
+    missing, first = len(narrowed.missing_items), narrowed.missing_items[0]
+    because = f" ({escape(first.reason)})" if first.reason else ""
+    return f"The result is missing {missing} of its {len(narrowed.payload)} items. First missing: item {first.position + 1}{because}."
 
 
 def _incomplete(downloaded: DownloadArtifactsResult | EarlierDownload | None) -> bool:

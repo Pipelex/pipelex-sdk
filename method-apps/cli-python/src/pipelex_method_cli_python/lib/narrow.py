@@ -32,11 +32,18 @@ runtime older than the standard 13.0.0, by the whole shape that runtime writes, 
 `absent` alone, since a model of the method's own may declare a field of that name. Validating
 against the model first would not tell the two apart either, since a generated model ignores the keys
 it does not declare and an opaque one allows them, so the absence document would pass as data.
+
+**A list declared `X?[]` may have gaps.** Its contract says so as `optional_items`, and it holds one
+entry per item: a value, or a gap, the absence document that says why the item is missing. The values
+are validated against the model and the gaps never are; the list is printed whole, so an entry's index
+stays its item's position, and the caller says on stderr how many items are missing. A gap in a list
+whose contract declares none is refused, for the same reason as an absent output that is not optional.
 """
 
 import json
 from typing import Any, NamedTuple
 
+from mthds.protocol.absence import is_absence_document
 from pipelex_sdk.absence import absence_reason, read_absence
 from pipelex_sdk.runs import RunResults
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -52,6 +59,15 @@ class OutputValidationError(AppError):
     """A run's result that the output model `binding.py` names refuses."""
 
 
+class MissingItem(NamedTuple):
+    """One gap of a list: the place of the item the run did not produce, and why."""
+
+    #: The item's index in the list, from 0.
+    position: int
+    #: Why the item is missing, when its absence document says.
+    reason: str | None
+
+
 class NarrowedOutput(NamedTuple):
     """What the command prints for a run, once its output has been checked."""
 
@@ -61,21 +77,30 @@ class NarrowedOutput(NamedTuple):
     absent: bool = False
     #: Why the output is absent, when the absence document says.
     absence_reason: str | None = None
+    #: The gaps of a list declared `X?[]`, in order. The payload holds their absence documents in their places.
+    missing_items: tuple[MissingItem, ...] = ()
 
 
 def narrow_output(
-    results: RunResults, *, output_model: type[BaseModel], output_is_list: bool, output_optional: bool, resume_hint: str | None = None
+    results: RunResults,
+    *,
+    output_model: type[BaseModel],
+    output_is_list: bool,
+    output_optional: bool,
+    output_optional_items: bool = False,
+    resume_hint: str | None = None,
 ) -> NarrowedOutput:
     """What to print for a run, once the output model has accepted it or the absence of an optional output was found.
 
     `output_optional` is the pipe's output contract's `optional`, under which an absent output is a
-    success. `resume_hint` is the command that fetches the result again, for a run that can be
+    success, and `output_optional_items` its `optional_items`, under which a list may have gaps.
+    `resume_hint` is the command that fetches the result again, for a run that can be
     resumed, which the hint names after the regeneration.
 
     Raises:
         OutputShapeError: The binding declares a plural output and the run's output is not one.
         OutputValidationError: The model refuses the result, naming every field that failed, or the
-            run left absent an output the pipe's contract requires.
+            run left absent an output, or an item of a list, that the pipe's contract requires.
     """
     absence = read_absence(results.main_stuff)
     if absence is not None or results.main_stuff is None:
@@ -83,11 +108,24 @@ def narrow_output(
             return NarrowedOutput(payload=None, absent=True, absence_reason=_reason(absence))
         raise _required_output_absent(results, absence)
     payload = result_payload(results, output_is_list=output_is_list)
+    missing_items: tuple[MissingItem, ...] = ()
+    checked = payload
+    #: The index in the payload of each entry that is checked, so that an error names the entry's own place.
+    indexes: list[int] = []
+    if output_is_list:
+        missing_items = tuple(MissingItem(position=index, reason=_reason(entry)) for index, entry in enumerate(payload) if is_absence_document(entry))
+        if missing_items and not output_optional_items:
+            raise _required_items_missing(results, missing_items)
+        indexes = [index for index, entry in enumerate(payload) if not is_absence_document(entry)]
+        checked = [payload[index] for index in indexes]
     validator: TypeAdapter[Any] = TypeAdapter(list[output_model]) if output_is_list else TypeAdapter(output_model)
     try:
-        validator.validate_json(json.dumps(payload), strict=True)
+        validator.validate_json(json.dumps(checked), strict=True)
     except ValidationError as exc:
         errors = exc.errors()
+        if output_is_list:
+            for error in errors:
+                error["loc"] = _in_payload(error["loc"], indexes)
         lines = tuple(f"{_location(error['loc'])}: {error['msg']}" for error in errors[:MAX_LISTED_ERRORS])
         if len(errors) > MAX_LISTED_ERRORS:
             lines = (*lines, f"…and {len(errors) - MAX_LISTED_ERRORS} more.")
@@ -97,7 +135,26 @@ def narrow_output(
         then = f", then fetch the result again with `{resume_hint}`" if resume_hint else ""
         hint = f"The method changed since the tree was generated: run `make codegen` and update binding.py{then}."
         raise OutputValidationError(msg, hint=hint, details=lines) from exc
-    return NarrowedOutput(payload=payload)
+    return NarrowedOutput(payload=payload, missing_items=missing_items)
+
+
+def _in_payload(loc: tuple[int | str, ...], indexes: list[int]) -> tuple[int | str, ...]:
+    """A location in the list of the values as one in the payload, whose gaps were left out of the check."""
+    return (indexes[loc[0]], *loc[1:]) if loc and isinstance(loc[0], int) else loc
+
+
+def _required_items_missing(results: RunResults, missing_items: tuple[MissingItem, ...]) -> OutputValidationError:
+    """The error for a list with gaps from a pipe whose contract declares none.
+
+    The committed contract may only be behind the method, which can have moved to `X?[]` since the tree
+    was generated, so the hint names the regeneration first.
+    """
+    msg = f"Run {results.pipeline_run_id} returned a list with missing items, although the pipe's contract declares none, so it is not printed."
+    details = tuple(f"[{item.position}]: {item.reason or 'missing, with no reason given'}" for item in missing_items[:MAX_LISTED_ERRORS])
+    if len(missing_items) > MAX_LISTED_ERRORS:
+        details = (*details, f"…and {len(missing_items) - MAX_LISTED_ERRORS} more.")
+    hint = "If the method changed since the tree was generated, run `make codegen`; otherwise the method broke its own contract."
+    return OutputValidationError(msg, hint=hint, details=details)
 
 
 def _required_output_absent(results: RunResults, absence: dict[str, Any] | None) -> OutputValidationError:

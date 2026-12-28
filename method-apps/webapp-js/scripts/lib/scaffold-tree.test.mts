@@ -29,7 +29,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { PipelexApiClient } from "@pipelex/sdk";
 
-import { formatEmitted, runAddMethod } from "./add-method.mts";
+import { formatEmitted, renderAdapter, runAddMethod, scaffoldNames } from "./add-method.mts";
 import { checkMethod, EXIT_CURRENT } from "./check.mts";
 import { checkDesignExport } from "./design-export.mts";
 import {
@@ -57,6 +57,9 @@ const NOT_COPIED = new Set([
   ".env.local",
   "tsconfig.tsbuildinfo",
 ]);
+
+/** Where the adapter of a list with gaps is written, for `tsc` and ESLint to read. */
+const GAPS_ADAPTER = "src/types/fixtureGapsPipeline.ts";
 
 /** One slice per source kind, and the flags that name each one out of the way. */
 const SLICES = [
@@ -172,6 +175,22 @@ describe("a scaffolded slice, in a copy of this tree", () => {
     }
     vi.restoreAllMocks();
 
+    // The adapter of a list declared `X?[]`, over the tree the bundle's slice generated.
+    const gapsAdapter = path.join(tree, GAPS_ADAPTER);
+    const adapter = renderAdapter({
+      names: scaffoldNames("fixture-receipt-review", "Fixture receipt review"),
+      source: { kind: "files" },
+      pipe: {
+        ref: "receipt_review.review_receipts",
+        domain: "receipt_review",
+        code: "review_receipts",
+      },
+      binding: { conceptCode: "ReceiptSummary", plural: true, optionalItems: true },
+      files: [],
+      gating: true,
+    });
+    await writeFile(gapsAdapter, await formatEmitted(gapsAdapter, adapter));
+
     // The files `npm run design` writes are compiled and linted with the rest, with
     // everything a design can bring: both logos and both designed pages.
     const design = sampleExport();
@@ -229,7 +248,7 @@ describe("a scaffolded slice, in a copy of this tree", () => {
         ? [`src/types/${slice.pascal.charAt(0).toLowerCase()}${slice.pascal.slice(1)}Uploads.ts`]
         : []),
       "src/methods.ts",
-    ]).concat("src/design/Shell.tsx", "src/design/design.ts");
+    ]).concat("src/design/Shell.tsx", "src/design/design.ts", GAPS_ADAPTER);
     const results = await new ESLint({ cwd: tree }).lintFiles(files);
     const problems = results.flatMap((result) =>
       result.messages.map(

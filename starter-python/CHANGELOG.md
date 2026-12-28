@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Lists with gaps**: `make add-method` writes, for a method whose output is declared `X?[]`, a command that keeps each gap, the absence document of a missing item, in its place, prints the whole list as JSON, and says on stderr how many items are missing and why the first one is. `read_entries`, `dump_entries` and `print_missing_items` in `widget/outputs.py` do it.
+
+### Changed
+
+- **`list_items` refuses a gap**: a list the method declares without gaps that holds one raises a `TypeError` naming the item and its reason. A generated model whose fields are all optional would have read it as an item of empty fields.
+- **The starter runs on `pipelex-sdk` 0.98.0 and `mthds` 0.36.0**: moved from 0.97.0 and 0.35.0.
+
 ## [v0.97.1] - 2026-12-28
 
 ### Changed

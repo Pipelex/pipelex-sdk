@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from pipelex_method_cli_python.lib.narrow import MAX_LISTED_ERRORS, NarrowedOutput, OutputValidationError, narrow_output
+from pipelex_method_cli_python.lib.narrow import MAX_LISTED_ERRORS, MissingItem, NarrowedOutput, OutputValidationError, narrow_output
 from pipelex_method_cli_python.lib.output import OutputShapeError
 from tests.support import ABSENCE_OUTPUT, FAILED_OUTPUT, OLDER_ABSENCE_OUTPUT, RUN_ID, Greeting, run_results
 
@@ -163,3 +163,25 @@ class TestAbsentOutput:
         payload = {**OLDER_ABSENCE_OUTPUT, "employee": "Alice"}
         narrowed = narrow_output(run_results(payload), output_model=Opaque, output_is_list=False, output_optional=True)
         assert narrowed == NarrowedOutput(payload=payload)
+
+
+class TestListWithGaps:
+    """The gaps of a list declared `X?[]` keep their places, and none is ever taken for a value."""
+
+    def test_the_gaps_are_kept_in_place_and_named_with_their_reasons(self):
+        items = [{"text": "a"}, FAILED_OUTPUT, {"text": "c"}]
+        narrowed = narrow_output(
+            run_results({"items": items}), output_model=Greeting, output_is_list=True, output_optional=False, output_optional_items=True
+        )
+        assert narrowed == NarrowedOutput(payload=items, missing_items=(MissingItem(position=1, reason=FAILED_OUTPUT["reason"]),))
+
+    def test_a_refused_value_is_named_by_its_place_among_the_gaps(self):
+        items = [FAILED_OUTPUT, {"text": "b"}, FAILED_OUTPUT, {"text": 4}]
+        with pytest.raises(OutputValidationError) as caught:
+            narrow_output(run_results(items), output_model=Greeting, output_is_list=True, output_optional=False, output_optional_items=True)
+        assert caught.value.details == ("[3].text: Input should be a valid string",)
+
+    def test_a_gap_the_contract_does_not_declare_is_refused_even_where_the_model_would_take_it(self):
+        with pytest.raises(OutputValidationError, match="declares none") as caught:
+            narrow_output(run_results([{"text": "a"}, FAILED_OUTPUT]), output_model=Opaque, output_is_list=True, output_optional=False)
+        assert caught.value.details == (f"[1]: {FAILED_OUTPUT['reason']}",)

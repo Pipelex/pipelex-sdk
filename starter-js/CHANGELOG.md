@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Lists with gaps**: `make add-method` writes, for a method whose output is declared `X?[]`, an adapter that types the output as `ListWithGaps<Code>` and never parses a gap, the absence document of a missing item, as a value. `wireListWithGaps` and `itemOrGap` in `src/lib/wireOutput.ts` do the reading, and `<RunResult>` names each missing item with its reason above the result. The types of the pinned `@pipelex/mthds-form` 0.60 do not know `optional_items`, so the `contracts.ts` generated for such a method does not compile until the template moves to 0.61.
+
+### Changed
+
+- **`wireListOutput` refuses a gap**: a list the method declares without gaps that holds one is refused, naming the item and its reason. A generated schema whose fields are all optional would have read it as an item of empty fields.
+- **The starter runs on `@pipelex/sdk` 0.98.0**: moved from 0.97.0. `npm ls mthds` lists three versions: 0.52 under the SDK, 0.51 under the form kernel and 0.48 under the run timeline's `@pipelex/mthds-ui`, until those two move.
+
 ## [v0.97.1] - 2026-12-28
 
 ### Changed
