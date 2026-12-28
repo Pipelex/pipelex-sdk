@@ -13,6 +13,10 @@
 - **An output contract without `presence` still reads**: `validate`, `pipeIo`, a run's results and a showcase give an output that states only `optional`, as an older runtime writes it, the `presence` it says.
 - **`pipelex-sdk run` prints an accepted failure as an absent output**: `null` on stdout, the failure's reason on stderr and exit code 0, since the run completed. An output that was skipped is now explained by the absence that caused it, where the line said only that a step was skipped.
 
+### Fixed
+
+- **A blocking run whose output is absent delivers its absence**: on a bare runner, `main_stuff` on the result of `execute`, on `resultsFromExecute` and on a run the client followed there is now the absence document its working memory records, which `readAbsence` reads, where it raised `MissingMainStuffError` although the run had completed. `pipelex-sdk run` prints `null` with the reason there too.
+
 ## [v0.96.0] - 2026-12-27
 
 ### Changed

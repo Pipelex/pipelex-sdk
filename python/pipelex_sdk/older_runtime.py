@@ -4,7 +4,8 @@ The standard's models in `mthds` read the present form alone, on purpose, while 
 older one, so each older payload is converted here, before it is parsed:
 
 - an output contract of `pipe_io_contracts` that states `optional` and no `presence`;
-- an absence document marked `absent`, which holds every one of its keys, `null` included.
+- an absence document marked `absent`, which holds every one of its keys, `null` included;
+- an absence recorded in a run's working memory, which has the same keys and no marker.
 
 Nothing else is converted: a member neither form defines reaches the standard's model, which refuses it.
 
@@ -89,6 +90,17 @@ def convert_older_absence(value: object) -> object:
     if not is_absence:
         return document
     return {ABSENCE_KEY: True, **_without_null_members({key: member for key, member in document.items() if key != "absent"})}
+
+
+def mark_older_absence_record(record: object) -> object:
+    """An absence as an older working memory records it, with the marker that makes it the document the same
+    runtime delivers as a run's output, and any other value as it is.
+    """
+    if not isinstance(record, dict):
+        return record
+    members = cast("dict[str, Any]", record)
+    document = {"absent": True, **members}
+    return members if convert_older_absence(document) is document else document
 
 
 def _without_null_members(absence: dict[str, Any]) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""What a runtime older than the MTHDS standard 13.0.0 writes reads as its present form, and nothing else is let through."""
+"""An output contract a runtime older than the MTHDS standard 13.0.0 writes reads as its present form, and nothing else is let through."""
 
 from __future__ import annotations
 
@@ -6,11 +6,9 @@ import copy
 from typing import Any
 
 import pytest
-from mthds.protocol.absence import AbsenceDocument, AbsenceKind
 from mthds.protocol.pipe_io_contracts import OutputPresenceMarker
 from pydantic import ValidationError
 
-from pipelex_sdk.absence import absence_reason, read_absence
 from pipelex_sdk.crate_models import PipeIOResponseAdapter, PipeIOValidReport
 from pipelex_sdk.execute_result import PipelexExecuteResult, results_from_execute
 from pipelex_sdk.method_showcase_models import MethodShowcaseDocument
@@ -25,16 +23,6 @@ def _contracts(**output_members: object) -> dict[str, Any]:
     """The contracts of one pipe, its output stating `output_members` beside what every runtime writes."""
     output: dict[str, object] = {"concept_ref": "native.Text", "multiplicity": "single", "item_count": None, "json_schema": {}, **output_members}
     return {_PIPE_REF: {"inputs": {}, "output": output}}
-
-
-_OLDER_ABSENCE: dict[str, Any] = {
-    "absent": True,
-    "variable_name": "greeting",
-    "kind": "declared_absent",
-    "reason": "The condition chose no branch.",
-    "producing_pipe": "greet",
-    "upstream": None,
-}
 
 
 class TestOlderContracts:
@@ -113,61 +101,3 @@ class TestOlderContracts:
     def test_any_other_drift_still_fails_the_parse(self, contracts: object) -> None:
         with pytest.raises(ValidationError):
             RunResults.model_validate({"pipeline_run_id": "run-1", "pipe_io_contracts": contracts})
-
-
-class TestReadAbsence:
-    def test_an_older_document_reads_in_the_present_form(self) -> None:
-        absence = read_absence(_OLDER_ABSENCE)
-        assert absence == {
-            "_absent": True,
-            "variable_name": "greeting",
-            "kind": "declared_absent",
-            "reason": "The condition chose no branch.",
-            "producing_pipe": "greet",
-        }
-        assert AbsenceDocument.model_validate(absence).kind is AbsenceKind.DECLARED_ABSENT
-
-    def test_an_older_chain_reads_in_the_present_form_down_to_its_origin(self) -> None:
-        upstream = {
-            "variable_name": "note",
-            "kind": "not_provided",
-            "reason": "The caller left out the note.",
-            "producing_pipe": None,
-            "upstream": None,
-        }
-        absence = read_absence({**_OLDER_ABSENCE, "kind": "skipped", "reason": "Pipe 'greet' was skipped.", "upstream": upstream})
-        assert absence is not None
-        document = AbsenceDocument.model_validate(absence)
-        assert document.origin.kind is AbsenceKind.NOT_PROVIDED
-        assert absence_reason(absence) == document.origin.reason == "The caller left out the note."
-
-    def test_a_failure_the_method_accepted_is_read_as_it_is(self) -> None:
-        failed = {"_absent": True, "variable_name": "greeting", "kind": "failed", "reason": "Refused.", "problem": {"code": "model.content_refused"}}
-        assert read_absence(failed) == failed
-        assert absence_reason(failed) == "Refused."
-
-    def test_the_marker_alone_decides_for_the_present_form(self) -> None:
-        bare = {"_absent": True, "kind": "a kind of later"}
-        assert read_absence(bare) == bare
-        assert absence_reason(bare) is None
-
-    @pytest.mark.parametrize(
-        "value",
-        [
-            pytest.param(None, id="nothing"),
-            pytest.param([_OLDER_ABSENCE], id="a-list"),
-            pytest.param({"text": "hi"}, id="a-value"),
-            pytest.param({"_absent": 1}, id="a-marker-that-is-not-true"),
-            pytest.param({"absent": True, "reason": "a field of the method's own"}, id="a-field-named-absent"),
-            pytest.param({**_OLDER_ABSENCE, "employee": "Alice"}, id="the-older-document-with-one-more-key"),
-            pytest.param({key: value for key, value in _OLDER_ABSENCE.items() if key != "upstream"}, id="the-older-document-missing-a-key"),
-            pytest.param({**_OLDER_ABSENCE, "absent": 1}, id="an-older-marker-that-is-not-true"),
-            pytest.param({**_OLDER_ABSENCE, "kind": "failed"}, id="a-kind-the-older-document-never-had"),
-            pytest.param({**_OLDER_ABSENCE, "kind": ["skipped"]}, id="a-kind-that-is-no-text"),
-            pytest.param({**_OLDER_ABSENCE, "reason": None}, id="an-older-document-without-its-reason"),
-            pytest.param({**_OLDER_ABSENCE, "producing_pipe": 3}, id="a-pipe-that-is-no-text"),
-            pytest.param({**_OLDER_ABSENCE, "upstream": "note"}, id="an-upstream-that-is-no-object"),
-        ],
-    )
-    def test_any_other_value_is_no_absence(self, value: object) -> None:
-        assert read_absence(value) is None

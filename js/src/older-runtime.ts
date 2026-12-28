@@ -6,7 +6,8 @@
  * meets the older one, so each older payload is converted here, where it is read:
  *
  * - an output contract of `pipe_io_contracts` that states `optional` and no `presence`;
- * - an absence document marked `absent`, which holds every one of its keys, `null` included.
+ * - an absence document marked `absent`, which holds every one of its keys, `null` included;
+ * - an absence recorded in a run's working memory, which has the same keys and no marker.
  *
  * Nothing else is converted: a member neither form defines stays as it was received.
  *
@@ -100,6 +101,16 @@ export function convertOlderAbsence(value: unknown): unknown {
     (members.producing_pipe === null || typeof members.producing_pipe === "string") &&
     (members.upstream === null || isPlainObject(members.upstream));
   return isAbsence ? { _absent: true, ...withoutNullMembers(members) } : value;
+}
+
+/**
+ * An absence as an older working memory records it, with the marker that makes it the document the
+ * same runtime delivers as a run's output, and any other value as it is.
+ */
+export function markOlderAbsenceRecord(record: unknown): unknown {
+  if (!isPlainObject(record)) return record;
+  const document = { absent: true, ...record };
+  return convertOlderAbsence(document) === document ? record : document;
 }
 
 /** An older absence without its members that hold no value, down its chain of `upstream`. */

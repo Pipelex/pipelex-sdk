@@ -9,8 +9,10 @@
  */
 
 import type { DictPipeOutput, DictRunResultExecute, MethodProvenance } from "./models.js";
+import { readAbsence } from "./absence.js";
 import { MissingMainStuffError } from "./errors.js";
-import { convertOlderContracts } from "./older-runtime.js";
+import { convertOlderContracts, markOlderAbsenceRecord } from "./older-runtime.js";
+import { isPlainObject } from "./records.js";
 import type { RunResults } from "./runs.js";
 import { nameWithheld, withheldFilesOf, type WithheldFiles } from "./tree-screen.js";
 
@@ -43,8 +45,8 @@ export class PipelexExecuteResult implements DictRunResultExecute {
   readonly pipeline_run_id: string;
   readonly pipe_output: DictPipeOutput;
   /**
-   * The working-memory `root` key the completed execute response names as its main stuff
-   * (pipelex >= 0.37 always sends it). `null` only if a runner omits it, in which case
+   * The name the completed execute response gives its main stuff: a key of the working memory's
+   * `root`, or of its `absences` when the run left its output absent (pipelex >= 0.37 always sends it). `null` only if a runner omits it, in which case
    * `.main_stuff` throws `MissingMainStuffError`.
    */
   readonly main_stuff_name: string | null;
@@ -87,7 +89,8 @@ export class PipelexExecuteResult implements DictRunResultExecute {
   }
 
   /**
-   * The resolved main output content, dug out of the working memory via `main_stuff_name`.
+   * The resolved main output content, dug out of the working memory via `main_stuff_name`, or the
+   * absence document of an output the run left absent, which `readAbsence` tells from a value.
    * Throws `MissingMainStuffError` if the completed run named no locatable main stuff. An
    * empty-but-present value (`{ items: [] }`, `{ text: "" }`) is a valid output and is returned
    * as-is.
@@ -100,15 +103,31 @@ export class PipelexExecuteResult implements DictRunResultExecute {
     // Loose `== null` catches only null/undefined; a falsy-but-present value (empty array, `0`,
     // empty string) is a valid output and passes through.
     if (stuff == null || stuff.content == null) {
+      const absence = name != null ? recordedAbsence(this.pipe_output, name) : null;
+      if (absence !== null) return absence;
       throw new MissingMainStuffError(
         `Blocking run '${this.pipeline_run_id}' delivered no locatable main stuff ` +
           `(main_stuff_name=${JSON.stringify(name)} is absent from the working-memory root, ` +
-          `or its resolved content is null) — a completed run always delivers a main stuff.`,
+          `or its resolved content is null, and no absence is recorded under it) — a completed run ` +
+          `always delivers a main stuff.`,
         this.pipeline_run_id,
       );
     }
     return stuff.content;
   }
+}
+
+/**
+ * The absence the run's working memory records under `name`, as the document the hosted path
+ * delivers for it, in the form of the runtime that wrote it; `null` when it records none.
+ */
+function recordedAbsence(pipeOutput: DictPipeOutput, name: string): unknown {
+  // The standard's working memory declares no `absences`: it is an extension of the runner's.
+  const memory: unknown = pipeOutput?.working_memory;
+  const absences = isPlainObject(memory) ? memory.absences : null;
+  if (!isPlainObject(absences) || !Object.hasOwn(absences, name)) return null;
+  const document = markOlderAbsenceRecord(absences[name]);
+  return readAbsence(document) === null ? null : document;
 }
 
 /**

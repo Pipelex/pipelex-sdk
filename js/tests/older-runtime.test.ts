@@ -1,7 +1,7 @@
 /**
  * What a runtime older than the MTHDS standard 13.0.0 writes reads as its present form, through
  * every reader of the client, and nothing else is changed. The Python twin is
- * `python/tests/unit/test_older_runtime.py`.
+ * `python/tests/unit/test_older_runtime.py`, with `test_absence.py` beside it.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { isKnownAbsence } from "mthds/protocol";
 
 import { absenceReason, readAbsence } from "../src/absence.js";
 import { PipelexApiClient } from "../src/client.js";
+import { MissingMainStuffError } from "../src/errors.js";
 import { PipelexExecuteResult, resultsFromExecute } from "../src/execute-result.js";
 import type { DictRunResultExecute } from "../src/models.js";
 import { convertOlderContracts } from "../src/older-runtime.js";
@@ -229,5 +230,53 @@ describe("readAbsence", () => {
     ["an upstream that is no object", { ...OLDER_ABSENCE, upstream: "note" }],
   ])("reads %s as no absence", (_, value) => {
     expect(readAbsence(value)).toBeNull();
+  });
+});
+
+describe("the main output of a blocking run", () => {
+  const FAILED = {
+    _absent: true,
+    variable_name: "greeting",
+    kind: "failed",
+    reason: "Refused.",
+    problem: { code: "model.content_refused" },
+  };
+  // An older working memory records the absence without the marker.
+  const OLDER_RECORD = Object.fromEntries(
+    Object.entries(OLDER_ABSENCE).filter(([key]) => key !== "absent"),
+  );
+
+  function blockingResult(workingMemory: Record<string, unknown>): PipelexExecuteResult {
+    return new PipelexExecuteResult({
+      pipeline_run_id: "run-1",
+      main_stuff_name: "greeting",
+      pipe_output: { pipeline_run_id: "run-1", working_memory: workingMemory },
+    } as unknown as DictRunResultExecute);
+  }
+
+  it.each([
+    ["in the present form", FAILED, FAILED],
+    ["as an older runtime records it, without its marker", OLDER_RECORD, OLDER_ABSENCE],
+  ])("is the absence its memory records, %s", (_, recorded, expected) => {
+    const absences = { greeting: recorded, main_stuff: recorded };
+    const result = blockingResult({ root: {}, aliases: {}, absences });
+    expect(result.main_stuff).toEqual(expected);
+    expect(resultsFromExecute(result).main_stuff).toEqual(expected);
+    expect(readAbsence(result.main_stuff)).not.toBeNull();
+  });
+
+  it("is its value when the memory holds one beside an absence of its name", () => {
+    const root = { greeting: { concept: "native.Text", content: { text: "hi" } } };
+    const result = blockingResult({ root, aliases: {}, absences: { greeting: FAILED } });
+    expect(result.main_stuff).toEqual({ text: "hi" });
+  });
+
+  it.each([
+    ["another name alone", { note: FAILED }],
+    ["a record of another shape", { greeting: { reason: "no absence at all" } }],
+    ["no map", [FAILED]],
+  ])("is still missing when the absences hold %s", (_, absences) => {
+    const result = blockingResult({ root: {}, aliases: {}, absences });
+    expect(() => result.main_stuff).toThrow(MissingMainStuffError);
   });
 });
