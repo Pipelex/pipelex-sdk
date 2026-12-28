@@ -11,7 +11,7 @@ import pytest
 from mthds.protocol.absence import AbsenceDocument, AbsenceKind
 from pydantic import BaseModel, ValidationError
 
-from pipelex_sdk.absence import read_list_with_gaps, without_gaps
+from pipelex_sdk.absence import list_entries, read_list_with_gaps, without_gaps
 
 _REFUSED = "The model 'some-model' or its provider refused the request's content on policy grounds."
 _OUT_OF_QUOTA = "This deployment's account with the provider 'some-provider' is out of quota."
@@ -89,6 +89,9 @@ class TestReadListWithGaps:
     def test_the_marker_alone_tells_a_gap_from_a_value(self) -> None:
         remarks = read_list_with_gaps([{"reason": "sick", "absent": True}, _NOT_ATTEMPTED], Remark)
         assert without_gaps(remarks) == [Remark(reason="sick", absent=True)]
+
+    def test_a_raw_gap_is_no_value_either(self) -> None:
+        assert without_gaps(list_entries([_VALUE, _NOT_ATTEMPTED]) or []) == [_VALUE]
 
     def test_a_value_the_model_refuses_is_named_by_its_index(self) -> None:
         with pytest.raises(ValidationError) as caught:

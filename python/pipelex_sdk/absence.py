@@ -85,5 +85,13 @@ def read_list_with_gaps(content: object, item_type: type[ItemT]) -> ListWithGaps
 
 
 def without_gaps(entries: ListWithGaps[ItemT]) -> list[ItemT]:
-    """The values of a list that may have gaps, in order. Their indexes are no longer the items' positions."""
-    return [entry for entry in entries if not isinstance(entry, AbsenceDocument)]
+    """The values of a list that may have gaps, in order. Their indexes are no longer the items' positions.
+
+    A gap is left out as an `AbsenceDocument` and as the raw document `list_entries` gives.
+    """
+    values: list[ItemT] = []
+    for entry in entries:
+        if isinstance(entry, AbsenceDocument) or is_absence_document(entry):
+            continue
+        values.append(entry)
+    return values
