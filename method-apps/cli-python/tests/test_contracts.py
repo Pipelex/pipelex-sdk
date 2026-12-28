@@ -1,5 +1,6 @@
 """`lib/contracts.py`: the committed `contracts.json`, and what the `generated/` tree holds."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ from pipelex_method_cli_python.lib.contracts import (
     tree_state,
 )
 from tests.support import WIRE_CONTRACTS, wire_contracts
+
+#: The one pipe of the `text-stats` contracts.
+TEXT_STATS = "text_stats.analyze_text"
 
 
 def _complete_tree(directory: Path) -> Path:
@@ -50,6 +54,14 @@ class TestParseContracts:
     def test_reads_the_three_payloads(self):
         document = wire_contracts("text-stats")
         assert set(document.pipe_io_contracts) == set(document.input_form) == set(document.output_form)
+
+    @pytest.mark.parametrize(("stated", "presence"), [({}, "optional"), ({"presence": "tolerant"}, "tolerant")])
+    def test_reads_an_output_with_and_without_its_presence(self, stated: dict[str, str], presence: str):
+        # A tree generated against a runtime older than the standard 13.0.0 states `optional` alone.
+        payload = json.loads((WIRE_CONTRACTS / "text-stats.json").read_text(encoding="utf-8"))
+        payload["pipe_io_contracts"][TEXT_STATS]["output"].update(optional=True, **stated)
+        document = parse_contracts(json.dumps(payload), origin="contracts.json")
+        assert document.pipe_io_contracts[TEXT_STATS].output.presence == presence
 
     @pytest.mark.parametrize(
         ("text", "says"),

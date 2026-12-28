@@ -44,7 +44,7 @@ from mthds.protocol.input_form import (
     TextField,
     TextItem,
 )
-from mthds.protocol.pipe_io_contracts import IOMultiplicity, PipeIOContract, PipeOutputContract, PresenceMarker
+from mthds.protocol.pipe_io_contracts import IOMultiplicity, OutputPresenceMarker, PipeIOContract, PipeOutputContract, PresenceMarker
 from pipelex_sdk.crate_models import CodegenValidReport
 from pipelex_sdk.errors import CodegenError
 from pipelex_sdk.runs import RunResults
@@ -95,7 +95,14 @@ def build_report(
     contracts = {
         pipe_ref: PipeIOContract(
             inputs={},
-            output=PipeOutputContract(concept_ref=concept_ref, multiplicity=multiplicity, item_count=None, optional=False, json_schema={}),
+            output=PipeOutputContract(
+                concept_ref=concept_ref,
+                multiplicity=multiplicity,
+                item_count=None,
+                presence=OutputPresenceMarker.PLAIN,
+                optional=False,
+                json_schema={},
+            ),
         )
         for pipe_ref, concept_ref in declared.items()
     }
