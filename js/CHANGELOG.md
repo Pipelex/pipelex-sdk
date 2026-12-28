@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Lists with gaps, `readListWithGaps`, `withoutGaps` and `pairWithInputs`**: an output declared `X?[]` holds one entry per item, a value or a gap, the absence document that says why the item is missing. `readListWithGaps(content, parse)` reads it as a `ListWithGaps<X>` without ever handing a gap to the parser, `withoutGaps(list)` keeps the values, and `pairWithInputs(inputs, list)` gives each input with its entry, by position. `listEntries(content)` gives the raw entries of either rendering of a list. `docs/run-results.md` has the example.
+- **`pipelex-sdk run` says when a list result has gaps**: the list is printed whole on stdout, and a line on stderr says how many items are missing and why the first one is. The run completed, so the exit code is 0.
+
+### Changed
+
+- **The `mthds` dependency moves to `^0.52.0` (Breaking)**: `AbsenceKind` gains `not_attempted`, an item a batch never started, so a `switch` over it that names every case needs the new one. Contracts and form descriptors carry `optional_items: true` on a list declared `X?[]`, and leave it out of any other, so an existing contract stays valid. A project that also imports `mthds` itself moves to 0.52 with it, so that one copy is installed.
+- **`prepareInputs` copies the gaps of an input declared `X?[]` through**: an absence document standing for a missing file is no longer refused as a value no file input takes.
+
 ## [v0.97.0] - 2026-12-28
 
 ### Added

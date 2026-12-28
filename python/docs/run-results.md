@@ -258,7 +258,7 @@ async def refresh(run_id: str) -> None:
 
 It is typed `Any` because the content is polymorphic: a structured output arrives as a dict of the concept's fields, and a multiple output as the envelope `{"items": [...]}` that the runtime's `ListContent` serialises to. Every content type serialises to an object, natives included — a text output is `{"text": "…"}` and a number `{"number": 0}` — so a guard written for a bare `""` or `0` never fires, and an empty multiple output is `{"items": []}` rather than `[]`. Narrow it where you read it, ideally through the types generated for the method rather than a hand-written cast.
 
-For a multiple output that means reading `items` off the dict and validating each member with the generated per-concept model, because codegen emits a model per concept and no wrapper type for the envelope. **Do not rely on the model to catch the mistake for you.** The generated models are not strict, so a concept with a required field rejects the envelope loudly, while one whose fields are all optional validates it to an empty instance and discards the output in silence.
+For a multiple output that means reading `items` off the dict and validating each member with the generated per-concept model, because codegen emits a model per concept and no wrapper type for the envelope. **Do not rely on the model to catch the mistake for you.** The generated models are not strict, so a concept with a required field rejects the envelope loudly, while one whose fields are all optional validates it to an empty instance and discards the output in silence. An output declared `X?[]` may also hold gaps, which [`read_list_with_gaps`](#a-list-with-gaps--read_list_with_gaps) tells from the values.
 
 ```python
 from pipelex_sdk.runs import RunResultCompleted, RunResultFailed, RunResultRunning
@@ -303,6 +303,50 @@ else:
 - **The kind `failed` is a failure the method accepted, and its run completed.** The document's `problem` is the one the run would have failed with, without a `status`.
 - **`absence_reason` gives the reason to show a person.** An absence of the kind `skipped` says only that a step was skipped, so its reason is that of the absence it comes from, its `upstream`.
 - **Use `read_absence` rather than `mthds`' `is_absence_document`.** `main_stuff` is relayed as the run wrote it, and a runtime older than the standard 13.0.0 marks an absence `absent: true`, with its members that hold nothing written as `null`. `read_absence` matches that document by its whole shape and answers it in the present form. `mthds.protocol.absence.AbsenceDocument.model_validate` types the answer.
+
+### A list with gaps — `read_list_with_gaps`
+
+A method that runs a pipe once per item of a list can keep going when an item fails: it declares the pipe's output `X??` and its own `X?[]`. The run then completes, and the list keeps **one entry per slot**: the item's value, or a **gap**, the absence document of [the section above](#an-output-the-run-left-absent--read_absence), which says why the item is missing. A gap is never an error, and an entry's index is its item's position.
+
+`read_list_with_gaps(content, item_type)` (`pipelex_sdk/absence.py`) reads such an output with the generated model of the item's concept, and types it `ListWithGaps[X]`, a list whose entries are `X | AbsenceDocument`. A type checker refuses to read a field of an entry before `isinstance` has told which one it is:
+
+```python
+from mthds.protocol.absence import AbsenceDocument
+from pipelex_sdk.absence import read_list_with_gaps
+
+from my_app.generated.models import GroupReading
+
+readings = read_list_with_gaps(results.main_stuff, GroupReading)
+for entry in readings:
+    if isinstance(entry, AbsenceDocument):
+        print(f"Missing: {entry.origin.reason}")
+    else:
+        save(entry.readings)
+```
+
+**Pairing the results with the inputs.** When the output is the list of a batch, its entries are in the order of the items the batch ran over, so `zip` pairs them:
+
+```python
+results = await client.start_and_wait(method_id=method_id, inputs={"groups": groups})
+readings = read_list_with_gaps(results.main_stuff, GroupReading)
+
+for group, reading in zip(groups, readings, strict=True):
+    if isinstance(reading, AbsenceDocument):
+        retry_later(group, reading.origin.reason)
+    else:
+        save(group, reading.readings)
+```
+
+Keep `strict=True`: it raises a `ValueError` when there are not as many entries as inputs, since a position then says nothing. That is the case of a batch over a pipe that itself gives a list, whose lists are joined into one.
+
+**Keeping the values only.** `without_gaps(readings)` gives them as a `list[X]`. Their indexes are no longer the items' positions, so pair first when the position matters.
+
+- **Read every entry through `read_list_with_gaps`, not through the model alone.** A generated model whose fields are all optional validates a gap to an empty instance, a value that does not exist. The marker alone tells the two apart, so the model never receives a gap.
+- **`entry.origin.reason` is the reason to show a person.** A gap of the kind `skipped` says only that a step was skipped, and its `origin` is the absence it comes from.
+- **The contract says beforehand whether to expect gaps**: `output.optional_items` is `True` on an output declared `X?[]`. A list without gaps reads the same way.
+- **A gap of the kind `not_attempted`** is an item the batch never started, because the credit or a provider's quota ran out on an earlier one.
+- **No older runtime writes a gap**, so there is no older form to convert, and `is_absence_document` is the right test on a raw entry.
+- **Both renderings of a list are read**, the `{"items": [...]}` envelope and a bare list. `list_entries(content)` gives the raw entries of either, or `None` when the content is no list, and `read_list_with_gaps` raises a `TypeError` then.
 
 ## Stored texts — loaded by default
 

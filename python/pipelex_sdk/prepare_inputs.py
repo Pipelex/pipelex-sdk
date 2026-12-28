@@ -31,6 +31,7 @@ from urllib.parse import unquote_to_bytes
 
 from mthds.method_tree.exceptions import EmptyMethodTreeError, MethodTreeError, MethodTreeRefusedError, TreeLimitError, TreeSourceError
 from mthds.method_tree.models import MethodTree
+from mthds.protocol.absence import is_absence_document
 from mthds.protocol.input_form import (
     AudioItem,
     BooleanItem,
@@ -413,7 +414,8 @@ async def _resolve_node(ctx: _PrepareContext, node: InputFormItem, caller_value:
     - `object` — walk the declared `fields` by name; keys the descriptor does not name are
       copied through untouched. An OPTIONAL field is walked when present, which is what
       makes an optional nested file reachable at all;
-    - `list` — walk `item` against each element;
+    - `list` — walk `item` against each element, less the gaps of a list declared `X?[]`, absence
+      documents, which are copied through untouched;
     - every other kind — pass through at any depth. `unknown` is the standard's escape hatch
       for a `Dynamic` / `Composite` input and is deliberately NOT entered: the signature
       declares no file there, and uploading on the strength of a `url` key is the value-shape
@@ -443,7 +445,10 @@ async def _resolve_node(ctx: _PrepareContext, node: InputFormItem, caller_value:
             if not isinstance(caller_value, list):
                 return caller_value
             elements = cast("list[Any]", caller_value)
-            return [await _resolve_node(ctx, node.item, element, at.element(index)) for index, element in enumerate(elements)]
+            return [
+                element if node.optional_items and is_absence_document(element) else await _resolve_node(ctx, node.item, element, at.element(index))
+                for index, element in enumerate(elements)
+            ]
         case TextItem() | ProseItem() | DateItem() | NumberItem() | BooleanItem() | EnumItem() | UnknownItem():
             return caller_value
 

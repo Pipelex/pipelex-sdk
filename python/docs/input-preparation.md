@@ -159,7 +159,7 @@ The signature is the **input-form descriptor** (`InputForm` from `mthds.protocol
 | --- | --- |
 | `document`, `image`, `audio` | a **file position**, whatever the value's shape — resolved per the pass-through rules below |
 | `object` | walks the declared `fields` by name against a dict value; keys the descriptor does not name are copied through untouched |
-| `list` | walks `item` against each element of a list value |
+| `list` | walks `item` against each element of a list value. In a list declared `X?[]`, whose node carries `optional_items`, a gap, an [absence document](run-results.md#a-list-with-gaps--read_list_with_gaps) in place of an element, is copied through untouched |
 | `text`, `prose`, `date`, `number`, `boolean`, `enum`, `unknown` | passes through at any depth |
 
 An **optional** field (`required: false`) is walked when the caller supplies it. A caller value whose shape disagrees with the node — a scalar at an `object`, a non-list at a `list` — passes through for the run to reject; preparation never second-guesses the signature.

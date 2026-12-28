@@ -41,6 +41,7 @@ import type {
   PipeInputFormDescriptor,
   ProblemItem,
 } from "mthds/protocol";
+import { isAbsenceDocument } from "mthds/protocol";
 import { readProblemItems } from "./problem-items.js";
 import { throwIfAborted } from "./runs.js";
 import {
@@ -484,7 +485,8 @@ async function resolveFilePosition(
  * - `document` / `image` / `audio` — a file position, whatever the value's shape;
  * - `object` — walk the declared `fields` by name; keys the descriptor does not
  *   name are copied through untouched;
- * - `list` — walk `item` against each element;
+ * - `list` — walk `item` against each element, less the gaps of a list declared `X?[]`, absence
+ *   documents, which are copied through untouched;
  * - every other kind (`text`, `prose`, `date`, `number`, `boolean`, `enum`,
  *   `unknown`) — pass through at any depth. `unknown` is the standard's escape
  *   hatch for a `Dynamic` / `Composite` input, and it is NOT interpreted: the
@@ -532,6 +534,10 @@ async function resolveNode(
       // whole link, so uploads sent at once would share it and could each run out.
       const resolved: unknown[] = [];
       for (const [index, element] of callerValue.entries()) {
+        if (node.optional_items === true && isAbsenceDocument(element)) {
+          resolved.push(element);
+          continue;
+        }
         resolved.push(
           await resolveNode(ctx, node.item, element, {
             name: at.name,

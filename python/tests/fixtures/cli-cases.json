@@ -2083,6 +2083,148 @@
       }
     },
     {
+      "name": "run/list-with-gaps",
+      "summary": "A list with gaps is printed whole, each gap an absence document, and stderr counts them with the first one's own reason: the run completed.",
+      "argv": ["run", "--method", "mt_receipts01"],
+      "routes": {
+        "GET /v1/version": [
+          {
+            "answer": "version/hosted"
+          }
+        ],
+        "POST /v1/start": [
+          {
+            "status": 202,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "state": "STARTED",
+              "created_at": "2026-10-08T10:00:00Z"
+            }
+          }
+        ],
+        "GET /v1/runs/run-1/results?artifacts=main_stuff": [
+          {
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "main_stuff": {
+                "items": [
+                  {
+                    "total": 12,
+                    "approved": true
+                  },
+                  {
+                    "_absent": true,
+                    "variable_name": "summary",
+                    "kind": "skipped",
+                    "reason": "Pipe 'summarize' was skipped.",
+                    "producing_pipe": "summarize",
+                    "upstream": {
+                      "variable_name": "checked",
+                      "kind": "skipped",
+                      "reason": "Pipe 'check' was skipped.",
+                      "producing_pipe": "check",
+                      "upstream": {
+                        "variable_name": "reading",
+                        "kind": "failed",
+                        "reason": "The model refused the request's content.",
+                        "producing_pipe": "read_receipt",
+                        "problem": {
+                          "type": "https://mthds.ai/errors/model.content_refused",
+                          "title": "The provider refused the content",
+                          "detail": "The model refused the request's content.",
+                          "code": "model.content_refused",
+                          "domain": "input",
+                          "retry": "no",
+                          "next_step": {
+                            "kind": "change_input",
+                            "detail": "Change the inputs, then send the request again."
+                          },
+                          "params": {
+                            "model": "some-model"
+                          },
+                          "location": {
+                            "pipe": "read_receipt",
+                            "path": ["read_receipt"]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "_absent": true,
+                    "variable_name": "checked",
+                    "kind": "not_attempted",
+                    "reason": "This item was not started, because the provider's quota ran out on an earlier item.",
+                    "producing_pipe": "check_receipt"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "{\n  \"items\": [\n    {\n      \"total\": 12,\n      \"approved\": true\n    },\n    {\n      \"_absent\": true,\n      \"variable_name\": \"summary\",\n      \"kind\": \"skipped\",\n      \"reason\": \"Pipe 'summarize' was skipped.\",\n      \"producing_pipe\": \"summarize\",\n      \"upstream\": {\n        \"variable_name\": \"checked\",\n        \"kind\": \"skipped\",\n        \"reason\": \"Pipe 'check' was skipped.\",\n        \"producing_pipe\": \"check\",\n        \"upstream\": {\n          \"variable_name\": \"reading\",\n          \"kind\": \"failed\",\n          \"reason\": \"The model refused the request's content.\",\n          \"producing_pipe\": \"read_receipt\",\n          \"problem\": {\n            \"type\": \"https://mthds.ai/errors/model.content_refused\",\n            \"title\": \"The provider refused the content\",\n            \"detail\": \"The model refused the request's content.\",\n            \"code\": \"model.content_refused\",\n            \"domain\": \"input\",\n            \"retry\": \"no\",\n            \"next_step\": {\n              \"kind\": \"change_input\",\n              \"detail\": \"Change the inputs, then send the request again.\"\n            },\n            \"params\": {\n              \"model\": \"some-model\"\n            },\n            \"location\": {\n              \"pipe\": \"read_receipt\",\n              \"path\": [\n                \"read_receipt\"\n              ]\n            }\n          }\n        }\n      }\n    },\n    {\n      \"_absent\": true,\n      \"variable_name\": \"checked\",\n      \"kind\": \"not_attempted\",\n      \"reason\": \"This item was not started, because the provider's quota ran out on an earlier item.\",\n      \"producing_pipe\": \"check_receipt\"\n    }\n  ]\n}\n",
+        "stderr": [
+          "Run started: run-1\n",
+          "The result is missing 2 of its 3 items. First missing: item 2 (The model refused the request's content.).\n"
+        ]
+      }
+    },
+    {
+      "name": "run/bare-list-with-gaps",
+      "summary": "A list with gaps that arrives as a bare array is read alike.",
+      "argv": ["run", "--method", "mt_receipts01"],
+      "routes": {
+        "GET /v1/version": [
+          {
+            "answer": "version/hosted"
+          }
+        ],
+        "POST /v1/start": [
+          {
+            "status": 202,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "state": "STARTED",
+              "created_at": "2026-10-08T10:00:00Z"
+            }
+          }
+        ],
+        "GET /v1/runs/run-1/results?artifacts=main_stuff": [
+          {
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "main_stuff": [
+                {
+                  "_absent": true,
+                  "variable_name": "checked",
+                  "kind": "not_attempted",
+                  "reason": "This item was not started, because the provider's quota ran out on an earlier item.",
+                  "producing_pipe": "check_receipt"
+                },
+                {
+                  "total": 12,
+                  "approved": true
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "[\n  {\n    \"_absent\": true,\n    \"variable_name\": \"checked\",\n    \"kind\": \"not_attempted\",\n    \"reason\": \"This item was not started, because the provider's quota ran out on an earlier item.\",\n    \"producing_pipe\": \"check_receipt\"\n  },\n  {\n    \"total\": 12,\n    \"approved\": true\n  }\n]\n",
+        "stderr": [
+          "Run started: run-1\n",
+          "The result is missing 1 of its 2 items. First missing: item 1 (This item was not started, because the provider's quota ran out on an earlier item.).\n"
+        ]
+      }
+    },
+    {
       "name": "run/skipped-output-older-runtime",
       "summary": "The older absence document is read alike down its chain, its empty members being null.",
       "argv": ["run", "--method", "mt_receipts01"],
