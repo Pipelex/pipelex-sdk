@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import type { RunField } from "@pipelex/mthds-form";
 import { RunResult } from "./RunResult";
 import { requireResultField } from "@/lib/resultField";
 import { requireContract } from "@/lib/runInputs";
@@ -35,6 +36,26 @@ describe("RunResult", () => {
 
     expect(screen.getByText("Document summary")).toBeInTheDocument();
     expect(screen.queryByText("output")).not.toBeInTheDocument();
+  });
+
+  it("says which items a list with gaps is missing, above the list", () => {
+    const list: RunField = {
+      kind: "list",
+      name: "output",
+      required: true,
+      optionalItems: true,
+      item: { kind: "text", name: "item", required: true },
+    };
+    const gap = {
+      _absent: true,
+      variable_name: "line",
+      kind: "failed",
+      reason: "The page is unreadable.",
+    };
+    render(<RunResult field={list} value={["First line", gap]} name="lines" />);
+
+    expect(screen.getByText("1 of 2 items could not be produced.")).toBeInTheDocument();
+    expect(screen.getByText("Item 2: The page is unreadable.")).toBeInTheDocument();
   });
 
   it("offers the payload verbatim beside the rendered view", () => {

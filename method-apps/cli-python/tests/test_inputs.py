@@ -6,6 +6,7 @@ The values each option puts on the wire are held to the TypeScript form kernel b
 
 import io
 import json
+from dataclasses import replace
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,7 @@ from pipelex_method_cli_python.lib.inputs import (
     read_inputs_file,
     read_option,
 )
-from tests.support import greet_contracts, wire_contracts
+from tests.support import ABSENCE_SCHEMA, greet_contracts, wire_contracts
 
 
 class TestReadInputsFile:
@@ -118,6 +119,14 @@ class TestDeriveOptions:
 
     def test_a_boolean_takes_both_halves_of_its_pair(self):
         assert _options()["agreed"].flags == {"--agreed", "--no-agreed"}
+
+    def test_a_list_that_may_have_gaps_takes_values_as_any_list_does(self):
+        contract = EVERYTHING.io.inputs["many"]
+        items = {"anyOf": [contract.json_schema["items"], ABSENCE_SCHEMA]}
+        gapped = contract.model_copy(update={"optional_items": True, "json_schema": {**contract.json_schema, "items": items}})
+        io = EVERYTHING.io.model_copy(update={"inputs": {**EVERYTHING.io.inputs, "many": gapped}})
+        with_gaps = replace(EVERYTHING, io=io)
+        assert _options(with_gaps)["many"].leaf_key == _options()["many"].leaf_key == "text"
 
     def test_a_fixed_count_bounds_the_list(self):
         option = _options()["exactly_three"]

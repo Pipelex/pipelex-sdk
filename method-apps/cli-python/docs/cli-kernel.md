@@ -40,6 +40,7 @@ The value each option puts on the wire is the value the web app template's form 
 | `--level high`, an `enum` input | `{"concept": "<concept>", "content": "high"}` |
 | `--picture cat.png`, an `image` input | `{"concept": "native.Image", "content": {"url": "pipelex-storage://…", "filename": "cat.png"}}`, once uploaded |
 | `--many a --many b`, a list | `{"concept": "<concept>", "content": [{"text": "a"}, {"text": "b"}]}`, each item as its kind is sent |
+| an input declared `X?[]`, a list that may have gaps | as the same list declared `X[]`: its values are read against the element's schema alone. A gap written in `--inputs` among them is sent as it is |
 | a plural input given nowhere | `[]`, without the envelope, the form the runtime builds an empty list of the declared concept from |
 | an optional input given nowhere | nothing: the input is left out |
 | `--priority '{"level": "urgent"}'`, an `object` input | `{"concept": "<concept>", "content": {"level": "urgent"}}`, repaired as below |

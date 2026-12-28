@@ -66,7 +66,7 @@ src/
     pipelexClient.ts          # PipelexApiClient singleton factory
     loadBundle.ts             # loadMethodBundles(name) — every .mthds file under methods/<name>/, as the tree's contents map
     durableRun.ts             # startDurableRun + pollDurableRun — the durable start/poll path (server)
-    wireOutput.ts             # wireOutput + wireListOutput (plural) + describeSchemaFailure (pure; `import "server-only"` build-enforces the boundary)
+    wireOutput.ts             # wireOutput + wireListOutput (plural) + wireListWithGaps + itemOrGap (`X?[]`) + describeSchemaFailure (pure; `import "server-only"` build-enforces the boundary)
     errors.ts                 # classifyPipelineError + classifyTransportError + PipelineError model
     serverEnv.ts              # readClassifyEnv + allowPlainHttpArtifacts — the process.env reads (server)
     runInputs.ts              # requireContract + requireInputForm + gateRunInputs — the server-side input gate (pure)
@@ -102,6 +102,7 @@ src/
     DeviceTheme.tsx           # client component — the device's theme on <html>, mounted by the layout in an app that wears a design
     RunInputsForm.tsx         # client component — the one kernel composition (FieldRenderer per field)
     RunStatus.tsx             # live-status card (spinner + status label + elapsed), shown where a run has no timeline
+    MissingItems.tsx          # client component — says which items a list with gaps is missing, and why
     RunResult.tsx             # client component — the one kernel composition on the output side
     RunTimelineView.tsx       # client component — one progress snapshot drawn by @pipelex/mthds-ui's RunTimeline (the view)
     RunProgressPanel.tsx      # client component — a form's run state → useRunProgress + RunTimelineView, last in every form
@@ -260,6 +261,7 @@ The helpers `runBackend.ts` uses own the SDK call + `classifyPipelineError` (ser
 - **`src/lib/wireOutput.ts` is the whole plumbing, and it validates nothing itself** — the generated zod schema owns that. `wireOutput(results)` returns `main_stuff`; `describeSchemaFailure(err, typeName)` renders a `ZodError` through `z.prettifyError` into the field-by-field list `<ErrorDisplay>` shows under Details, because a `ZodError`'s own `.message` is a JSON dump of its issue array and unreadable in a UI.
 - **The runtime's explicit `null`s need no normalization.** The runtime serializes an unset optional concept field as `null`, and the ts-zod projection emits a non-required field as `.nullish()`, so the generated schema accepts the payload as it arrives. A tree regenerated against an engine that still emits `.optional()` rejects such a payload with a message naming the field; regenerate against a current engine rather than adding a strip step.
 - **A plural output is read through `wireListOutput`, because the runtime renders a list two ways.** A `multiplicity` other than `single` is one `ListContent`, and `main_stuff` carries it as a `{ items: [...] }` envelope when the worker can hydrate the concept's class, as for a native concept, but as a **bare array** whenever it cannot — which is every concept a method declares itself. So a plural narrower types its output as `<Code>[]` and parses `z.array(<Code>Schema)` over `wireListOutput(results)`, which unwraps a top-level `{ items }` when it sees one and passes anything else through for the schema to reject. It normalizes values, never names, and it expires the day the runtime settles on one rendering. Never declare the envelope in an adapter.
+- **A list declared `X?[]` may have gaps, and a gap is never parsed as a value.** Such a list holds one entry per item: a value, or the absence document that says why the item is missing. Its narrower types the output as `ListWithGaps<Code>` and parses `z.array(itemOrGap(<Code>Schema))` over `wireListWithGaps(results)`, which is what `make add-method` writes when the contract carries `optional_items`. `wireListOutput` refuses a gap by name, since a schema of optional fields alone would accept one as an empty item. Code that reads the output tests each entry with `isAbsenceDocument`, or takes the values alone with `withoutGaps`, both from `@pipelex/sdk`; an entry's index is its item's position. `<RunResult>` says which items are missing above the view.
 
 There is no `pipe_output` search arm: the SDK resolves `.main_stuff`, and `Schema.parse` rejects arrays, primitives, and `null` with a message naming the offending field. **Reaching an intermediate stuff no longer waits on the SDK:** `RunResults` carries the run's named stuffs as `working_memory` (`{ root, aliases }`) since `@pipelex/sdk` 0.18.0.
 

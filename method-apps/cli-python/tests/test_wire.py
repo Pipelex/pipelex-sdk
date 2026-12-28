@@ -15,6 +15,7 @@ from pipelex_method_cli_python.lib.wire import (
     content_key,
     envelope,
     file_content,
+    fillable_schema,
     heal_string_wrappers,
     is_acceptable_date_time,
     is_filled,
@@ -26,7 +27,7 @@ from pipelex_method_cli_python.lib.wire import (
     schema_type,
     wrap_content,
 )
-from tests.support import TEXT_SCHEMA
+from tests.support import ABSENCE_SCHEMA, FAILED_OUTPUT, TEXT_SCHEMA
 
 
 def _contract(schema: dict[str, Any], *, presence: str = "plain", plural: bool = False) -> PipeInputContract:
@@ -226,3 +227,25 @@ class TestEnvelope:
 
     def test_a_plural_input_holding_nothing_is_a_bare_empty_list(self):
         assert envelope(_contract(TEXT_SCHEMA, plural=True), []) == (True, [])
+
+
+class TestListWithGaps:
+    """An input declared `X?[]` is filled as one declared `X[]`: its schema's items are read as the value's alone."""
+
+    @staticmethod
+    def _with_gaps(schema: dict[str, Any]) -> PipeInputContract:
+        plain = _contract(schema, plural=True)
+        items = {"anyOf": [schema, ABSENCE_SCHEMA]}
+        return plain.model_copy(update={"optional_items": True, "json_schema": {"type": "array", "items": items}})
+
+    def test_it_is_filled_against_the_schema_of_the_value(self):
+        assert fillable_schema(self._with_gaps(TEXT_SCHEMA)) == fillable_schema(_contract(TEXT_SCHEMA, plural=True))
+
+    def test_a_union_that_no_marker_announces_is_left_alone(self):
+        schema = {"anyOf": [TEXT_SCHEMA, {"type": "integer"}]}
+        assert fillable_schema(_contract(schema, plural=True)) == {"type": "array", "items": schema}
+
+    def test_a_gap_given_among_the_values_is_sent_as_it_is(self):
+        contract = self._with_gaps(TEXT_SCHEMA)
+        schema = runs_schema({"texts": contract}, frozenset({"texts"}))
+        assert prepare({"texts": [{"text": "one"}, FAILED_OUTPUT]}, schema) == {"texts": [{"text": "one"}, FAILED_OUTPUT]}

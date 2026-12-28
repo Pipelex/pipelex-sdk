@@ -50,6 +50,9 @@ const NOT_COPIED = new Set([
   "tsconfig.tsbuildinfo",
 ]);
 
+/** The catalog method the fake client answers for with a list declared `X?[]`. */
+const GAPS_METHOD_ID = "mt_00000000-0000-0000-0000-000000000001";
+
 /** One slice per source kind, and the flags that name each one out of the way. */
 const SLICES = [
   {
@@ -71,6 +74,13 @@ const SLICES = [
     pascal: "FixtureReceiptReview",
     uploads: true,
   },
+  {
+    kind: "a catalog id whose method gives a list with gaps",
+    argv: [GAPS_METHOD_ID, "--name", "fixture-gaps"],
+    slug: "fixture-gaps",
+    pascal: "FixtureGaps",
+    uploads: true,
+  },
 ];
 
 /** A recorded answer whose outputs state `presence`, as a runtime of the MTHDS standard 13.0.0 writes them. */
@@ -90,17 +100,48 @@ function withPresence(answer: { pipe_io_contracts: object }, presence: "plain" |
   };
 }
 
+/** A recorded answer whose input and output are declared `X?[]`, as a runtime of the MTHDS standard 14.0.0 writes them. */
+function withGaps(answer: typeof RECEIPT_REVIEW_PIPE_IO) {
+  const ref = "receipt_review.review_receipts";
+  const { inputs, output } = answer.pipe_io_contracts[ref];
+  const absence = {
+    type: "object",
+    properties: { _absent: { const: true } },
+    required: ["_absent"],
+  };
+  const list = output.json_schema.properties.items;
+  const items = { ...list, items: { anyOf: [list.items, absence] } };
+  return {
+    ...answer,
+    pipe_io_contracts: {
+      [ref]: {
+        inputs: { receipts: { ...inputs.receipts, optional_items: true } },
+        output: {
+          ...output,
+          presence: "plain",
+          optional_items: true,
+          json_schema: { ...output.json_schema, properties: { items } },
+        },
+      },
+    },
+    output_form: { [ref]: { field: { ...answer.output_form[ref].field, optional_items: true } } },
+  };
+}
+
 function recordedClient() {
   return {
     version: vi.fn().mockResolvedValue({ extensions: ["runs", "method_id", "method_ref"] }),
     getMethod: vi.fn().mockResolvedValue({ name: "Stored text stats", description: null }),
-    codegen: vi.fn(async (request: { contents?: unknown }) =>
-      request.contents === undefined ? TEXT_STATS_CODEGEN : RECEIPT_REVIEW_CODEGEN,
+    codegen: vi.fn(async (request: { contents?: unknown; method_id?: string }) =>
+      request.contents === undefined && request.method_id !== GAPS_METHOD_ID
+        ? TEXT_STATS_CODEGEN
+        : RECEIPT_REVIEW_CODEGEN,
     ),
     // Each generation of the contracts lands in a tree `tsc` compiles below: an output that states no
     // `presence`, as a runtime older than the MTHDS standard 13.0.0 answers, and one that states it.
     pipeIo: vi.fn(async (request: { contents?: unknown; method_id?: string }) => {
       if (request.contents !== undefined) return withPresence(RECEIPT_REVIEW_PIPE_IO, "plain");
+      if (request.method_id === GAPS_METHOD_ID) return withGaps(RECEIPT_REVIEW_PIPE_IO);
       if (request.method_id !== undefined) return withPresence(TEXT_STATS_PIPE_IO, "tolerant");
       return TEXT_STATS_PIPE_IO;
     }),

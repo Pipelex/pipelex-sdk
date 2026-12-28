@@ -77,7 +77,7 @@ MODE_HELPERS = {"attended": "start_and_wait", "detached": "start_pipe"}
 
 #: The names an emitted command binds inside its own body. An input parameter spelled like one of
 #: them would be overwritten before it is read, or would overwrite what the body relies on.
-COMMAND_LOCALS = frozenset({"selector", "run_inputs", "results", "items", "item", "run_id"})
+COMMAND_LOCALS = frozenset({"selector", "run_inputs", "results", "items", "item", "entries", "run_id"})
 
 #: The module-level names an emitted command reads, beside the generated model's alias: the
 #: lifecycle helpers, the run wrapper, the consoles, the mode file's `METHODS_DIR` and what the
@@ -95,6 +95,9 @@ COMMAND_GLOBALS = frozenset(
         "_print_run_id",
         "upload_document_input",
         "list_items",
+        "read_entries",
+        "dump_entries",
+        "print_missing_items",
         "output_console",
         "progress_console",
         "print_cost_report",
@@ -198,6 +201,8 @@ class Plan(NamedTuple):
     parameters: list[Parameter]
     model_name: str
     is_plural: bool
+    #: Whether the output is declared `X?[]`, a list that may have gaps.
+    has_optional_items: bool
     method_dir: Path
     generated_dir: Path
     mode_file: Path
@@ -446,10 +451,10 @@ def build_parameters(*, report: PipelexValidationReport, pipe_ref: str) -> list[
     return [parameter for parameter in parameters if parameter.required] + [parameter for parameter in parameters if not parameter.required]
 
 
-def output_model_name(*, report: PipelexValidationReport, pipe_ref: str) -> tuple[str, bool]:
-    """The generated model the command narrows into, and whether the output is plural."""
+def output_model_name(*, report: PipelexValidationReport, pipe_ref: str) -> tuple[str, bool, bool]:
+    """The generated model the command narrows into, whether the output is plural, and whether its list may have gaps."""
     output = report.pipe_io_contracts[pipe_ref].output
-    return output.concept_ref.rsplit(".", 1)[-1], output.multiplicity.is_plural
+    return output.concept_ref.rsplit(".", 1)[-1], output.multiplicity.is_plural, output.optional_items
 
 
 def module_bindings(*, text: str, label: str) -> set[str]:
@@ -522,6 +527,16 @@ def build_command_source(plan: Plan) -> str:
     # object, which `print_json` cannot encode — the run would be billed and then crash on its result.
     if plan.mode == "detached":
         lines += [f"    run_id = _run({call})", "    _print_run_id(run_id)"]
+    elif plan.has_optional_items:
+        lines += [
+            f"    results = _run({call})",
+            "    # Each entry is an item or a gap, the absence document that says why the item is missing, in its place.",
+            f"    entries = read_entries(results.main_stuff, {plan.names.model_alias})",
+            "    output_console.print_json(data=dump_entries(entries))",
+            "    print_missing_items(progress_console, entries)",
+            "    print_downloads(progress_console, _run(download_produced_files(results, dir_path=DEFAULT_DOWNLOAD_DIR)))",
+            "    print_cost_report(progress_console, results)",
+        ]
     elif plan.is_plural:
         lines += [
             f"    results = _run({call})",
@@ -553,7 +568,9 @@ def import_lines(plan: Plan) -> list[str]:
         return lines
     lines.append("from widget.artifacts import DEFAULT_DOWNLOAD_DIR, download_produced_files, print_downloads")
     lines.append(f"from widget.generated.{plan.names.package}.models import {plan.model_name} as {plan.names.model_alias}")
-    if plan.is_plural:
+    if plan.has_optional_items:
+        lines.append("from widget.outputs import dump_entries, print_missing_items, read_entries")
+    elif plan.is_plural:
         lines.append("from widget.outputs import list_items")
     return lines
 
@@ -683,7 +700,8 @@ def print_plan(plan: Plan) -> None:
     print(f"\nadd-method: {plan.names.slug} — {origin}")
     print(f"    pipe    {plan.pipe_ref}")
     print(f"    mode    widget {plan.mode} {plan.names.slug}")
-    print(f"    output  {plan.model_name}{' (plural)' if plan.is_plural else ''}")
+    output_note = " (plural, may have gaps)" if plan.has_optional_items else " (plural)" if plan.is_plural else ""
+    print(f"    output  {plan.model_name}{output_note}")
     inputs = ", ".join(f"{parameter.name}: {parameter.annotation}{'' if parameter.required else ' (optional)'}" for parameter in plan.parameters)
     print(f"    inputs  {inputs or 'none'}")
     for path in (plan.method_dir / MANIFEST_FILENAME, plan.generated_dir, plan.mode_file):
@@ -701,7 +719,7 @@ def build_plan(*, report: PipelexValidationReport, selector: MethodSelector, slu
     """
     names = derive_names(slug)
     pipe_ref = choose_pipe(report=report, requested=requested_pipe)
-    model_name, is_plural = output_model_name(report=report, pipe_ref=pipe_ref)
+    model_name, is_plural, has_optional_items = output_model_name(report=report, pipe_ref=pipe_ref)
     method_dir = METHODS_DIR / names.slug
     generated_dir = generated_package_dir(names.slug)
     # One string, the package name followed by a slash: the `/bootstrap` skill rewrites `widget/`
@@ -756,6 +774,7 @@ def build_plan(*, report: PipelexValidationReport, selector: MethodSelector, slu
         parameters=parameters,
         model_name=model_name,
         is_plural=is_plural,
+        has_optional_items=has_optional_items,
         method_dir=method_dir,
         generated_dir=generated_dir,
         mode_file=mode_file,

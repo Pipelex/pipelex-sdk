@@ -5,7 +5,9 @@ import {
   describeSchemaFailure,
   dropWireNulls,
   MAX_WIRE_DEPTH,
+  itemOrGap,
   wireListOutput,
+  wireListWithGaps,
   wireOutput,
 } from "./wireOutput";
 import { ImageSchema } from "@/generated/generate-image/types";
@@ -201,6 +203,52 @@ describe("wireListOutput", () => {
       main_stuff: { items: "x" },
     } as unknown as RunResults;
     expect(wireListOutput(notEnvelope, ImageSchema)).toEqual({ items: "x" });
+  });
+});
+
+describe("a list with gaps", () => {
+  const GAP = {
+    _absent: true,
+    variable_name: "image",
+    kind: "failed",
+    reason: "The model refused the prompt.",
+    note: null,
+  };
+  /** Every field optional, so the schema alone would accept a gap. */
+  const Lenient = z.object({ caption: z.string().optional() });
+  const resultsOf = (main_stuff: unknown) =>
+    ({ pipeline_run_id: "run-1", main_stuff }) as unknown as RunResults;
+
+  it.each([
+    ["a bare array", (items: unknown[]) => items],
+    ["the { items } envelope", (items: unknown[]) => ({ items })],
+  ])("keeps each gap in its place, untouched, from %s", (_shape, wrap) => {
+    const wire = wireListWithGaps(
+      resultsOf(wrap([{ url: "https://a", caption: null }, GAP])),
+      LEGACY_IMAGE,
+    );
+    expect(z.array(itemOrGap(LEGACY_IMAGE)).parse(wire)).toEqual([{ url: "https://a" }, GAP]);
+  });
+
+  it("never parses a gap with the item's schema, even one that would accept it", () => {
+    expect(Lenient.safeParse(GAP).success).toBe(true);
+    expect(itemOrGap(Lenient).parse(GAP)).toEqual(GAP);
+  });
+
+  it("names a refused value by its place and its field", () => {
+    const parsed = z.array(itemOrGap(LEGACY_IMAGE)).safeParse([GAP, { url: 3 }]);
+    expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([[1, "url"]]);
+  });
+
+  it("leaves a result that is no list for the array schema to refuse", () => {
+    const wire = wireListWithGaps(resultsOf({ url: "https://a" }), LEGACY_IMAGE);
+    expect(z.array(itemOrGap(LEGACY_IMAGE)).safeParse(wire).success).toBe(false);
+  });
+
+  it("is refused by wireListOutput, for a list the method declares without gaps", () => {
+    expect(() => wireListOutput(resultsOf([{ url: "https://a" }, GAP]), LEGACY_IMAGE)).toThrow(
+      /Item 2 of the list is missing \(The model refused the prompt\.\)/,
+    );
   });
 });
 

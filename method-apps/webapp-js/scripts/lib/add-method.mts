@@ -726,6 +726,11 @@ export interface OutputBinding {
    * the narrower reads it through `wireListOutput`, which accepts both.
    */
   plural: boolean;
+  /**
+   * The list is declared `X?[]`: an entry may be a gap, the absence document of a
+   * missing item, so the narrower reads it through `wireListWithGaps`.
+   */
+  optionalItems: boolean;
 }
 
 /**
@@ -774,7 +779,8 @@ export function bindOutput(
     );
   }
 
-  return { conceptCode, plural };
+  const optionalItems = contract.output.optional_items === true;
+  return { conceptCode, plural, optionalItems };
 }
 
 // ── File inputs ─────────────────────────────────────────────────────────────
@@ -1027,6 +1033,41 @@ export function renderAdapter(plan: ScaffoldPlan): string {
   }
 
   const listSchema = `${names.pascal}OutputSchema`;
+  if (binding.optionalItems) {
+    return [
+      ...header,
+      'import type { ListWithGaps, RunResults } from "@pipelex/sdk";',
+      'import { z } from "zod";',
+      `import { ${binding.conceptCode}Schema, type ${binding.conceptCode} } from "@/generated/${names.slug}/types";`,
+      'import { describeSchemaFailure, itemOrGap, wireListWithGaps } from "@/lib/wireOutput";',
+      'import { BadPipelineOutputError } from "@/types/pipelineError";',
+      "",
+      "/**",
+      " * This pipe's output is a list that may have gaps: one entry per item, a value or the",
+      " * absence document that says why the item is missing. An entry's index is its item's",
+      " * position. `withoutGaps` of `@pipelex/sdk` keeps the values alone.",
+      " */",
+      `export type ${outputType} = ListWithGaps<${binding.conceptCode}>;`,
+      "",
+      `const ${listSchema} = z.array(itemOrGap(${binding.conceptCode}Schema));`,
+      "",
+      "/**",
+      ` * Narrow a run's output into \`${outputType}\`. The generated element schema owns the`,
+      " * verdict on every value, and a gap is never parsed as one. Throws",
+      " * `BadPipelineOutputError` on a shape mismatch — a system boundary, so a failure is a",
+      " * real bug we want surfaced; the poll's catch classifies it.",
+      " */",
+      `export function ${parseName}(results: RunResults): ${outputType} {`,
+      "  try {",
+      `    return ${listSchema}.parse(wireListWithGaps(results));`,
+      "  } catch (err) {",
+      `    throw new BadPipelineOutputError(describeSchemaFailure(err, ${JSON.stringify(`(${binding.conceptCode} | gap)[]`)}));`,
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+  }
+
   return [
     ...header,
     'import type { RunResults } from "@pipelex/sdk";',
@@ -2050,7 +2091,7 @@ export function printPlan(plan: AddMethodPlan): void {
   console.log(`  pipe:   ${scaffold.pipe.ref}`);
   console.log(
     `  output: ${contract.output.concept_ref}` +
-      `${scaffold.binding.plural ? " (plural — a list of the concept)" : ""}`,
+      `${scaffold.binding.optionalItems ? " (plural, may have gaps)" : scaffold.binding.plural ? " (plural — a list of the concept)" : ""}`,
   );
   if (scaffold.files.length > 0) {
     console.log(`  files:  ${scaffold.files.map((file) => file.path).join(", ")}`);

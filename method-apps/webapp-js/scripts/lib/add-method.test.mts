@@ -421,6 +421,7 @@ describe("bindOutput", () => {
     expect(bindOutput(single, TEXT_STATS_ARTIFACTS)).toEqual({
       conceptCode: "Text",
       plural: false,
+      optionalItems: false,
     });
   });
 
@@ -435,7 +436,18 @@ describe("bindOutput", () => {
         { path: "types.ts", content: "export const PageSchema = 1;\n" },
         { path: "binder.ts", content: "export function parsePage(w: unknown) {}\n" },
       ]),
-    ).toEqual({ conceptCode: "Page", plural: true });
+    ).toEqual({ conceptCode: "Page", plural: true, optionalItems: false });
+  });
+
+  it("flags a list that may have gaps, which the contract marks with `optional_items`", () => {
+    const contract = DOCUMENTS_CONTRACTS["documents.extract_text_pages"]!;
+    const gapped = {
+      ...contract,
+      output: { ...contract.output, optional_items: true },
+    } as typeof contract;
+    expect(
+      bindOutput(gapped, [{ path: "types.ts", content: "export const PageSchema = 1;\n" }]),
+    ).toEqual({ conceptCode: "Page", plural: true, optionalItems: true });
   });
 
   it("refuses when the emitter names the export something else, rather than writing a type error", () => {
@@ -806,7 +818,7 @@ const TEXT_STATS_PLAN: ScaffoldPlan = {
   names: scaffoldNames("text-stats"),
   source: { kind: "selector", selector: { method_ref: TEXT_STATS_REF } },
   pipe: { ref: "text_stats.analyze_text", domain: "text_stats", code: "analyze_text" },
-  binding: { conceptCode: "Text", plural: false },
+  binding: { conceptCode: "Text", plural: false, optionalItems: false },
   files: [],
   gating: true,
 };
@@ -820,7 +832,7 @@ const RECEIPTS_PLAN: ScaffoldPlan = {
     domain: "receipt_review",
     code: "review_receipts",
   },
-  binding: { conceptCode: "ReceiptSummary", plural: true },
+  binding: { conceptCode: "ReceiptSummary", plural: true, optionalItems: false },
   files: [{ path: "receipts[]", kind: "document" }],
   gating: false,
 };
@@ -830,7 +842,7 @@ const DOCUMENTS_PLAN: ScaffoldPlan = {
   names: scaffoldNames("documents", "Document pages"),
   source: { kind: "selector", selector: { method_id: "mt_ca0aa9d3-61ac-4db1-8b46-fb0cc75787df" } },
   pipe: { ref: "documents.extract_text_pages", domain: "documents", code: "extract_text_pages" },
-  binding: { conceptCode: "Page", plural: true },
+  binding: { conceptCode: "Page", plural: true, optionalItems: false },
   files: [{ path: "document", kind: "document" }],
   gating: true,
 };
@@ -863,6 +875,17 @@ describe("renderAdapter", () => {
     expect(source).toContain("DocumentsOutputSchema.parse(wireListOutput(results))");
     expect(source).not.toContain("z.object(");
     expect(source).not.toContain("parsePage(");
+  });
+
+  it("types a list declared `X?[]` as one with gaps, which the item's schema never parses", () => {
+    const source = renderAdapter({
+      ...DOCUMENTS_PLAN,
+      binding: { conceptCode: "Page", plural: true, optionalItems: true },
+    });
+    expect(source).toContain("export type DocumentsOutput = ListWithGaps<Page>;");
+    expect(source).toContain("const DocumentsOutputSchema = z.array(itemOrGap(PageSchema));");
+    expect(source).toContain("DocumentsOutputSchema.parse(wireListWithGaps(");
+    expect(source).not.toContain("wireListOutput");
   });
 });
 
