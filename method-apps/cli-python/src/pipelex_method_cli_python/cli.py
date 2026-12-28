@@ -29,6 +29,7 @@ import typer
 from dotenv import find_dotenv, load_dotenv
 from mthds.protocol.exceptions import PipelineRequestError
 from rich.console import Console
+from rich.markup import escape
 from typer.models import OptionInfo
 
 from pipelex_method_cli_python.lib.app import AppError, RunMode, command_name
@@ -41,6 +42,7 @@ from pipelex_method_cli_python.lib.inputs import (
     ValueReader,
     collect_inputs,
     derive_options,
+    fixed_counts,
     given_options,
     inputs_template,
     read_inputs_file,
@@ -232,6 +234,8 @@ def run_command(binding: MethodBinding, options: tuple[InputOption, ...], values
     try:
         if flags.inputs_template:
             typer.echo(inputs_template(binding.contracts))
+            for name, count in fixed_counts(binding.contracts).items():
+                stderr.print(f"The input {escape(name)} takes exactly {count} items, and the template shows one.")
             return
         try:
             plan = plan_from(flags, binding=binding, options=options, values=values)

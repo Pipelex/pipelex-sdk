@@ -54,6 +54,7 @@ from mthds.protocol.input_form import (
     FieldKind,
     InputFormField,
     InputFormItem,
+    ListField,
     ListItem,
     NumberItem,
     ObjectItem,
@@ -743,6 +744,11 @@ def inputs_template(contracts: PipeContracts) -> str:
     except ValueError as exc:
         msg = f"The committed input form of {contracts.pipe_ref} cannot be rendered as an inputs template: {exc}."
         raise InputOptionsError(msg, hint=REGENERATE_HINT) from exc
+
+
+def fixed_counts(contracts: PipeContracts) -> dict[str, int]:
+    """How many items each input declared `Concept[N]` takes, which its template, showing one example item, does not say."""
+    return {node.name: node.item_count for node in contracts.input_form.fields if isinstance(node, ListField) and node.item_count is not None}
 
 
 def declares_files(descriptor: PipeInputFormDescriptor) -> bool:

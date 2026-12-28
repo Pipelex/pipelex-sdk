@@ -60,11 +60,29 @@ TWO_FILES_OUTPUT: dict[str, Any] = {
 }
 
 
-#: The runtime's absence document, which a successful durable run delivers for an optional output it left absent.
+#: The absence document a successful durable run delivers for an optional output it left absent.
 ABSENCE_OUTPUT: dict[str, Any] = {
+    "_absent": True,
+    "variable_name": "greeting",
+    "kind": "declared_absent",
+    "reason": "The condition chose no branch.",
+}
+
+#: The absence document of a failure the method accepted with `??`, whose run completed.
+FAILED_OUTPUT: dict[str, Any] = {
+    "_absent": True,
+    "variable_name": "greeting",
+    "kind": "failed",
+    "reason": "The model refused the page.",
+    "producing_pipe": "greetings.greet",
+    "problem": {"type": "about:blank", "title": "Inference failed", "detail": "The model refused the page.", "code": "inference_error"},
+}
+
+#: The same absence as `ABSENCE_OUTPUT` from a runtime older than the standard 13.0.0: every key is written, `null` included.
+OLDER_ABSENCE_OUTPUT: dict[str, Any] = {
     "absent": True,
     "variable_name": "greeting",
-    "kind": "skipped",
+    "kind": "declared_absent",
     "reason": "The condition chose no branch.",
     "producing_pipe": None,
     "upstream": None,
@@ -112,6 +130,7 @@ def greet_contracts(
                         "concept_ref": "native.Text",
                         "multiplicity": "variable" if output_is_list else "single",
                         "item_count": None,
+                        "presence": "optional" if output_optional else "plain",
                         "optional": output_optional,
                         "json_schema": {"type": "array", "items": TEXT_SCHEMA} if output_is_list else TEXT_SCHEMA,
                     },

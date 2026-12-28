@@ -248,6 +248,19 @@ class TestInputsTemplate:
         result = invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--inputs-template"])
         assert result.exit_code == 0, result.stderr
         assert set(json.loads(result.stdout)) == {"name"}
+        assert result.stderr == ""
+        assert fake_client.entered == 0
+
+    def test_says_how_many_items_a_fixed_count_input_takes(self, fake_client: FakeClient):
+        lines = {"kind": "prose", "concept_ref": "native.Text", "required": True}
+        field = {**lines, "kind": "list", "name": "lines", "presence": "plain", "gating": True, "item": lines, "item_count": 3}
+        schema = {"type": "array", "items": {"type": "object"}}
+        contract = {"concept_ref": "native.Text", "presence": "plain", "multiplicity": "fixed", "item_count": 3, "json_schema": schema}
+        contracts = greet_contracts(inputs={"lines": contract}, fields=[field])
+        result = invoke(make_binding(contracts=contracts), ["--inputs-template"])
+        assert result.exit_code == 0, result.stderr
+        assert len(json.loads(result.stdout)["lines"]) == 1
+        assert result.stderr == "The input lines takes exactly 3 items, and the template shows one.\n"
         assert fake_client.entered == 0
 
     def test_a_form_it_cannot_render_is_presented_with_the_regeneration_hint(self, fake_client: FakeClient):
@@ -858,7 +871,7 @@ class TestAbsentOutput:
         assert result.exit_code == 1
         assert result.stdout == ""
         assert f"Run {RUN_ID} delivered no output, although the pipe's contract requires one, so nothing is printed." in result.stderr
-        assert "kind: skipped" in result.stderr
+        assert "kind: declared_absent" in result.stderr
         assert "reason: The condition chose no branch." in result.stderr
         assert "make codegen" not in result.stderr
         assert "produced no output" not in result.stderr
