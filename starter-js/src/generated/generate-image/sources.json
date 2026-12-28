@@ -4,7 +4,7 @@
     "methods/generate-image/main.mthds": "87180d8893e376e3e725b099faca8d1b171052ef7977156594e2097de3cebeb1"
   },
   "derived": {
-    "contracts.ts": "5e22f543e9d2305fc5e9092910ab2ceb9a08e8bfb82226316ee39354729167bb",
+    "contracts.ts": "0ecce211cb7bb724d47deda74844558977e83dcf32c953887003c5ae4c6db19b",
     "timeline.ts": "4464e342638dcc22540a82658fcf670414fd2aff785d9c8c766618aba31a019b"
   }
 }

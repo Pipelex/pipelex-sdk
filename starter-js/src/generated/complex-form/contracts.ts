@@ -230,6 +230,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "complex_form.ExtractionBrief",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "Entities pulled from a text, framed for a chosen audience.",

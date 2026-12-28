@@ -93,6 +93,23 @@ const SLICES = [
   },
 ];
 
+/** A recorded answer whose outputs state `presence`, as a runtime of the MTHDS standard 13.0.0 writes them. */
+function withPresence(answer: { pipe_io_contracts: object }, presence: "plain" | "tolerant") {
+  const contracts = Object.entries<{ output: object }>({ ...answer.pipe_io_contracts });
+  return {
+    ...answer,
+    pipe_io_contracts: Object.fromEntries(
+      contracts.map(([ref, contract]) => [
+        ref,
+        {
+          ...contract,
+          output: { ...contract.output, presence, optional: presence === "tolerant" },
+        },
+      ]),
+    ),
+  };
+}
+
 function recordedClient() {
   return {
     version: vi.fn().mockResolvedValue({ extensions: ["runs", "method_id", "method_ref"] }),
@@ -100,9 +117,13 @@ function recordedClient() {
     codegen: vi.fn(async (request: { contents?: unknown }) =>
       request.contents === undefined ? TEXT_STATS_CODEGEN : RECEIPT_REVIEW_CODEGEN,
     ),
-    pipeIo: vi.fn(async (request: { contents?: unknown }) =>
-      request.contents === undefined ? TEXT_STATS_PIPE_IO : RECEIPT_REVIEW_PIPE_IO,
-    ),
+    // Each generation of the contracts lands in a tree `tsc` compiles below: an output that states no
+    // `presence`, as a runtime older than the MTHDS standard 13.0.0 answers, and one that states it.
+    pipeIo: vi.fn(async (request: { contents?: unknown; method_id?: string }) => {
+      if (request.contents !== undefined) return withPresence(RECEIPT_REVIEW_PIPE_IO, "plain");
+      if (request.method_id !== undefined) return withPresence(TEXT_STATS_PIPE_IO, "tolerant");
+      return TEXT_STATS_PIPE_IO;
+    }),
   } as unknown as Pick<PipelexApiClient, "codegen" | "pipeIo" | "version" | "getMethod">;
 }
 

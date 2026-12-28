@@ -31,7 +31,13 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
         json_schema: { … },
       },
     },
-    output: { concept_ref: "native.Text", multiplicity: "single", item_count: null, optional: false },
+    output: {
+      concept_ref: "native.Text",
+      multiplicity: "single",
+      item_count: null,
+      presence: "plain", // plain | optional (?) | tolerant (??); left out by a tree generated before MTHDS 13.0.0
+      optional: false, // true for both optional and tolerant
+    },
   },
 };
 

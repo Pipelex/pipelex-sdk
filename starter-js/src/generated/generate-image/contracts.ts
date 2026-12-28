@@ -105,6 +105,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "native.Image",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "An image",
