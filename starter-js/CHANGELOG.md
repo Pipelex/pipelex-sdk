@@ -4,12 +4,14 @@
 
 ### Added
 
-- **Lists with gaps**: `make add-method` writes, for a method whose output is declared `X?[]`, an adapter that types the output as `ListWithGaps<Code>` and never parses a gap, the absence document of a missing item, as a value. `wireListWithGaps` and `itemOrGap` in `src/lib/wireOutput.ts` do the reading, and `<RunResult>` names each missing item with its reason above the result. The types of the pinned `@pipelex/mthds-form` 0.60 do not know `optional_items`, so until the template moves to 0.61 the type check refuses the `contracts.ts` of any method one of whose pipes takes or gives an `X?[]`, once the API writes that member.
+- **Lists with gaps**: `make add-method` writes, for a method whose output is declared `X?[]`, an adapter that types the output as `ListWithGaps<Code>` and never parses a gap, the absence document of a missing item, as a value. `wireListWithGaps` and `itemOrGap` in `src/lib/wireOutput.ts` do the reading, and `<RunResult>` names each missing item with its reason above the result.
 
 ### Changed
 
 - **`wireListOutput` refuses a gap**: a list the method declares without gaps that holds one is refused, naming the item and its reason. A generated schema whose fields are all optional would have read it as an item of empty fields.
-- **The starter runs on `@pipelex/sdk` 0.98.0**: moved from 0.97.0. `npm ls mthds` lists three versions: 0.52 under the SDK, 0.51 under the form kernel and 0.48 under the run timeline's `@pipelex/mthds-ui`, until those two move.
+- **The starter runs on `@pipelex/sdk` 0.98.0**: moved from 0.97.0.
+- **The starter runs on `@pipelex/mthds-form` 0.61.0**: moved from 0.60.2. A `contracts.ts` that states `optional_items`, which the API writes for a list declared `X?[]` once it runs the MTHDS standard 14.0.0, now compiles, where the older form kernel's types refuse it: a project made earlier moves both packages, `npm install @pipelex/mthds-form@0.61.0 @pipelex/mthds-ui@0.86.0`, before it regenerates such a method. An input declared `X?[]` is filled like any list, and the form never sends a gap.
+- **The run timeline runs on `@pipelex/mthds-ui` 0.86.0**: moved from 0.85.1. The run timeline reads a step whose output is declared `X??` or `X?[]` as it reads `X?` and `X[]`, where the reading of what the step does could go missing. `npm ls mthds` lists one version, 0.52, which the SDK, the form kernel and this package share.
 
 ## [v0.97.1] - 2026-12-28
 
