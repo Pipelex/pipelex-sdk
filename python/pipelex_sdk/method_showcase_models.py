@@ -23,6 +23,8 @@ from typing import Annotated, Any, Literal, TypeAlias, cast
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 
+from pipelex_sdk.older_runtime import convert_older_contracts
+
 
 class MethodShowcaseSummary(BaseModel):
     """One showcase of a list: what names it and what it was frozen from. The same for every reader, whoever holds the method.
@@ -94,8 +96,9 @@ class MethodShowcaseDocument(BaseModel):
     output_form: Any
     """The output-form descriptors of that library, keyed by `pipe_ref`."""
 
-    pipe_io_contracts: Any
-    """The per-pipe input and output contracts of that library, keyed by `pipe_ref`."""
+    pipe_io_contracts: Annotated[Any, BeforeValidator(convert_older_contracts)]
+    """The per-pipe input and output contracts of that library, keyed by `pipe_ref`. An output frozen without its
+    `presence`, by a runtime older than the marker, gets the one its `optional` says."""
 
 
 class MethodShowcaseDetail(MethodShowcaseSummary):

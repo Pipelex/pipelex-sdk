@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`readAbsence` and `absenceReason`**: a run whose output is declared `?` or `??` can complete without a value, and its `main_stuff` is then the standard's absence document. `readAbsence(value)` answers that document, or `null` when the value is one the method produced, and `absenceReason(absence)` the reason to show a person. A failure the method accepted with `??` is an absence of the kind `failed`, with its `problem`. Both the document of MTHDS standard 13.0.0, marked `_absent`, and the one older runtimes write, marked `absent`, are read, and the answer has the present form (`docs/run-results.md`).
+- **The absence document's types and `isTolerableCode`**: re-exported from `mthds/protocol`, with `isAbsenceDocument`, `isKnownAbsence` and `OutputPresenceMarker`.
+
+### Changed
+
+- **The `mthds` dependency moves to `^0.51.0` (Breaking)**: the `output` of a contract in `pipe_io_contracts` gains the required member `presence` (`plain`, `optional`, `tolerant`), so code that builds a `PipeOutputContract` has to state it. A project that also imports `mthds` itself moves to 0.51 with it, so that one copy is installed.
+- **An output contract without `presence` still reads**: `validate`, `pipeIo`, a run's results and a showcase give an output that states only `optional`, as an older runtime writes it, the `presence` it says.
+- **`pipelex-sdk run` prints an accepted failure as an absent output**: `null` on stdout, the failure's reason on stderr and exit code 0, since the run completed. An output that was skipped is now explained by the absence that caused it, where the line said only that a step was skipped.
+
 ## [v0.96.0] - 2026-12-27
 
 ### Changed

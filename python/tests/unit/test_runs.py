@@ -62,6 +62,7 @@ _PIPE_IO_CONTRACTS: dict[str, Any] = {
             "concept_ref": "native.Text",
             "multiplicity": "single",
             "item_count": None,
+            "presence": "plain",
             "optional": False,
             "json_schema": {"type": "object", "properties": {"text": {"type": "string"}}},
         },

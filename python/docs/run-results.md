@@ -283,6 +283,27 @@ match state:
 
 The `failed` arm and `RunFailedError` carry the same facts: the run's `status`, the `message` naming the reason, `problem`, the platform's `run.failed` document, and the run's own problem, which `run.failed` nests as `run_error`: the arm's `error`, `None` when the run ended without one, and the error's `run_error`. A run the platform ends or settles itself, such as one whose workflow task kept failing or one past its time limit (`run.timed_out`), carries a problem the platform wrote. [`errors.md`](errors.md#a-failed-run--runfailederror) describes both.
 
+### An output the run left absent — `read_absence`
+
+A method may declare that its output can be missing, with `?`, or that a failure of the pipe is accepted, with `??`. Its run then completes without a value, and `main_stuff` holds the standard's absence document, which says why. `read_absence(value)` (`pipelex_sdk/absence.py`) answers that document, or `None` when the value is one the method produced:
+
+```python
+from pipelex_sdk.absence import absence_reason, read_absence
+
+absence = read_absence(results.main_stuff)
+if absence is None:
+    render(results.main_stuff)
+else:
+    print(f"No result: {absence_reason(absence)}")
+    if absence["kind"] == "failed":
+        print(absence["problem"]["code"])  # e.g. "model.content_refused"
+```
+
+- **The marker `_absent: true` decides alone.** No concept can declare a field of that name, while one may well be called `absent`, `kind` or `reason`. The contract's `output.optional` says beforehand whether to expect an absence.
+- **The kind `failed` is a failure the method accepted, and its run completed.** The document's `problem` is the one the run would have failed with, without a `status`.
+- **`absence_reason` gives the reason to show a person.** An absence of the kind `skipped` says only that a step was skipped, so its reason is that of the absence it comes from, its `upstream`.
+- **Use `read_absence` rather than `mthds`' `is_absence_document`.** `main_stuff` is relayed as the run wrote it, and a runtime older than the standard 13.0.0 marks an absence `absent: true`, with its members that hold nothing written as `null`. `read_absence` matches that document by its whole shape and answers it in the present form. `mthds.protocol.absence.AbsenceDocument.model_validate` types the answer.
+
 ## Stored texts — loaded by default
 
 The runtime keeps a large text out of a run's results. A `native.Text`, `native.Markdown`, `native.Html` or `native.JSON` value past its inline threshold, or a value of a concept that refines one of them or is description-only, is stored under the run's scope and travels as its reference, in place of its value field:
@@ -381,7 +402,7 @@ if contracts is not None and output_form is not None:
     print(output_form["my_domain.summarize"].field.kind)  # e.g. "object"
 ```
 
-**They are closed shapes, and the parse is strict.** The three artifacts are `extra="forbid"` in `mthds.protocol`: a member the pinned `mthds` does not define is version drift, and it fails the parse of the whole results body — main output included — rather than being read half-way. What is raised is the `ApiResponseError` of an answer the SDK cannot read, out of `get_run_result`, `wait_for_result` and `start_and_wait` alike, `client.response_unreadable`, with pydantic's `ValidationError` as its `__cause__` naming the member ([`errors.md`](errors.md)). On the hosted path nothing is lost by it: the artifacts stay in the run store, and the same results fetch parses from a `pipelex-sdk` release whose `mthds` pin knows the member. On the blocking path there is no store, the runner's response is discarded with the exception, and the completed `main_stuff` is not recoverable from that call; the one way to read such a run is `execute()`, whose extension-open `pipe_output` carries the artifacts raw — a different call, not a recovery of the one that failed. That is the same ruling the validate report follows, for the same reason: one declaration per language, drift refused at the parse. It bites only against a runtime newer than the artifacts this package's `mthds` pin describes, because the artifacts are written by the same `pipelex` the pin tracks, and every run older than the artifacts carries them as `None`, which parses. The envelope around them stays open: an unrelated key the platform adds still parses and rides `model_extra`.
+**They are closed shapes, and the parse is strict.** The three artifacts are `extra="forbid"` in `mthds.protocol`: a member the pinned `mthds` does not define is version drift, and it fails the parse of the whole results body — main output included — rather than being read half-way. What is raised is the `ApiResponseError` of an answer the SDK cannot read, out of `get_run_result`, `wait_for_result` and `start_and_wait` alike, `client.response_unreadable`, with pydantic's `ValidationError` as its `__cause__` naming the member ([`errors.md`](errors.md)). On the hosted path nothing is lost by it: the artifacts stay in the run store, and the same results fetch parses from a `pipelex-sdk` release whose `mthds` pin knows the member. On the blocking path there is no store, the runner's response is discarded with the exception, and the completed `main_stuff` is not recoverable from that call; the one way to read such a run is `execute()`, whose extension-open `pipe_output` carries the artifacts raw — a different call, not a recovery of the one that failed. That is the same ruling the validate report follows, for the same reason: one declaration per language, drift refused at the parse. It bites only against a runtime newer than the artifacts this package's `mthds` pin describes: every run older than the artifacts carries them as `None`, which parses, and an output contract written before the standard 13.0.0, which states `optional` and no `presence`, is given the `presence` its `optional` says before the parse (`pipelex_sdk/older_runtime.py`). The envelope around them stays open: an unrelated key the platform adds still parses and rides `model_extra`.
 
 **When they are `None`.** On the blocking path the SDK unwraps the runner's `pipe_io_artifacts` envelope — the runner carries the three together, since they share a key set and are built in one pass — onto these three fields, so each has one accessor whichever path ran. On the hosted path the platform relays each as its own key, and the key is always in the body, so all three are set there: `None` when the artifact was not written. On either path `None` means the run described no data at all — graph tracing off, a runtime older than the artifacts, or a build that broke, which only `pipe_io_artifacts_error` tells apart, where it is relayed.
 

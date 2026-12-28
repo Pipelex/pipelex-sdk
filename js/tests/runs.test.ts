@@ -918,6 +918,7 @@ const CONTRACTS: PipeIOContracts = {
       concept_ref: "native.Text",
       multiplicity: "single",
       item_count: null,
+      presence: "plain",
       optional: false,
       json_schema: { type: "object", properties: { text: { type: "string" } } },
     },

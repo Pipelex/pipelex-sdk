@@ -83,6 +83,11 @@ export { ExactJsonUnsupportedError, parseExactJson, stringifyExactJson } from ".
 // the lift from it onto `RunResults`, for a caller who drives `execute()` itself.
 export { PipelexExecuteResult, resultsFromExecute } from "./execute-result.js";
 
+// The absence a run delivers in place of its main output, read from either form a runtime writes,
+// and the reason to show for it. `isAbsenceDocument`, from the `mthds/protocol` re-export above,
+// reads the present form alone.
+export { absenceReason, readAbsence } from "./absence.js";
+
 // ── Input preparation (client.uploadFile / client.prepareInputs — hosted upload capability) ──
 // The operations are client methods; only their public types travel with the barrel.
 // What an upload is recorded as, its kind and a test file's method: `uploadFile`'s options and

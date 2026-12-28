@@ -125,7 +125,14 @@ class PipeIOBodies:
                         "json_schema": TEXT_SCHEMA,
                     },
                 },
-                "output": {"concept_ref": "native.Text", "multiplicity": "single", "item_count": None, "optional": False, "json_schema": TEXT_SCHEMA},
+                "output": {
+                    "concept_ref": "native.Text",
+                    "multiplicity": "single",
+                    "item_count": None,
+                    "presence": "plain",
+                    "optional": False,
+                    "json_schema": TEXT_SCHEMA,
+                },
             }
         },
         "input_form": {

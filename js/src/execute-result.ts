@@ -10,6 +10,7 @@
 
 import type { DictPipeOutput, DictRunResultExecute, MethodProvenance } from "./models.js";
 import { MissingMainStuffError } from "./errors.js";
+import { convertOlderContracts } from "./older-runtime.js";
 import type { RunResults } from "./runs.js";
 import { nameWithheld, withheldFilesOf, type WithheldFiles } from "./tree-screen.js";
 
@@ -162,7 +163,7 @@ export function resultsFromExecute(response: PipelexExecuteResult): RunResults &
     graph_spec: response.pipe_output["graph_spec"] ?? null,
     graph_assembly_error: (response.pipe_output["graph_assembly_error"] ??
       null) as RunResults["graph_assembly_error"],
-    pipe_io_contracts: pipeIoArtifacts?.pipe_io_contracts ?? null,
+    pipe_io_contracts: convertOlderContracts(pipeIoArtifacts?.pipe_io_contracts ?? null),
     input_form: pipeIoArtifacts?.input_form ?? null,
     output_form: pipeIoArtifacts?.output_form ?? null,
     pipe_io_artifacts_error: (response.pipe_output["pipe_io_artifacts_error"] ??
