@@ -18,9 +18,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url"
-              ],
+              "required": ["url"],
               "title": "native.Document",
               "type": "object"
             }
@@ -37,9 +35,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "text"
-              ],
+              "required": ["text"],
               "title": "native.Text",
               "type": "object"
             }
@@ -58,9 +54,7 @@
                   "type": "object"
                 }
               },
-              "required": [
-                "title"
-              ],
+              "required": ["title"],
               "title": "smoke.Dossier",
               "type": "object"
             }
@@ -76,9 +70,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url"
-              ],
+              "required": ["url"],
               "title": "native.Document",
               "type": "object"
             }
@@ -96,9 +88,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "text"
-            ],
+            "required": ["text"],
             "title": "native.Text",
             "type": "object"
           }
@@ -1196,6 +1186,554 @@
         ]
       },
       "path": "fields[3].item.kind"
+    },
+    {
+      "name": "a list node's optional_items is false",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            },
+            "optional_items": false
+          }
+        ]
+      },
+      "path": "fields[3].optional_items"
+    },
+    {
+      "name": "a list node's optional_items is a string",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            },
+            "optional_items": "true"
+          }
+        ]
+      },
+      "path": "fields[3].optional_items"
+    },
+    {
+      "name": "a list node has optional_items beside an item_count",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            },
+            "optional_items": true,
+            "item_count": 2
+          }
+        ]
+      },
+      "path": "fields[3].optional_items"
+    },
+    {
+      "name": "a list node has optional_items beside an optional presence",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": false,
+            "presence": "optional",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            },
+            "optional_items": true
+          }
+        ]
+      },
+      "path": "fields[3].optional_items"
+    },
+    {
+      "name": "a list node's item is a list with optional_items",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "list",
+              "concept_ref": "native.Document",
+              "required": true,
+              "optional_items": true,
+              "item": {
+                "kind": "document",
+                "concept_ref": "native.Document",
+                "required": true
+              }
+            }
+          }
+        ]
+      },
+      "path": "fields[3].item.optional_items"
+    },
+    {
+      "name": "a nested list has optional_items",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              },
+              {
+                "kind": "list",
+                "name": "annexes",
+                "concept_ref": "native.Document",
+                "required": false,
+                "optional_items": true,
+                "item": {
+                  "kind": "document",
+                  "concept_ref": "native.Document",
+                  "required": true
+                }
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            }
+          }
+        ]
+      },
+      "path": "fields[2].fields[2].optional_items"
+    },
+    {
+      "name": "a node that is no list has optional_items",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "optional_items": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            }
+          }
+        ]
+      },
+      "path": "fields[0].optional_items"
+    },
+    {
+      "name": "a list node has optional_items beside a null item_count",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            },
+            "optional_items": true,
+            "item_count": null
+          }
+        ]
+      },
+      "path": "fields[3].optional_items"
+    },
+    {
+      "name": "a list node has optional_items and no presence",
+      "entry": {
+        "fields": [
+          {
+            "kind": "document",
+            "name": "doc",
+            "concept_ref": "native.Document",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "prose",
+            "name": "note",
+            "concept_ref": "native.Text",
+            "required": true,
+            "presence": "plain",
+            "gating": true
+          },
+          {
+            "kind": "object",
+            "name": "dossier",
+            "concept_ref": "smoke.Dossier",
+            "required": true,
+            "presence": "plain",
+            "gating": true,
+            "fields": [
+              {
+                "kind": "text",
+                "name": "title",
+                "required": true
+              },
+              {
+                "kind": "image",
+                "name": "cover",
+                "concept_ref": "native.Image",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "list",
+            "name": "pages",
+            "concept_ref": "native.Document",
+            "required": true,
+            "gating": false,
+            "item": {
+              "kind": "document",
+              "concept_ref": "native.Document",
+              "required": true
+            },
+            "optional_items": true
+          }
+        ]
+      },
+      "path": "fields[3].optional_items"
     }
   ]
 }

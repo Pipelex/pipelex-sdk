@@ -31,6 +31,7 @@ from mthds.method_tree.exceptions import (
 from mthds.method_tree.file_entry import Base64FileEntry, FileEntry
 from mthds.method_tree.models import MethodTree
 from mthds.method_tree.vocabulary import TreeLimitKind, TreeRefusalCode
+from mthds.protocol.absence import AbsenceDocument
 from mthds.protocol.input_form import (
     AudioField,
     AudioItem,
@@ -569,6 +570,31 @@ class TestPrepareInputs:
 
         assert prepared.inputs == {"exhibits": [{"url": "pipelex-storage://user/assets/1.bin"}, {"url": "pipelex-storage://user/assets/2.bin"}]}
         assert len(prepared.uploads) == 2
+
+    def test_copies_the_gaps_of_a_list_with_optional_items_through(self) -> None:
+        exhibits = ListField(name="exhibits", item=DocumentItem(required=True), optional_items=True, **_required())
+        client = _FakePrepareClient(_report(_form(exhibits)))
+        gap = {"_absent": True, "variable_name": "exhibits", "kind": "not_provided", "reason": "No scan."}
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"exhibits": [gap, bytes([1])]}))
+
+        assert prepared.inputs == {"exhibits": [gap, {"url": "pipelex-storage://user/assets/1.bin"}]}
+
+    def test_takes_a_gap_read_from_another_result_as_the_document_it_is(self) -> None:
+        exhibits = ListField(name="exhibits", item=DocumentItem(required=True), optional_items=True, **_required())
+        client = _FakePrepareClient(_report(_form(exhibits)))
+        gap = {"_absent": True, "variable_name": "exhibits", "kind": "not_provided", "reason": "No scan."}
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"exhibits": [AbsenceDocument.model_validate(gap)]}))
+
+        assert prepared.inputs == {"exhibits": [gap]}
+
+    def test_refuses_a_gap_in_a_list_whose_items_may_not_be_missing(self) -> None:
+        client = _FakePrepareClient(_report(_form(ListField(name="exhibits", item=DocumentItem(required=True), **_required()))))
+        inputs = {"exhibits": [{"_absent": True, "kind": "not_provided", "reason": "No scan."}]}
+
+        with pytest.raises(InvalidInputValueError):
+            asyncio.run(prepare_inputs(client, files=_FILES, inputs=inputs))
 
     def test_leaves_text_input_untouched(self) -> None:
         client = _FakePrepareClient(_report(_form(TextField(name="question", **_required()))))
