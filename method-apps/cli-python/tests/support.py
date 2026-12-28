@@ -60,6 +60,9 @@ TWO_FILES_OUTPUT: dict[str, Any] = {
 }
 
 
+#: The schema of an absence document, the second branch of the items of a list with gaps, cut to what tells it apart.
+ABSENCE_SCHEMA: dict[str, Any] = {"type": "object", "properties": {"_absent": {"const": True}}, "required": ["_absent"]}
+
 #: The absence document a successful durable run delivers for an optional output it left absent.
 ABSENCE_OUTPUT: dict[str, Any] = {
     "_absent": True,
@@ -111,15 +114,20 @@ def greet_contracts(
     *,
     output_is_list: bool = False,
     output_optional: bool = False,
+    output_optional_items: bool = False,
     inputs: dict[str, Any] | None = None,
     fields: list[dict[str, Any]] | None = None,
 ) -> PipeContracts:
     """The contracts of the default pipe: no input unless a test gives some, and a text output, a list of them when plural.
 
-    `output_optional` declares the output optional, which a successful run may leave absent.
+    `output_optional` declares the output optional, which a successful run may leave absent, and
+    `output_optional_items` declares the list `Text?[]`, which may have gaps.
     """
     text_node = {"kind": "prose", "concept_ref": "native.Text", "required": True}
     output_field = {**text_node, "kind": "list", "item": text_node} if output_is_list else text_node
+    items_schema = {"anyOf": [TEXT_SCHEMA, ABSENCE_SCHEMA]} if output_optional_items else TEXT_SCHEMA
+    #: Stated only when it is true, as a contract and a descriptor write it.
+    items_marker = {"optional_items": True} if output_optional_items else {}
     document = ContractsDocument.model_validate(
         {
             "comment": "Hand-built for the tests.",
@@ -132,12 +140,13 @@ def greet_contracts(
                         "item_count": None,
                         "presence": "optional" if output_optional else "plain",
                         "optional": output_optional,
-                        "json_schema": {"type": "array", "items": TEXT_SCHEMA} if output_is_list else TEXT_SCHEMA,
+                        "json_schema": {"type": "array", "items": items_schema} if output_is_list else TEXT_SCHEMA,
+                        **items_marker,
                     },
                 }
             },
             "input_form": {GREET: {"fields": fields or []}},
-            "output_form": {GREET: {"field": {**output_field, "name": "output"}}},
+            "output_form": {GREET: {"field": {**output_field, **items_marker, "name": "output"}}},
         }
     )
     return contracts_for_pipe(document, GREET)

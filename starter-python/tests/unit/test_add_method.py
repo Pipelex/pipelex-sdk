@@ -69,6 +69,16 @@ ADDRESS = "github.com/Pipelex/methods/text_stats@v0.2.0"
 SLUG = "fixture-method"
 
 
+#: What a list declared `X?[]` holds in the place of an item its run could not produce.
+GAP = {
+    "_absent": True,
+    "variable_name": "claim",
+    "kind": "not_attempted",
+    "reason": "The batch stopped before this item.",
+    "producing_pipe": "stats.count",
+}
+
+
 def load_add_method() -> Any:
     """Import the scaffolder the way `python -m scripts.add_method` does.
 
@@ -89,6 +99,7 @@ def build_report(
     pipes: dict[str, str] | None = None,
     default_pipe_ref: str | None = PIPE_REF,
     multiplicity: IOMultiplicity = IOMultiplicity.SINGLE,
+    optional_items: bool = False,
 ) -> PipelexValidationReport:
     """A valid report shaped like the one `POST /v1/validate` returns for a runnable method."""
     declared = pipes or {PIPE_REF: "stats.TextStats"}
@@ -101,6 +112,7 @@ def build_report(
                 item_count=None,
                 presence=OutputPresenceMarker.PLAIN,
                 optional=False,
+                optional_items=optional_items,
                 json_schema={},
             ),
         )
@@ -121,8 +133,9 @@ def build_plan(
     multiplicity: IOMultiplicity = IOMultiplicity.SINGLE,
     fields: Sequence[InputFormField] | None = None,
     slug: str = SLUG,
+    optional_items: bool = False,
 ) -> Any:
-    report = build_report(fields=fields if fields is not None else [text_field()], multiplicity=multiplicity)
+    report = build_report(fields=fields if fields is not None else [text_field()], multiplicity=multiplicity, optional_items=optional_items)
     selector = add_method.parse_selector(ADDRESS)
     return add_method.build_plan(report=report, selector=selector, slug=slug, mode=mode, requested_pipe=None)
 
@@ -356,13 +369,22 @@ class TestAddMethod:
             pipe_code=PIPE_REF, method_id=manifest.method_id, method_ref=manifest.method_ref, inputs={"text": "hello"}
         )
 
-    @pytest.mark.parametrize("multiplicity", [IOMultiplicity.SINGLE, IOMultiplicity.VARIABLE])
-    def test_a_result_with_a_date_field_prints_as_json(self, tmp_path: Path, mocker: MockerFixture, multiplicity: IOMultiplicity):
+    @pytest.mark.parametrize(
+        ("multiplicity", "optional_items", "main_stuff"),
+        [
+            (IOMultiplicity.SINGLE, False, {"day": "2026-09-13"}),
+            (IOMultiplicity.VARIABLE, False, [{"day": "2026-09-13"}]),
+            (IOMultiplicity.VARIABLE, True, [{"day": "2026-09-13"}, GAP]),
+        ],
+    )
+    def test_a_result_with_a_date_field_prints_as_json(
+        self, tmp_path: Path, mocker: MockerFixture, multiplicity: IOMultiplicity, optional_items: bool, main_stuff: Any
+    ):
         """A generated model reads a wire date as a `datetime.date`, which `print_json` cannot encode unless the dump is in JSON mode.
 
         Without it the run is billed and the command then crashes on its own result.
         """
-        plan = build_plan(mode="attended", multiplicity=multiplicity)
+        plan = build_plan(mode="attended", multiplicity=multiplicity, optional_items=optional_items)
         models = types.ModuleType("widget.generated.fixture_method.models")
         models.TextStats = pydantic.create_model("TextStats", day=(datetime.date, ...))  # type: ignore[attr-defined]
         mocker.patch.dict(
@@ -372,12 +394,12 @@ class TestAddMethod:
         method_dir = tmp_path / "methods" / SLUG
         method_dir.mkdir(parents=True)
         write_manifest(method_dir / "method.json", MethodSelector(method_id="mt_abc123"))
-        main_stuff: Any = [{"day": "2026-09-13"}] if multiplicity.is_plural else {"day": "2026-09-13"}
-        output = io.StringIO()
+        output, progress = io.StringIO(), io.StringIO()
         mocker.patch.object(module, "METHODS_DIR", tmp_path / "methods")
         results = RunResults(pipeline_run_id="run-1", main_stuff=main_stuff, tokens_usages=None, usage_assembly_error=None)
         mocker.patch.object(module, "start_and_wait", mocker.AsyncMock(return_value=results))
         mocker.patch.object(module, "output_console", Console(file=output))
+        mocker.patch.object(module, "progress_console", Console(file=progress, width=200))
         mocker.patch.object(module, "print_cost_report")
         mocker.patch.object(module, "print_downloads")
         mocker.patch.object(module, "download_produced_files", mocker.AsyncMock(return_value=None))
@@ -385,6 +407,7 @@ class TestAddMethod:
         module.fixture_method(text="hello")
 
         assert json.loads(output.getvalue()) == main_stuff
+        assert ("missing 1 of its 2 items" in progress.getvalue()) is optional_items
 
     def test_a_single_output_narrows_into_the_generated_model(self):
         plan = build_plan()
@@ -507,8 +530,10 @@ class TestAddMethod:
             build_plan(mode=mode, slug=slug)
 
     @pytest.mark.parametrize("mode", sorted(MODE_FILES))
-    @pytest.mark.parametrize("multiplicity", [IOMultiplicity.SINGLE, IOMultiplicity.VARIABLE])
-    def test_every_name_an_emitted_command_reads_is_a_parameter_or_reserved(self, mode: str, multiplicity: IOMultiplicity):
+    @pytest.mark.parametrize(
+        ("multiplicity", "optional_items"), [(IOMultiplicity.SINGLE, False), (IOMultiplicity.VARIABLE, False), (IOMultiplicity.VARIABLE, True)]
+    )
+    def test_every_name_an_emitted_command_reads_is_a_parameter_or_reserved(self, mode: str, multiplicity: IOMultiplicity, optional_items: bool):
         """What keeps `COMMAND_LOCALS` and `COMMAND_GLOBALS` honest: a template that starts reading a new name fails here."""
         fields = [
             DocumentField(name="invoice", required=True, presence=PresenceMarker.PLAIN, gating=True),
@@ -516,7 +541,7 @@ class TestAddMethod:
             BooleanField(name="strict", required=False, presence=PresenceMarker.OPTIONAL, gating=False),
             DocumentField(name="appendix", required=False, presence=PresenceMarker.OPTIONAL, gating=False),
         ]
-        plan = build_plan(mode=mode, multiplicity=multiplicity, fields=fields)
+        plan = build_plan(mode=mode, multiplicity=multiplicity, fields=fields, optional_items=optional_items)
         function = ast.parse(add_method.build_command_source(plan)).body[0]
         assert isinstance(function, ast.FunctionDef)
         parameters = {parameter.name for parameter in plan.parameters}

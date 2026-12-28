@@ -44,6 +44,7 @@ from pipelex_method_cli_python.lib.method_source import MethodSource
 from pipelex_method_cli_python.lib.output import render_json
 from tests.support import (
     ABSENCE_OUTPUT,
+    FAILED_OUTPUT,
     IMAGE_OUTPUT,
     RUN_ID,
     TEXT_OUTPUT,
@@ -850,6 +851,27 @@ class TestOutputValidation:
         result = invoke(make_binding(output_is_list=True, output_model=Greeting), [])
         assert result.exit_code == 1
         assert "a list of Greeting refuses, first at [1].text" in result.stderr
+
+
+class TestListWithGaps:
+    """A list the method declares `X?[]` keeps the place of an item it could not produce."""
+
+    def test_the_list_is_printed_whole_and_stderr_says_what_is_missing(self, fake_client: FakeClient):
+        items = [{"text": "a"}, FAILED_OUTPUT, {"text": "c"}]
+        fake_client.wait_answer = run_results(items)
+        contracts = greet_contracts(output_is_list=True, output_optional_items=True)
+        result = invoke(make_binding(output_is_list=True, contracts=contracts, output_model=Greeting), [])
+        assert result.exit_code == 0, result.stderr
+        assert json.loads(result.stdout) == items
+        said = " ".join(result.stderr.split())
+        assert f"The result is missing 1 of its 3 items. First missing: item 2 ({FAILED_OUTPUT['reason']})." in said
+
+    def test_a_list_without_gaps_says_nothing_of_them(self, fake_client: FakeClient):
+        fake_client.wait_answer = run_results([{"text": "a"}])
+        contracts = greet_contracts(output_is_list=True, output_optional_items=True)
+        result = invoke(make_binding(output_is_list=True, contracts=contracts, output_model=Greeting), [])
+        assert result.exit_code == 0, result.stderr
+        assert "missing" not in result.stderr
 
 
 class TestAbsentOutput:

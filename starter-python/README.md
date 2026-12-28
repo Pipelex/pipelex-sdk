@@ -247,7 +247,7 @@ widget/
   errors.py                      # SHARED: maps SDK errors to CLI messages + hints
   usage.py                       # SHARED: renders the SDK's usage summary as a cost report (stderr)
   artifacts.py                   # SHARED: downloads the files a run produced, through the SDK's artifact stack
-  outputs.py                     # SHARED: reads a plural output's two wire shapes as one
+  outputs.py                     # SHARED: reads a plural output's two wire shapes as one, and a list with gaps
   generated/                     # typed clients generated from the methods (`make codegen`) — do not edit
     extract_entities/            #   models.py (stamped) + codegen.lock
     summarize_pdf/

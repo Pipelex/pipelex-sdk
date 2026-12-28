@@ -123,6 +123,24 @@ The chosen ref is split at its last dot: the domain and the code are what `requi
 
 A **plural** output (a `multiplicity` other than `single`) is typed as a list of the concept — `export type <Pascal>Output = <Code>[]` — and parsed with `z.array(<Code>Schema)` over `wireListOutput(results, <Code>Schema)` rather than `wireOutput`. The runtime renders one `ListContent` two ways, and which one you get depends on the concept, not on the method (measured live on 2026-09-05): a run's `main_stuff.json` carries the pydantic dump, a `{ items: [ … ] }` envelope, when the worker can hydrate the concept's class (a native concept such as `native.Page`), and a run of a concept the method declares itself falls back to the transport dump, which is a bare array. The first scaffolded plural slice hit exactly that, an array where the blocking `execute` this app no longer calls had answered `{ items }`, and an adapter that had declared the envelope failed with `expected object, received array`. `wireListOutput` (`src/lib/wireOutput.ts`) accepts both and hands back the array, so the generated element schema owns the verdict and no shape is declared in the adapter. It is a workaround with an expiry — the fork is reported upstream to pipelex — and it is confined to the one function a plural narrower calls.
 
+**A list the method declares `X?[]` may have gaps**, which its contract says as `optional_items`: it holds one entry per item, a value or a gap, the absence document that says why the item is missing, as when a batch goes on after one item failed. The adapter types it as `ListWithGaps<Code>` and parses `z.array(itemOrGap(<Code>Schema))` over `wireListWithGaps(results, <Code>Schema)`, so the generated schema owns the verdict on every value and never sees a gap. The page shows the list with a notice above it that names each missing item by its position, with its reason. In your own code, an entry's index is its item's position:
+
+```ts
+import { absenceReason, isAbsenceDocument, pairWithInputs, withoutGaps } from "@pipelex/sdk";
+
+const claims = withoutGaps(output); // the values alone
+
+// For a batch that gives one item per input, over exactly these inputs, in this order.
+for (const [file, entry] of pairWithInputs(files, output)) {
+  if (isAbsenceDocument(entry)) console.warn(file.name, absenceReason(entry));
+  else save(file, entry);
+}
+```
+
+**The pinned form kernel does not type these contracts yet.** `@pipelex/mthds-form` 0.60 does not know the member `optional_items`, so `npm run typecheck` refuses the generated `contracts.ts` (TS2353) of a method one of whose pipes takes or gives an `X?[]`, once the API writes that member. Version 0.61 knows it.
+
+An adapter written before its method moved to `X?[]` reads the list through `wireListOutput`, which refuses a gap and names the item and its reason. Write the two calls above in its place.
+
 **The result view is projected too.** `codegen` commits `OUTPUT_FORM` beside `INPUT_FORM`, the scaffold writes a module-level `RESULT_FIELD = requireResultField(OUTPUT_FORM, CONTRACT, …)` and one `<RunResult field={RESULT_FIELD} value={state.output} name="<slug_in_snake_case>" />`, and the result renders from what the method declares — a structured concept as a labelled record, a plural one as a table, a `native.Text` as its typeset markdown, an image as the picture. A bespoke view is a choice a consumer makes for a specific output, not a hole the scaffold leaves behind.
 
 ## The form, and file inputs

@@ -74,6 +74,7 @@ from pipelex_method_cli_python.lib.wire import (
     content_key,
     envelope,
     file_content,
+    fillable_schema,
     is_acceptable_date_time,
     is_filled,
     is_plural_input,
@@ -292,7 +293,7 @@ def derive_options(contracts: PipeContracts, *, reserved: frozenset[str]) -> tup
 
 def _option_for(node: InputFormField, contract: PipeInputContract) -> InputOption:
     """The option for one input, before its flag is checked against the others."""
-    schema = contract.json_schema
+    schema = fillable_schema(contract)
     defs = collect_defs(schema, traverse_arrays=True)
     resolved = resolve_schema_node(schema, defs)
     flag = f"--{node.name.replace('_', '-')}"

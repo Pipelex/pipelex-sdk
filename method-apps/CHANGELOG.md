@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Lists with gaps in the web app template**: `make add-method` writes, for a method whose output is declared `X?[]`, an adapter that types the output as `ListWithGaps<Code>` and never parses a gap, the absence document of a missing item, as a value. `wireListWithGaps` and `itemOrGap` in `src/lib/wireOutput.ts` do the reading, and `<RunResult>` names each missing item with its reason above the result. The types of the pinned `@pipelex/mthds-form` 0.60 do not know `optional_items`, so until the template moves to 0.61 the type check refuses the `contracts.ts` of any method one of whose pipes takes or gives an `X?[]`, once the API writes that member.
+- **Lists with gaps in the command-line template**: a list the method declares `X?[]` is printed whole, with each gap in its place, and stderr says how many items are missing and why the first one is. The values are checked against the generated model and a gap never is. An input declared `X?[]` is given as any list is.
+
+### Changed
+
+- **A gap in a list declared without gaps is refused**: `wireListOutput` in the web app template and the command-line template's result check name the missing item and its reason. A generated type whose fields are all optional would have read it as an item of empty fields.
+- **The web app template runs on `@pipelex/sdk` 0.98.0**: moved from 0.97.0. `npm ls mthds` lists three versions: 0.52 under the SDK, 0.51 under the form kernel and 0.48 under the run timeline's `@pipelex/mthds-ui`, until those two move.
+- **The command-line template runs on `pipelex-sdk` 0.98.0 and `mthds` 0.36.0**: moved from 0.97.0 and 0.35.0.
+
 ## [v0.97.1] - 2026-12-28
 
 ### Changed
