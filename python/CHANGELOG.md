@@ -10,7 +10,7 @@
 ### Changed
 
 - **Requires `mthds` 0.36.0 (Breaking)**: the exact pin moves from `mthds==0.35.0` to `mthds==0.36.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. `AbsenceKind` gains `NOT_ATTEMPTED`, an item a batch never started, so a `match` over it that names every case needs the new arm. Contracts and form descriptors carry `optional_items` on a list declared `X?[]`, and leave it out of any other, so an existing contract stays valid.
-- **`prepare_inputs` copies the gaps of an input declared `X?[]` through**: an absence document standing for a missing file is no longer refused as a value no file input takes.
+- **`prepare_inputs` copies the gaps of an input declared `X?[]` through**: an absence document standing for a missing file, decoded or read by `read_list_with_gaps`, is no longer refused as a value no file input takes.
 
 ## [v0.97.0] - 2026-12-28
 

@@ -329,15 +329,16 @@ for entry in readings:
 ```python
 results = await client.start_and_wait(method_id=method_id, inputs={"groups": groups})
 readings = read_list_with_gaps(results.main_stuff, GroupReading)
+pairs = list(zip(groups, readings, strict=True))
 
-for group, reading in zip(groups, readings, strict=True):
+for group, reading in pairs:
     if isinstance(reading, AbsenceDocument):
         retry_later(group, reading.origin.reason)
     else:
         save(group, reading.readings)
 ```
 
-**Pair only when the method gives exactly one entry per input**, which you know from the method and not from the list: its batch runs over the very list you sent, and the pipe it runs gives one item, not a list. A batch over a pipe that itself gives a list joins those lists into one, and its positions say nothing about the inputs. Keep `strict=True`, which raises a `ValueError` when the counts differ, but equal counts prove nothing: if the first of two inputs gave no item and the second gave two, each input would be paired with one of the second's, without an error.
+**Pair only when the method gives exactly one entry per input**, which you know from the method and not from the list: its batch runs over the very list you sent, and the pipe it runs gives one item, not a list. A batch over a pipe that itself gives a list joins those lists into one, and its positions say nothing about the inputs. Keep `strict=True`, which raises a `ValueError` when the counts differ, and build the whole list before the loop, since `zip` raises only once it has given the pairs before the mismatch. But equal counts prove nothing: if the first of two inputs gave no item and the second gave two, each input would be paired with one of the second's, without an error.
 
 **Keeping the values only.** `without_gaps(readings)` gives them as a `list[X]`. Their indexes are no longer the items' positions, so pair first when the position matters.
 

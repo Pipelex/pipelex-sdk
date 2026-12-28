@@ -71,7 +71,8 @@ def read_list_with_gaps(content: object, item_type: type[ItemT]) -> ListWithGaps
 
     Raises:
         TypeError: `content` is no list.
-        ValidationError: An entry is neither an `item_type` nor a gap. Its location starts with the entry's index.
+        ValidationError: An entry is neither an `item_type` nor a gap, or is a gap whose members break the standard, which no
+            conforming runtime writes. Its location starts with the entry's index, and `list_entries` still gives the raw entries.
     """
     entries = list_entries(content)
     if entries is None:

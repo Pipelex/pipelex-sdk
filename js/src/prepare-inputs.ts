@@ -964,7 +964,7 @@ export interface InputFormFault {
  * every field, at the top level or in an `object` node, is an object with a string
  * `name`; every node, a field or a `list` node's `item`, has a string `kind` this
  * SDK walks, the standard's vocabulary at the `mthds` it pins; an `object` node's
- * `fields` is a list and a `list` node's `item` is a node; a `list` node's
+ * `fields` is a list and a `list` node's `item` is a node; a node's
  * `optional_items`, which lets a gap through, is `true` or left out, and stands only
  * where the standard allows it: a top-level list with no `item_count`, whose
  * `presence` is `plain`. Other members (`concept_ref`, `hints`, …) are not checked. `prepareInputs`
@@ -1023,18 +1023,15 @@ function nodeFault(node: unknown, path: string, isTopLevel: boolean): InputFormF
         `(${[...KNOWN_KINDS].join(", ")}); a newer API may need a newer SDK`,
     );
   }
+  const misplaced = optionalItemsFault(node, `${path}.optional_items`, isTopLevel);
+  if (misplaced !== undefined) return misplaced;
   if (kind === "object") return fieldsFault(node.fields, `${path}.fields`, false);
-  if (kind === "list") {
-    return (
-      optionalItemsFault(node, `${path}.optional_items`, isTopLevel) ??
-      nodeFault(node.item, `${path}.item`, false)
-    );
-  }
+  if (kind === "list") return nodeFault(node.item, `${path}.item`, false);
   return undefined;
 }
 
 /**
- * The fault of a `list` node's `optional_items`, which lets the walk copy a gap through: the
+ * The fault of a node's `optional_items`, which lets the walk copy a gap through: the
  * standard writes it as `true` or not at all, and only on the list of an input declared `X?[]`,
  * so at the top level, with no fixed count and the presence `plain`.
  */
@@ -1048,13 +1045,13 @@ function optionalItemsFault(
   if (optionalItems !== true) {
     return fault(path, `expected true or no such member, got ${described(optionalItems)}`);
   }
-  if (!isTopLevel) {
+  if (!isTopLevel || node.kind !== "list") {
     return fault(path, "only the list of the pipe's own input has items that may be absent");
   }
-  if (node.item_count !== undefined && node.item_count !== null) {
-    return fault(path, "a list with a fixed item_count has no items that may be absent");
+  if (node.item_count !== undefined) {
+    return fault(path, "a list that states an item_count has no items that may be absent");
   }
-  if (node.presence !== undefined && node.presence !== "plain") {
+  if (node.presence !== "plain") {
     return fault(path, `expected beside the presence "plain", got ${described(node.presence)}`);
   }
   return undefined;
