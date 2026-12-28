@@ -230,7 +230,7 @@ async function refresh(runId: string): Promise<void> {
 
 ## `main_stuff` — the output
 
-`main_stuff` is the resolved content of the run's main output and is always present for a completed run, unless the read's `artifacts` selection left it out or a read with `followArtifactLinks: false` found it handed back by reference ([above](#artifacts-handed-back-by-reference--artifact_links)). On the hosted path it is the `main_stuff.json` artifact; on the blocking path the SDK resolves it out of the returned working memory through the response's `main_stuff_name`. Both deliver the same content shape, so there is no shape-guessing and no path-dependent branch to write. A completed run that cannot deliver one, neither inline nor by reference, throws `MissingMainStuffError` rather than handing back a half-filled result.
+`main_stuff` is the resolved content of the run's main output and is always present for a completed run, unless the read's `artifacts` selection left it out or a read with `followArtifactLinks: false` found it handed back by reference ([above](#artifacts-handed-back-by-reference--artifact_links)). On the hosted path it is the `main_stuff.json` artifact; on the blocking path the SDK resolves it out of the returned working memory through the response's `main_stuff_name`, from its `root` or, when the run left its output absent, from the `absences` it records. Both deliver the same content shape, so there is no shape-guessing and no path-dependent branch to write. A completed run that cannot deliver one, neither inline nor by reference, throws `MissingMainStuffError` rather than handing back a half-filled result.
 
 It is typed `unknown` because the content is polymorphic: a structured output arrives as an object of the concept's fields, and a multiple output as the envelope `{ items: [...] }` that the runtime's `ListContent` serialises to. Every content type serialises to an object, natives included — a text output is `{ "text": "…" }` and a number `{ "number": 0 }` — so a guard written for a bare `""` or `0` never fires, and an empty multiple output is `{ "items": [] }` rather than `[]`. Narrow it where you read it, ideally through the types generated for the method rather than a hand-written cast.
 
@@ -260,6 +260,29 @@ switch (state.state) {
 ```
 
 `getRunResult` is the single-shot lookup and returns that discriminated state. `waitForResult(runId)` drives the same lookup in a loop, honouring the server's `Retry-After`, and returns the `RunResults` directly — throwing `RunFailedError` on a terminal non-completed status and `RunTimeoutError` when the budget runs out. `timeoutMs` is one deadline for the whole wait: it bounds each status read, each progress read and each sleep, and the load of the completed result's stored texts ([below](#stored-texts--loaded-by-default)). The `failed` arm and `RunFailedError` carry the same facts: the run's `status`, the `message` naming the reason, `problem`, the platform's `run.failed` document, and the run's own problem, which `run.failed` nests as `run_error`: the arm's `error`, `null` when the run ended without one, and the error's `runError`. [`errors.md`](./errors.md#a-failed-run--runfailederror) describes both.
+
+### An output the run left absent — `readAbsence`
+
+A method may declare that its output can be missing, with `?`, or that a failure of the pipe is accepted, with `??`. Its run then completes without a value, and `main_stuff` holds the standard's absence document, which says why. `readAbsence(value)` answers that document, or `null` when the value is one the method produced:
+
+```ts
+import { absenceReason, isKnownAbsence, readAbsence } from "@pipelex/sdk";
+
+const absence = readAbsence(results.main_stuff);
+if (absence === null) {
+  render(results.main_stuff);
+} else {
+  console.log(`No result: ${absenceReason(absence)}`);
+  if (isKnownAbsence(absence) && absence.kind === "failed") {
+    console.log(absence.problem.code); // e.g. "model.content_refused"
+  }
+}
+```
+
+- **The marker `_absent: true` decides alone.** No concept can declare a field of that name, while one may well be called `absent`, `kind` or `reason`. The contract's `output.optional` says beforehand whether to expect an absence.
+- **The kind `failed` is a failure the method accepted, and its run completed.** The document's `problem` is the one the run would have failed with, without a `status`.
+- **`absenceReason` gives the reason to show a person.** An absence of the kind `skipped` says only that a step was skipped, so its reason is that of the absence it comes from, its `upstream`.
+- **Use `readAbsence` rather than the standard's `isAbsenceDocument`.** `main_stuff` is relayed as the run wrote it, and a runtime older than the standard 13.0.0 marks an absence `absent: true`, with its members that hold nothing written as `null`. `readAbsence` matches that document by its whole shape and answers it in the present form.
 
 ## Stored texts — loaded by default
 
@@ -376,6 +399,8 @@ if (results.graph_assembly_error != null) {
 The contract names each pipe's inputs and its output — the concept, the multiplicity, the JSON Schema of the payload — and the two form descriptors say what each of those slots IS as a typed field, which is what a renderer needs to lay a value out without inspecting it.
 
 **Read the contracts and the output form together.** `@pipelex/mthds-ui`'s `GraphViewer` gates a data node's value on holding both: given the pair it renders the payload, and given one or neither it falls back to the concept's structure table with no data tab. That is why they arrive as a set rather than one at a time. `input_form` is optional even then — it is what lets the method's own inputs show their values, since no pipe produced them and no output descriptor describes them.
+
+**An output states whether a run may leave it absent.** Its `presence` is `plain`, `optional` for `?` or `tolerant` for `??`, and `optional` is `true` exactly when it is not `plain`. A contract written before the standard 13.0.0 states `optional` alone, and the SDK adds the `presence` it says ([`architecture.md`](./architecture.md#standard-artifacts-on-the-validate-report)).
 
 ```ts
 const contracts = results.pipe_io_contracts;

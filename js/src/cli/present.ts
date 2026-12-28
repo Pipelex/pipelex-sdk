@@ -28,6 +28,8 @@ import {
   UnsupportedUploadCapabilityError,
   UploadAuthenticationError,
   UploadTransportError,
+  absenceReason,
+  readAbsence,
   stringifyExactJson,
 } from "../index.js";
 import type { ProblemItem } from "../index.js";
@@ -224,55 +226,27 @@ export function problemItemLine(item: ProblemItem): string {
   return `  - ${where}${item.detail}`;
 }
 
-/** The keys of the runtime's absence document, and no other. */
-const ABSENCE_KEYS = ["absent", "variable_name", "kind", "reason", "producing_pipe", "upstream"];
-const ABSENCE_KINDS = ["declared_absent", "skipped", "not_provided"];
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Whether a run's main output is the absence of one: nothing at all, or the runtime's absence
- * document, matched by its whole shape (exactly its keys, each of the type the runtime writes) and
- * never by its `absent` key alone, since a method's own output may carry such a field. The same
- * rule `cli-python` applies.
- */
-export function isAbsence(mainStuff: unknown): boolean {
-  if (mainStuff === null || mainStuff === undefined) return true;
-  if (!isPlainObject(mainStuff)) return false;
-  const keys = Object.keys(mainStuff);
-  if (keys.length !== ABSENCE_KEYS.length || !ABSENCE_KEYS.every((key) => keys.includes(key))) {
-    return false;
-  }
-  const { absent, variable_name, kind, reason, producing_pipe, upstream } = mainStuff;
-  return (
-    absent === true &&
-    typeof variable_name === "string" &&
-    typeof kind === "string" &&
-    ABSENCE_KINDS.includes(kind) &&
-    typeof reason === "string" &&
-    (producing_pipe === null || typeof producing_pipe === "string") &&
-    (upstream === null || isPlainObject(upstream))
-  );
-}
-
 /**
  * Print a finished run's main output on stdout, as the method produced it: indented JSON,
  * unvalidated and unrepaired, a list included whichever shape it arrived in, an integer past
  * `Number.MAX_SAFE_INTEGER`, which the client reads as a `bigint`, printed with its exact digits.
- * An output the method left absent prints `null`, and a line on stderr says so.
+ * An output the run left absent, a failure the method accepted included, prints `null`, and a line
+ * on stderr says why.
  */
 export function printResult(mainStuff: unknown, io: CommandIO): void {
-  if (isAbsence(mainStuff)) {
+  if (mainStuff === null || mainStuff === undefined) {
     io.writeStdout("null\n");
-    if (isPlainObject(mainStuff)) {
-      io.writeStderr(
-        `The method left its output "${String(mainStuff.variable_name)}" absent (${String(mainStuff.reason)}), so the result is null.\n`,
-      );
-    } else {
-      io.writeStderr("The method produced no output, so the result is null.\n");
-    }
+    io.writeStderr("The method produced no output, so the result is null.\n");
+    return;
+  }
+  const absence = readAbsence(mainStuff);
+  if (absence !== null) {
+    io.writeStdout("null\n");
+    const name: unknown = absence.variable_name;
+    const named = typeof name === "string" ? ` "${name}"` : "";
+    const reason = absenceReason(absence);
+    const because = reason ? ` (${reason})` : "";
+    io.writeStderr(`The method left its output${named} absent${because}, so the result is null.\n`);
     return;
   }
   io.writeStdout(`${stringifyExactJson(mainStuff, 2)}\n`);

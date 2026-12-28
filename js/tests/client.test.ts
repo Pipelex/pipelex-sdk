@@ -1066,6 +1066,7 @@ describe("PipelexApiClient.validate", () => {
               concept_ref: "native.Text",
               multiplicity: "single",
               item_count: null,
+              presence: "plain",
               optional: false,
             },
           },

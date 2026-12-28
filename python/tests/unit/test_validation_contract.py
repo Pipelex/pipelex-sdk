@@ -65,6 +65,7 @@ VALID_BODY: dict[str, Any] = {
                 "concept_ref": "legal_contracts.Summary",
                 "multiplicity": "single",
                 "item_count": None,
+                "presence": "plain",
                 "optional": False,
                 # Required on the contract since the output side gained a payload
                 # schema. The empty schema rather than a plausible one: this fixture
@@ -243,6 +244,7 @@ def _body_with_contracts(input_contract: dict[str, Any]) -> dict[str, Any]:
                     "concept_ref": "legal_contracts.Summary",
                     "multiplicity": "single",
                     "item_count": None,
+                    "presence": "plain",
                     "optional": False,
                     "json_schema": {},
                 },

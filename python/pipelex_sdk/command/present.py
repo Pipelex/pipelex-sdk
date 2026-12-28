@@ -16,10 +16,11 @@ word those messages alike, and the case table holds the ones both meet.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from mthds.protocol.exceptions import PipelineRequestError
 
+from pipelex_sdk.absence import absence_reason, read_absence
 from pipelex_sdk.command.io import EXIT_FAILED, EXIT_USAGE, CommandError
 from pipelex_sdk.command.json_text import to_json_text
 from pipelex_sdk.errors import (
@@ -50,10 +51,6 @@ _FILE_INPUT_FORMS = 'A file input takes a local path, an http(s) or pipelex-stor
 
 #: The line under a stored text that did not load, when the run's answer was printed in its place.
 WIRE_OUTPUT_LINE = "The output above is the run's answer, each stored text still its reference."
-
-#: The keys of the runtime's absence document, and no other.
-_ABSENCE_KEYS = frozenset({"absent", "variable_name", "kind", "reason", "producing_pipe", "upstream"})
-_ABSENCE_KINDS = frozenset({"declared_absent", "skipped", "not_provided"})
 
 
 @dataclass(frozen=True)
@@ -202,44 +199,22 @@ def problem_item_line(item: ProblemItem) -> str:
     return f"  - {prefix}{item.detail}"
 
 
-def is_absence(main_stuff: Any) -> bool:
-    """Whether a run's main output is the absence of one: nothing at all, or the runtime's absence
-    document, matched by its whole shape (exactly its keys, each of the type the runtime writes) and
-    never by its `absent` key alone, since a method's own output may carry such a field. The same rule
-    `cli-python` applies.
-    """
-    if main_stuff is None:
-        return True
-    if not isinstance(main_stuff, dict):
-        return False
-    document = cast("dict[str, Any]", main_stuff)
-    if frozenset(document) != _ABSENCE_KEYS:
-        return False
-    kind = document["kind"]
-    producing_pipe = document["producing_pipe"]
-    upstream = document["upstream"]
-    return (
-        document["absent"] is True
-        and isinstance(document["variable_name"], str)
-        and isinstance(kind, str)
-        and kind in _ABSENCE_KINDS
-        and isinstance(document["reason"], str)
-        and (producing_pipe is None or isinstance(producing_pipe, str))
-        and (upstream is None or isinstance(upstream, dict))
-    )
-
-
 def print_result(main_stuff: Any, io: CommandIO) -> None:
     """Print a finished run's main output on stdout, as the method produced it: indented JSON,
-    unvalidated and unrepaired, a list included whichever shape it arrived in. An output the method
-    left absent prints `null`, and a line on stderr says so.
+    unvalidated and unrepaired, a list included whichever shape it arrived in. An output the run left
+    absent, a failure the method accepted included, prints `null`, and a line on stderr says why.
     """
-    if is_absence(main_stuff):
+    if main_stuff is None:
         io.write_stdout("null\n")
-        if isinstance(main_stuff, dict):
-            document = cast("dict[str, Any]", main_stuff)
-            io.write_stderr(f'The method left its output "{document["variable_name"]}" absent ({document["reason"]}), so the result is null.\n')
-        else:
-            io.write_stderr("The method produced no output, so the result is null.\n")
+        io.write_stderr("The method produced no output, so the result is null.\n")
+        return
+    absence = read_absence(main_stuff)
+    if absence is not None:
+        io.write_stdout("null\n")
+        name = absence.get("variable_name")
+        named = f' "{name}"' if isinstance(name, str) else ""
+        reason = absence_reason(absence)
+        because = f" ({reason})" if reason else ""
+        io.write_stderr(f"The method left its output{named} absent{because}, so the result is null.\n")
         return
     io.write_stdout(f"{to_json_text(main_stuff)}\n")

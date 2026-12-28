@@ -495,6 +495,7 @@ describe("PipelexApiClient against a bare runner (no run store)", () => {
             concept_ref: "native.Text",
             multiplicity: "single",
             item_count: null,
+            presence: "plain",
             optional: false,
             json_schema: { type: "object", properties: { text: { type: "string" } } },
           },

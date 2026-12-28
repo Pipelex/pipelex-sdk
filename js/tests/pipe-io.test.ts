@@ -61,6 +61,7 @@ const VALID_ARM: PipeIOValidReport = {
         concept_ref: "native.Text",
         multiplicity: "single",
         item_count: null,
+        presence: "plain",
         optional: false,
         json_schema: { type: "string" },
       },

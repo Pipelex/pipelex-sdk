@@ -39,6 +39,7 @@ const contracts: PipeIOContracts = {
       concept_ref: "native.Text",
       multiplicity: "single",
       item_count: null,
+      presence: "plain",
       optional: false,
       // Required since the output side gained a payload schema. Empty rather than
       // a plausible one: this fixture is about the envelope's types, not shapes.

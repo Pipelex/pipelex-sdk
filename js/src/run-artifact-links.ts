@@ -24,6 +24,7 @@ import { ArtifactFetchError, responseUnreadableProblem } from "./errors.js";
 import { ExactJsonUnsupportedError, parseExactJson } from "./exact-json.js";
 import { readSignedUrl } from "./artifacts.js";
 import type { ArtifactCapableClient, FetchArtifactOptions } from "./artifacts.js";
+import { withPresentContracts } from "./older-runtime.js";
 import { RUN_RESULT_ARTIFACTS, assertArtifactSelection } from "./runs.js";
 import type {
   RunArtifactLink,
@@ -101,7 +102,7 @@ function parseArtifactText(
     if (error instanceof SyntaxError) throw unreadable(artifact, "it is not JSON", status, error);
     throw error;
   }
-  if (artifact !== "tokens_usages") return { [artifact]: value };
+  if (artifact !== "tokens_usages") return withPresentContracts({ [artifact]: value });
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw unreadable(artifact, "it is not the usage envelope object", status);
   }
