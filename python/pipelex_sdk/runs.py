@@ -46,13 +46,13 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias
 from mthds.protocol.input_form import InputForm
 from mthds.protocol.models import RunResultStart
 from mthds.protocol.output_form import OutputForm
-from mthds.protocol.pipe_io_contracts import PipeIOContracts
 from mthds.protocol.problem.models import Problem
 from mthds.runners.api.models import DictPipeOutputAbstract, DictWorkingMemoryAbstract
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidatorFunctionWrapHandler, WrapValidator, field_validator
 
 from pipelex_sdk._pydantic_utils import none_when_it_does_not_fit
 from pipelex_sdk.answer_reading import LenientProblem
+from pipelex_sdk.older_runtime import ReceivedPipeIOContracts
 from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 if TYPE_CHECKING:
@@ -737,12 +737,13 @@ class RunResults(NamesWithheldFiles):
     #: standing ruling that keeps the standard's artifacts declared once per language
     #: (`docs/architecture.md`). It is what says what a `graph_spec` node's data IS: the graph
     #: carries the values, this carries their concepts and their schemas. Read it together with
-    #: `output_form` — a renderer takes the pair or neither. A closed shape: a member the pinned
+    #: `output_form` — a renderer takes the pair or neither. An output an older runtime wrote without
+    #: its `presence` gets the one its `optional` says. A closed shape: any other member the pinned
     #: `mthds` does not define fails the parse of the whole results body, which the client raises as
     #: the `ApiResponseError` of an answer it cannot read (`docs/run-results.md` says what that costs on
     #: each path). The hosted results body relays it as its own key, so it is set on that path:
     #: `None` for a run whose artifact was not written.
-    pipe_io_contracts: PipeIOContracts | None = None
+    pipe_io_contracts: ReceivedPipeIOContracts | None = None
     #: Per-pipe input-form descriptors for that same library — the standard's `InputForm`, keyed
     #: over the same `pipe_ref` set as `pipe_io_contracts`, describing each declared input as a
     #: typed field rather than a schema. It is what lets a rendered run show its own inputs as

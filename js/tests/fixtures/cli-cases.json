@@ -76,6 +76,7 @@
               "concept_ref": "receipts.ReceiptReview",
               "multiplicity": "single",
               "item_count": null,
+              "presence": "plain",
               "optional": false,
               "json_schema": { "type": "object" }
             }
@@ -1909,7 +1910,7 @@
     },
     {
       "name": "run/absent-output",
-      "summary": "An output the method left absent prints null, and stderr says why.",
+      "summary": "An output the method left absent prints null, and stderr says why, in the document a runtime older than the standard 13.0.0 writes.",
       "argv": ["run", "--method", "mt_receipts01"],
       "routes": {
         "GET /v1/version": [{ "answer": "version/hosted" }],
@@ -1946,6 +1947,226 @@
         "stderr": [
           "Run started: run-1\n",
           "The method left its output \"summary\" absent (the receipt was empty), so the result is null.\n"
+        ]
+      }
+    },
+    {
+      "name": "run/failed-output",
+      "summary": "A failure the method accepted leaves its output absent: the run completed, so the command prints null with the failure's reason and exits 0.",
+      "argv": ["run", "--method", "mt_receipts01"],
+      "routes": {
+        "GET /v1/version": [{ "answer": "version/hosted" }],
+        "POST /v1/start": [
+          {
+            "status": 202,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "state": "STARTED",
+              "created_at": "2026-10-08T10:00:00Z"
+            }
+          }
+        ],
+        "GET /v1/runs/run-1/results?artifacts=main_stuff": [
+          {
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "main_stuff": {
+                "_absent": true,
+                "variable_name": "reading",
+                "kind": "failed",
+                "reason": "The model refused the request's content.",
+                "producing_pipe": "read_receipt",
+                "problem": {
+                  "type": "https://mthds.ai/errors/model.content_refused",
+                  "title": "The provider refused the content",
+                  "detail": "The model refused the request's content.",
+                  "code": "model.content_refused",
+                  "domain": "input",
+                  "retry": "no",
+                  "next_step": {
+                    "kind": "change_input",
+                    "detail": "Change the inputs, then send the request again."
+                  },
+                  "params": {
+                    "model": "some-model"
+                  },
+                  "location": {
+                    "pipe": "read_receipt",
+                    "path": ["read_receipt"]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "null\n",
+        "stderr": [
+          "Run started: run-1\n",
+          "The method left its output \"reading\" absent (The model refused the request's content.), so the result is null.\n"
+        ]
+      }
+    },
+    {
+      "name": "run/skipped-output",
+      "summary": "An output skipped because of an earlier absence is reported with that absence's own reason.",
+      "argv": ["run", "--method", "mt_receipts01"],
+      "routes": {
+        "GET /v1/version": [{ "answer": "version/hosted" }],
+        "POST /v1/start": [
+          {
+            "status": 202,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "state": "STARTED",
+              "created_at": "2026-10-08T10:00:00Z"
+            }
+          }
+        ],
+        "GET /v1/runs/run-1/results?artifacts=main_stuff": [
+          {
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "main_stuff": {
+                "_absent": true,
+                "variable_name": "summary",
+                "kind": "skipped",
+                "reason": "Pipe 'summarize' was skipped.",
+                "producing_pipe": "summarize",
+                "upstream": {
+                  "variable_name": "checked",
+                  "kind": "skipped",
+                  "reason": "Pipe 'check' was skipped.",
+                  "producing_pipe": "check",
+                  "upstream": {
+                    "variable_name": "reading",
+                    "kind": "failed",
+                    "reason": "The model refused the request's content.",
+                    "producing_pipe": "read_receipt",
+                    "problem": {
+                      "type": "https://mthds.ai/errors/model.content_refused",
+                      "title": "The provider refused the content",
+                      "detail": "The model refused the request's content.",
+                      "code": "model.content_refused",
+                      "domain": "input",
+                      "retry": "no",
+                      "next_step": {
+                        "kind": "change_input",
+                        "detail": "Change the inputs, then send the request again."
+                      },
+                      "params": {
+                        "model": "some-model"
+                      },
+                      "location": {
+                        "pipe": "read_receipt",
+                        "path": ["read_receipt"]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "null\n",
+        "stderr": [
+          "Run started: run-1\n",
+          "The method left its output \"summary\" absent (The model refused the request's content.), so the result is null.\n"
+        ]
+      }
+    },
+    {
+      "name": "run/skipped-output-older-runtime",
+      "summary": "The older absence document is read alike down its chain, its empty members being null.",
+      "argv": ["run", "--method", "mt_receipts01"],
+      "routes": {
+        "GET /v1/version": [{ "answer": "version/hosted" }],
+        "POST /v1/start": [
+          {
+            "status": 202,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "state": "STARTED",
+              "created_at": "2026-10-08T10:00:00Z"
+            }
+          }
+        ],
+        "GET /v1/runs/run-1/results?artifacts=main_stuff": [
+          {
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "main_stuff": {
+                "absent": true,
+                "variable_name": "summary",
+                "kind": "skipped",
+                "reason": "Pipe 'summarize' was skipped.",
+                "producing_pipe": "summarize",
+                "upstream": {
+                  "variable_name": "note",
+                  "kind": "not_provided",
+                  "reason": "The caller left out the note.",
+                  "producing_pipe": null,
+                  "upstream": null
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "null\n",
+        "stderr": [
+          "Run started: run-1\n",
+          "The method left its output \"summary\" absent (The caller left out the note.), so the result is null.\n"
+        ]
+      }
+    },
+    {
+      "name": "run/unknown-absence-kind",
+      "summary": "An absence of a kind this command does not know is still an absence, shown with its reason.",
+      "argv": ["run", "--method", "mt_receipts01"],
+      "routes": {
+        "GET /v1/version": [{ "answer": "version/hosted" }],
+        "POST /v1/start": [
+          {
+            "status": 202,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "state": "STARTED",
+              "created_at": "2026-10-08T10:00:00Z"
+            }
+          }
+        ],
+        "GET /v1/runs/run-1/results?artifacts=main_stuff": [
+          {
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-1",
+              "main_stuff": {
+                "_absent": true,
+                "variable_name": "summary",
+                "kind": "withdrawn",
+                "reason": "the receipt was withdrawn"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "null\n",
+        "stderr": [
+          "Run started: run-1\n",
+          "The method left its output \"summary\" absent (the receipt was withdrawn), so the result is null.\n"
         ]
       }
     },
@@ -2385,6 +2606,158 @@
       "expect": {
         "exit_code": 0,
         "stdout": "{\n  \"total\": 42.5,\n  \"currency\": \"EUR\",\n  \"approved\": true,\n  \"flags\": []\n}\n",
+        "stderr_excludes": ["Run started", "Error"]
+      }
+    },
+    {
+      "name": "run/bare-runner-failed-output",
+      "summary": "A bare runner's blocking answer records an accepted failure among its memory's absences, and the command reads it there: null, the reason and exit code 0.",
+      "argv": ["run", "--method", "github.com/acme/methods/receipt-review@v1.0.0"],
+      "routes": {
+        "GET /v1/version": [
+          {
+            "answer": "version/bare-runner"
+          }
+        ],
+        "POST /v1/execute": [
+          {
+            "request_body": {
+              "method_ref": "github.com/acme/methods/receipt-review@v1.0.0"
+            },
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-b",
+              "created_at": "2026-10-08T10:00:00Z",
+              "state": "COMPLETED",
+              "main_stuff_name": "reading",
+              "pipe_output": {
+                "working_memory": {
+                  "root": {},
+                  "aliases": {},
+                  "absences": {
+                    "reading": {
+                      "_absent": true,
+                      "variable_name": "reading",
+                      "kind": "failed",
+                      "reason": "The model refused the request's content.",
+                      "producing_pipe": "read_receipt",
+                      "problem": {
+                        "type": "https://mthds.ai/errors/model.content_refused",
+                        "title": "The provider refused the content",
+                        "detail": "The model refused the request's content.",
+                        "code": "model.content_refused",
+                        "domain": "input",
+                        "retry": "no",
+                        "next_step": {
+                          "kind": "change_input",
+                          "detail": "Change the inputs, then send the request again."
+                        },
+                        "params": {
+                          "model": "some-model"
+                        },
+                        "location": {
+                          "pipe": "read_receipt",
+                          "path": ["read_receipt"]
+                        }
+                      }
+                    },
+                    "main_stuff": {
+                      "_absent": true,
+                      "variable_name": "reading",
+                      "kind": "failed",
+                      "reason": "The model refused the request's content.",
+                      "producing_pipe": "read_receipt",
+                      "problem": {
+                        "type": "https://mthds.ai/errors/model.content_refused",
+                        "title": "The provider refused the content",
+                        "detail": "The model refused the request's content.",
+                        "code": "model.content_refused",
+                        "domain": "input",
+                        "retry": "no",
+                        "next_step": {
+                          "kind": "change_input",
+                          "detail": "Change the inputs, then send the request again."
+                        },
+                        "params": {
+                          "model": "some-model"
+                        },
+                        "location": {
+                          "pipe": "read_receipt",
+                          "path": ["read_receipt"]
+                        }
+                      }
+                    }
+                  }
+                },
+                "pipeline_run_id": "run-b"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "null\n",
+        "stderr": [
+          "The method left its output \"reading\" absent (The model refused the request's content.), so the result is null.\n"
+        ],
+        "stderr_excludes": ["Run started", "Error"]
+      }
+    },
+    {
+      "name": "run/bare-runner-absent-output-older-runtime",
+      "summary": "An older bare runner records an absence with no marker, and the command reads it the same way.",
+      "argv": ["run", "--method", "github.com/acme/methods/receipt-review@v1.0.0"],
+      "routes": {
+        "GET /v1/version": [
+          {
+            "answer": "version/bare-runner"
+          }
+        ],
+        "POST /v1/execute": [
+          {
+            "request_body": {
+              "method_ref": "github.com/acme/methods/receipt-review@v1.0.0"
+            },
+            "status": 200,
+            "body": {
+              "pipeline_run_id": "run-b",
+              "created_at": "2026-10-08T10:00:00Z",
+              "state": "COMPLETED",
+              "main_stuff_name": "reading",
+              "pipe_output": {
+                "working_memory": {
+                  "root": {},
+                  "aliases": {},
+                  "absences": {
+                    "reading": {
+                      "variable_name": "reading",
+                      "kind": "declared_absent",
+                      "reason": "The receipt was blank.",
+                      "producing_pipe": "read_receipt",
+                      "upstream": null
+                    },
+                    "main_stuff": {
+                      "variable_name": "reading",
+                      "kind": "declared_absent",
+                      "reason": "The receipt was blank.",
+                      "producing_pipe": "read_receipt",
+                      "upstream": null
+                    }
+                  }
+                },
+                "pipeline_run_id": "run-b"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "exit_code": 0,
+        "stdout": "null\n",
+        "stderr": [
+          "The method left its output \"reading\" absent (The receipt was blank.), so the result is null.\n"
+        ],
         "stderr_excludes": ["Run started", "Error"]
       }
     },

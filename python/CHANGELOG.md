@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.97.0] - 2026-12-28
+
+### Added
+
+- **`read_absence` and `absence_reason`** (`pipelex_sdk.absence`): a run whose output is declared `?` or `??` can complete without a value, and its `main_stuff` is then the standard's absence document. `read_absence(value)` answers that document, or `None` when the value is one the method produced, and `absence_reason(absence)` the reason to show a person. A failure the method accepted with `??` is an absence of the kind `failed`, with its `problem`. Both the document of MTHDS standard 13.0.0, marked `_absent`, and the one older runtimes write, marked `absent`, are read, and the answer has the present form (`docs/run-results.md`).
+
+### Changed
+
+- **Requires `mthds` 0.35.0 (Breaking)**: the exact pin moves from `mthds==0.34.0` to `mthds==0.35.0`, so every environment holding this `pipelex-sdk` installs exactly that `mthds`, and a project that also pins `mthds` itself has to move with it. The `output` of a contract in `pipe_io_contracts` gains `presence`, an `OutputPresenceMarker` (`plain`, `optional`, `tolerant`), so code that builds a `PipeOutputContract` has to state it. A `Problem` dumps without its members that have no value, where `model_dump` wrote them as `null`.
+- **An output contract without `presence` still reads**: the `validate` and `pipe_io` verdicts, a run's results and a showcase give an output that states only `optional`, as an older runtime writes it, the `presence` it says. Any other member the standard does not define still fails the parse.
+- **`pipelex-sdk run` prints an accepted failure as an absent output**: `null` on stdout, the failure's reason on stderr and exit code 0, since the run completed. An output that was skipped is now explained by the absence that caused it, where the line said only that a step was skipped.
+
+### Fixed
+
+- **A blocking run whose output is absent delivers its absence**: on a bare runner, `main_stuff` on the result of `execute`, on `results_from_execute` and on a run the client followed there is now the absence document its working memory records, which `read_absence` reads, where it raised `MissingMainStuffError` although the run had completed. `pipelex-sdk run` prints `null` with the reason there too.
+
 ## [v0.95.0] - 2026-12-27
 
 ### Changed

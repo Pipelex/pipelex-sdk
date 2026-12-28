@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from typing import Any, Literal, cast
 
-from mthds.runners.api.models import DictRunResultExecute
+from mthds.runners.api.models import DictPipeOutputAbstract, DictRunResultExecute
 from pydantic import StrictInt
 
+from pipelex_sdk.absence import read_absence
 from pipelex_sdk.errors import MissingMainStuffError
+from pipelex_sdk.older_runtime import mark_older_absence_record
 from pipelex_sdk.runs import MethodProvenance, RunResults
 from pipelex_sdk.withheld_files import NamesWithheldFiles, name_withheld
 
@@ -31,8 +33,8 @@ class PipelexExecuteResult(DictRunResultExecute, NamesWithheldFiles):
     output accessor across both execution modes, no working-memory spelunking.
     """
 
-    #: The working-memory `root` key the completed execute response names as its main stuff
-    #: (pipelex >= 0.37 always sends it). `None` only if a runner omits it, in which case
+    #: The name the completed execute response gives its main stuff: a key of the working memory's `root`, or
+    #: of its `absences` when the run left its output absent (pipelex >= 0.37 always sends it). `None` only if a runner omits it, in which case
     #: `.main_stuff` raises `MissingMainStuffError`.
     main_stuff_name: str | None = None
 
@@ -49,20 +51,35 @@ class PipelexExecuteResult(DictRunResultExecute, NamesWithheldFiles):
 
     @property
     def main_stuff(self) -> Any:
-        """The resolved main output content, dug out of the working memory via `main_stuff_name`.
+        """The resolved main output content, dug out of the working memory via `main_stuff_name`, or the
+        absence document of an output the run left absent, which `read_absence` tells from a value.
         Raises `MissingMainStuffError` if the completed run named no locatable main stuff. A
         falsy-but-present value (empty list, `0`) is a valid output and is returned as-is.
         """
         main_stuff_name = self.main_stuff_name
         stuff = self.pipe_output.working_memory.root.get(main_stuff_name) if main_stuff_name is not None else None
         if stuff is None:
+            absence = _recorded_absence(self.pipe_output, main_stuff_name) if main_stuff_name is not None else None
+            if absence is not None:
+                return absence
             msg = (
                 f"Blocking run '{self.pipeline_run_id}' delivered no locatable main stuff "
-                f"(main_stuff_name={main_stuff_name!r} is absent from the working-memory root) — "
+                f"(main_stuff_name={main_stuff_name!r} is absent from the working-memory root, and no absence is recorded under it) — "
                 "a completed run always delivers a main stuff."
             )
             raise MissingMainStuffError(msg, run_id=self.pipeline_run_id)
         return stuff.content
+
+
+def _recorded_absence(pipe_output: DictPipeOutputAbstract, name: str) -> object | None:
+    """The absence the run's working memory records under `name`, as the document the hosted path delivers for
+    it, in the form of the runtime that wrote it; `None` when it records none.
+    """
+    absences: object = (pipe_output.working_memory.model_extra or {}).get("absences")
+    if not isinstance(absences, dict):
+        return None
+    document = mark_older_absence_record(cast("dict[str, object]", absences).get(name))
+    return None if read_absence(document) is None else document
 
 
 def results_from_execute(result: PipelexExecuteResult) -> RunResults:

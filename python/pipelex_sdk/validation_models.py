@@ -46,12 +46,12 @@ from typing import Annotated, Any, Final, Literal, TypeAlias
 
 from mthds.protocol.input_form import InputForm
 from mthds.protocol.output_form import OutputForm
-from mthds.protocol.pipe_io_contracts import PipeIOContracts
 from mthds.protocol.problem.models import ProblemItem
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from pipelex_sdk._pydantic_utils import empty_list_factory_of
 from pipelex_sdk.method_layout_models import MethodLayouts
+from pipelex_sdk.older_runtime import ReceivedPipeIOContracts
 from pipelex_sdk.problem_items import ProblemItems
 from pipelex_sdk.withheld_files import NamesWithheldFiles
 
@@ -177,14 +177,16 @@ class PipelexValidationReport(NamesWithheldFiles):
     asks for a pipe rather than deriving one from `bundle_blueprint`, whose own `main_pipe` says
     nothing of the manifest or of the other bundles."""
 
-    pipe_io_contracts: PipeIOContracts = Field(default_factory=dict)
+    pipe_io_contracts: ReceivedPipeIOContracts = Field(default_factory=dict)
     """The per-pipe I/O contracts, typed by importing the standard's own client models.
 
     `PipeIOContracts` is `dict[pipe_ref, PipeIOContract]` (`mthds.protocol.pipe_io_contracts`), so a
     declared input slot reads as typed members — `concept_ref`, a three-valued `presence`
     (`PresenceMarker`), a `multiplicity` (`IOMultiplicity`), the `item_count` that is non-null exactly
-    on the fixed arm, and its `json_schema` — and the output side reads its own asymmetric shape
-    (a two-valued `optional`, because `!` is rejected on an output). Its `json_schema` is required
+    on the fixed arm, and its `json_schema` — and the output side reads its own `presence`
+    (`OutputPresenceMarker`: `plain`, `optional`, or `tolerant` for `??`) beside the `optional` it
+    implies. An output a runtime older than the marker wrote states `optional` alone, and reads with
+    the `presence` it says (`pipelex_sdk.older_runtime`). Its `json_schema` is required
     too since `mthds` 0.13.0, but states the concept's CONTENT MODEL rather than a caller's
     argument: where a plural input's schema is a bare array, a plural output's is that model's list
     envelope. The artifact belongs to the standard, so it is imported rather than restated: one

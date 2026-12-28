@@ -30,11 +30,11 @@ from mthds.method_tree.file_entry import FileEntry
 from mthds.method_tree.models import MethodTree
 from mthds.protocol.input_form import InputForm
 from mthds.protocol.output_form import OutputForm
-from mthds.protocol.pipe_io_contracts import PipeIOContracts
 from mthds.protocol.problem.models import ProblemItem
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from pipelex_sdk._pydantic_utils import empty_list_factory_of
+from pipelex_sdk.older_runtime import ReceivedPipeIOContracts
 from pipelex_sdk.problem_items import ProblemItems
 from pipelex_sdk.withheld_files import NamesWithheldFiles
 
@@ -345,7 +345,7 @@ class PipeIOValidReport(NamesWithheldFiles):
     #: The qualified ref the selection resolved, read off the resolved pipe and never echoed from
     #: the request. `None` only under `all_pipes` when no pipe was requested and the method has no entry pipe.
     pipe_ref: str | None
-    pipe_io_contracts: PipeIOContracts
+    pipe_io_contracts: ReceivedPipeIOContracts
     input_form: InputForm
     output_form: OutputForm
     default_pipe_ref: str | None

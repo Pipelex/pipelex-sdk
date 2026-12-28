@@ -93,8 +93,9 @@ class RefusedRunBodies:
 class PipeIOBodies:
     """`POST /v1/pipe-io` bodies, trimmed from what a local `pipelex-api` at `b4bafb8` (pipelex 0.70.0)
     answered on 2026-09-30 for a one-pipe bundle: a Document, a Text, and a structured `Dossier` whose
-    optional `cover` is an Image. Only the JSON Schemas were shortened; every artifact member the
-    standard declares is kept, so the bodies parse under the closed `mthds.protocol` models.
+    optional `cover` is an Image. The JSON Schemas were shortened and each output's `presence`, which that
+    runtime did not write, was added; every artifact member the standard declares is kept, so the bodies
+    parse under the closed `mthds.protocol` models.
     """
 
     PIPE_REF: ClassVar[str] = "smoke.echo"
@@ -125,7 +126,14 @@ class PipeIOBodies:
                         "json_schema": TEXT_SCHEMA,
                     },
                 },
-                "output": {"concept_ref": "native.Text", "multiplicity": "single", "item_count": None, "optional": False, "json_schema": TEXT_SCHEMA},
+                "output": {
+                    "concept_ref": "native.Text",
+                    "multiplicity": "single",
+                    "item_count": None,
+                    "presence": "plain",
+                    "optional": False,
+                    "json_schema": TEXT_SCHEMA,
+                },
             }
         },
         "input_form": {

@@ -203,6 +203,7 @@ import {
   StoredTextLoadError,
 } from "./errors.js";
 import { isPlainObject } from "./records.js";
+import { withPresentContracts } from "./older-runtime.js";
 import { readProblemItems } from "./problem-items.js";
 import { outcomeUnknownProblem, readHostedAnswer, runIdNamedBy } from "./answer-reading.js";
 import {
@@ -2899,7 +2900,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
         this.throwApiResponseError("POST", "validate", res);
       }
       return withReadLayouts(
-        withVerdictItems(this.readObjectAnswer<PipelexValidationResult>("POST", "validate", res)),
+        withReadVerdict(this.readObjectAnswer<PipelexValidationResult>("POST", "validate", res)),
       );
     });
   }
@@ -3285,7 +3286,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
       if (res.status < 200 || res.status >= 300) {
         this.throwApiResponseError("POST", endpoint, res);
       }
-      return withVerdictItems(this.readObjectAnswer<T>("POST", endpoint, res));
+      return withReadVerdict(this.readObjectAnswer<T>("POST", endpoint, res));
     });
   }
 
@@ -3458,7 +3459,9 @@ export class PipelexApiClient implements HostedProtocolSurface {
       this.throwApiResponseError("GET", endpoint, res);
     }
     // Read exactly: the output, the working memory and the graph hold the run's data.
-    let result = this.readObjectAnswer<RunResults>("GET", endpoint, res, {}, parseExactJson);
+    let result = withPresentContracts(
+      this.readObjectAnswer<RunResults>("GET", endpoint, res, {}, parseExactJson),
+    );
     if (options.followArtifactLinks !== false) {
       result = await followArtifactLinksImpl(this, result, { signal: options.signal });
     }
@@ -4729,7 +4732,7 @@ export class PipelexApiClient implements HostedProtocolSurface {
     return {
       ...answer,
       outcome,
-      validation: withVerdictItems(validation),
+      validation: withReadVerdict(validation),
       method,
     } as MethodPublishResult;
   }
@@ -5317,7 +5320,8 @@ export class PipelexApiClient implements HostedProtocolSurface {
     if (fault !== null) {
       throw this.unreadableAnswer("GET", `/${API_PREFIX}/${endpoint}`, res, `a showcase ${fault}`);
     }
-    return answer as unknown as MethodShowcaseDetail;
+    const detail = answer as unknown as MethodShowcaseDetail;
+    return { ...detail, document: withPresentContracts(detail.document) };
   }
 
   /**
@@ -8726,16 +8730,17 @@ function runResultConflict(runId: string, res: RawResponse): RunResultState | un
 }
 
 /**
- * A verdict with its problem items read member by member (`readProblemItems`): the `errors` of an
- * invalid arm and the `warnings` of a valid one, each only when the answer carries the key. An
- * answer that is not an object is returned as it came.
+ * A verdict with its problem items read member by member (`readProblemItems`), the `errors` of an
+ * invalid arm and the `warnings` of a valid one, and with the contracts an older runtime wrote in
+ * the standard's present form (`convertOlderContracts`), each only when the answer carries the key.
+ * An answer that is not an object is returned as it came.
  */
-function withVerdictItems<T>(answer: T): T {
+function withReadVerdict<T>(answer: T): T {
   if (!isPlainObject(answer)) return answer;
   const read: Record<string, unknown> = { ...answer };
   if (answer.is_valid === false) read.errors = readProblemItems(answer.errors);
   else if (Object.hasOwn(answer, "warnings")) read.warnings = readProblemItems(answer.warnings);
-  return read as T;
+  return withPresentContracts(read) as T;
 }
 
 /**
