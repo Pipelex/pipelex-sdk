@@ -765,8 +765,7 @@ export function bindOutput(
     );
   }
 
-  // Read off the wire rather than the kernel's type, which may be older than the member.
-  const optionalItems = (contract.output as { optional_items?: unknown }).optional_items === true;
+  const optionalItems = contract.output.optional_items === true;
   return { conceptCode, plural, optionalItems };
 }
 
@@ -1753,7 +1752,7 @@ async function exists(filePath: string): Promise<boolean> {
  * a Prettier that loads and then throws is a broken template, and it propagates
  * — from the read-only half, before anything is written.
  */
-export async function formatEmitted(filePath: string, content: string): Promise<string> {
+async function formatEmitted(filePath: string, content: string): Promise<string> {
   let prettier: typeof import("prettier");
   try {
     prettier = await import("prettier");

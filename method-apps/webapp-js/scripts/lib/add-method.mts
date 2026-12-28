@@ -779,8 +779,7 @@ export function bindOutput(
     );
   }
 
-  // Read off the wire rather than the kernel's type, which may be older than the member.
-  const optionalItems = (contract.output as { optional_items?: unknown }).optional_items === true;
+  const optionalItems = contract.output.optional_items === true;
   return { conceptCode, plural, optionalItems };
 }
 
