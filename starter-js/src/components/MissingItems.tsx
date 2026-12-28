@@ -1,4 +1,4 @@
-import { absenceReason, isAbsenceDocument, listEntries } from "@pipelex/sdk";
+import { absenceReason, isAbsenceDocument } from "@pipelex/sdk";
 
 /**
  * What a list declared `X?[]` is missing: how many of its items, which ones, and
@@ -10,7 +10,8 @@ import { absenceReason, isAbsenceDocument, listEntries } from "@pipelex/sdk";
  * entry with no reason, so the reason is said here.
  */
 export function MissingItems({ value }: { value: unknown }) {
-  const entries = listEntries(value) ?? [];
+  // A narrower hands a list over as an array. A record with an `items` field is one value.
+  const entries: unknown[] = Array.isArray(value) ? value : [];
   const gaps = entries.flatMap((entry, index) =>
     isAbsenceDocument(entry) ? [{ position: index + 1, reason: absenceReason(entry) }] : [],
   );

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Lists with gaps**: `make add-method` writes, for a method whose output is declared `X?[]`, an adapter that types the output as `ListWithGaps<Code>` and never parses a gap, the absence document of a missing item, as a value. `wireListWithGaps` and `itemOrGap` in `src/lib/wireOutput.ts` do the reading, and `<RunResult>` names each missing item with its reason above the result. The types of the pinned `@pipelex/mthds-form` 0.60 do not know `optional_items`, so the `contracts.ts` generated for such a method does not compile until the template moves to 0.61.
+- **Lists with gaps**: `make add-method` writes, for a method whose output is declared `X?[]`, an adapter that types the output as `ListWithGaps<Code>` and never parses a gap, the absence document of a missing item, as a value. `wireListWithGaps` and `itemOrGap` in `src/lib/wireOutput.ts` do the reading, and `<RunResult>` names each missing item with its reason above the result. The types of the pinned `@pipelex/mthds-form` 0.60 do not know `optional_items`, so until the template moves to 0.61 the type check refuses the `contracts.ts` of any method one of whose pipes takes or gives an `X?[]`, once the API writes that member.
 
 ### Changed
 

@@ -137,6 +137,8 @@ for (const [file, entry] of pairWithInputs(files, output)) {
 }
 ```
 
+**The pinned form kernel does not type these contracts yet.** `@pipelex/mthds-form` 0.60 does not know the member `optional_items`, so `npm run typecheck` refuses the generated `contracts.ts` (TS2353) of a method one of whose pipes takes or gives an `X?[]`, once the API writes that member. Version 0.61 knows it.
+
 An adapter written before its method moved to `X?[]` reads the list through `wireListOutput`, which refuses a gap and names the item and its reason. Write the two calls above in its place.
 
 **The result view is projected too.** `codegen` commits `OUTPUT_FORM` beside `INPUT_FORM`, the scaffold writes a module-level `RESULT_FIELD = requireResultField(OUTPUT_FORM, CONTRACT, …)` and one `<RunResult field={RESULT_FIELD} value={state.output} name="<slug_in_snake_case>" />`, and the result renders from what the method declares — a structured concept as a labelled record, a plural one as a table, a `native.Text` as its typeset markdown, an image as the picture. A bespoke view is a choice a consumer makes for a specific output, not a hole the scaffold leaves behind.

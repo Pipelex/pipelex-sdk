@@ -27,7 +27,7 @@ describe("MissingItems", () => {
     ]);
   });
 
-  it.each([[[{ text: "a" }]], [{ text: "a" }], ["plain"], [null]])(
+  it.each([[[{ text: "a" }]], [{ text: "a" }], [{ items: [FAILED] }], ["plain"], [null]])(
     "renders nothing for a result with no gap: %j",
     (value) => {
       const { container } = render(<MissingItems value={value} />);
