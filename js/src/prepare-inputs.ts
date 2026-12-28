@@ -964,8 +964,10 @@ export interface InputFormFault {
  * every field, at the top level or in an `object` node, is an object with a string
  * `name`; every node, a field or a `list` node's `item`, has a string `kind` this
  * SDK walks, the standard's vocabulary at the `mthds` it pins; an `object` node's
- * `fields` is a list and a `list` node's `item` is a node. Members the walk does
- * not read (`concept_ref`, `presence`, `hints`, …) are not checked. `prepareInputs`
+ * `fields` is a list and a `list` node's `item` is a node; a `list` node's
+ * `optional_items`, which lets a gap through, is `true` or left out, and stands only
+ * where the standard allows it: a top-level list with no `item_count`, whose
+ * `presence` is `plain`. Other members (`concept_ref`, `hints`, …) are not checked. `prepareInputs`
  * refuses an entry with a fault before it uploads anything; a caller that reads an
  * entry itself, to render a form or a template, checks it here first.
  */
@@ -973,7 +975,7 @@ export function inputFormFault(entry: unknown): InputFormFault | undefined {
   if (!isPlainObject(entry)) {
     return fault("", `expected an object with a list of fields, got ${described(entry)}`);
   }
-  return fieldsFault(entry.fields, "fields");
+  return fieldsFault(entry.fields, "fields", true);
 }
 
 function fault(path: string, problem: string): InputFormFault {
@@ -984,7 +986,11 @@ function fault(path: string, problem: string): InputFormFault {
   };
 }
 
-function fieldsFault(fields: unknown, path: string): InputFormFault | undefined {
+function fieldsFault(
+  fields: unknown,
+  path: string,
+  isTopLevel: boolean,
+): InputFormFault | undefined {
   if (!Array.isArray(fields)) {
     return fault(path, `expected a list of fields, got ${described(fields)}`);
   }
@@ -996,13 +1002,13 @@ function fieldsFault(fields: unknown, path: string): InputFormFault | undefined 
     if (typeof field.name !== "string") {
       return fault(`${at}.name`, `expected a string, got ${described(field.name)}`);
     }
-    const found = nodeFault(field, at);
+    const found = nodeFault(field, at, isTopLevel);
     if (found !== undefined) return found;
   }
   return undefined;
 }
 
-function nodeFault(node: unknown, path: string): InputFormFault | undefined {
+function nodeFault(node: unknown, path: string, isTopLevel: boolean): InputFormFault | undefined {
   if (!isPlainObject(node)) {
     return fault(path, `expected a node with a string kind, got ${described(node)}`);
   }
@@ -1017,8 +1023,40 @@ function nodeFault(node: unknown, path: string): InputFormFault | undefined {
         `(${[...KNOWN_KINDS].join(", ")}); a newer API may need a newer SDK`,
     );
   }
-  if (kind === "object") return fieldsFault(node.fields, `${path}.fields`);
-  if (kind === "list") return nodeFault(node.item, `${path}.item`);
+  if (kind === "object") return fieldsFault(node.fields, `${path}.fields`, false);
+  if (kind === "list") {
+    return (
+      optionalItemsFault(node, `${path}.optional_items`, isTopLevel) ??
+      nodeFault(node.item, `${path}.item`, false)
+    );
+  }
+  return undefined;
+}
+
+/**
+ * The fault of a `list` node's `optional_items`, which lets the walk copy a gap through: the
+ * standard writes it as `true` or not at all, and only on the list of an input declared `X?[]`,
+ * so at the top level, with no fixed count and the presence `plain`.
+ */
+function optionalItemsFault(
+  node: Record<string, unknown>,
+  path: string,
+  isTopLevel: boolean,
+): InputFormFault | undefined {
+  const optionalItems = node.optional_items;
+  if (optionalItems === undefined) return undefined;
+  if (optionalItems !== true) {
+    return fault(path, `expected true or no such member, got ${described(optionalItems)}`);
+  }
+  if (!isTopLevel) {
+    return fault(path, "only the list of the pipe's own input has items that may be absent");
+  }
+  if (node.item_count !== undefined && node.item_count !== null) {
+    return fault(path, "a list with a fixed item_count has no items that may be absent");
+  }
+  if (node.presence !== undefined && node.presence !== "plain") {
+    return fault(path, `expected beside the presence "plain", got ${described(node.presence)}`);
+  }
   return undefined;
 }
 

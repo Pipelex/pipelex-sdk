@@ -337,7 +337,7 @@ for group, reading in zip(groups, readings, strict=True):
         save(group, reading.readings)
 ```
 
-Keep `strict=True`: it raises a `ValueError` when there are not as many entries as inputs, since a position then says nothing. That is the case of a batch over a pipe that itself gives a list, whose lists are joined into one.
+**Pair only when the method gives exactly one entry per input**, which you know from the method and not from the list: its batch runs over the very list you sent, and the pipe it runs gives one item, not a list. A batch over a pipe that itself gives a list joins those lists into one, and its positions say nothing about the inputs. Keep `strict=True`, which raises a `ValueError` when the counts differ, but equal counts prove nothing: if the first of two inputs gave no item and the second gave two, each input would be paired with one of the second's, without an error.
 
 **Keeping the values only.** `without_gaps(readings)` gives them as a `list[X]`. Their indexes are no longer the items' positions, so pair first when the position matters.
 

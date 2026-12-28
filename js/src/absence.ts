@@ -83,8 +83,12 @@ export function withoutGaps<Item>(list: ListWithGaps<Item>): Item[] {
 /**
  * Each input a batch ran over with the entry it gave, a value or a gap, paired by position.
  *
- * @throws {RangeError} When there are not as many entries as inputs, since the positions then say
- *   nothing: the list is not that of a batch over these inputs, or its pipe gives a list per item.
+ * Only for a batch whose pipe gives one item per input, over exactly these inputs, in this order.
+ * That is the caller's to know from the method: a batch over a pipe that itself gives a list joins
+ * those lists into one, whose length can equal the number of inputs by chance.
+ *
+ * @throws {RangeError} When there are not as many entries as inputs. Equal counts do not prove that
+ *   the positions match.
  */
 export function pairWithInputs<Input, Item>(
   inputs: readonly Input[],
