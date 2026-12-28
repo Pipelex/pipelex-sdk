@@ -30,7 +30,8 @@ from typing import Any
 
 from mthds.protocol.input_form import InputForm, PipeInputFormDescriptor
 from mthds.protocol.output_form import OutputForm, PipeOutputFormDescriptor
-from mthds.protocol.pipe_io_contracts import PipeIOContract, PipeIOContracts
+from mthds.protocol.pipe_io_contracts import PipeIOContract
+from pipelex_sdk.older_runtime import ReceivedPipeIOContracts
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from pipelex_method_cli_python.lib.app import AppError
@@ -71,7 +72,8 @@ class ContractsDocument(BaseModel):
 
     #: What the file is and who writes it; read by no code.
     comment: str
-    pipe_io_contracts: PipeIOContracts
+    #: Read from a tree generated before the contracts stated an output's `presence` too.
+    pipe_io_contracts: ReceivedPipeIOContracts
     input_form: InputForm
     output_form: OutputForm
 

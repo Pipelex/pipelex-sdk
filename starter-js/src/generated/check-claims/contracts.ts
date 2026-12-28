@@ -105,6 +105,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.FactCheck",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "$defs": {
@@ -250,6 +251,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.Claim",
       "multiplicity": "variable",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "$defs": {
@@ -431,6 +433,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.ClaimCheck",
       "multiplicity": "variable",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "$defs": {
@@ -568,6 +571,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.ClaimCheck",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "The verdict on one factual claim",
@@ -649,6 +653,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.Verdict",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "The overall verdict on the claims of a text, in one or two sentences",
@@ -771,6 +776,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.Verdict",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "The overall verdict on the claims of a text, in one or two sentences",
@@ -893,6 +899,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.Verdict",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "The overall verdict on the claims of a text, in one or two sentences",
@@ -1093,6 +1100,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "check_claims.FactCheck",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "$defs": {

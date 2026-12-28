@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.97.1] - 2026-12-28
+
+### Changed
+
+- **The starter runs on `@pipelex/sdk` 0.97.0 and `@pipelex/mthds-form` 0.60.2**: moved from 0.93.1 and 0.60.1. The MTHDS standard 13.0.0 states an output's `presence` in its contract, and a `contracts.ts` that states it, which the older form kernel refused, now compiles, as does one generated before it. The demo methods' trees are regenerated and state it, and the next `npm run codegen` writes it into the trees of your own methods, which `npm run codegen:verify` reports until then. The SDK also refuses a method whose `.mthds` file holds what looks like a key, before anything is sent. `npm ls mthds` lists two versions, 0.51 under the SDK and the form kernel and 0.48 under the run timeline's `@pipelex/mthds-ui`, until that package moves too.
+
 ## [v0.94.0] - 2026-12-25
 
 ### Changed

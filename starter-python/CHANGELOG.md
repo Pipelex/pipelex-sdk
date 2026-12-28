@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.97.1] - 2026-12-28
+
+### Changed
+
+- **The starter runs on `pipelex-sdk` 0.97.0 and `mthds` 0.35.0**: moved from 0.93.1 and 0.33.0. `make add-method` reads a method's contracts whether or not they state an output's `presence`, which the MTHDS standard 13.0.0 adds and which the older SDK refuses. The SDK also refuses a method whose `.mthds` file holds what looks like a key, before anything is sent.
+
 ## [v0.93.2] - 2026-12-23
 
 ### Changed

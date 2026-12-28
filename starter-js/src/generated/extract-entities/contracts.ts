@@ -105,6 +105,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "extract_entities.ExtractedEntities",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "Named entities extracted from a piece of text.",

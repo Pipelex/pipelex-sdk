@@ -6,9 +6,9 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from pipelex_method_cli_python.lib.narrow import MAX_LISTED_ERRORS, NarrowedOutput, OutputValidationError, is_absence, narrow_output
+from pipelex_method_cli_python.lib.narrow import MAX_LISTED_ERRORS, NarrowedOutput, OutputValidationError, narrow_output
 from pipelex_method_cli_python.lib.output import OutputShapeError
-from tests.support import ABSENCE_OUTPUT, RUN_ID, Greeting, run_results
+from tests.support import ABSENCE_OUTPUT, FAILED_OUTPUT, OLDER_ABSENCE_OUTPUT, RUN_ID, Greeting, run_results
 
 
 class Measured(BaseModel):
@@ -104,9 +104,23 @@ class TestStrictValidation:
 class TestAbsentOutput:
     """An optional output a successful run left absent is printed as `null`; a required one is refused."""
 
-    def test_the_absence_document_of_an_optional_output_is_null_with_its_reason(self):
-        narrowed = narrow_output(run_results(ABSENCE_OUTPUT), output_model=Greeting, output_is_list=False, output_optional=True)
-        assert narrowed == NarrowedOutput(payload=None, absent=True, absence_reason="The condition chose no branch.")
+    @pytest.mark.parametrize(
+        ("document", "reason"),
+        [
+            pytest.param(ABSENCE_OUTPUT, "The condition chose no branch.", id="declared absent"),
+            pytest.param(OLDER_ABSENCE_OUTPUT, "The condition chose no branch.", id="from an older runtime"),
+            pytest.param(FAILED_OUTPUT, "The model refused the page.", id="an accepted failure"),
+            pytest.param(
+                {"_absent": True, "variable_name": "greeting", "kind": "skipped", "reason": "Skipped.", "upstream": FAILED_OUTPUT},
+                "The model refused the page.",
+                id="skipped, with the reason it was skipped for",
+            ),
+            pytest.param({"_absent": True, "kind": "postponed"}, None, id="a kind this version does not know, without a reason"),
+        ],
+    )
+    def test_the_absence_document_of_an_optional_output_is_null_with_its_reason(self, document: dict[str, Any], reason: str | None):
+        narrowed = narrow_output(run_results(document), output_model=Greeting, output_is_list=False, output_optional=True)
+        assert narrowed == NarrowedOutput(payload=None, absent=True, absence_reason=reason)
 
     def test_no_main_output_at_all_is_an_absence_too(self):
         narrowed = narrow_output(run_results(None), output_model=Greeting, output_is_list=False, output_optional=True)
@@ -125,7 +139,7 @@ class TestAbsentOutput:
             )
         error = caught.value
         assert error.message == f"Run {RUN_ID} delivered no output, although the pipe's contract requires one, so nothing is printed."
-        assert error.details == ("kind: skipped", "reason: The condition chose no branch.")
+        assert error.details == ("kind: declared_absent", "reason: The condition chose no branch.")
         # The method broke its own contract: fetching the result again would deliver the same absence.
         assert error.hint is not None
         assert "make codegen" not in error.hint and "--resume" not in error.hint
@@ -145,29 +159,7 @@ class TestAbsentOutput:
         narrowed = narrow_output(run_results(ABSENCE_OUTPUT), output_model=Opaque, output_is_list=False, output_optional=True)
         assert narrowed == NarrowedOutput(payload=None, absent=True, absence_reason="The condition chose no branch.")
 
-    def test_the_absence_document_with_one_more_key_is_data(self):
-        payload = {**ABSENCE_OUTPUT, "employee": "Alice"}
+    def test_a_payload_that_only_resembles_an_older_absence_document_is_data(self):
+        payload = {**OLDER_ABSENCE_OUTPUT, "employee": "Alice"}
         narrowed = narrow_output(run_results(payload), output_model=Opaque, output_is_list=False, output_optional=True)
         assert narrowed == NarrowedOutput(payload=payload)
-
-    def test_an_absence_chained_to_an_upstream_one_is_an_absence(self):
-        upstream = {key: value for key, value in ABSENCE_OUTPUT.items() if key != "absent"}
-        assert is_absence({**ABSENCE_OUTPUT, "kind": "declared_absent", "producing_pipe": "greetings.pick", "upstream": upstream})
-
-    @pytest.mark.parametrize(
-        ("key", "value"),
-        [
-            pytest.param("absent", "true", id="absent as a string"),
-            pytest.param("variable_name", None, id="no variable name"),
-            pytest.param("kind", "forgotten", id="a kind the runtime never writes"),
-            pytest.param("kind", ["skipped"], id="a kind that is not a string"),
-            pytest.param("reason", None, id="no reason"),
-            pytest.param("producing_pipe", 3, id="a producing pipe that is not a string"),
-            pytest.param("upstream", "greeting", id="an upstream that is not a record"),
-        ],
-    )
-    def test_the_absence_document_with_a_value_of_another_type_is_not_one(self, key: str, value: object):
-        assert not is_absence({**ABSENCE_OUTPUT, key: value})
-
-    def test_the_absence_document_missing_a_key_is_not_one(self):
-        assert not is_absence({key: value for key, value in ABSENCE_OUTPUT.items() if key != "upstream"})

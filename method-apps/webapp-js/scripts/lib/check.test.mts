@@ -166,6 +166,7 @@ describe("checkMethod over a tree carrying contracts.ts", () => {
           concept_ref: "native.Text",
           multiplicity: "single",
           item_count: null,
+          presence: "plain",
           optional: false,
           json_schema: {},
         },
