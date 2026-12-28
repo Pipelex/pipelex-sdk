@@ -9,7 +9,7 @@
 
 ### Changed
 
-- **The `mthds` dependency moves to `^0.52.0` (Breaking)**: `AbsenceKind` gains `not_attempted`, an item a batch never started, so a `switch` over it that names every case needs the new one. Contracts and form descriptors carry `optional_items: true` on a list declared `X?[]`, and leave it out of any other, so an existing contract stays valid. A project that also imports `mthds` itself moves to 0.52 with it, so that one copy is installed.
+- **The `mthds` dependency moves to `^0.52.0` (Breaking)**: `AbsenceKind` gains `not_attempted`, an item a batch never started, so a `switch` over it that names every case needs the new one, and `RegistryEntry` gains the required `stops_batch`, so code that builds an entry has to state it. Contracts and form descriptors carry `optional_items: true` on a list declared `X?[]`, and leave it out of any other, so an existing contract stays valid. A project that also imports `mthds` itself moves to 0.52 with it, so that one copy is installed.
 - **`prepareInputs` copies the gaps of an input declared `X?[]` through**: an absence document standing for a missing file is no longer refused as a value no file input takes. `inputFormFault` and `prepareInputs` refuse a descriptor whose `optional_items` is not `true` or stands where the standard does not allow it.
 
 ## [v0.97.0] - 2026-12-28

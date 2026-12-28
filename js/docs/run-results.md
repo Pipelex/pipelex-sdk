@@ -286,7 +286,7 @@ if (absence === null) {
 
 ### A list with gaps — `readListWithGaps`
 
-A method that runs a pipe once per item of a list can keep going when an item fails: it declares the pipe's output `X??` and its own `X?[]`. The run then completes, and the list keeps **one entry per slot**: the item's value, or a **gap**, the absence document of [the section above](#an-output-the-run-left-absent--readabsence), which says why the item is missing. A gap is never an error, and an entry's index is its item's position.
+A method that runs a pipe once per item of a list can keep going when an item fails: it declares the pipe's output `X??` and its own `X?[]`. As long as one item gives a value, the run completes, and the list keeps **one entry per slot**: the item's value, or a **gap**, the absence document of [the section above](#an-output-the-run-left-absent--readabsence), which says why the item is missing. A gap is never an error, and an entry's index is its item's position. A batch whose every item failed fails the run instead, with the problem of the first failed item, so handle a failed run as well.
 
 `readListWithGaps(content, parse)` reads such an output with the generated parser of the item's concept, and types it `ListWithGaps<X>`, an array whose entries are `X | AbsenceDocument`. TypeScript refuses to read a field of an entry before `isAbsenceDocument` has told which one it is:
 

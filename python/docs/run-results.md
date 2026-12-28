@@ -306,7 +306,7 @@ else:
 
 ### A list with gaps — `read_list_with_gaps`
 
-A method that runs a pipe once per item of a list can keep going when an item fails: it declares the pipe's output `X??` and its own `X?[]`. The run then completes, and the list keeps **one entry per slot**: the item's value, or a **gap**, the absence document of [the section above](#an-output-the-run-left-absent--read_absence), which says why the item is missing. A gap is never an error, and an entry's index is its item's position.
+A method that runs a pipe once per item of a list can keep going when an item fails: it declares the pipe's output `X??` and its own `X?[]`. As long as one item gives a value, the run completes, and the list keeps **one entry per slot**: the item's value, or a **gap**, the absence document of [the section above](#an-output-the-run-left-absent--read_absence), which says why the item is missing. A gap is never an error, and an entry's index is its item's position. A batch whose every item failed fails the run instead, with the problem of the first failed item, so handle a failed run as well.
 
 `read_list_with_gaps(content, item_type)` (`pipelex_sdk/absence.py`) reads such an output with the generated model of the item's concept, and types it `ListWithGaps[X]`, a list whose entries are `X | AbsenceDocument`. A type checker refuses to read a field of an entry before `isinstance` has told which one it is:
 
