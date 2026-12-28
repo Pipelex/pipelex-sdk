@@ -4,7 +4,7 @@
     "methods/check-claims/main.mthds": "f3b33a528fb8ed0e737f1d6c92f687a6ab6956150b19667aef012d0f15e28ef5"
   },
   "derived": {
-    "contracts.ts": "a73aaee8de5ecbfeea9325e12c6e355e0407314fe6ca9099697755cc9815fbfe",
+    "contracts.ts": "8560351293c59202427c618011f778cc518b46e0c85831c67992f960601caaf5",
     "timeline.ts": "ddc9b8962aea871a3f21e61bd4266f35e596840be0db09200a982750eef6cf3a"
   }
 }

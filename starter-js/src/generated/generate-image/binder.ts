@@ -1,6 +1,6 @@
 // >>> pipelex-codegen-stamp >>>
 // crate_fingerprint: 85bb46ae7ea52552b39b10cd94955bb8d30dcb432e829eb76d64cfb9e292b381
-// engine_version: 0.144.0
+// engine_version: 0.148.0
 // projection: types / ts-zod
 // options: {}
 // content_hash: 62a279f077404255fd70e925a4fc8a97f4eda10dabbbf20c4d8688f1ae3a9fda

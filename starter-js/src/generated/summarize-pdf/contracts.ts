@@ -113,6 +113,7 @@ export const PIPE_IO_CONTRACTS: PipeIOContracts = {
       "concept_ref": "summarize_pdf.DocumentSummary",
       "multiplicity": "single",
       "item_count": null,
+      "presence": "plain",
       "optional": false,
       "json_schema": {
         "description": "A structured summary of a document",
