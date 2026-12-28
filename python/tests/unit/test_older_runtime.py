@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 
 import pytest
-from mthds.protocol.pipe_io_contracts import OutputPresenceMarker
+from mthds.protocol.pipe_io_contracts import OutputPresenceMarker, PipeIOContract
 from pydantic import ValidationError
 
+from pipelex_sdk.artifacts import parse_run_artifact
 from pipelex_sdk.crate_models import PipeIOResponseAdapter, PipeIOValidReport
 from pipelex_sdk.execute_result import PipelexExecuteResult, results_from_execute
 from pipelex_sdk.method_showcase_models import MethodShowcaseDocument
 from pipelex_sdk.older_runtime import convert_older_contracts
-from pipelex_sdk.runs import RunResults
+from pipelex_sdk.runs import RunArtifact, RunResults
 from pipelex_sdk.validation_models import PipelexValidationReport, PipelexValidationResultAdapter
 
 _PIPE_REF = "x.greet"
@@ -83,6 +85,11 @@ class TestOlderContracts:
         received = copy.deepcopy(contracts)
         convert_older_contracts(contracts)
         assert contracts == received
+
+    def test_an_artifact_read_from_its_own_file_is_converted_too(self) -> None:
+        content = json.dumps(_contracts(optional=True))
+        read = parse_run_artifact(RunArtifact.PIPE_IO_CONTRACTS, content)["pipe_io_contracts"]
+        assert PipeIOContract.model_validate(read[_PIPE_REF]).output.presence is OutputPresenceMarker.OPTIONAL
 
     @pytest.mark.parametrize(
         "contracts",

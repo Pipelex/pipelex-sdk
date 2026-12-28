@@ -91,6 +91,7 @@ from pipelex_sdk.errors import (
     argument_invalid_problem,
     response_unreadable_problem,
 )
+from pipelex_sdk.older_runtime import convert_older_contracts
 from pipelex_sdk.runs import RunArtifact, RunArtifactLink, RunResultCompleted, RunResultFailed, RunResultRunning, RunResults
 from pipelex_sdk.stored_texts import (
     STORED_TEXT_REFERENCE_FIELDS,
@@ -2019,8 +2020,9 @@ def parse_run_artifact(artifact: RunArtifact, content: bytes | str) -> dict[str,
 
     `{"graph_spec": ...}`, `{"main_stuff": ...}` and so on, and `{"tokens_usages": ..., "usage_assembly_error": ...}`
     for `RunArtifact.TOKENS_USAGES`, whose file is the envelope holding both. The values are the JSON as written,
-    read by the rules an inline answer is read by, its numbers kept as written; `follow_artifact_links` validates
-    them as `RunResults` fields. Pure — no network, no key.
+    read by the rules an inline answer is read by, its numbers kept as written, but for the contracts an older
+    runtime wrote, which get their `presence` (`pipelex_sdk.older_runtime`); `follow_artifact_links` validates them
+    as `RunResults` fields. Pure — no network, no key.
 
     Raises:
         RequestArgumentError: `artifact` is no `RunArtifact`.
@@ -2049,14 +2051,9 @@ def _parse(artifact: RunArtifact, content: bytes | str, *, status: int) -> dict[
                 raise _unreadable(artifact, "it is not the usage envelope object", status)
             envelope = cast("dict[str, Any]", value)
             return {"tokens_usages": envelope.get("tokens_usages"), "usage_assembly_error": envelope.get("usage_assembly_error")}
-        case (
-            RunArtifact.GRAPH_SPEC
-            | RunArtifact.PIPE_IO_CONTRACTS
-            | RunArtifact.INPUT_FORM
-            | RunArtifact.OUTPUT_FORM
-            | RunArtifact.MAIN_STUFF
-            | RunArtifact.WORKING_MEMORY
-        ):
+        case RunArtifact.PIPE_IO_CONTRACTS:
+            return {artifact: convert_older_contracts(value)}
+        case RunArtifact.GRAPH_SPEC | RunArtifact.INPUT_FORM | RunArtifact.OUTPUT_FORM | RunArtifact.MAIN_STUFF | RunArtifact.WORKING_MEMORY:
             return {artifact: value}
 
 
