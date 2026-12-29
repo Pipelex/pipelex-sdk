@@ -1,0 +1,110 @@
+name: Dependency canary
+
+# Early warning for a dependency release that breaks a fresh install. Pull request CI runs on the
+# committed lockfiles, while an installed SDK gets the newest version of every dependency its
+# declared ranges allow. This workflow upgrades to those versions every day, runs the test suite, then
+# uses the package from its built tarball or wheel. docs/ci.md says what to do when it is red.
+#
+# A scheduled run tests the default branch, `dev`. A pull request that changes this file runs it too,
+# since a workflow the default branch does not hold yet cannot be dispatched.
+
+on:
+  schedule:
+    - cron: "51 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/dependency-canary.yml
+
+# A scheduled run never waits for, or cancels, a run another event started.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# This repository's CI reports nothing (docs/ci.md, "Every workflow turns telemetry off").
+env:
+  DO_NOT_TRACK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  js:
+    name: js, latest deps within ranges
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: make install
+
+      # The lockfile's diff names each version that moved, which is where to look first when a later step fails.
+      - name: Upgrade dependencies to the newest versions within ranges
+        run: |
+          npm update
+          npm ls --depth=0
+          git diff --unified=0 package-lock.json | grep -E '^[-+] +"(resolved|version)"' || echo "Nothing moved."
+
+      - name: Type-check and build
+        run: npm run typecheck && npm run typecheck:test && npm run build
+
+      - name: Run tests
+        if: ${{ !cancelled() }}
+        run: npm test
+
+      # npx installs the tarball's dependencies from the registry, with no lockfile, as a user's install does.
+      - name: Run the pipelex-sdk command from the packed tarball through npx
+        if: ${{ !cancelled() }}
+        run: make test-pack
+
+  python:
+    name: python, latest deps within ranges (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every supported version, since a release can break one alone.
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    env:
+      VIRTUAL_ENV: ${{ github.workspace }}/python/.venv
+      ENV: dev
+      UV_PYTHON: ${{ matrix.python-version }}
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: make install
+
+      # uv prints each version it moves, which is where to look first when a later step fails.
+      - name: Upgrade dependencies to the newest versions within ranges
+        run: uv lock --upgrade && uv sync --all-extras
+
+      # Not `make gha-tests`, which stops at the first failure: a red run should show everything that broke.
+      - name: Run tests
+        run: .venv/bin/pytest --quiet
+
+      # uvx installs the wheel's dependencies from the registry, as a user's install does.
+      - name: Run the pipelex-sdk command from the built wheel through uvx
+        if: ${{ !cancelled() }}
+        run: make test-package
+
+      - name: The interpreter is the one this job names
+        run: .venv/bin/python -c 'import sys; want = "${{ matrix.python-version }}"; got = "%d.%d" % sys.version_info[:2]; assert got == want, f"ran {got}, expected {want}"'
