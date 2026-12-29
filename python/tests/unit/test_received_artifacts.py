@@ -292,52 +292,46 @@ class TestReceivedArtifacts:
             asyncio.run(follow_artifact_links(PipelexAPIClient(api_key="k", base_url=BASE_URL), _linking("output_form")))
         assert exc_info.value.status == 403
 
-    @pytest.mark.parametrize(
-        ("name", "received", "ignored"),
-        [
-            pytest.param(
-                "input_form",
-                {"fields": [{**_INPUT_FIELD, "kind": "object", "fields": [{"kind": "text", "name": "sub", "required": True, "novel": None}]}]},
-                "fields.0.fields.0.novel",
-                id="nested-node",
-            ),
-            pytest.param(
-                "output_form",
-                {"field": {"kind": "list", "name": "many", "required": True, "item": {"kind": "prose", "required": True, "novel": None}}},
-                "field.item.novel",
-                id="item",
-            ),
-            pytest.param(
-                "output_form",
-                {
-                    "field": {
-                        "kind": "enum",
-                        "name": "pick",
-                        "required": True,
-                        "choices": ["a"],
-                        "options": [{"value": "a", "label": "A", "novel": None}],
-                    }
-                },
-                "field.options.0.novel",
-                id="option",
-            ),
-        ],
-    )
-    def test_an_unknown_member_that_holds_null_is_ignored_too(
-        self, caplog: pytest.LogCaptureFixture, name: str, received: dict[str, Any], ignored: str
-    ) -> None:
-        body = {name: {_PIPE_REF: received}}
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_options_that_say_only_what_this_version_does_not_know_read_as_choices(self, caplog: pytest.LogCaptureFixture, nested: bool) -> None:
+        """The standard refuses options that carry no words, which is all that is left of these once `icon` is ignored."""
+        enum = {"kind": "enum", "required": True, "choices": ["a", "b"], "options": [{"value": "a", "icon": "x"}, {"value": "b", "icon": "y"}]}
+        node = {"kind": "list", "name": "picks", "required": True, "item": enum} if nested else {**enum, "name": "pick"}
+        body = {"output_form": {_PIPE_REF: {"field": node}}}
         before = copy.deepcopy(body)
 
         results = _read_hosted(body)
 
         assert results.unread_artifacts == {}
-        assert results.model_dump()[name] is not None
-        assert f"({name}.{_PIPE_REF}.{ignored}: unknown member)" in caplog.text
+        read = results.model_dump(mode="json")["output_form"][_PIPE_REF]["field"]
+        read_enum = read["item"] if nested else read
+        assert read_enum["choices"] == ["a", "b"]
+        assert "options" not in read_enum
+        assert f"{'field.item' if nested else 'field'}.options.0.icon: unknown member" in caplog.text
         assert body == before
 
-    def test_a_null_under_a_member_the_standard_declares_is_still_refused(self) -> None:
-        results = _read_hosted({"output_form": {_PIPE_REF: {"field": {**_OUTPUT_FIELD, "title": None}}}})
+    def test_options_with_a_known_word_keep_it_beside_an_unknown_one(self) -> None:
+        node = {
+            "kind": "enum",
+            "name": "pick",
+            "required": True,
+            "choices": ["a", "b"],
+            "options": [{"value": "a", "label": "A"}, {"value": "b", "icon": "y"}],
+        }
+        results = _read_hosted({"output_form": {_PIPE_REF: {"field": node}}})
+        read = results.model_dump(mode="json")["output_form"][_PIPE_REF]["field"]
+        assert read["options"] == [{"value": "a", "label": "A"}, {"value": "b"}]
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            pytest.param([{"value": "a"}], id="no-words-and-nothing-unknown"),
+            pytest.param([{"value": "other", "icon": "x"}], id="not-the-choices"),
+        ],
+    )
+    def test_options_the_standard_refuses_for_another_reason_stay_refused(self, options: list[dict[str, Any]]) -> None:
+        node = {"kind": "enum", "name": "pick", "required": True, "choices": ["a"], "options": options}
+        results = _read_hosted({"output_form": {_PIPE_REF: {"field": node}}})
         assert set(results.unread_artifacts) == {RunArtifact.OUTPUT_FORM}
 
     def test_a_pipe_io_report_ignores_an_unknown_member_and_refuses_any_other_fault(self, caplog: pytest.LogCaptureFixture) -> None:

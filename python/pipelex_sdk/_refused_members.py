@@ -60,7 +60,7 @@ def _discriminator_of(error: ErrorDetails) -> str | None:
     return discriminator.strip("'")
 
 
-def _keys_in(received: object, location: tuple[int | str, ...], *, is_missing: bool) -> tuple[int | str, ...]:
+def keys_in(received: object, location: tuple[int | str, ...], *, is_missing: bool) -> tuple[int | str, ...]:
     """The parts of a pydantic location that are keys of `received`.
 
     A location also holds the tag of each union arm it went through, which is no key of the payload, so a part that is
@@ -112,7 +112,7 @@ def describe_refusal(failure: ValidationError, *, received: Any = None, under: s
     for error in failure.errors(include_url=False, include_input=False):
         kind = _kind_of(error["type"])
         location = error["loc"]
-        keys = location if received is None else _keys_in(received, location, is_missing=error["type"] == "missing") or location
+        keys = location if received is None else keys_in(received, location, is_missing=error["type"] == "missing") or location
         discriminator = _discriminator_of(error)
         if discriminator is not None:
             keys = (*keys, discriminator)
