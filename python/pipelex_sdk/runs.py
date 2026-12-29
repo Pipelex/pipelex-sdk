@@ -22,8 +22,9 @@ with the protocol's own `DictPipeOutputAbstract` and `DictWorkingMemoryAbstract`
 wire models from `mthds` — a shared wire contract the `pipelex` runtime also builds
 on, not a lifecycle concept. The three I/O artifacts
 on `RunResults` (`pipe_io_contracts`, `input_form`, `output_form`) are the standard's
-own, typed by importing `mthds.protocol` exactly as the validate report does — one
-declaration per language, nothing to drift from. `TokensUsageRecord` mirrors the
+own, typed by importing `mthds.protocol` exactly as the validate report does, one
+declaration per language, and read as a server newer than this package may write them
+(`pipelex_sdk.received_artifacts`). `TokensUsageRecord` mirrors the
 runtime's own record: inference accounting is a Pipelex runtime extension the MTHDS
 Protocol does not model, so the hosted API is what pins that wire contract; this SDK
 follows the shape, it does not define it.
@@ -41,22 +42,34 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, TypeAlias, cast
 
-from mthds.protocol.input_form import InputForm
 from mthds.protocol.models import RunResultStart
-from mthds.protocol.output_form import OutputForm
 from mthds.protocol.problem.models import Problem
 from mthds.runners.api.models import DictPipeOutputAbstract, DictWorkingMemoryAbstract
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidatorFunctionWrapHandler, WrapValidator, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    field_validator,
+    model_validator,
+)
 
 from pipelex_sdk._pydantic_utils import none_when_it_does_not_fit
+from pipelex_sdk._refused_members import describe_refusal
 from pipelex_sdk.answer_reading import LenientProblem
-from pipelex_sdk.older_runtime import ReceivedPipeIOContracts
+from pipelex_sdk.received_artifacts import AnsweredInputForm, AnsweredOutputForm, AnsweredPipeIOContracts, logger
 from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Mapping
 
 
 # ── Status ──────────────────────────────────────────────────────────
@@ -683,6 +696,14 @@ class RunArtifactLink(BaseModel):
     expires_at: str
 
 
+#: The three artifacts that describe a run's data, each with what reads it from an answer.
+_DESCRIPTION_ADAPTERS: Final[dict[RunArtifact, TypeAdapter[Any]]] = {
+    RunArtifact.PIPE_IO_CONTRACTS: TypeAdapter(AnsweredPipeIOContracts),
+    RunArtifact.INPUT_FORM: TypeAdapter(AnsweredInputForm),
+    RunArtifact.OUTPUT_FORM: TypeAdapter(AnsweredOutputForm),
+}
+
+
 class RunResults(NamesWithheldFiles):
     """Result artifacts for a completed run — `GET /v1/runs/{pipeline_run_id}/results`.
 
@@ -700,7 +721,9 @@ class RunResults(NamesWithheldFiles):
     (`get_run_result(run_id, artifacts=[...])`) that is exactly "not requested" against "requested
     but never written": the platform leaves an unselected artifact out of the body and relays a
     selected-but-unwritten one as `null`. `carries(artifact)` asks the question by artifact rather
-    than by field name. The blocking path always answers for every field, so each is set there.
+    than by field name. The three artifacts that describe the run's data have a third reading, "written
+    but not readable by this version", which `unread_artifacts` tells from the other two. The blocking path always
+    answers for every field, so each is set there.
     Every field is walked on `docs/run-results.md`.
     """
 
@@ -738,24 +761,23 @@ class RunResults(NamesWithheldFiles):
     #: (`docs/architecture.md`). It is what says what a `graph_spec` node's data IS: the graph
     #: carries the values, this carries their concepts and their schemas. Read it together with
     #: `output_form` — a renderer takes the pair or neither. An output an older runtime wrote without
-    #: its `presence` gets the one its `optional` says. A closed shape: any other member the pinned
-    #: `mthds` does not define fails the parse of the whole results body, which the client raises as
-    #: the `ApiResponseError` of an answer it cannot read (`docs/run-results.md` says what that costs on
-    #: each path). The hosted results body relays it as its own key, so it is set on that path:
+    #: its `presence` gets the one its `optional` says. A member the pinned `mthds` does not define
+    #: is ignored with a warning, and an artifact with any other fault reads `None`, its reason in
+    #: `unread_artifacts`, so that neither ever costs the main output. The hosted results body relays it as its own key, so it is set on that path:
     #: `None` for a run whose artifact was not written.
-    pipe_io_contracts: ReceivedPipeIOContracts | None = None
+    pipe_io_contracts: AnsweredPipeIOContracts | None = None
     #: Per-pipe input-form descriptors for that same library — the standard's `InputForm`, keyed
     #: over the same `pipe_ref` set as `pipe_io_contracts`, describing each declared input as a
     #: typed field rather than a schema. It is what lets a rendered run show its own inputs as
     #: values; a renderer treats it as optional even when it has the other two. `None` on the same
     #: terms as `pipe_io_contracts`.
-    input_form: InputForm | None = None
+    input_form: AnsweredInputForm | None = None
     #: Per-pipe OUTPUT-form descriptors for that same library — the standard's `OutputForm`, the twin
     #: of `input_form` on the other side of the pipe, keyed over the same `pipe_ref` set. The
     #: descriptor says what the result IS and the contract's `output.json_schema` names the property
     #: its payload arrives under, which together are everything a renderer needs to lay a run's
     #: result out without inspecting the value. `None` on the same terms as `pipe_io_contracts`.
-    output_form: OutputForm | None = None
+    output_form: AnsweredOutputForm | None = None
     #: Non-`None` when the runner's build of the three I/O artifacts failed for the run — their twin
     #: of `graph_assembly_error`, and the only thing that separates "describing the data broke" from
     #: "this run described none". Lifted off `pipe_output` on the blocking path; absent on the hosted
@@ -800,6 +822,54 @@ class RunResults(NamesWithheldFiles):
     #: and drop each entry they follow, leaving `None` once none is left; `artifact_link(artifact)` reads one entry.
     #: Keyed by `str` so that a name a newer platform adds never fails the parse.
     artifact_links: dict[str, RunArtifactLink] | None = None
+
+    _unread_artifacts: dict[RunArtifact, str] = PrivateAttr(default_factory=dict[RunArtifact, str])
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _read_descriptions_apart(cls, received: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """Read each artifact that describes the run's data on its own, so that one this version cannot read costs
+        neither the main output nor the other two: it reads `None`, and its reason is kept.
+        """
+        if not isinstance(received, dict):
+            return handler(received)
+        members = dict(cast("dict[str, Any]", received))
+        unread: dict[RunArtifact, str] = {}
+        for artifact, adapter in _DESCRIPTION_ADAPTERS.items():
+            description = members.get(artifact)
+            if description is None:
+                continue
+            try:
+                members[artifact] = adapter.validate_python(description)
+            except ValidationError as refusal:
+                members[artifact] = None
+                unread[artifact] = describe_refusal(refusal, received=description, under=artifact)
+        results = handler(members)
+        for artifact, reason in unread.items():
+            logger.warning("The run's %s could not be read by this version of pipelex-sdk and reads as None (%s).", artifact, reason)
+        results._unread_artifacts = unread  # ruff: ignore[private-member-access]
+        return results
+
+    @property
+    def unread_artifacts(self) -> dict[RunArtifact, str]:
+        """The artifacts the answer carried and this version of the SDK could not read, each with why: where the refused
+        members sit and what is wrong with them, never their values. Such an artifact's field is `None`.
+
+        Only `pipe_io_contracts`, `input_form` and `output_form` can be here, and the usual cause is a server newer than
+        this package. Empty when everything the answer carried was read. The client's own statement, never the API's, so
+        it is no field: `model_dump` leaves it out.
+        """
+        return dict(self._unread_artifacts)
+
+    def with_artifacts_read(self, fields: Mapping[str, Any], *, artifacts: Iterable[RunArtifact], unread: Mapping[RunArtifact, str]) -> RunResults:
+        """A copy with the fields of `artifacts`, read apart from this answer, set beside its own, and `unread` saying
+        which of them could not be read; the client's own, for the artifacts it fetches after the answer.
+        """
+        read_again = set(artifacts)
+        kept = {artifact: reason for artifact, reason in self._unread_artifacts.items() if artifact not in read_again}
+        results = self.model_copy(update=dict(fields))
+        results._unread_artifacts = {**kept, **unread}  # ruff: ignore[private-member-access]
+        return results
 
     def artifact_link(self, artifact: RunArtifact) -> RunArtifactLink | None:
         """The link `artifact` was handed back by, or `None` when the read carried it inline or did not write it."""

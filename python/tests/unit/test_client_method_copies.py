@@ -367,7 +367,7 @@ class TestClientMethodCopies:
             asyncio.run(api_client.copy_method("mt_receipts01", destination_org_id="org_team"))
 
         unreadable = exc_info.value
-        assert str(unreadable) == f"API POST {_COPY_PATH} answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith(f"API POST {_COPY_PATH} answered 200 with a body that is not the answer the route returns (")
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.code, unreadable.problem.domain, unreadable.problem.retry) == ("client.response_unreadable", "runtime", "no")
 

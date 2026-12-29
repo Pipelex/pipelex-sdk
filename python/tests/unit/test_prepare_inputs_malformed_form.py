@@ -83,7 +83,9 @@ class TestPrepareInputsMalformedForm:
             asyncio.run(client.prepare_inputs(files=MalformedInputFormData.FILES, inputs=_inputs_for_every_field(), allow_uploads=allow_uploads))
 
         refused = exc_info.value
-        assert str(refused) == "API POST /v1/pipe-io answered 200 with a body that is not the answer the route returns"
+        assert str(refused).startswith(
+            f"API POST /v1/pipe-io answered 200 with a body that is not the answer the route returns (input_form.{_PIPE_REF}"
+        )
         assert isinstance(refused.__cause__, ValidationError)
         # The route broke its own contract, which no change to the request fixes.
         assert refused.problem.code == MalformedInputFormData.UNREADABLE_CODE

@@ -470,7 +470,7 @@ class TestValidationContract:
         assert "legal_contracts.summarize" in report.pipe_io_contracts
 
     @pytest.mark.parametrize(
-        "drifted_body",
+        ("newer_body", "ignored"),
         [
             pytest.param(
                 _body_with_contracts(
@@ -483,8 +483,31 @@ class TestValidationContract:
                         "tolerance": "lenient",
                     }
                 ),
+                "pipe_io_contracts.legal_contracts.summarize.inputs.contract.tolerance",
                 id="undefined-member-inside-an-input-contract",
             ),
+            pytest.param(
+                _body_with_descriptor_field(
+                    {"kind": "text", "name": "contract", "required": True, "presence": "plain", "gating": True, "widget": "textarea"}
+                ),
+                "input_form.legal_contracts.summarize.fields.0.widget",
+                id="undefined-member-inside-a-field-descriptor",
+            ),
+        ],
+    )
+    def test_a_member_of_a_newer_standard_is_ignored_with_a_warning(
+        self, caplog: pytest.LogCaptureFixture, newer_body: dict[str, Any], ignored: str
+    ) -> None:
+        """A server newer than this package may state a member its `mthds` does not define: the verdict is read without it."""
+        report = _parse(newer_body)
+        assert isinstance(report, PipelexValidationReport)
+        assert "legal_contracts.summarize" in report.pipe_io_contracts
+        assert [record.name for record in caplog.records] == ["pipelex_sdk"]
+        assert f"({ignored}: unknown member)" in caplog.text
+
+    @pytest.mark.parametrize(
+        "drifted_body",
+        [
             pytest.param(
                 _body_with_contracts(
                     {
@@ -498,12 +521,6 @@ class TestValidationContract:
                 id="fixed-multiplicity-missing-its-item-count",
             ),
             pytest.param(
-                _body_with_descriptor_field(
-                    {"kind": "text", "name": "contract", "required": True, "presence": "plain", "gating": True, "widget": "textarea"}
-                ),
-                id="undefined-member-inside-a-field-descriptor",
-            ),
-            pytest.param(
                 _body_with_descriptor_field({"kind": "text", "name": "contract", "required": True}),
                 id="top-level-field-stating-no-pipe-slot-facts",
             ),
@@ -511,11 +528,10 @@ class TestValidationContract:
         ],
     )
     def test_artifact_drift_fails_the_parse(self, drifted_body: dict[str, Any]) -> None:
-        """Inside an artifact, an undefined member or a violated invariant is version drift and is refused.
+        """Inside an artifact, a missing member or a violated invariant is refused, and so is the verdict.
 
-        Deliberate, and the standard's own rule (both artifacts are closed shapes) rather than this
-        SDK's invention: the artifact is a view of one version of the standard and does not grow,
-        where the report is the envelope and does. The pre-reshape case is the one behavioural break
+        Deliberate: the artifact is what the caller asked for, so reading it as absent would answer a
+        question it was not asked. The pre-reshape case is the one behavioural break
         of typing these fields — a runner older than the presence/multiplicity reshape emits an input
         contract this package refuses, where it used to ride through untyped.
         """

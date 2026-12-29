@@ -108,7 +108,7 @@ class TestClientPublicMethods:
             asyncio.run(api_client.list_method_templates())
 
         unreadable = exc_info.value
-        assert str(unreadable) == "API GET /v1/method-templates answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith("API GET /v1/method-templates answered 200 with a body that is not the answer the route returns (")
         assert PublicMethodBodies.SIGNED not in (unreadable.response_body or "")
         assert "deadbeef" not in str(unreadable.__cause__)
         assert unreadable.problem.code == "client.response_unreadable"
@@ -201,7 +201,7 @@ class TestClientPublicMethods:
             asyncio.run(api_client.list_method_categories())
 
         unreadable = exc_info.value
-        assert str(unreadable) == "API GET /v1/method-categories answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith("API GET /v1/method-categories answered 200 with a body that is not the answer the route returns (")
         assert unreadable.problem.code == "client.response_unreadable"
 
     def test_list_method_categories_raises_the_platforms_refusal_of_a_caller_with_no_active_organization(
