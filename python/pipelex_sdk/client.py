@@ -66,6 +66,7 @@ from pydantic_core import InitErrorDetails, PydanticSerializationError, to_json,
 from typing_extensions import override
 
 from pipelex_sdk._answer_json import decode_json_as_written, dumps_as_javascript
+from pipelex_sdk._refused_members import describe_refusal
 from pipelex_sdk._url_origin import DEFAULT_PORTS
 from pipelex_sdk.answer_reading import outcome_unknown_problem, read_hosted_answer, run_id_named_by
 from pipelex_sdk.artifact_models import (
@@ -962,15 +963,17 @@ class PipelexAPIClient(MthdsAPIClient):
             ApiResponseError: The answer cannot be read: `client.response_unreadable`, or `client.outcome_unknown`
                 inside `_creating_run`.
         """
+        decoded: Any = None
         try:
-            return read(_decoded_answer(response))
+            decoded = _decoded_answer(response)
+            return read(decoded)
         except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
             error = self._unreadable_answer(
                 method=method,
                 path=path,
                 request_url=request_url,
                 response=response,
-                what=_what_could_not_be_read(exc, response=response),
+                what=_what_could_not_be_read(exc, response=response, decoded=decoded),
                 carries_links=carries_links,
             )
             if carries_links:
@@ -1032,8 +1035,9 @@ class PipelexAPIClient(MthdsAPIClient):
         JSON, an empty body where JSON was expected, a body that is not an object where the route answers
         one (`null`, a number, a string, a list), worded as `@pipelex/sdk` words it, or a body that is not
         the answer the route returns: an object of the wrong shape, or anything but a list where the route
-        answers a list, such as a `blobs/missing` answer asking for a blob the request did not list. It
-        carries the answer's status, its raw text as `response_body`, its links redacted when it
+        answers a list, such as a `blobs/missing` answer asking for a blob the request did not list. When the
+        parse named the members it refused, `what` ends on a few of them in parentheses, each its path and what
+        is wrong with it, never its value. It carries the answer's status, its raw text as `response_body`, its links redacted when it
         `carries_links`, its headers, and the `X-Request-ID` header as `request_id`. Its `problem` is
         `client.response_unreadable` naming the status, or `client.outcome_unknown` inside `_creating_run`,
         naming the run when the body names one, where the run may have started: the server accepted the
@@ -2009,7 +2013,13 @@ class PipelexAPIClient(MthdsAPIClient):
             return result
         # The loader fetches a linked concept artifact for the load alone: the result handed back keeps its links.
         source = await with_concept_artifacts(self, result, selection=selection)
-        loaded = await _load_stored_texts_impl(self, source)
+        try:
+            loaded = await _load_stored_texts_impl(self, source)
+        except StoredTextLoadError as exc:
+            if exc.wire_results is not None:
+                # The answer the caller asked for, without the concepts read again beside it for the load alone.
+                exc.wire_results = result
+            raise
         if loaded.main_stuff is source.main_stuff:
             return result
         return result.model_copy(update={"main_stuff": loaded.main_stuff})
@@ -2038,7 +2048,8 @@ class PipelexAPIClient(MthdsAPIClient):
         `RunTimeoutError` saying so, and `get_run_result` reads it again, `load_stored_texts=False` returning the wire
         shape at once. A completed result that does not yet say which of its values are stored texts (its
         `output_form`, which the runtime writes after `main_stuff`, not yet there) is polled again, at most
-        `MAX_CONCEPTS_MISSING_POLLS` times, before the wait raises `StoredTextLoadError` (`concepts_missing`).
+        `MAX_CONCEPTS_MISSING_POLLS` times, before the wait raises `StoredTextLoadError` (`concepts_missing`). A form that is
+        there and that this version cannot read raises at once (`concepts_unreadable`).
         `follow_artifact_links` (on by default) fetches the artifacts the completed result handed back by reference
         into their fields, as on `get_run_result`, after the status read and before the stored-text load, under the same
         deadline, so a referenced `working_memory` tells the load which values are texts; `False` returns the links.
@@ -2491,8 +2502,8 @@ class PipelexAPIClient(MthdsAPIClient):
         same fetched package here, and a hosted `method_id` must reach the server too, so a
         runner that cannot resolve it says so instead of the client silently dropping it.
 
-        The lift onto `RunResults` parses the run's artifacts strictly, so an answer `execute` took
-        can still be one this path cannot read; it raises the same `ApiResponseError` as an answer
+        The lift onto `RunResults` parses the run's artifacts, so an answer `execute` took can still be
+        one this path cannot read, such as one whose usage records are malformed; it raises the same `ApiResponseError` as an answer
         `execute` itself cannot read (`_reading_inherited_answer`). Its stored texts are loaded unless
         `load_stored_texts` is `False`, the answer carrying every artifact the concepts are read from. A load that
         fails raises `StoredTextLoadError` with the completed result on `wire_results`: a bare runner keeps no run to
@@ -7560,15 +7571,25 @@ def _bare_answer_reason(response: httpx.Response) -> str:
     return response.reason_phrase or "no reason given"
 
 
-def _what_could_not_be_read(failure: json.JSONDecodeError | UnicodeDecodeError | ValidationError, *, response: httpx.Response) -> str:
-    """What a 2xx answer's body is, named by the failure its read met, for `_unreadable_answer`'s message."""
+def _what_could_not_be_read(
+    failure: json.JSONDecodeError | UnicodeDecodeError | ValidationError, *, response: httpx.Response, decoded: Any = None
+) -> str:
+    """What a 2xx answer's body is, named by the failure its read met, for `_unreadable_answer`'s message.
+
+    An object of the wrong shape is named with the members the read refused (`describe_refusal`): where each sits and
+    what is wrong with it, never its value, and any link's query in a key redacted. `decoded` is the body the read was
+    given, which tells those paths' keys from pydantic's own; `None` when the read was given something else.
+    """
     match failure:
         case UnicodeDecodeError():
             return "a body that is not UTF-8"
         case json.JSONDecodeError():
             return "a body that is not JSON" if response.content else "an empty body where JSON was expected"
         case ValidationError():
-            return "a body that is not an object" if _refuses_a_non_object(failure) else "a body that is not the answer the route returns"
+            if _refuses_a_non_object(failure):
+                return "a body that is not an object"
+            refused = _LINK_QUERY.sub(rf"\1?{_REDACTED}", describe_refusal(failure, received=decoded))
+            return f"a body that is not the answer the route returns{f' ({refused})' if refused else ''}"
 
 
 def _what_the_body_is(response: httpx.Response) -> str:

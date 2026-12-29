@@ -88,14 +88,24 @@ _ROOT_REFUSAL_ROUTES: list[tuple[str, _Call, str]] = [
 ]
 
 # Routes answering an object that refuse one of the wrong shape: an inherited protocol route, a discriminated union,
-# a run read, a page and a product object.
-_WRONG_SHAPE_ROUTES: list[tuple[str, _Call, str]] = [
-    ("start", lambda client: client.start(pipe_code="p", files={"main.mthds": "x"}), "POST /v1/start"),
-    ("validate-tree", lambda client: client.validate({"main.mthds": "x"}), "POST /v1/validate"),
-    ("get_run_status", lambda client: client.get_run_status("run-1"), "GET /v1/runs/run-1/status"),
-    ("get_run_progress", lambda client: client.get_run_progress("run-1"), "GET /v1/runs/run-1/progress"),
-    ("list_methods", lambda client: client.list_methods(), "GET /v1/methods"),
-    ("get_me", lambda client: client.get_me(), "GET /v1/me"),
+# a run read, a page and a product object, each with the members the message says were refused.
+_WRONG_SHAPE_ROUTES: list[tuple[str, _Call, str, str]] = [
+    ("start", lambda client: client.start(pipe_code="p", files={"main.mthds": "x"}), "POST /v1/start", "pipeline_run_id: missing"),
+    ("validate-tree", lambda client: client.validate({"main.mthds": "x"}), "POST /v1/validate", "is_valid: missing"),
+    (
+        "get_run_status",
+        lambda client: client.get_run_status("run-1"),
+        "GET /v1/runs/run-1/status",
+        "pipeline_run_id: missing; status: missing; created_at: missing",
+    ),
+    (
+        "get_run_progress",
+        lambda client: client.get_run_progress("run-1"),
+        "GET /v1/runs/run-1/progress",
+        "pipeline_run_id: missing; mode: missing; status: missing; and 4 more",
+    ),
+    ("list_methods", lambda client: client.list_methods(), "GET /v1/methods", "items: missing; next_cursor: missing"),
+    ("get_me", lambda client: client.get_me(), "GET /v1/me", "email: missing; user_id: missing; full_name: missing"),
 ]
 
 # Routes whose answer is JSON, answered with no body at all.
@@ -150,9 +160,9 @@ _NO_CONTENT_ROUTES: list[tuple[str, _Call, str]] = [
     ("update_run", lambda client: client.update_run("run-1", UpdateRunInput(status="COMPLETED")), "PUT /v1/runs/run-1"),
 ]
 
-# A completed blocking execute whose `pipe_io_artifacts` carry a member the pinned `mthds` does not define:
-# the extension-open `pipe_output` takes it, and the lift onto `RunResults` refuses it.
-_DRIFTED_EXECUTE_BODY: dict[str, object] = {
+# A completed blocking execute one of whose usage records states its cost as a string: the extension-open
+# `pipe_output` takes it, and the lift onto `RunResults` refuses it.
+_UNLIFTABLE_EXECUTE_BODY: dict[str, object] = {
     "pipeline_run_id": "run-x",
     "main_stuff_name": "result",
     "pipe_output": {
@@ -161,11 +171,7 @@ _DRIFTED_EXECUTE_BODY: dict[str, object] = {
             "aliases": {"main_stuff": "result"},
         },
         "pipeline_run_id": "run-x",
-        "pipe_io_artifacts": {
-            "pipe_io_contracts": {"x.greet": {"inputs": {}, "output": None, "made_up": 1}},
-            "input_form": {},
-            "output_form": {},
-        },
+        "tokens_usages": [{"cost": "0.02"}],
     },
 }
 _BARE_VERSION = {"protocol_version": "0.6.0", "implementation": "pipelex-api", "runner_version": "1.2.3"}
@@ -254,13 +260,15 @@ class TestClientUnreadableAnswer:
         assert isinstance(unreadable.__cause__, ValidationError)
         assert unreadable.problem.code == _unreadable_code(route)
 
-    @pytest.mark.parametrize(("call", "route"), [pytest.param(call, route, id=name) for name, call, route in _WRONG_SHAPE_ROUTES])
-    def test_a_2xx_whose_object_is_not_the_answer_of_the_route(self, call: _Call, route: str) -> None:
+    @pytest.mark.parametrize(
+        ("call", "route", "refused"), [pytest.param(call, route, refused, id=name) for name, call, route, refused in _WRONG_SHAPE_ROUTES]
+    )
+    def test_a_2xx_whose_object_is_not_the_answer_of_the_route(self, call: _Call, route: str, refused: str) -> None:
         client = _client_answering(lambda _: httpx.Response(200, json={"unexpected": True}, headers={"X-Request-ID": _REQUEST_ID}))
 
         unreadable = _raised(call, client)
 
-        assert str(unreadable) == f"API {route} answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable) == f"API {route} answered 200 with a body that is not the answer the route returns ({refused})"
         assert unreadable.status == 200
         assert unreadable.request_id == _REQUEST_ID
         assert isinstance(unreadable.__cause__, ValidationError)
@@ -320,19 +328,20 @@ class TestClientUnreadableAnswer:
         assert str(unreadable) == "API GET /v1/runs/run-1/results answered 200 with a body that is not an object"
 
     def test_the_blocking_path_reports_an_execute_answer_it_cannot_lift(self) -> None:
-        """`start_and_wait` on a bare runner lifts `execute`'s answer onto `RunResults`, whose strict parse
-        of the run's artifacts refuses a member the pinned `mthds` does not define: an answer the SDK
-        cannot read, like one `execute` itself cannot.
+        """`start_and_wait` on a bare runner lifts `execute`'s answer onto `RunResults`, which refuses a
+        usage record whose cost is no number: an answer the SDK cannot read, like one `execute` itself cannot.
         """
 
         def _answer(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/v1/version":
                 return httpx.Response(200, json=_BARE_VERSION)
-            return httpx.Response(200, json=_DRIFTED_EXECUTE_BODY)
+            return httpx.Response(200, json=_UNLIFTABLE_EXECUTE_BODY)
 
         unreadable = _raised(lambda client: client.start_and_wait(pipe_code="p", files={"main.mthds": "x"}), _client_answering(_answer))
 
-        assert str(unreadable) == "API POST /v1/execute answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable) == (
+            "API POST /v1/execute answered 200 with a body that is not the answer the route returns (tokens_usages.0.cost: wrong type)"
+        )
         assert isinstance(unreadable.__cause__, ValidationError)
         # The execute was accepted, so the run may exist.
         assert unreadable.problem.code == "client.outcome_unknown"

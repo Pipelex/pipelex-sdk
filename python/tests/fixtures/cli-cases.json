@@ -3056,7 +3056,7 @@
     },
     {
       "name": "run/start-answer-without-run-id",
-      "summary": "A start accepted with an object that names no run is an answer the command cannot read: the run the server accepted was never named, so the failure says it may have started.",
+      "summary": "A start accepted with an object that names no run is an answer the command cannot read: the run the server accepted was never named, so the failure says it may have started. The Python command also names the member the answer lacks.",
       "argv": ["run", "--method", "mt_receipts01"],
       "routes": {
         "GET /v1/version": [{ "answer": "version/hosted" }],
@@ -3072,7 +3072,7 @@
         "exit_code": 1,
         "stdout": "",
         "stderr": [
-          "Error: the API's answer could not be read (status 202).\nReason: API POST /v1/start answered 202 with a body that is not the answer the route returns\n",
+          "Error: the API's answer could not be read (status 202).\nReason: API POST /v1/start answered 202 with a body that is not the answer the route returns",
           "A run may have started on the server without the command learning of it, so check before starting it again.\n"
         ],
         "stderr_excludes": ["Run started", "gives no reason"]

@@ -18,6 +18,7 @@ from typing_extensions import override
 from pipelex_sdk.artifact_models import (
     BULK_RESOLVE_MAX_URIS,
     STORED_TEXT_CONCEPTS_MISSING,
+    STORED_TEXT_CONCEPTS_UNREADABLE,
     ArtifactScope,
     DownloadArtifactsOptions,
     DownloadedKind,
@@ -760,6 +761,66 @@ class TestStoredTexts:
         assert exc_info.value.reason == "concepts_missing"
         assert len(boundary.reads) == MAX_CONCEPTS_MISSING_POLLS + 1
         assert boundary.resolved == []
+
+    @pytest.mark.parametrize("waits", [True, False])
+    def test_a_form_this_version_cannot_read_raises_at_once_with_the_result(self, mocker: MockerFixture, waits: bool) -> None:
+        """The form is written, so reading the run again changes nothing: no poll, and the result is on the error."""
+        client = _client()
+        reference = _reference(_stored_uri("n7"))
+        node = {**_REPORT_NODE, "fields": [{"kind": "hologram", "name": "summary", "required": True}]}
+        boundary = _Boundary(mocker, client, body=_results("my_domain.Report", {"summary": reference}, node))
+        options = WaitForResultOptions(interval_seconds=0.001, timeout_seconds=5)
+
+        with pytest.raises(StoredTextLoadError) as exc_info:
+            asyncio.run(client.wait_for_result(_RUN_ID, options) if waits else client.get_run_result(_RUN_ID))
+
+        failure = exc_info.value
+        assert failure.reason == STORED_TEXT_CONCEPTS_UNREADABLE == "concepts_unreadable"
+        assert failure.path == "$.summary"
+        assert "kind: unknown value" in str(failure)
+        assert "hologram" not in str(failure)
+        assert failure.problem.code == "client.response_unreadable"
+        assert failure.wire_results is not None
+        assert failure.wire_results.main_stuff == {"summary": reference}
+        assert set(failure.wire_results.unread_artifacts) == {RunArtifact.OUTPUT_FORM}
+        assert len(boundary.reads) == 1
+        assert boundary.resolved == []
+
+    def test_a_narrowed_read_carries_the_result_as_it_was_asked_for(self, mocker: MockerFixture) -> None:
+        """The concepts are read again beside a selection for the load alone: the result on the error is without them."""
+        client = _client()
+        reference = _reference(_stored_uri("n8"))
+        boundary = _Boundary(mocker, client, body=_results("my_domain.Report", {"summary": reference}, {"kind": "hologram"}))
+
+        with pytest.raises(StoredTextLoadError) as exc_info:
+            asyncio.run(client.get_run_result(_RUN_ID, artifacts=[RunArtifact.MAIN_STUFF]))
+
+        assert exc_info.value.reason == STORED_TEXT_CONCEPTS_UNREADABLE
+        assert exc_info.value.wire_results is not None
+        assert exc_info.value.wire_results.main_stuff == {"summary": reference}
+        assert not exc_info.value.wire_results.carries(RunArtifact.WORKING_MEMORY)
+        assert len(boundary.reads) == 2
+
+    def test_a_form_with_an_unknown_member_still_tells_the_texts(self, mocker: MockerFixture) -> None:
+        client = _client()
+        uri = _stored_uri("n9")
+        body = _results("my_domain.Report", {"summary": _reference(uri)}, {**_REPORT_NODE, "novel": 1})
+        _Boundary(mocker, client, body=body, objects={uri: b"The summary."})
+
+        result = asyncio.run(client.wait_for_result(_RUN_ID, WaitForResultOptions(interval_seconds=0.001, timeout_seconds=5)))
+
+        assert result.main_stuff == {"summary": {"text": "The summary."}}
+
+    def test_an_unreadable_input_form_does_not_end_the_wait_for_an_output_form_not_yet_written(self, mocker: MockerFixture) -> None:
+        client = _client()
+        uri = _stored_uri("n10")
+        described = {**_results("my_domain.Report", {"summary": _reference(uri)}, _REPORT_NODE), "input_form": 1}
+        boundary = _Boundary(mocker, client, body=described, bodies=[{**described, "output_form": None}, described], objects={uri: b"The summary."})
+
+        result = asyncio.run(client.wait_for_result(_RUN_ID, WaitForResultOptions(interval_seconds=0.001, timeout_seconds=5)))
+
+        assert result.main_stuff == {"summary": {"text": "The summary."}}
+        assert len(boundary.reads) == 2
 
     def test_wait_for_result_says_a_run_completed_when_its_deadline_ends_the_windows_wait(self, mocker: MockerFixture) -> None:
         client = _client()

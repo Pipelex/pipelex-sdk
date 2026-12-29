@@ -516,6 +516,17 @@ class TestStoredTextFailure:
         assert one_request.hint is not None
         assert "would meet the same failure" in one_request.hint
 
+    @pytest.mark.parametrize("carries_the_result", [True, False])
+    def test_a_form_the_sdk_cannot_read_says_to_upgrade_it_and_never_that_the_result_is_lost(self, carries_the_result: bool):
+        # The SDK hands the result back for this reason on a durable run too, so carrying it says nothing about what is kept.
+        presentation = present_error(
+            _stored_text_failure(reason="concepts_unreadable", answered_in_one_request=carries_the_result), command=RunCommand.ATTENDED
+        )
+        assert presentation.hint is not None
+        assert "uv lock --upgrade-package pipelex-sdk" in presentation.hint
+        assert "widget detached wait" in presentation.hint
+        assert "nowhere else" not in presentation.hint
+
     def test_a_result_a_self_hosted_runner_answered_in_one_request_is_run_again_since_it_is_kept_nowhere(self):
         # `start_and_wait`'s one-request path on a runner with no durable runs sets `wire_results`: there is no run to read.
         presentation = present_error(_stored_text_failure(reason="timeout", answered_in_one_request=True), command=RunCommand.ATTENDED)

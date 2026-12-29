@@ -1420,7 +1420,9 @@ class StoredTextLoadError(ArtifactOperationError):
     `total_limit_exceeded` for a text that takes the load's texts together over its `max_total_bytes`;
     `concepts_missing` for a result that does not say which of its values are stored texts (no working memory naming
     the main stuff, or a concept of the method's own that no form describes) while something in `main_stuff` is shaped
-    like a stored text's reference, naming the first such value; `not_utf8` for bytes that are no UTF-8 text; and
+    like a stored text's reference, naming the first such value; `concepts_unreadable` for the same when the form that
+    would say was written and this version of the SDK could not read it (`RunResults.unread_artifacts`); `not_utf8`
+    for bytes that are no UTF-8 text; and
     `not_json_object` for a stored JSON value that is no JSON object. `status` is the HTTP status received, the
     store's or the resolve route's, when one was, and `requirement` the `requirement` the route's refusal of the
     reference names in its `params`, when it names one: it is what tells a self-hosted runner's scope refusal
@@ -1429,13 +1431,14 @@ class StoredTextLoadError(ArtifactOperationError):
     Its `problem` is the fetch failure's own when the bytes could not be read (`artifact_fetch_problem`), the resolve
     route's own for `resolve_failed`, `client.download_limit_exceeded` naming the cap for `too_large` and
     `total_limit_exceeded`, and `client.response_unreadable` naming the run when the bytes were read but are not the
-    value, or when the result does not say which values are texts (`concepts_missing`). A caller who wants the result
+    value, or when the result does not say which values are texts (`concepts_missing`, `concepts_unreadable`). A caller who wants the result
     anyway reads it again with the loading turned off (`load_stored_texts=False`) and gets every stored text as its
     reference.
 
-    `wire_results` is that result, as it was answered, every stored text still its reference, when nothing else holds
-    it: it is set only by `start_and_wait`'s blocking fallback, a bare runner's `POST /v1/execute`, where there is no
-    run to read again. It is `None` everywhere else. Mirrors `@pipelex/sdk`'s `StoredTextLoadError`.
+    `wire_results` is that result, as it was answered, every stored text still its reference. It is set for
+    `concepts_unreadable`, which reading the run again would only repeat, and by `start_and_wait`'s blocking fallback, a
+    bare runner's `POST /v1/execute`, where there is no run to read again. It is `None` everywhere else. Mirrors
+    `@pipelex/sdk`'s `StoredTextLoadError`, which has no `concepts_unreadable`: that SDK does not validate the forms.
     """
 
     def __init__(

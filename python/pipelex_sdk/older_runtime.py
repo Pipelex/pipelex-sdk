@@ -7,7 +7,8 @@ older one, so each older payload is converted here, before it is parsed:
 - an absence document marked `absent`, which holds every one of its keys, `null` included;
 - an absence recorded in a run's working memory, which has the same keys and no marker.
 
-Nothing else is converted: a member neither form defines reaches the standard's model, which refuses it.
+Nothing else is converted: a member neither form defines reaches the standard's model, which refuses it. What a
+server newer than this package writes is read in `pipelex_sdk.received_artifacts`.
 
 Remove this module, and the calls to it, once every environment runs a runtime of the standard 13.0.0 and
 nobody needs the results of the runs made before it: the hosted API hands a stored run's artifacts and a
@@ -60,7 +61,8 @@ def _convert_older_contract(contract: object) -> object:
     return {**members, "output": converted}
 
 
-#: The standard's `PipeIOContracts`, read from either form: what a model of the SDK declares for contracts a runtime wrote.
+#: The standard's `PipeIOContracts`, read from either form and otherwise strictly: for contracts a program holds as its own, such as a
+#: committed file. The SDK's models of an answer declare `pipelex_sdk.received_artifacts.AnsweredPipeIOContracts`.
 ReceivedPipeIOContracts: TypeAlias = Annotated[PipeIOContracts, BeforeValidator(convert_older_contracts)]  # pylint: disable=invalid-name
 
 

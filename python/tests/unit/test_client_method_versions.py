@@ -439,7 +439,9 @@ class TestClientMethodVersions:
         with pytest.raises(ApiResponseError) as exc_info:
             asyncio.run(api_client.publish_method("mt_receipts01", expected_draft_updated_at=MethodVersionBodies.TOKEN))
         unreadable = exc_info.value
-        assert str(unreadable) == "API POST /v1/methods/mt_receipts01/publish answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith(
+            "API POST /v1/methods/mt_receipts01/publish answered 200 with a body that is not the answer the route returns ("
+        )
         assert unreadable.status == 200
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")

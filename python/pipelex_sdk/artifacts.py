@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple, Protocol, TypeAlias, cast
 from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
 import httpx
@@ -57,11 +57,13 @@ from mthds.runners.api.problem import transport_failure_problem
 from pydantic import BaseModel, ValidationError
 
 from pipelex_sdk._answer_json import decode_json_as_written, dumps_as_javascript
+from pipelex_sdk._refused_members import describe_refusal
 from pipelex_sdk._url_origin import ComparableOrigin, comparable_origin
 from pipelex_sdk.artifact_models import (
     BULK_RESOLVE_MAX_URIS,
     PIPELEX_STORAGE_SCHEME,
     STORED_TEXT_CONCEPTS_MISSING,
+    STORED_TEXT_CONCEPTS_UNREADABLE,
     ArtifactItemError,
     ArtifactLocation,
     ArtifactScope,
@@ -92,7 +94,7 @@ from pipelex_sdk.errors import (
     response_unreadable_problem,
 )
 from pipelex_sdk.older_runtime import convert_older_contracts
-from pipelex_sdk.runs import RunArtifact, RunArtifactLink, RunResultCompleted, RunResultFailed, RunResultRunning, RunResults
+from pipelex_sdk.runs import RunArtifact, RunArtifactLink, RunResultCompleted, RunResultFailed, RunResultRunning, RunResults, warn_of_unread_artifact
 from pipelex_sdk.stored_texts import (
     STORED_TEXT_REFERENCE_FIELDS,
     STORED_TEXT_VALUE_FIELDS,
@@ -1015,7 +1017,8 @@ async def load_stored_texts(
     carry them. A result that cannot say (no working memory naming the main stuff, or a concept of the method's own
     that no form describes) is returned as it is when nothing in `main_stuff` is shaped like a stored text's reference;
     when something is, it raises `StoredTextLoadError` with the reason `concepts_missing` rather than hand a reference
-    on where a text is promised (`lacks_stored_text_concepts`). The runtime writes `output_form` after `main_stuff`, so
+    on where a text is promised (`lacks_stored_text_concepts`), or `concepts_unreadable`, the result on its
+    `wire_results`, when the form that would say was written and this version cannot read it. The runtime writes `output_form` after `main_stuff`, so
     a read can land in between: `wait_for_result` keeps polling through that window for a few polls before it raises.
 
     A `pipelex-storage://` reference is resolved through the server's bulk route, at most `BULK_RESOLVE_MAX_URIS` per
@@ -1041,7 +1044,7 @@ async def load_stored_texts(
         StoredTextLoadError: Naming the text that could not be loaded, where it sits and why, a whole-request failure of
             the resolve route included (`resolve_failed`, the route's error as its cause), the load's total over
             `max_total_bytes` as `total_limit_exceeded`, and a result that does not say which values are texts as
-            `concepts_missing`.
+            `concepts_missing` or `concepts_unreadable`.
         ArtifactFetchError: An artifact handed back by reference that the load needed could not be fetched.
         ArtifactOperationError: For nonsense bounds.
     """
@@ -1055,7 +1058,7 @@ async def load_stored_texts(
     if may_hold_stored_texts(target.main_stuff):
         source = await follow_artifact_links(client, target, artifacts=CONCEPT_ARTIFACTS, options=link_bounds)
     if lacks_stored_text_concepts(source):
-        raise _concepts_missing_error(source)
+        raise _concepts_missing_error(source, wire_results=target)
     node = main_stuff_node(source)
     if node is None:
         return target
@@ -1105,11 +1108,42 @@ def lacks_stored_text_concepts(results: RunResults) -> bool:
     return not describes_concept(concept_ref, results)
 
 
-def _concepts_missing_error(results: RunResults) -> StoredTextLoadError:
-    """The `concepts_missing` failure, naming the first value shaped like a stored text's reference."""
+def _unread_concept_form(results: RunResults) -> str | None:
+    """Why the form that would describe the main stuff's concept could not be read, or `None` when that is not what keeps
+    the concept undescribed: no working memory names it, or the `output_form`, which the runtime writes last, is not
+    there yet, so a later read may find it.
+    """
+    if main_stuff_concept_ref(results) is None:
+        return None
+    unread = results.unread_artifacts
+    if RunArtifact.OUTPUT_FORM in unread:
+        return unread[RunArtifact.OUTPUT_FORM]
+    return unread.get(RunArtifact.INPUT_FORM) if results.output_form is not None else None
+
+
+def _concepts_missing_error(results: RunResults, *, wire_results: RunResults) -> StoredTextLoadError:
+    """The failure of a result that does not say which values are texts, naming the first value shaped like a stored
+    text's reference: `concepts_unreadable`, carrying `wire_results`, when this version of the SDK cannot read the form
+    that would say, and otherwise `concepts_missing`.
+    """
     shaped = _first_reference_shape(results.main_stuff, ())
     segments, url = shaped or ((), "")
     path = _render_path(segments)
+    unread = _unread_concept_form(results)
+    if unread is not None:
+        msg = (
+            f"The stored text at {path} could not be loaded: the form that says which values of the result are stored texts could not be "
+            f"read by this version of pipelex-sdk ({unread}), so none is handed on as its reference; the result as written is on this "
+            "error's wire_results, and a newer pipelex-sdk may read the form."
+        )
+        return StoredTextLoadError(
+            msg,
+            uri=url,
+            path=path,
+            reason=STORED_TEXT_CONCEPTS_UNREADABLE,
+            problem=response_unreadable_problem(status=200, pipeline_run_id=results.pipeline_run_id),
+            wire_results=wire_results,
+        )
     msg = (
         f"The stored text at {path} could not be loaded: the result does not say which of its values are stored texts "
         "(its working_memory or its output_form is missing), so none is handed on as its reference; read the result "
@@ -1173,7 +1207,7 @@ async def with_concept_artifacts(
     if not isinstance(state, RunResultCompleted):
         return results
     concepts = {str(artifact): getattr(state.result, str(artifact)) for artifact in missing}
-    return results.model_copy(update=concepts)
+    return results.with_artifacts_read(concepts, artifacts=missing, unread=state.result.unread_artifacts)
 
 
 #: Takes a count of bytes from the load's budget of `max_total_bytes`, answering whether the load's texts together are
@@ -2092,7 +2126,8 @@ async def follow_artifact_links(
     which reads `None` once none is left, so a followed result reads as one answered inline. A link under a name this
     version does not know is left in place. The links are fetched at once, and the first that fails cancels the others
     and is raised (`fetch_run_artifact`); the fetched fields are validated as `RunResults` fields, a file that does not
-    validate raising `ArtifactFetchError` (`unreadable`) naming its artifact. An empty `artifacts` names nothing to
+    validate raising `ArtifactFetchError` (`unreadable`) naming its artifact, but for the three that describe the run's
+    data, which read `None` with their reason in `unread_artifacts`, as inline. An empty `artifacts` names nothing to
     follow and raises `RequestArgumentError`. The result passed in is never changed: a new one is returned, or the
     same one when it holds no link to follow.
 
@@ -2124,11 +2159,20 @@ async def follow_artifact_links(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
     update: dict[str, Any] = {}
+    unread: dict[RunArtifact, str] = {}
     for one_artifact in fetched:
-        update.update(one_artifact)
+        update.update(one_artifact.fields)
+        unread.update(one_artifact.unread)
     remaining = {name: link for name, link in links.items() if _maybe_artifact(name) not in followed}
     update["artifact_links"] = remaining or None
-    return results.model_copy(update=update)
+    return results.with_artifacts_read(update, artifacts=followed, unread=unread)
+
+
+class _FetchedArtifact(NamedTuple):
+    """The result fields one followed link filled, and why its artifact could not be read when it could not."""
+
+    fields: dict[str, Any]
+    unread: dict[RunArtifact, str]
 
 
 async def _fetch_validated(
@@ -2137,17 +2181,25 @@ async def _fetch_validated(
     link: RunArtifactLink,
     options: FetchArtifactOptions | None,
     run_id: str,
-) -> dict[str, Any]:
+) -> _FetchedArtifact:
     """One link fetched and its fields validated as `RunResults` fields, a file that does not validate naming its own
-    artifact in the `ArtifactFetchError` it raises.
+    artifact in the `ArtifactFetchError` it raises, and the members it was refused for.
     """
-    fields = await fetch_run_artifact(client, artifact, link, options)
+    try:
+        fields = await fetch_run_artifact(client, artifact, link, options)
+    except ArtifactFetchError as exc:
+        # A file that was fetched and is not JSON is one more fault of a description, which never costs the run's
+        # output. A fetch that failed is not: the link may work on another read.
+        if exc.reason != RUN_ARTIFACT_UNREADABLE or not artifact.is_description:
+            raise
+        reason = f"{artifact}: not JSON"
+        warn_of_unread_artifact(artifact, reason=reason)
+        return _FetchedArtifact(fields={artifact: None}, unread={artifact: reason})
     try:
         validated = RunResults.model_validate({"pipeline_run_id": run_id, **fields})
     except ValidationError as exc:
         # Where it fails, never the values: a stored file holds signed links, which no error may carry.
-        where = "; ".join(".".join(str(part) for part in error["loc"]) for error in exc.errors(include_input=False))
-        msg = f"The {artifact} artifact handed back by reference could not be read as the run's results, at {where}."
+        msg = f"The {artifact} artifact handed back by reference could not be read as the run's results ({describe_refusal(exc, received=fields)})."
         raise ArtifactFetchError(
             msg,
             uri=_link_label(artifact),
@@ -2155,7 +2207,7 @@ async def _fetch_validated(
             status=200,
             problem=response_unreadable_problem(status=200, pipeline_run_id=run_id),
         ) from exc
-    return {field_name: getattr(validated, field_name) for field_name in fields}
+    return _FetchedArtifact(fields={field_name: getattr(validated, field_name) for field_name in fields}, unread=validated.unread_artifacts)
 
 
 def _maybe_artifact(name: str) -> RunArtifact | None:

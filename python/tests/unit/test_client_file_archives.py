@@ -205,8 +205,8 @@ class TestClientFileArchives:
             asyncio.run(api_client.get_file_archive(FileBodies.ARCHIVE_ID))
 
         unreadable = exc_info.value
-        assert (
-            str(unreadable) == f"API GET /v1/files/archives/{FileBodies.ARCHIVE_ID} answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith(
+            f"API GET /v1/files/archives/{FileBodies.ARCHIVE_ID} answered 200 with a body that is not the answer the route returns ("
         )
         assert "deadbeef" not in (unreadable.response_body or "")
         assert "deadbeef" not in str(unreadable.__cause__)

@@ -333,31 +333,6 @@ class TestRuns:
         assert dumped["input_form"] == _INPUT_FORM
         assert dumped["output_form"] == _OUTPUT_FORM
 
-    @pytest.mark.parametrize(
-        ("key", "drifted_value"),
-        [
-            pytest.param(
-                "pipe_io_contracts",
-                {"x.greet": {**_PIPE_IO_CONTRACTS["x.greet"], "not_in_this_standard": 1}},
-                id="contract-member",
-            ),
-            pytest.param("input_form", {"x.greet": {"fields": [], "not_in_this_standard": 1}}, id="input-form-member"),
-            pytest.param(
-                "output_form",
-                {"x.greet": {"field": {"name": "text", "kind": "prose", "required": True}, "not_in_this_standard": 1}},
-                id="output-form-member",
-            ),
-        ],
-    )
-    def test_run_results_refuses_an_artifact_member_the_pinned_standard_does_not_define(self, key: str, drifted_value: dict[str, Any]) -> None:
-        """The artifacts are closed shapes: a member the pinned `mthds` does not define is version
-        drift, refused at the parse of the whole results body rather than read half-way — the same
-        ruling the validate report follows. The envelope around them stays open (see the extras test
-        below), so strictness composes rather than spreads.
-        """
-        with pytest.raises(ValidationError):
-            RunResults.model_validate({"pipeline_run_id": "run_1", "main_stuff": {}, key: drifted_value})
-
     def test_run_results_stays_extension_open_around_the_typed_artifacts(self) -> None:
         """Declaring typed fields does not close the envelope: a key the SDK does not name still
         parses and rides `model_extra`, so the platform can add an artifact without a client release.

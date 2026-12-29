@@ -8,13 +8,13 @@ from typing import Any
 
 import pytest
 from mthds.protocol.pipe_io_contracts import OutputPresenceMarker, PipeIOContract
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from pipelex_sdk.artifacts import parse_run_artifact
 from pipelex_sdk.crate_models import PipeIOResponseAdapter, PipeIOValidReport
 from pipelex_sdk.execute_result import PipelexExecuteResult, results_from_execute
 from pipelex_sdk.method_showcase_models import MethodShowcaseDocument
-from pipelex_sdk.older_runtime import convert_older_contracts
+from pipelex_sdk.older_runtime import ReceivedPipeIOContracts, convert_older_contracts
 from pipelex_sdk.runs import RunArtifact, RunResults
 from pipelex_sdk.validation_models import PipelexValidationReport, PipelexValidationResultAdapter
 
@@ -106,5 +106,6 @@ class TestOlderContracts:
         ],
     )
     def test_any_other_drift_still_fails_the_parse(self, contracts: object) -> None:
+        """The conversion lets nothing else through. What a model of an answer makes of these is `test_received_artifacts.py`'s."""
         with pytest.raises(ValidationError):
-            RunResults.model_validate({"pipeline_run_id": "run-1", "pipe_io_contracts": contracts})
+            TypeAdapter(ReceivedPipeIOContracts).validate_python(contracts)

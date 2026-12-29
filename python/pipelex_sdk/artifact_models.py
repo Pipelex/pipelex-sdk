@@ -60,6 +60,10 @@ DEFAULT_STORED_TEXT_CONCURRENCY = 8
 #: (`pipelex_sdk.artifacts.lacks_stored_text_concepts`); `wait_for_result` keeps polling through it for a while.
 STORED_TEXT_CONCEPTS_MISSING = "concepts_missing"
 
+#: The `StoredTextLoadError` reason of a result that cannot say it because this version of the SDK could not read the
+#: form that would (`RunResults.unread_artifacts`): reading the run again changes nothing, so no wait polls through it.
+STORED_TEXT_CONCEPTS_UNREADABLE = "concepts_unreadable"
+
 
 # ── Types ────────────────────────────────────────────────────────────
 
