@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **A long text whose form the SDK cannot read says to upgrade it**: when a run's result fails with the reason `concepts_unreadable`, which the `pipelex-sdk` release after 0.98 raises when the API describes a result in a way it does not know, the hint says to upgrade `pipelex-sdk` and then read the result again, never that the result is lost.
+
 ## [v0.98.1] - 2026-12-28
 
 ### Added

@@ -5,12 +5,13 @@
 ### Added
 
 - **`RunResults.unread_artifacts`**: a `dict[RunArtifact, str]` naming each of `pipe_io_contracts`, `input_form` and `output_form` that the answer carried and this version of the SDK could not read, with the path of each refused member and what is wrong with it, never its value. It is empty when everything was read.
-- **`StoredTextLoadError` reason `concepts_unreadable`** (`STORED_TEXT_CONCEPTS_UNREADABLE`): a result holds a stored text and the form that would say so cannot be read by this version of the SDK. It is raised at once, with no further poll, and carries the result as it was answered on `wire_results`.
+- **`StoredTextLoadError` reason `concepts_unreadable`** (`STORED_TEXT_CONCEPTS_UNREADABLE`): a result holds a stored text and the form that would say so cannot be read by this version of the SDK. It is raised at once, with no further poll, and carries the result as it was answered on `wire_results`, on a durable run too.
 
 ### Changed
 
 - **Requires `pydantic` 2.12 (Breaking)**: the floor moves from `pydantic>=2.10.6` to `pydantic>=2.12.0`, so a project that holds an older pydantic has to upgrade it.
 - **An unknown member in `pipe_io_contracts`, `input_form` or `output_form` is ignored (Breaking)**: a run's results and the verdicts of `validate` and `pipe_io` read an artifact that states a member the pinned `mthds` does not define without that member, and log a warning on the `pipelex_sdk` logger, where they refused the whole answer. A program that relied on that refusal watches that logger.
+- **`StoredTextLoadError.wire_results` no longer means that nothing else holds the result (Breaking)**: it is also set for `concepts_unreadable`, whose run may well be stored, so code that reads it as "this result is kept nowhere else" has to check `reason` first.
 - **An answer the SDK cannot read names what it refused**: the message of the `ApiResponseError` ends on the first refused members, each with its path and what is wrong with it, such as `(pipeline_run_id: missing)`, and never a value. `pipelex-sdk run` prints it as its reason.
 
 ### Fixed

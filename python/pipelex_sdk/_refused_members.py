@@ -107,7 +107,8 @@ def describe_refusal(failure: ValidationError, *, received: Any = None, under: s
         The description, which holds no value of the payload, or an empty string when nothing but the payload itself
         can be named.
     """
-    named: list[str] = []
+    # A dict rather than a list: it keeps the order and finds a repeat at once, however many members a payload was refused for.
+    named: dict[str, None] = {}
     for error in failure.errors(include_url=False, include_input=False):
         kind = _kind_of(error["type"])
         location = error["loc"]
@@ -118,8 +119,8 @@ def describe_refusal(failure: ValidationError, *, received: Any = None, under: s
         if under is not None:
             keys = (under, *keys)
         description = f"{_shown_path(keys)}: {kind}"
-        if keys and description not in named:
-            named.append(description)
+        if keys:
+            named[description] = None
     others = len(named) - _NAMED_MEMBERS_LIMIT
-    shown = "; ".join(named[:_NAMED_MEMBERS_LIMIT])
+    shown = "; ".join(list(named)[:_NAMED_MEMBERS_LIMIT])
     return f"{shown}; and {others} more" if others > 0 else shown

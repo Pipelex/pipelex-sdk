@@ -94,7 +94,7 @@ from pipelex_sdk.errors import (
     response_unreadable_problem,
 )
 from pipelex_sdk.older_runtime import convert_older_contracts
-from pipelex_sdk.runs import RunArtifact, RunArtifactLink, RunResultCompleted, RunResultFailed, RunResultRunning, RunResults
+from pipelex_sdk.runs import RunArtifact, RunArtifactLink, RunResultCompleted, RunResultFailed, RunResultRunning, RunResults, warn_of_unread_artifact
 from pipelex_sdk.stored_texts import (
     STORED_TEXT_REFERENCE_FIELDS,
     STORED_TEXT_VALUE_FIELDS,
@@ -2185,7 +2185,16 @@ async def _fetch_validated(
     """One link fetched and its fields validated as `RunResults` fields, a file that does not validate naming its own
     artifact in the `ArtifactFetchError` it raises, and the members it was refused for.
     """
-    fields = await fetch_run_artifact(client, artifact, link, options)
+    try:
+        fields = await fetch_run_artifact(client, artifact, link, options)
+    except ArtifactFetchError as exc:
+        # A file that was fetched and is not JSON is one more fault of a description, which never costs the run's
+        # output. A fetch that failed is not: the link may work on another read.
+        if exc.reason != RUN_ARTIFACT_UNREADABLE or not artifact.is_description:
+            raise
+        reason = f"{artifact}: not JSON"
+        warn_of_unread_artifact(artifact, reason=reason)
+        return _FetchedArtifact(fields={artifact: None}, unread={artifact: reason})
     try:
         validated = RunResults.model_validate({"pipeline_run_id": run_id, **fields})
     except ValidationError as exc:

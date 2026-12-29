@@ -94,6 +94,10 @@ _CREDENTIAL_CODES = frozenset({CoreCode.AUTH_MISSING_CREDENTIAL, CoreCode.AUTH_I
 #: The capability a `runtime.unsupported` names when the server stores no file.
 _UPLOAD_CAPABILITY = "file upload"
 
+#: The reason of a long text whose form, which says what is a text, was written and the installed SDK cannot read it.
+#: Spelled here because `pipelex-sdk` 0.98 has neither the reason nor a constant for it: a later one raises it.
+_CONCEPTS_UNREADABLE = "concepts_unreadable"
+
 
 class RunCommand(StrEnum):
     """The mode group whose command failed, for the hint that must not send you back to it."""
@@ -167,9 +171,10 @@ def present_stored_text_failure(exc: StoredTextLoadError) -> ErrorPresentation:
     """A run that finished, one of whose long texts, kept in the run's storage, could not be loaded.
 
     Read with `isinstance` for the data the class alone carries: where the text sits in the result (`path`), why it
-    failed (`reason`), and the result as it was answered (`wire_results`), which the SDK sets only when nothing else
-    holds it. It is never a run still going: the run is over. The message is the CLI's own, since the SDK's sentence
-    can advise reading the result again, which a result kept nowhere cannot be.
+    failed (`reason`), and the result as it was answered (`wire_results`), which the SDK sets when nothing else
+    holds it, and for a form it cannot read (`concepts_unreadable`), whichever way the run was answered. It is never
+    a run still going: the run is over. The message is the CLI's own, since the SDK's sentence can advise reading the
+    result again, which a result kept nowhere cannot be.
 
     The problem's verdict judges loading the text, not running the method, so its retry line is left out and the
     hint says what a second try means here. A self-hosted runner, which keeps no durable runs, answers
@@ -183,7 +188,14 @@ def present_stored_text_failure(exc: StoredTextLoadError) -> ErrorPresentation:
     # whole, so there it never will, but a durable read can land between the run writing its output and its forms,
     # so reading again in a moment can pass whatever the problem's verdict says.
     can_pass = exc.problem.effective_retry is RetryVerdict.YES or (not kept_nowhere and exc.reason == STORED_TEXT_CONCEPTS_MISSING)
-    if kept_nowhere:
+    if exc.reason == _CONCEPTS_UNREADABLE:
+        # The one reason that carries the result for a durable run too, so what holds it is left to the reader.
+        hint = (
+            "The API is probably newer than the installed `pipelex-sdk`: move it with `uv lock --upgrade-package pipelex-sdk`, "
+            "then `make install`. A result the server keeps can then be read again with `widget detached wait <run id>`, "
+            "which does not run the method again."
+        )
+    elif kept_nowhere:
         if can_pass:
             hint = (
                 "The runner answered the result in one request and kept it nowhere else, so it cannot be read again. "

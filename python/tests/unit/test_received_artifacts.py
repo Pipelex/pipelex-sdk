@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from pipelex_sdk.artifacts import follow_artifact_links
 from pipelex_sdk.client import PipelexAPIClient
 from pipelex_sdk.crate_models import PipeIOResponseAdapter, PipeIOValidReport
+from pipelex_sdk.errors import ArtifactFetchError
 from pipelex_sdk.runs import RunArtifact, RunResultCompleted, RunResults
 from tests.unit.conftest import BASE_URL
 
@@ -166,6 +167,12 @@ def _read_blocking(artifacts: dict[str, Any]) -> RunResults:
 _READERS = [pytest.param(_read_hosted, id="hosted"), pytest.param(_read_blocking, id="blocking")]
 
 
+def _linking(name: str) -> RunResults:
+    """A result holding its main stuff inline and `name` by reference."""
+    link = {"url": f"https://store.example/{name}.json?sig=1", "expires_at": "2099-01-01T00:00:00Z"}
+    return RunResults.model_validate({"pipeline_run_id": "run-1", "main_stuff": _MAIN_STUFF, name: None, "artifact_links": {name: link}})
+
+
 class TestReceivedArtifacts:
     @pytest.mark.parametrize("read", _READERS)
     def test_artifacts_of_the_pinned_standard_read_with_no_warning(
@@ -261,6 +268,77 @@ class TestReceivedArtifacts:
         assert followed.artifact_links is None
         # What the answer itself could not be read for is still said beside what the file was refused for.
         assert followed.unread_artifacts == {RunArtifact.INPUT_FORM: "input_form: wrong type", **unread}
+
+    @pytest.mark.parametrize("name", list(_ARTIFACTS))
+    def test_a_linked_description_that_is_not_json_costs_nothing_else(
+        self, mocker: MockerFixture, caplog: pytest.LogCaptureFixture, name: str
+    ) -> None:
+        store = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"{not json")))
+        mocker.patch("pipelex_sdk.artifacts._new_storage_client", return_value=store)
+
+        followed = asyncio.run(follow_artifact_links(PipelexAPIClient(api_key="k", base_url=BASE_URL), _linking(name)))
+
+        assert followed.main_stuff == _MAIN_STUFF
+        assert followed.model_dump()[name] is None
+        assert followed.unread_artifacts == {RunArtifact(name): f"{name}: not JSON"}
+        assert f"({name}: not JSON)" in caplog.text
+
+    def test_a_linked_description_the_store_refuses_still_raises(self, mocker: MockerFixture) -> None:
+        """The link may work on another read, so the artifact is not one this version cannot read."""
+        store = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(403)))
+        mocker.patch("pipelex_sdk.artifacts._new_storage_client", return_value=store)
+
+        with pytest.raises(ArtifactFetchError) as exc_info:
+            asyncio.run(follow_artifact_links(PipelexAPIClient(api_key="k", base_url=BASE_URL), _linking("output_form")))
+        assert exc_info.value.status == 403
+
+    @pytest.mark.parametrize(
+        ("name", "received", "ignored"),
+        [
+            pytest.param(
+                "input_form",
+                {"fields": [{**_INPUT_FIELD, "kind": "object", "fields": [{"kind": "text", "name": "sub", "required": True, "novel": None}]}]},
+                "fields.0.fields.0.novel",
+                id="nested-node",
+            ),
+            pytest.param(
+                "output_form",
+                {"field": {"kind": "list", "name": "many", "required": True, "item": {"kind": "prose", "required": True, "novel": None}}},
+                "field.item.novel",
+                id="item",
+            ),
+            pytest.param(
+                "output_form",
+                {
+                    "field": {
+                        "kind": "enum",
+                        "name": "pick",
+                        "required": True,
+                        "choices": ["a"],
+                        "options": [{"value": "a", "label": "A", "novel": None}],
+                    }
+                },
+                "field.options.0.novel",
+                id="option",
+            ),
+        ],
+    )
+    def test_an_unknown_member_that_holds_null_is_ignored_too(
+        self, caplog: pytest.LogCaptureFixture, name: str, received: dict[str, Any], ignored: str
+    ) -> None:
+        body = {name: {_PIPE_REF: received}}
+        before = copy.deepcopy(body)
+
+        results = _read_hosted(body)
+
+        assert results.unread_artifacts == {}
+        assert results.model_dump()[name] is not None
+        assert f"({name}.{_PIPE_REF}.{ignored}: unknown member)" in caplog.text
+        assert body == before
+
+    def test_a_null_under_a_member_the_standard_declares_is_still_refused(self) -> None:
+        results = _read_hosted({"output_form": {_PIPE_REF: {"field": {**_OUTPUT_FIELD, "title": None}}}})
+        assert set(results.unread_artifacts) == {RunArtifact.OUTPUT_FORM}
 
     def test_a_pipe_io_report_ignores_an_unknown_member_and_refuses_any_other_fault(self, caplog: pytest.LogCaptureFixture) -> None:
         answer: dict[str, Any] = {

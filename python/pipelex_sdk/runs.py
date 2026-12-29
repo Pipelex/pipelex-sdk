@@ -155,6 +155,17 @@ class RunArtifact(StrEnum):
             ):
                 return (self,)
 
+    @property
+    def is_description(self) -> bool:
+        """Whether this artifact describes the run's data rather than holding any, so that no fault in it may cost the
+        run's output (`RunResults.unread_artifacts`).
+        """
+        match self:
+            case RunArtifact.PIPE_IO_CONTRACTS | RunArtifact.INPUT_FORM | RunArtifact.OUTPUT_FORM:
+                return True
+            case RunArtifact.GRAPH_SPEC | RunArtifact.MAIN_STUFF | RunArtifact.WORKING_MEMORY | RunArtifact.TOKENS_USAGES:
+                return False
+
 
 # ── Responses ───────────────────────────────────────────────────────
 
@@ -704,6 +715,11 @@ _DESCRIPTION_ADAPTERS: Final[dict[RunArtifact, TypeAdapter[Any]]] = {
 }
 
 
+def warn_of_unread_artifact(artifact: RunArtifact, *, reason: str) -> None:
+    """Log that one of a run's artifacts reads `None` although it was written, `reason` saying why without any value of it."""
+    logger.warning("The run's %s could not be read by this version of pipelex-sdk and reads as None (%s).", artifact, reason)
+
+
 class RunResults(NamesWithheldFiles):
     """Result artifacts for a completed run — `GET /v1/runs/{pipeline_run_id}/results`.
 
@@ -846,7 +862,7 @@ class RunResults(NamesWithheldFiles):
                 unread[artifact] = describe_refusal(refusal, received=description, under=artifact)
         results = handler(members)
         for artifact, reason in unread.items():
-            logger.warning("The run's %s could not be read by this version of pipelex-sdk and reads as None (%s).", artifact, reason)
+            warn_of_unread_artifact(artifact, reason=reason)
         results._unread_artifacts = unread  # ruff: ignore[private-member-access]
         return results
 
