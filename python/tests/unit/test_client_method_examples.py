@@ -241,7 +241,9 @@ class TestClientMethodExamples:
             asyncio.run(api_client.create_method_example(_METHOD_ID, name="n", inputs={}))
 
         unreadable = exc_info.value
-        assert str(unreadable) == f"API POST /v1/methods/{_METHOD_ID}/examples answered 201 with a body that is not the answer the route returns"
+        assert str(unreadable).endswith(
+            f"/v1/methods/{_METHOD_ID}/examples answered 201 with a body that is not the answer the route returns (input_revision: missing)"
+        )
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")
 
@@ -286,7 +288,9 @@ class TestClientMethodExamples:
             asyncio.run(_collect_examples(api_client))
 
         unreadable = exc_info.value
-        assert str(unreadable) == f"API GET /v1/methods/{_METHOD_ID}/examples answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith(
+            f"API GET /v1/methods/{_METHOD_ID}/examples answered 200 with a body that is not the answer the route returns ("
+        )
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")
 
@@ -530,8 +534,8 @@ class TestClientMethodExamples:
             asyncio.run(api_client.record_method_example_latest_run(_METHOD_ID, _EXAMPLE_ID, run_id="run_2", input_revision=2))
 
         unreadable = exc_info.value
-        assert str(unreadable) == (
-            f"API PUT /v1/methods/{_METHOD_ID}/examples/{_EXAMPLE_ID}/latest-run answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith(
+            f"API PUT /v1/methods/{_METHOD_ID}/examples/{_EXAMPLE_ID}/latest-run answered 200 with a body that is not the answer the route returns ("
         )
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")
@@ -636,9 +640,8 @@ class TestClientMethodExamples:
             asyncio.run(api_client.save_assistant_method_example(_METHOD_ID, name="n", inputs={}))
 
         unreadable = exc_info.value
-        assert (
-            str(unreadable)
-            == f"API POST /v1/methods/{_METHOD_ID}/examples/assistant-save answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith(
+            f"API POST /v1/methods/{_METHOD_ID}/examples/assistant-save answered 200 with a body that is not the answer the route returns ("
         )
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")
 
@@ -786,7 +789,8 @@ class TestClientMethodExamples:
             asyncio.run(call(api_client))
 
         unreadable = exc_info.value
-        assert str(unreadable).endswith(f"answered {status} with a body that is not the answer the route returns")
+        assert f"answered {status} with a body that is not the answer the route returns (" in str(unreadable)
+        assert str(unreadable).endswith("latest_run_id: missing)")
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")
 
@@ -826,6 +830,7 @@ class TestClientMethodExamples:
             asyncio.run(call(api_client))
 
         unreadable = exc_info.value
-        assert str(unreadable).endswith(f"answered {status} with a body that is not the answer the route returns")
+        assert f"answered {status} with a body that is not the answer the route returns (" in str(unreadable)
+        assert f"{field}: " in str(unreadable)
         assert isinstance(unreadable.__cause__, ValidationError)
         assert (unreadable.problem.domain, unreadable.problem.retry) == ("runtime", "no")

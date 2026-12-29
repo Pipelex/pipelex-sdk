@@ -93,7 +93,7 @@ class TestClientRunFileListing:
         with pytest.raises(ApiResponseError) as exc_info:
             asyncio.run(api_client.list_run_files("run_7"))
 
-        assert str(exc_info.value) == "API GET /v1/runs/run_7/files answered 200 with a body that is not the answer the route returns"
+        assert str(exc_info.value).startswith("API GET /v1/runs/run_7/files answered 200 with a body that is not the answer the route returns (")
         assert exc_info.value.problem.code == "client.response_unreadable"
 
     def test_list_raises_for_another_organizations_run(

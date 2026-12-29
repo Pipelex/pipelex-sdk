@@ -720,6 +720,51 @@ class TestCli:
 
         _check(case, outcome, root)
 
+    def test_a_stored_text_whose_form_cannot_be_read_prints_the_output_and_says_to_upgrade(
+        self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Not a shared case: `@pipelex/sdk` does not validate the forms, so it has no such failure."""
+        reference = {"url": "pipelex-storage://acme/runs/run-7/generated/3f9a/value.txt", "size": 48210, "preview": "All good"}
+        case: dict[str, Any] = {
+            "name": "python/hosted-stored-text-unreadable-form",
+            "argv": ["run", "--method", "mt_receipts01"],
+            "routes": {
+                "GET /v1/version": [{"answer": "version/hosted"}],
+                "POST /v1/start": [{"status": 202, "body": {"pipeline_run_id": "run-7", "state": "STARTED", "created_at": "2026-10-08T10:00:00Z"}}],
+                "GET /v1/runs/run-7/results?artifacts=main_stuff": [{"status": 200, "body": {"pipeline_run_id": "run-7", "main_stuff": reference}}],
+                "GET /v1/runs/run-7/results?artifacts=input_form,output_form,working_memory": [
+                    {
+                        "status": 200,
+                        "body": {
+                            "pipeline_run_id": "run-7",
+                            "working_memory": {
+                                "root": {"review": {"concept": "receipts.Review", "content": reference}},
+                                "aliases": {"main_stuff": "review"},
+                            },
+                            "output_form": {"receipts.review": {"field": {"kind": "hologram"}}},
+                            "input_form": {},
+                        },
+                    }
+                ],
+            },
+            "expect": {
+                "exit_code": 1,
+                "stdout": f"{json.dumps(reference, indent=2)}\n",
+                "stderr": [
+                    "Error: the run completed, but the stored text at $ in its output could not be loaded (concepts_unreadable).\n",
+                    "Reason: this version of pipelex-sdk could not read the form that says which values of the output are stored texts.\n",
+                    "Next step: upgrade pipelex-sdk, since the API may be newer than this version.\n",
+                    "The output above is the run's answer, each stored text still its reference.\n",
+                ],
+                "stderr_excludes": ["may still be going", "unexpected failure"],
+            },
+        }
+        root = tmp_path.resolve()
+
+        outcome = _run_case(case, root, mocker, monkeypatch)
+
+        _check(case, outcome, root)
+
     # ── An interrupt the table cannot express ─────────────────────────────────────────────────────
 
     @pytest.mark.parametrize(("early", "case"), [(early, case) for _, early, case in _EARLY_SCENARIOS], ids=[name for name, _, _ in _EARLY_SCENARIOS])

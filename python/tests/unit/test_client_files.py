@@ -196,7 +196,7 @@ class TestClientFiles:
         with pytest.raises(ApiResponseError) as exc_info:
             asyncio.run(api_client.list_files())
 
-        assert str(exc_info.value) == "API GET /v1/files answered 200 with a body that is not the answer the route returns"
+        assert str(exc_info.value).startswith("API GET /v1/files answered 200 with a body that is not the answer the route returns (")
         assert exc_info.value.problem.code == "client.response_unreadable"
 
     def test_iterate_follows_the_cursor_through_an_empty_page_sending_the_same_filters(
@@ -580,7 +580,7 @@ class TestClientFiles:
             asyncio.run(api_client.link_files([FileLinkTarget(file_id=FileBodies.FILE_ID), FileLinkTarget(file_id="fl_gone")]))
 
         unreadable = exc_info.value
-        assert str(unreadable) == "API POST /v1/files/links answered 200 with a body that is not the answer the route returns"
+        assert str(unreadable).startswith("API POST /v1/files/links answered 200 with a body that is not the answer the route returns")
         assert "X-Amz-Signature=deadbeef" not in (unreadable.response_body or "")
         assert "deadbeef" not in str(unreadable.__cause__)
         assert unreadable.problem.code == "client.response_unreadable"

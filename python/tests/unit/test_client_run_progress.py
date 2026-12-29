@@ -330,7 +330,7 @@ class TestClientRunProgress:
         with pytest.raises(ApiResponseError) as exc_info:
             asyncio.run(client.get_run_progress("run-1"))
 
-        assert str(exc_info.value) == "API GET /v1/runs/run-1/progress answered 200 with a body that is not the answer the route returns"
+        assert str(exc_info.value).startswith("API GET /v1/runs/run-1/progress answered 200 with a body that is not the answer the route returns (")
         assert isinstance(exc_info.value.__cause__, ValidationError)
         assert exc_info.value.problem.code == "client.response_unreadable"
 

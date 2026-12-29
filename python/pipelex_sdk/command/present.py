@@ -22,6 +22,7 @@ from mthds.protocol.absence import is_absence_document
 from mthds.protocol.exceptions import PipelineRequestError
 
 from pipelex_sdk.absence import absence_reason, list_entries, read_absence
+from pipelex_sdk.artifact_models import STORED_TEXT_CONCEPTS_UNREADABLE
 from pipelex_sdk.command.io import EXIT_FAILED, EXIT_USAGE, CommandError
 from pipelex_sdk.command.json_text import to_json_text
 from pipelex_sdk.errors import (
@@ -52,6 +53,10 @@ _FILE_INPUT_FORMS = 'A file input takes a local path, an http(s) or pipelex-stor
 
 #: The line under a stored text that did not load, when the run's answer was printed in its place.
 WIRE_OUTPUT_LINE = "The output above is the run's answer, each stored text still its reference."
+
+#: What a stored text did not load for when the form that would say it is one cannot be read, and what to do about it.
+UNREADABLE_FORM_REASON_LINE = "Reason: this version of pipelex-sdk could not read the form that says which values of the output are stored texts."
+UPGRADE_NEXT_STEP_LINE = "Next step: upgrade pipelex-sdk, since the API may be newer than this version."
 
 
 @dataclass(frozen=True)
@@ -117,11 +122,12 @@ def _present_stored_text_failure(exc: StoredTextLoadError) -> PresentedError:
     output and why, its problem's reason and next step, and, when the error carried the run's answer, a line saying the
     output printed above is that answer. The run is over, so nothing says it may still be going.
     """
-    lines = [
-        f"Error: the run completed, but the stored text at {exc.path} in its output could not be loaded ({exc.reason}).",
-        f"Reason: {_reason_of(exc.problem)}",
-        *_next_step_lines(exc.problem),
-    ]
+    lines = [f"Error: the run completed, but the stored text at {exc.path} in its output could not be loaded ({exc.reason})."]
+    if exc.reason == STORED_TEXT_CONCEPTS_UNREADABLE:
+        # The problem says the answer could not be read; the usual cause, an API newer than this package, says what to do.
+        lines.extend([UNREADABLE_FORM_REASON_LINE, UPGRADE_NEXT_STEP_LINE])
+    else:
+        lines.extend([f"Reason: {_reason_of(exc.problem)}", *_next_step_lines(exc.problem)])
     if exc.wire_results is not None:
         lines.append(WIRE_OUTPUT_LINE)
     return PresentedError(lines=lines, exit_code=EXIT_FAILED)

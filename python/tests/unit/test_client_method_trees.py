@@ -448,7 +448,7 @@ class TestClientMethodTrees:
                 json.dumps(
                     {"missing": [{"sha256": "a" * 64, "size": "big", "upload": {"method": "PUT", "url": _link("a" * 64), "headers": {}}}]}
                 ).encode(),
-                "a body that is not the answer the route returns",
+                "a body that is not the answer the route returns (missing.0.size: wrong type)",
                 True,
                 id="wrong-shape",
             ),
@@ -581,7 +581,8 @@ class TestClientMethodTrees:
             asyncio.run(_read_listing(client, route))
 
         error = _unreadable(caught, signature=_LISTING_SIGNATURE)
-        assert str(error).endswith("answered 200 with a body that is not the answer the route returns")
+        kind = "refused" if fault == "uppercase-sha256" else "missing"
+        assert str(error).endswith(f"answered 200 with a body that is not the answer the route returns (files.1.{member}: {kind})")
         assert [file["url"] for file in json.loads(error.response_body)["files"]] == ["[redacted]", "[redacted]"]
         assert isinstance(error.__cause__, ValidationError)
         assert [failure["loc"] for failure in error.__cause__.errors()] == [("files", 1, member)]

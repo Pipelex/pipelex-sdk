@@ -29,10 +29,11 @@ a consumer that wants to name a node's type (`ListField`, `PresenceMarker`, …)
 the reason that used to cover all four: no published package declares them, so a type here could
 only be a copy.
 
-Strictness composes rather than spreads. The imported artifacts are **closed** shapes
-(`extra="forbid"`) — a member this `mthds` version does not define is version drift, refused at the
-parse — while the report envelope around them stays extension-open (`extra="allow"`), so an
-unrelated field a future server adds to the report still parses and still rides `model_extra`.
+The report envelope is extension-open (`extra="allow"`), so an unrelated field a future server adds
+to it still parses and rides `model_extra`. The imported artifacts are **closed** shapes in `mthds`, and
+a server may be newer than this package, so they are read through `pipelex_sdk.received_artifacts`: a
+member this `mthds` version does not define is ignored with a warning, and any other fault fails the
+parse, since the artifact is what the caller asked for.
 
 `PipelexAPIClient.validate()` returns this `PipelexValidationResult` (parsed via
 `PipelexValidationResultAdapter`); the protocol base `MthdsAPIClient.validate()` returns the
@@ -44,15 +45,13 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal, TypeAlias
 
-from mthds.protocol.input_form import InputForm
-from mthds.protocol.output_form import OutputForm
 from mthds.protocol.problem.models import ProblemItem
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from pipelex_sdk._pydantic_utils import empty_list_factory_of
 from pipelex_sdk.method_layout_models import MethodLayouts
-from pipelex_sdk.older_runtime import ReceivedPipeIOContracts
 from pipelex_sdk.problem_items import ProblemItems
+from pipelex_sdk.received_artifacts import AnsweredInputForm, AnsweredOutputForm, AnsweredPipeIOContracts
 from pipelex_sdk.withheld_files import NamesWithheldFiles
 
 VALIDATION_VIEW_INPUT_FORM: Final[str] = "input_form"
@@ -177,7 +176,7 @@ class PipelexValidationReport(NamesWithheldFiles):
     asks for a pipe rather than deriving one from `bundle_blueprint`, whose own `main_pipe` says
     nothing of the manifest or of the other bundles."""
 
-    pipe_io_contracts: ReceivedPipeIOContracts = Field(default_factory=dict)
+    pipe_io_contracts: AnsweredPipeIOContracts = Field(default_factory=dict)
     """The per-pipe I/O contracts, typed by importing the standard's own client models.
 
     `PipeIOContracts` is `dict[pipe_ref, PipeIOContract]` (`mthds.protocol.pipe_io_contracts`), so a
@@ -193,10 +192,9 @@ class PipelexValidationReport(NamesWithheldFiles):
     declaration per language is what makes drift impossible, which is precisely what keeping it
     opaque used to buy.
 
-    Contracts are **closed** shapes: a member this `mthds` version does not define is version drift
-    and fails the parse. That closure is scoped to the artifact — the report around it stays
-    extension-open — and it is the reason a contract from a runner predating the presence/multiplicity
-    reshape no longer parses.
+    A member this `mthds` version does not define, which a newer server may state, is ignored with a
+    warning. Any other fault fails the parse: a missing member, a wrong type, or a contract from a runner
+    predating the presence/multiplicity reshape.
 
     Defaults to an empty map rather than `None`: the Pipelex valid arm always states the artifact, so
     no caller has to test for its absence."""
@@ -244,7 +242,7 @@ class PipelexValidationReport(NamesWithheldFiles):
     A file of the tree with no entry is read by no step: the bundles themselves, a README, a package's
     `__init__.py` beside its modules. Defaults empty for the same reason as `tree_files_read`."""
 
-    input_form: InputForm | None = None
+    input_form: AnsweredInputForm | None = None
     """Per-pipe input-form descriptors, keyed exactly like `pipe_io_contracts`, typed by importing
     the standard's own client models.
 
@@ -252,7 +250,7 @@ class PipelexValidationReport(NamesWithheldFiles):
     `fields` are the recursive `InputFormField` union discriminated on `kind`: narrow a node with
     `match node: case ListField(): ...` or an `isinstance` check, importing the per-kind models from
     `mthds.protocol.input_form`. Imported rather than restated, for the same reason as the contracts,
-    and closed the same way.
+    and read the same way.
 
     The recursion changes layer, and a consumer narrowing it has to follow. Since `mthds` v0.10.0 the
     union is split in two by whether the node names itself: a top-level field is the **named** union
@@ -265,7 +263,7 @@ class PipelexValidationReport(NamesWithheldFiles):
     (`VALIDATION_VIEW_INPUT_FORM`), and an older runner emitted it unconditionally — `None` by
     default is the one typing that reads a body from either runner correctly."""
 
-    output_form: OutputForm | None = None
+    output_form: AnsweredOutputForm | None = None
     """Opt-in structured view: the per-pipe output-form descriptors, the twin of `input_form` on
     the other side of the pipe, requested through `views: ["output_form"]`.
 

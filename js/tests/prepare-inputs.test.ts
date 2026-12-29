@@ -1742,6 +1742,20 @@ describe("prepareInputs refuses a malformed descriptor before anything is upload
     );
   });
 
+  // Not a shared case: `pipelex-sdk` ignores a member the node's shape does not define.
+  it("refuses optional_items on a node that is no list", async () => {
+    const entry = structuredClone(
+      MALFORMED_FORMS.answer.input_form[MALFORMED_FORMS.pipe_ref],
+    ) as unknown as { fields: Record<string, unknown>[] };
+    entry.fields[0] = { ...entry.fields[0], optional_items: true };
+    const client = makeClient([], { result: malformedAnswer(entry) });
+
+    await expect(prepareInputs(client, { files: FILES, inputs: {} })).rejects.toThrow(
+      "is malformed at fields[0].optional_items: ",
+    );
+    expect(client.uploadCalls).toHaveLength(0);
+  });
+
   it("refuses the first malformation in document order", async () => {
     const entry = structuredClone(
       MALFORMED_FORMS.answer.input_form[MALFORMED_FORMS.pipe_ref],
