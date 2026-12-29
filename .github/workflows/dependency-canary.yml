@@ -52,8 +52,12 @@ jobs:
 
       # The lockfile's diff names each version that moved, which is where to look first when a later step fails.
       - name: Upgrade dependencies to the newest versions within ranges
+        # npm 11, which the release uses too: the npm 10 of Node 22 crashes when it resolves the development
+        # dependencies without a lockfile ("Cannot read properties of null (reading 'edgesOut')").
         run: |
-          npm update
+          npm install -g npm@11
+          rm -rf node_modules package-lock.json
+          npm install
           npm ls --depth=0
           git diff --unified=0 package-lock.json | grep -E '^[-+] +"(resolved|version)"' || echo "Nothing moved."
 
