@@ -29,8 +29,8 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@pipelex/mthds-form": "^0.61.0",
-    "@pipelex/mthds-ui": "^0.86.0",
+    "@pipelex/mthds-form": "^0.63.0",
+    "@pipelex/mthds-ui": "^0.89.0",
     "@pipelex/sdk": "^0.98.0",
     "next": "^16.4.6",
     "react": "^19.2.4",

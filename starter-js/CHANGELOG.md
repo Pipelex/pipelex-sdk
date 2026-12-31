@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The starter runs on `@pipelex/mthds-form` 0.63.0**: moved from 0.61.0. An integer past `Number.MAX_SAFE_INTEGER` typed in a box of JSON leaves the form as a `bigint`, which a Server Action and the SDK carry to the run digit for digit and `JSON.stringify` throws on, so `runInputBytes` (`src/lib/runRequest.ts`) now counts one as React writes it on the wire, and a text starting with `$` too, instead of skipping the size check. A project made earlier moves both packages, `npm install @pipelex/mthds-form@0.63.0 @pipelex/mthds-ui@0.89.0`, and takes that change with them.
+- **The starter's run timeline runs on `@pipelex/mthds-ui` 0.89.0**: moved from 0.86.0. A failed run names the step that ended it, where the timeline could name a deeper failure the method tolerates.
+
+### Fixed
+
+- **A method that takes JSON runs from the form**: a filled `native.JSON` input, a `dict` or an input of any type was refused with "must be object". The JSON typed there reaches the run as the value it spells, and a text that is not JSON is refused under its box in plain words.
+
 ## [v0.98.1] - 2026-12-28
 
 ### Added

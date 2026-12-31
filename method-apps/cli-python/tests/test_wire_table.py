@@ -14,9 +14,6 @@ command line, over the fake client, and holds it to the verdict:
 - where the kernel refuses, the CLI refuses as a usage error and names every input the kernel names
   as missing. It may name one more only where the kernel's own errors name it too: the kernel's
   missing scan passes over an empty list of a fixed count, which only its schema errors report.
-
-One disagreement is deliberate, and listed in `DISAGREEMENTS` with its reason: it is documented in
-`docs/cli-kernel.md`, and a case listed there is held to what the CLI does instead.
 """
 
 import json
@@ -36,16 +33,6 @@ TABLE: dict[str, Any] = json.loads((FIXTURES / "wire" / "table.json").read_text(
 
 #: An input the CLI's refusal names, as `collect_inputs` writes it: `name (--flag)`.
 _NAMED_INPUT = re.compile(r"(\w+) \(--[\w-]+\)")
-
-#: The cases where the CLI sends something other than the kernel, on purpose, by pipe and case.
-#: The kernel sends an `unknown` input, a `native.JSON` one, as the raw string its text area holds,
-#: which its own schema check then refuses as "must be object" and reports as missing: the web app
-#: cannot run such a pipe. The CLI parses the JSON its option is given and sends the object, which is
-#: what the input's schema asks for.
-DISAGREEMENTS: dict[tuple[str, str], dict[str, Any]] = {
-    ("every_kind.take_json", "every input"): {"payload": {"concept": "native.JSON", "content": {"json_obj": {"answer": 42}}}},
-    ("every_kind.take_json", "required only"): {"payload": {"concept": "native.JSON", "content": {"json_obj": {"answer": 42}}}},
-}
 
 
 def _case_id(case: dict[str, Any]) -> str:
@@ -74,11 +61,6 @@ def test_the_table_was_recorded_from_the_kernel_webapp_js_installs():
     assert {case["case"] for case in TABLE["cases"]} == {"every input", "required only", "nothing", "a blank row"}
 
 
-def test_every_disagreement_names_a_case_of_the_table():
-    recorded = {(case["pipe_ref"], case["case"]) for case in TABLE["cases"]}
-    assert set(DISAGREEMENTS) <= recorded
-
-
 @pytest.mark.parametrize("case", TABLE["cases"], ids=_case_id)
 def test_the_cli_sends_what_the_form_kernel_sends(case: dict[str, Any], fake_client: FakeClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     document = wire_contracts(case["fixture"])
@@ -94,12 +76,6 @@ def test_the_cli_sends_what_the_form_kernel_sends(case: dict[str, Any], fake_cli
     result = invoke(make_binding(contracts=contracts), command_line(options, case["given"]))
 
     verdict = case["verdict"]
-    disagreement = DISAGREEMENTS.get((case["pipe_ref"], case["case"]))
-    if disagreement is not None:
-        assert not verdict["ok"], "the kernel now sends this case: drop it from DISAGREEMENTS"
-        assert result.exit_code == 0, result.stderr
-        assert fake_client.started[0]["inputs"] == disagreement
-        return
     if verdict["ok"]:
         assert result.exit_code == 0, result.stderr
         assert fake_client.started[0]["inputs"] == verdict["inputs"]

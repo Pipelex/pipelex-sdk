@@ -17,12 +17,18 @@ export const MAX_RUN_INPUT_BYTES = 1_000_000;
 
 /**
  * The inputs' size as a Server Action sends them, near enough: their JSON, in
- * UTF-8 bytes. `null` when they do not serialize as JSON, in which case the
- * check is skipped and the action's own handling stands.
+ * UTF-8 bytes, with the two spellings React's encoding makes longer. It writes a
+ * `bigint`, which a box of JSON holds for an integer past
+ * `Number.MAX_SAFE_INTEGER`, as the string `"$n<digits>"`, and gives a string
+ * starting with `$` a second one. `null` when the inputs do not serialize as
+ * JSON, in which case the check is skipped and the action's own handling stands.
  */
 export function runInputBytes(input: unknown): number | null {
   try {
-    const json = JSON.stringify(input);
+    const json = JSON.stringify(input, (_key, value: unknown) => {
+      if (typeof value === "bigint") return `$n${value}`;
+      return typeof value === "string" && value.startsWith("$") ? `$${value}` : value;
+    }) as string | undefined;
     return json === undefined ? null : new TextEncoder().encode(json).length;
   } catch {
     return null;
