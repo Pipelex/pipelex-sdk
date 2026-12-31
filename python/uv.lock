@@ -305,7 +305,7 @@ wheels = [
 
 [[package]]
 name = "mthds"
-version = "0.36.0"
+version = "0.36.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -314,9 +314,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7f/13/239531fe8a12b231cbf61862ff0fa62c7b977337ab7571db8654d6892a1d/mthds-0.36.0.tar.gz", hash = "sha256:44381d5bbd18099fd2d2791a4ff78b84c9cd7ff569599177b4688cc8a7c2d8a4", size = 614920, upload-time = "2026-12-28T04:16:52.743Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7b/e4/30ae13925fd6196a8c43e29e63a9501039536a9949fd4b5063d58725dbaf/mthds-0.36.1.tar.gz", hash = "sha256:d19a336b46c2c8eb7c539016ac4cbd555722b2015ee3a2ea91e8e9aca7eb77e6", size = 616395, upload-time = "2026-12-31T17:15:44.07Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/17/02/981edad75fe0b39bdc88a54bcebe3328e1956f633242ff48a15619ad02d8/mthds-0.36.0-py3-none-any.whl", hash = "sha256:5a1ee96dd870dcf0f1bf164236bbe1ab6150729abb5f46308cbc91ebe300a116", size = 243295, upload-time = "2026-12-28T04:16:51.21Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/aa/c6c2f2db90653987ee23e33ed9923f5e2db50fa6b9d58438059edb12d791/mthds-0.36.1-py3-none-any.whl", hash = "sha256:ebed55171f7e71ef2555ecaace77aa75a0ab34eeb0c63b76ec524af77d0140e9", size = 243336, upload-time = "2026-12-31T17:15:42.807Z" },
 ]
 
 [[package]]
@@ -396,7 +396,7 @@ wheels = [
 
 [[package]]
 name = "pipelex-sdk"
-version = "0.99.0"
+version = "0.100.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
@@ -420,7 +420,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.23.0,<1.0.0" },
-    { name = "mthds", specifier = "==0.36.0" },
+    { name = "mthds", specifier = "==0.36.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "==1.19.1" },
     { name = "pydantic", specifier = ">=2.12.0,<3.0.0" },
     { name = "pylint", marker = "extra == 'dev'", specifier = "==4.0.9" },
