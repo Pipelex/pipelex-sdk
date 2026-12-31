@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **The starter runs on `@pipelex/mthds-form` 0.63.0**: moved from 0.61.0. An integer past `Number.MAX_SAFE_INTEGER` typed in a box of JSON leaves the form as a `bigint`, which a Server Action and the SDK carry to the run digit for digit and `JSON.stringify` throws on, so `runInputBytes` (`src/lib/runRequest.ts`) counts the inputs with the kernel's `stringifyJsonExactly`. A project made earlier moves both packages, `npm install @pipelex/mthds-form@0.63.0 @pipelex/mthds-ui@0.89.0`, and takes that change with them.
+- **The starter runs on `@pipelex/mthds-form` 0.63.0**: moved from 0.61.0. An integer past `Number.MAX_SAFE_INTEGER` typed in a box of JSON leaves the form as a `bigint`, which a Server Action and the SDK carry to the run digit for digit and `JSON.stringify` throws on, so `runInputBytes` (`src/lib/runRequest.ts`) now counts one as React writes it on the wire, and a text starting with `$` too, instead of skipping the size check. A project made earlier moves both packages, `npm install @pipelex/mthds-form@0.63.0 @pipelex/mthds-ui@0.89.0`, and takes that change with them.
 - **The starter's run timeline runs on `@pipelex/mthds-ui` 0.89.0**: moved from 0.86.0. A failed run names the step that ended it, where the timeline could name a deeper failure the method tolerates.
 
 ### Fixed

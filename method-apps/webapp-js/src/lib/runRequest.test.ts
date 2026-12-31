@@ -11,9 +11,13 @@ describe("runInputBytes", () => {
     expect(runInputBytes({ text: "é" })).toBe('{"text":""}'.length + 2);
   });
 
-  it("counts a large integer of a box of JSON by its digits", () => {
+  it("counts a large integer and a leading $ as React writes them on the wire", () => {
     const id = BigInt("12345678901234567891");
-    expect(runInputBytes({ id })).toBe('{"id":12345678901234567891}'.length);
+    expect(runInputBytes({ id })).toBe('{"id":"$n12345678901234567891"}'.length);
+    expect(runInputBytes({ price: "$12" })).toBe('{"price":"$$12"}'.length);
+    // As digits alone these would measure under the limit, and Next would refuse the body.
+    const ids = Array.from({ length: 45_000 }, () => BigInt("1234567890123456789"));
+    expect(runInputBytes({ ids })).toBeGreaterThan(MAX_RUN_INPUT_BYTES);
   });
 
   it("answers null for inputs that do not serialize as JSON", () => {
