@@ -57,10 +57,9 @@ The table is recorded by the method-app family's `scripts/record-wire-table.mjs`
 
 <!-- template-only:end -->
 
-## Where the command and the kernel disagree, on purpose
+## Where the command and the kernel differ, on purpose
 
-- **An `unknown` input, such as a `native.JSON` one.** The kernel sends the raw string its text area holds, which its own schema check then refuses as "must be object" and reports as missing, so the web app cannot run such a pipe. The command parses the JSON its option is given and sends the object, which is what the input's schema asks for. The replay lists these cases and holds the command to what it sends instead.
-- **An empty list of a fixed count.** The kernel's missing scan passes over it, and only its schema errors report it; the command names it as missing. Both refuse the run, and the replay allows the command to name an input the kernel's errors name.
+**An empty list of a fixed count.** The kernel's missing scan passes over it, and only its schema errors report it; the command names it as missing. Both refuse the run, and the replay allows the command to name an input the kernel's errors name.
 
 ## What is deliberately not built
 

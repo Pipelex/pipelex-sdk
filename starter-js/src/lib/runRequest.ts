@@ -1,3 +1,5 @@
+import { stringifyJsonExactly } from "@pipelex/mthds-form";
+
 /**
  * The largest set of inputs one run sends, in bytes of their JSON.
  *
@@ -17,12 +19,14 @@ export const MAX_RUN_INPUT_BYTES = 1_000_000;
 
 /**
  * The inputs' size as a Server Action sends them, near enough: their JSON, in
- * UTF-8 bytes. `null` when they do not serialize as JSON, in which case the
- * check is skipped and the action's own handling stands.
+ * UTF-8 bytes. A box of JSON holds an integer past `Number.MAX_SAFE_INTEGER` as a
+ * `bigint`, which the form kernel's writer counts by its digits. `null` when the
+ * inputs do not serialize as JSON, in which case the check is skipped and the
+ * action's own handling stands.
  */
 export function runInputBytes(input: unknown): number | null {
   try {
-    const json = JSON.stringify(input);
+    const json = stringifyJsonExactly(input);
     return json === undefined ? null : new TextEncoder().encode(json).length;
   } catch {
     return null;

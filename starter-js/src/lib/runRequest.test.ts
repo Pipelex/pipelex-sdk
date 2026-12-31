@@ -11,11 +11,15 @@ describe("runInputBytes", () => {
     expect(runInputBytes({ text: "é" })).toBe('{"text":""}'.length + 2);
   });
 
+  it("counts a large integer of a box of JSON by its digits", () => {
+    const id = BigInt("12345678901234567891");
+    expect(runInputBytes({ id })).toBe('{"id":12345678901234567891}'.length);
+  });
+
   it("answers null for inputs that do not serialize as JSON", () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     expect(runInputBytes(cyclic)).toBeNull();
-    expect(runInputBytes({ count: BigInt(1) })).toBeNull();
     expect(runInputBytes(undefined)).toBeNull();
   });
 });

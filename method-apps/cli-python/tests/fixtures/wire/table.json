@@ -1,6 +1,6 @@
 {
   "comment": "What the form kernel, @pipelex/mthds-form, sends for each case, recorded from the kernel named below. `control` is the value the form's control holds, `cli` the option values the CLI is given for the same value, and `uploads` the local files a case names with the reference their upload answers. Do not edit.",
-  "kernel": "@pipelex/mthds-form 0.61.0",
+  "kernel": "@pipelex/mthds-form 0.63.0",
   "cases": [
     {
       "fixture": "complex-form",
@@ -1443,16 +1443,17 @@
       },
       "uploads": {},
       "verdict": {
-        "ok": false,
-        "missing_inputs": [
-          "payload"
-        ],
-        "errors": [
-          {
-            "property": ".payload",
-            "message": "must be object"
+        "ok": true,
+        "inputs": {
+          "payload": {
+            "concept": "native.JSON",
+            "content": {
+              "json_obj": {
+                "answer": 42
+              }
+            }
           }
-        ]
+        }
       }
     },
     {
@@ -1469,16 +1470,17 @@
       },
       "uploads": {},
       "verdict": {
-        "ok": false,
-        "missing_inputs": [
-          "payload"
-        ],
-        "errors": [
-          {
-            "property": ".payload",
-            "message": "must be object"
+        "ok": true,
+        "inputs": {
+          "payload": {
+            "concept": "native.JSON",
+            "content": {
+              "json_obj": {
+                "answer": 42
+              }
+            }
           }
-        ]
+        }
       }
     },
     {
