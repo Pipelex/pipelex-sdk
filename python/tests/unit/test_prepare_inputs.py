@@ -572,14 +572,22 @@ class TestPrepareInputs:
         assert len(prepared.uploads) == 2
 
     def test_copies_the_gaps_of_a_list_with_optional_items_through(self) -> None:
-        """A gap is taken as its document, or as the SDK's own reading of it from another run's result."""
         exhibits = ListField(name="exhibits", item=DocumentItem(required=True), optional_items=True, **_required())
         client = _FakePrepareClient(_report(_form(exhibits)))
         gap = {"_absent": True, "variable_name": "exhibits", "kind": "not_provided", "reason": "No scan."}
 
-        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"exhibits": [gap, AbsenceDocument.model_validate(gap), bytes([1])]}))
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"exhibits": [gap, bytes([1])]}))
 
-        assert prepared.inputs == {"exhibits": [gap, gap, {"url": "pipelex-storage://user/assets/1.bin"}]}
+        assert prepared.inputs == {"exhibits": [gap, {"url": "pipelex-storage://user/assets/1.bin"}]}
+
+    def test_takes_a_gap_read_from_another_result_as_the_document_it_is(self) -> None:
+        exhibits = ListField(name="exhibits", item=DocumentItem(required=True), optional_items=True, **_required())
+        client = _FakePrepareClient(_report(_form(exhibits)))
+        gap = {"_absent": True, "variable_name": "exhibits", "kind": "not_provided", "reason": "No scan."}
+
+        prepared = asyncio.run(prepare_inputs(client, files=_FILES, inputs={"exhibits": [AbsenceDocument.model_validate(gap)]}))
+
+        assert prepared.inputs == {"exhibits": [gap]}
 
     def test_refuses_a_gap_in_a_list_whose_items_may_not_be_missing(self) -> None:
         client = _FakePrepareClient(_report(_form(ListField(name="exhibits", item=DocumentItem(required=True), **_required()))))
