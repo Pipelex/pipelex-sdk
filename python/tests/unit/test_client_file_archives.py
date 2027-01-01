@@ -158,9 +158,10 @@ class TestClientFileArchives:
         assert archive.failure is not None
         assert archive.failure.code == FileArchiveFailureCode.FILE_GONE
 
-    def test_get_follows_the_documented_loop_until_ready(
+    def test_get_reads_each_state_of_an_archive_as_it_is_built(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
     ) -> None:
+        """Each read asks the platform again, so a caller polling an archive sees it queued, building, then ready."""
         send = patch_send(
             api_client,
             wire_response(200, json_body=FileBodies.QUEUED_ARCHIVE),
@@ -168,26 +169,11 @@ class TestClientFileArchives:
             wire_response(200, json_body=FileBodies.READY_ARCHIVE),
         )
 
-        async def _until_done() -> FileArchiveState:
-            archive = await api_client.get_file_archive(FileBodies.ARCHIVE_ID)
-            while archive.state in {FileArchiveState.QUEUED, FileArchiveState.BUILDING}:
-                archive = await api_client.get_file_archive(FileBodies.ARCHIVE_ID)
-            return archive.state
+        archives = [asyncio.run(api_client.get_file_archive(FileBodies.ARCHIVE_ID)) for _ in range(3)]
 
-        assert asyncio.run(_until_done()) == FileArchiveState.READY
+        assert [archive.state for archive in archives] == [FileArchiveState.QUEUED, FileArchiveState.BUILDING, FileArchiveState.READY]
+        assert [archive.url for archive in archives] == [None, None, FileBodies.ARCHIVE_URL]
         assert send.call_count == 3
-
-    def test_get_refuses_an_empty_archive_id_before_any_request(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        send = patch_send(api_client, wire_response(200, json_body=FileBodies.READY_ARCHIVE))
-
-        with pytest.raises(
-            RequestArgumentError, match=r"^get_file_archive\(\) takes an archive id, the archive's non-empty `archive_id`; got an empty string\.$"
-        ):
-            asyncio.run(api_client.get_file_archive(""))
-
-        send.assert_not_called()
 
     @pytest.mark.parametrize(
         "body",

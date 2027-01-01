@@ -376,8 +376,7 @@ class TestClientMethodCopies:
     @pytest.mark.parametrize(
         ("status", "code", "domain", "retry"),
         [
-            pytest.param(403, "auth.forbidden", "account", "no", id="not-a-web-session"),
-            pytest.param(403, "auth.forbidden", "account", "no", id="role"),
+            pytest.param(403, "auth.forbidden", "account", "no", id="forbidden"),
             pytest.param(404, MethodErrorCode.ORGANIZATION_NOT_FOUND, "input", "no", id="destination"),
             pytest.param(404, MethodErrorCode.NOT_FOUND, "input", "no", id="unknown-method"),
             pytest.param(409, MethodErrorCode.BEING_DELETED, "input", "no", id="being-deleted"),

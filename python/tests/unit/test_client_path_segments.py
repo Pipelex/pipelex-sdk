@@ -59,6 +59,22 @@ _A_SHOWCASE_ID = "a showcase id"
 _AN_INPUT_NAME = "an input name"
 _SHOWCASE_ID = MethodShowcaseBodies.SHOWCASE_ID
 
+#: How a refusal words each id after its name, naming the value a caller is to give.
+_WORDED_AS: dict[str, str] = {
+    _A_METHOD_ID: "the method's non-empty bare catalog id",
+    _AN_EXAMPLE_ID: "the example's non-empty `example_id`",
+    _A_RUN_ID: "the run's non-empty `pipeline_run_id`",
+    _A_SHOWCASE_ID: "the showcase's non-empty `showcase_id`",
+    _AN_INPUT_NAME: "the snake_case name the method declares the input under",
+    "a file id": "the file's non-empty `file_id`",
+    "an archive id": "the archive's non-empty `archive_id`",
+    "an organization id": "the organization's non-empty `org_id`",
+    "a branding kit id": "the kit's non-empty `kit_id`",
+    "a document template id": "the template's non-empty `template_id`",
+    "a delivery id": "the delivery's non-empty `delivery_id`",
+    "an API key id": "the key's non-empty `id`",
+}
+
 #: Each route that puts an id in its path: what the id is, the route's name as a refusal names it, the call given
 #: that id, and the URL it addresses.
 _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
@@ -250,6 +266,10 @@ _ROUTES: list[tuple[str, str, IdRouteCall, IdRouteUrl]] = [
         lambda client, id_: client.update_run(id_, UpdateRunInput(status="FAILED")),
         lambda seg: f"{BASE_URL}/v1/runs/{seg}",
     ),
+    (_A_RUN_ID, "list_run_files", lambda client, id_: client.list_run_files(id_), lambda seg: f"{BASE_URL}/v1/runs/{seg}/files"),
+    ("a file id", "get_file", lambda client, id_: client.get_file(id_), lambda seg: f"{BASE_URL}/v1/files/{seg}"),
+    ("a file id", "rename_file", lambda client, id_: client.rename_file(id_, "n"), lambda seg: f"{BASE_URL}/v1/files/{seg}"),
+    ("an archive id", "get_file_archive", lambda client, id_: client.get_file_archive(id_), lambda seg: f"{BASE_URL}/v1/files/archives/{seg}"),
     (
         "an organization id",
         "rename_organization",
@@ -450,10 +470,9 @@ class TestClientPathSegments:
         with pytest.raises(RequestArgumentError) as exc_info:
             asyncio.run(call(client, cast("str", refused_id)))
 
-        message = str(exc_info.value)
-        assert message.startswith(f"{name}() takes {what}, ")
-        assert message.endswith(f"; got {got}.")
-        assert (exc_info.value.problem.code, exc_info.value.problem.retry) == ("client.argument_invalid", "no")
+        assert str(exc_info.value) == f"{name}() takes {what}, {_WORDED_AS[what]}; got {got}."
+        problem = exc_info.value.problem
+        assert (problem.code, problem.domain, problem.retry) == ("client.argument_invalid", "input", "no")
         assert sent == []
 
     @pytest.mark.parametrize("kept_id", _KEPT_IDS)

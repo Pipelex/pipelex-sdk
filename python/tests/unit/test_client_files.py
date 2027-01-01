@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -31,12 +31,39 @@ from tests.unit.conftest import BASE_URL, problem_document, refused_argument
 from tests.unit.test_data import FileBodies
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
     from pytest_mock import MockType
 
     from pipelex_sdk.client import PipelexAPIClient
     from tests.unit.conftest import ResponseBuilder, SendPatcher
 
+#: A call of one route on a client, as a coroutine `asyncio.run` drives.
+FileRouteCall: TypeAlias = "Callable[[PipelexAPIClient], Coroutine[Any, Any, object]]"
+
 _FILES_URL = f"{BASE_URL}/v1/files"
+
+
+def _copy_into_draft(client: PipelexAPIClient) -> Coroutine[Any, Any, object]:
+    return client.copy_file_into_draft("mt_abc", file_id="fl_1", path="a.png")
+
+
+#: Refusals of the file routes, with the status, code and domain of their problem documents.
+_REFUSALS: list[tuple[str, FileRouteCall, int, str, str]] = [
+    ("get-not-found", lambda client: client.get_file(FileBodies.FILE_ID), 404, "pipelex.storage.not_found", "input"),
+    (
+        "by-uri-other-organization",
+        lambda client: client.get_files_by_uri("pipelex-storage://org_2/assets/x.pdf"),
+        403,
+        "pipelex.org.mismatch",
+        "input",
+    ),
+    ("rename-runner", lambda client: client.rename_file(FileBodies.FILE_ID, "x"), 403, "auth.forbidden", "account"),
+    ("copy-runner", _copy_into_draft, 403, "auth.forbidden", "input"),
+    ("copy-stale-token", _copy_into_draft, 409, "pipelex.catalog.update_conflict", "input"),
+    ("copy-bad-path", _copy_into_draft, 422, "method.package_invalid", "input"),
+]
+_REFUSAL_PARAMS = [pytest.param(call, status, code, domain, id=name) for name, call, status, code, domain in _REFUSALS]
 
 #: The verdict of an argument refused before anything is sent: the caller changes it, and asking again unchanged cannot pass.
 
@@ -268,23 +295,27 @@ class TestClientFiles:
         assert [use.method_version for use in detail.uses.items] == [None, 3]
         assert detail.uses.next_cursor == "u2"
 
-    def test_get_reads_a_use_without_its_creator_as_none(
+    def test_get_reads_a_use_without_its_later_fields_as_none(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
     ) -> None:
-        """A platform that predates `created_by` leaves it out of every use, which still validates and reads as `None`."""
-        uses_without_creator: list[dict[str, Any]] = []
+        """A platform that predates `created_by` and `method_version` leaves them out of every use, which still validates
+        and reads each as `None`.
+        """
+        legacy_uses: list[dict[str, Any]] = []
         for use_body in FileBodies.DETAIL["uses"]["items"]:
             legacy_use = dict(use_body)
             del legacy_use["created_by"]
-            uses_without_creator.append(legacy_use)
-        body = {**FileBodies.DETAIL, "uses": {"items": uses_without_creator, "next_cursor": None}}
+            del legacy_use["method_version"]
+            legacy_uses.append(legacy_use)
+        body = {**FileBodies.DETAIL, "uses": {"items": legacy_uses, "next_cursor": None}}
         patch_send(api_client, wire_response(200, json_body=body))
 
         detail = asyncio.run(api_client.get_file(FileBodies.FILE_ID))
 
         assert [use.created_by for use in detail.uses.items] == [None, None]
+        assert [use.method_version for use in detail.uses.items] == [None, None]
         assert [use.holder_id for use in detail.uses.items] == ["ex_1", "run_7"]
-        assert all("created_by" not in use.model_fields_set for use in detail.uses.items)
+        assert all({"created_by", "method_version"}.isdisjoint(use.model_fields_set) for use in detail.uses.items)
 
     @pytest.mark.parametrize(
         "created_by",
@@ -327,24 +358,6 @@ class TestClientFiles:
         assert detail.uses.items[0].method_version == method_version
         assert type(detail.uses.items[0].method_version) is type(method_version)
 
-    def test_get_reads_a_use_without_its_method_version_as_none(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        """A platform that predates `method_version` leaves it out of every use, which still validates and reads as `None`."""
-        uses_without_version: list[dict[str, Any]] = []
-        for use_body in FileBodies.DETAIL["uses"]["items"]:
-            legacy_use = dict(use_body)
-            del legacy_use["method_version"]
-            uses_without_version.append(legacy_use)
-        body = {**FileBodies.DETAIL, "uses": {"items": uses_without_version, "next_cursor": None}}
-        patch_send(api_client, wire_response(200, json_body=body))
-
-        detail = asyncio.run(api_client.get_file(FileBodies.FILE_ID))
-
-        assert [use.method_version for use in detail.uses.items] == [None, None]
-        assert [use.holder_id for use in detail.uses.items] == ["ex_1", "run_7"]
-        assert all("method_version" not in use.model_fields_set for use in detail.uses.items)
-
     @pytest.mark.parametrize(
         "method_version",
         [
@@ -378,25 +391,6 @@ class TestClientFiles:
 
         assert _sent_query(send) == {"uses_limit": ["10"], "uses_cursor": ["u2"]}
 
-    @pytest.mark.parametrize(
-        ("file_id", "got"),
-        [
-            pytest.param("", "an empty string", id="empty"),
-            pytest.param("..", '"..", a dot segment', id="dot-segment"),
-            pytest.param(None, "None", id="none"),
-        ],
-    )
-    def test_get_refuses_a_file_id_that_names_no_file_before_any_request(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher, file_id: object, got: str
-    ) -> None:
-        send = patch_send(api_client, wire_response(200, json_body=FileBodies.DETAIL))
-
-        with pytest.raises(RequestArgumentError, match=rf"^get_file\(\) takes a file id, the file's non-empty `file_id`; got {got}") as exc_info:
-            asyncio.run(api_client.get_file(cast("str", file_id)))
-
-        assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
-        send.assert_not_called()
-
     def test_get_refuses_a_file_whose_uses_are_not_a_page(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
     ) -> None:
@@ -407,16 +401,6 @@ class TestClientFiles:
 
         assert isinstance(exc_info.value.__cause__, ValidationError)
         assert exc_info.value.problem.code == "client.response_unreadable"
-
-    def test_get_raises_not_found_for_another_organizations_file(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(api_client, wire_response(404, json_body=problem_document("pipelex.storage.not_found", 404, detail="Item not found.")))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.get_file(FileBodies.FILE_ID))
-
-        assert exc_info.value.problem.code == "pipelex.storage.not_found"
 
     # ----- get_files_by_uri -----------------------------------------------------------------------
 
@@ -455,16 +439,6 @@ class TestClientFiles:
 
         send.assert_not_called()
 
-    def test_by_uri_raises_forbidden_for_another_organizations_address(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(api_client, wire_response(403, json_body=problem_document("pipelex.org.mismatch", 403, detail="Not this organization's.")))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.get_files_by_uri("pipelex-storage://org_2/assets/x.pdf"))
-
-        assert exc_info.value.problem.code == "pipelex.org.mismatch"
-
     # ----- rename_file ----------------------------------------------------------------------------
 
     def test_rename_patches_the_name_alone_and_reads_the_name_the_rule_saved(
@@ -488,28 +462,6 @@ class TestClientFiles:
             asyncio.run(api_client.rename_file(FileBodies.FILE_ID, cast("str", None)))
 
         send.assert_not_called()
-
-    def test_rename_raises_auth_forbidden_for_a_runner_renaming_anothers_file(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(
-            api_client,
-            wire_response(
-                403,
-                json_body=problem_document(
-                    "auth.forbidden",
-                    403,
-                    domain="account",
-                    detail="Your role in this organization is runner.",
-                    params={"requirement": "a role that may change files"},
-                ),
-            ),
-        )
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.rename_file(FileBodies.FILE_ID, "x"))
-
-        assert (exc_info.value.problem.code, exc_info.value.problem.domain) == ("auth.forbidden", "account")
 
     # ----- link_files -----------------------------------------------------------------------------
 
@@ -665,23 +617,23 @@ class TestClientFiles:
 
         assert exc_info.value.problem.code == "client.response_unreadable"
 
-    @pytest.mark.parametrize(
-        ("status", "code"),
-        [
-            pytest.param(403, "auth.forbidden", id="runner"),
-            pytest.param(409, "pipelex.catalog.update_conflict", id="stale-token"),
-            pytest.param(422, "method.package_invalid", id="bad-path"),
-        ],
-    )
-    def test_copy_surfaces_the_platforms_refusals_by_code(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher, status: int, code: str
+    @pytest.mark.parametrize(("call", "status", "code", "domain"), _REFUSAL_PARAMS)
+    def test_a_file_route_surfaces_the_platforms_refusals(
+        self,
+        api_client: PipelexAPIClient,
+        wire_response: ResponseBuilder,
+        patch_send: SendPatcher,
+        call: FileRouteCall,
+        status: int,
+        code: str,
+        domain: str,
     ) -> None:
-        patch_send(api_client, wire_response(status, json_body=problem_document(code, status, detail="Refused.")))
+        patch_send(api_client, wire_response(status, json_body=problem_document(code, status, domain=domain, detail="Refused.")))
 
         with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.copy_file_into_draft("mt_abc", file_id="fl_1", path="a.png"))
+            asyncio.run(call(api_client))
 
-        assert exc_info.value.problem.code == code
+        assert (exc_info.value.problem.code, exc_info.value.problem.domain) == (code, domain)
 
     # ----- the record -----------------------------------------------------------------------------
 

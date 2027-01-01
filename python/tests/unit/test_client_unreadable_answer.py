@@ -68,7 +68,6 @@ _ROUTES: list[tuple[str, _Call, str]] = [
     ("list_runs", lambda client: client.list_runs(method_id="m1"), "GET /v1/runs?method_id=m1"),
     ("get_run_detail", lambda client: client.get_run_detail("run-1"), "GET /v1/runs/run-1"),
 ]
-_ROUTE_PARAMS = [pytest.param(call, route, id=name) for name, call, route in _ROUTES]
 
 # The routes whose answer carries signed links, a method's listing, so that no failure holding the body is chained.
 _LINK_BEARING_ROUTES = frozenset({"GET /v1/methods/m1"})
@@ -80,11 +79,13 @@ _OBJECT_ROUTE_PARAMS = [pytest.param(call, route, id=name) for name, call, route
 _LIST_ROUTE_PARAMS = [pytest.param(call, route, id=name) for name, call, route in _ROUTES if name in _LIST_ROUTE_NAMES]
 
 # A route of each way a reader refuses JSON that is not an object at the root of the body: a model (an inherited
-# protocol route), a discriminated union and the liveness probe's free-form object.
+# protocol route), a discriminated union, the liveness probe's free-form object and a completed run's results, which
+# are read before their model sees them.
 _ROOT_REFUSAL_ROUTES: list[tuple[str, _Call, str]] = [
     ("start", lambda client: client.start(pipe_code="p", files={"main.mthds": "x"}), "POST /v1/start"),
     ("validate-tree", lambda client: client.validate({"main.mthds": "x"}), "POST /v1/validate"),
     ("health", lambda client: client.health(), "GET /health"),
+    ("get_run_result", lambda client: client.get_run_result("run-1"), "GET /v1/runs/run-1/results"),
 ]
 
 # Routes answering an object that refuse one of the wrong shape: an inherited protocol route, a discriminated union,
@@ -124,9 +125,14 @@ _NOT_UTF8_ROUTES: list[tuple[str, _Call, str, int]] = [
     ("get_subscription", lambda client: client.get_subscription(), "GET /v1/billing/subscription", 200),
 ]
 
-# JSON-looking bodies the protocol's decoder refuses: nested deeper than its limit, far past the depth at which
-# Python's own decoder raises `RecursionError`, and numbers JSON does not define, which `json.loads` accepts.
+# The page a gateway answers in the API's place.
+_HTML_BODY = b"<html>Maintenance</html>"
+
+# Bodies the protocol's decoder refuses: one that is no JSON at all, then JSON-looking ones, nested deeper than its
+# limit, far past the depth at which Python's own decoder raises `RecursionError`, and numbers JSON does not define,
+# which `json.loads` accepts.
 _BODIES_THE_PROTOCOL_REFUSES = [
+    pytest.param(_HTML_BODY, id="html"),
     pytest.param(b"[" * 100_000 + b"]" * 100_000, id="nested-past-the-limit"),
     pytest.param(b'{"value": NaN}', id="nan"),
     pytest.param(b'{"value": -Infinity}', id="infinity"),
@@ -192,27 +198,9 @@ def _raised(call: _Call, client: PipelexAPIClient) -> ApiResponseError:
 
 
 class TestClientUnreadableAnswer:
-    @pytest.mark.parametrize(("call", "route"), _ROUTE_PARAMS)
-    def test_a_2xx_whose_body_is_not_json(self, call: _Call, route: str) -> None:
-        client = _client_answering(lambda _: httpx.Response(200, content=b"<html>Maintenance</html>", headers={"X-Request-ID": _REQUEST_ID}))
-
-        unreadable = _raised(call, client)
-
-        assert str(unreadable) == f"API {route} answered 200 with a body that is not JSON"
-        assert unreadable.status == 200
-        assert unreadable.response_body == "<html>Maintenance</html>"
-        assert unreadable.request_id == _REQUEST_ID
-        if route in _LINK_BEARING_ROUTES:
-            assert unreadable.__cause__ is None
-            assert unreadable.__context__ is None
-        else:
-            assert isinstance(unreadable.__cause__, json.JSONDecodeError)
-        # A 2xx the SDK cannot read: the runtime's fault, and nothing says a retry helps, unless it may have started a run.
-        assert unreadable.problem.code == _unreadable_code(route)
-
     @pytest.mark.parametrize("body", _BODIES_THE_PROTOCOL_REFUSES)
     @pytest.mark.parametrize(("call", "route", "status"), _REFUSED_JSON_ROUTE_PARAMS)
-    def test_a_2xx_whose_json_the_protocol_refuses(self, call: _Call, route: str, status: int, body: bytes) -> None:
+    def test_a_2xx_whose_body_is_not_json(self, call: _Call, route: str, status: int, body: bytes) -> None:
         """Decoded by the base's guarded decoder, as the `mthds` client decodes it: never a bare `RecursionError`, never a `NaN` read."""
         client = _client_answering(lambda _: httpx.Response(status, content=body, headers={"X-Request-ID": _REQUEST_ID}))
 
@@ -220,6 +208,8 @@ class TestClientUnreadableAnswer:
 
         assert str(unreadable) == f"API {route} answered {status} with a body that is not JSON"
         assert unreadable.status == status
+        if body == _HTML_BODY:
+            assert unreadable.response_body == body.decode()
         assert unreadable.request_id == _REQUEST_ID
         if route in _LINK_BEARING_ROUTES:
             # The decoder's failure holds the whole document, its links among them, so none is chained.
@@ -227,6 +217,7 @@ class TestClientUnreadableAnswer:
             assert unreadable.__context__ is None
         else:
             assert isinstance(unreadable.__cause__, json.JSONDecodeError)
+        # A 2xx the SDK cannot read: the runtime's fault, and nothing says a retry helps, unless it may have started a run.
         assert unreadable.problem.code == _unreadable_code(route)
 
     @pytest.mark.parametrize(("call", "route"), _OBJECT_ROUTE_PARAMS)
@@ -246,7 +237,8 @@ class TestClientUnreadableAnswer:
     @pytest.mark.parametrize(
         "body",
         [
-            pytest.param(b"[]", id="list"),
+            pytest.param(b"[]", id="empty-list"),
+            pytest.param(b'["not", "results"]', id="non-empty-list"),
             pytest.param(b"3", id="number"),
             pytest.param(b'"accepted"', id="string"),
             pytest.param(b"true", id="boolean"),
@@ -319,13 +311,6 @@ class TestClientUnreadableAnswer:
 
         assert str(unreadable) == f"API {route} answered 200 with a body that is not JSON"
         assert unreadable.problem.code == _unreadable_code(route)
-
-    def test_a_completed_run_whose_results_are_not_an_object(self) -> None:
-        client = _client_answering(lambda _: httpx.Response(200, json=["not", "results"]))
-
-        unreadable = _raised(lambda client: client.get_run_result("run-1"), client)
-
-        assert str(unreadable) == "API GET /v1/runs/run-1/results answered 200 with a body that is not an object"
 
     def test_the_blocking_path_reports_an_execute_answer_it_cannot_lift(self) -> None:
         """`start_and_wait` on a bare runner lifts `execute`'s answer onto `RunResults`, which refuses a

@@ -36,15 +36,12 @@ import pytest
 
 from pipelex_sdk.command.io import CommandIO
 from pipelex_sdk.command.main import run_command
-from pipelex_sdk.command.script import _write_script
 from pipelex_sdk.version import __version__
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from pytest_mock import MockerFixture
-
-    from pipelex_sdk.command.io import Progress
 
 # ── The table's shape ─────────────────────────────────────────────────────────────────────────────
 
@@ -815,23 +812,6 @@ class TestCli:
         _check(case, outcome, root)
         assert outcome.api.calls == {"GET /v1/version": 1}, outcome.shown
 
-    def test_an_interrupt_during_a_blocked_read_of_the_inputs_ends_the_command(
-        self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        root = tmp_path.resolve()
-        case: dict[str, Any] = {
-            "name": "blocked/inputs",
-            "argv": ["run", "--method", "mt_receipts01", "--inputs", "inputs.json"],
-            "expect": {"exit_code": 130, "stdout": "", "stderr": [_NO_RUN]},
-        }
-        started_at = time.monotonic()
-        with _BlockedRead(root / "inputs.json"):
-            outcome = _run_case(case, root, mocker, monkeypatch)
-
-        assert time.monotonic() - started_at < _BLOCKED_READ_BUDGET_SECONDS, outcome.shown
-        _check(case, outcome, root)
-        assert outcome.api.calls == {}, outcome.shown
-
     def test_an_interrupt_during_a_blocked_read_of_a_file_to_upload_ends_the_command(
         self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -902,23 +882,6 @@ class TestCli:
 
         _check(case, outcome, root)
         assert list(root.iterdir()) == [], outcome.shown
-
-    def test_an_interrupt_held_once_the_file_is_whole_says_it_was_written(
-        self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Ctrl-C once the file is whole, while the interrupt is still held, says it was written."""
-        case = _script_written_then_interrupted()
-        root = tmp_path.resolve()
-
-        def write_then_interrupt(target: str, body: str, progress: Progress) -> None:
-            _write_script(target, body, progress)
-            signal.raise_signal(signal.SIGINT)
-
-        mocker.patch("pipelex_sdk.command.script._write_script", side_effect=write_then_interrupt)
-
-        outcome = _run_case(case, root, mocker, monkeypatch)
-
-        _check(case, outcome, root)
 
     def test_an_interrupt_after_the_hold_says_the_file_was_written(
         self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch

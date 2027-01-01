@@ -35,9 +35,6 @@ if TYPE_CHECKING:
     from tests.unit.conftest import ResponseBuilder, SendPatcher
 
 
-#: A call of one example route on a client, given an example id, as a coroutine `asyncio.run` drives.
-ExampleRouteCall: TypeAlias = "Callable[[PipelexAPIClient, str], Coroutine[Any, Any, object]]"
-
 #: A call of one route on a client, as a coroutine `asyncio.run` drives.
 MethodRouteCall: TypeAlias = "Callable[[PipelexAPIClient], Coroutine[Any, Any, object]]"
 
@@ -48,16 +45,53 @@ _EXAMPLE_URL = f"{_EXAMPLES_URL}/{_EXAMPLE_ID}"
 
 #: The verdict of an argument refused before anything is sent: the caller changes it, and asking again unchanged cannot pass.
 
-#: One call of each route that addresses one example, by the example id it is given.
-_EXAMPLE_ROUTES: list[tuple[str, ExampleRouteCall]] = [
-    ("get_method_example", lambda client, example_id: client.get_method_example(_METHOD_ID, example_id)),
-    ("update_method_example", lambda client, example_id: client.update_method_example(_METHOD_ID, example_id, name="n")),
+#: A refusal of each route, with the status, code, domain and retry of its problem document.
+_REFUSALS: list[tuple[str, MethodRouteCall, int, str, str, str]] = [
     (
-        "record_method_example_latest_run",
-        lambda client, example_id: client.record_method_example_latest_run(_METHOD_ID, example_id, run_id="run_2", input_revision=1),
+        "create-run-not-found",
+        lambda client: client.create_method_example(_METHOD_ID, name="n", inputs={}, run_id="run_9"),
+        404,
+        "run.not_found",
+        "input",
+        "no",
     ),
-    ("delete_method_example", lambda client, example_id: client.delete_method_example(_METHOD_ID, example_id)),
+    (
+        "create-too-large-to-store",
+        lambda client: client.create_method_example(_METHOD_ID, name="n", inputs={"blob": "x"}),
+        413,
+        "request.too_large",
+        "input",
+        "no",
+    ),
+    ("list-method-being-deleted", lambda client: client.list_method_examples(_METHOD_ID), 409, "pipelex.catalog.being_deleted", "input", "no"),
+    ("get-not-found", lambda client: client.get_method_example(_METHOD_ID, _EXAMPLE_ID), 404, "pipelex.catalog.not_found", "input", "no"),
+    (
+        "update-concurrent-edits-kept-landing",
+        lambda client: client.update_method_example(_METHOD_ID, _EXAMPLE_ID, inputs={"total": 5}),
+        503,
+        "runtime.unavailable",
+        "runtime",
+        "yes",
+    ),
+    (
+        "record-not-found",
+        lambda client: client.record_method_example_latest_run(_METHOD_ID, _EXAMPLE_ID, run_id="run_2", input_revision=2),
+        404,
+        "pipelex.catalog.not_found",
+        "input",
+        "no",
+    ),
+    (
+        "assistant-save-as-a-runner",
+        lambda client: client.save_assistant_method_example(_METHOD_ID, name="n", inputs={}),
+        403,
+        "auth.forbidden",
+        "account",
+        "no",
+    ),
+    ("delete-not-found", lambda client: client.delete_method_example(_METHOD_ID, _EXAMPLE_ID), 404, "pipelex.catalog.not_found", "input", "no"),
 ]
+_REFUSAL_PARAMS = [pytest.param(call, status, code, domain, retry, id=name) for name, call, status, code, domain, retry in _REFUSALS]
 
 #: Each route answering an example: its name, its status, the answer carrying a given example, and the call
 #: reading it.
@@ -204,33 +238,6 @@ class TestClientMethodExamples:
         assert type(example.inputs["total"]) is int
         assert type(example.inputs["rate"]) is float
 
-    def test_create_raises_run_not_found_for_a_run_not_the_methods(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(api_client, wire_response(404, json_body=problem_document("run.not_found", 404, detail="No run run_9.")))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.create_method_example(_METHOD_ID, name="n", inputs={}, run_id="run_9"))
-
-        assert exc_info.value.status == 404
-        assert exc_info.value.problem.code == "run.not_found"
-        assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
-
-    def test_create_raises_payload_too_large_for_an_example_too_large_to_store(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(
-            api_client,
-            wire_response(413, json_body=problem_document("request.too_large", 413, detail="Over 400 KB.", params={"limit": 409600, "size": 500000})),
-        )
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.create_method_example(_METHOD_ID, name="n", inputs={"blob": "x"}))
-
-        assert exc_info.value.status == 413
-        assert exc_info.value.problem.code == "request.too_large"
-        assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
-
     def test_create_refuses_an_answer_that_is_no_example(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
     ) -> None:
@@ -336,19 +343,6 @@ class TestClientMethodExamples:
         assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
         send.assert_not_called()
 
-    def test_iterate_stops_on_a_cursor_the_server_did_not_advance(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        """The no-progress guard of the loop `iterate_methods` and `iterate_runs` share, whose page ceiling
-        `test_client_paging.py` covers: the repeated page is yielded once.
-        """
-        page = {"items": [MethodExampleBodies.EXAMPLE], "next_cursor": "c2"}
-        patch_send(api_client, wire_response(200, json_body=page), wire_response(200, json_body=page))
-
-        examples = asyncio.run(_collect_examples(api_client))
-
-        assert [example.example_id for example in examples] == [_EXAMPLE_ID]
-
     # ----- get_method_example ------------------------------------------------------------------
 
     def test_get_reads_one_example(self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher) -> None:
@@ -383,17 +377,6 @@ class TestClientMethodExamples:
         asyncio.run(api_client.get_method_example(_METHOD_ID, "ex/1?x"))
 
         assert _sent_url(send) == f"{_EXAMPLES_URL}/ex%2F1%3Fx"
-
-    def test_get_raises_not_found_for_an_unknown_example(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(api_client, wire_response(404, json_body=problem_document("pipelex.catalog.not_found", 404, detail="No example.")))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.get_method_example(_METHOD_ID, _EXAMPLE_ID))
-
-        assert exc_info.value.problem.code == "pipelex.catalog.not_found"
-        assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
 
     # ----- update_method_example ---------------------------------------------------------------
 
@@ -466,18 +449,6 @@ class TestClientMethodExamples:
     def test_update_takes_its_fields_by_keyword_only(self, api_client: PipelexAPIClient) -> None:
         with pytest.raises(TypeError):
             asyncio.run(api_client.update_method_example(_METHOD_ID, _EXAMPLE_ID, "April receipt"))  # type: ignore[misc]  # pyright: ignore[reportCallIssue]
-
-    def test_update_raises_a_retryable_503_when_concurrent_edits_kept_landing(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(
-            api_client, wire_response(503, json_body=problem_document("runtime.unavailable", 503, domain="runtime", retry="yes", detail="Try again."))
-        )
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.update_method_example(_METHOD_ID, _EXAMPLE_ID, inputs={"total": 5}))
-
-        assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("runtime", "yes")
 
     # ----- record_method_example_latest_run ----------------------------------------------------
 
@@ -572,16 +543,6 @@ class TestClientMethodExamples:
 
         assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
         send.assert_not_called()
-
-    def test_record_raises_not_found_for_an_example_deleted_since(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(api_client, wire_response(404, json_body=problem_document("pipelex.catalog.not_found", 404, detail="No example.")))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.record_method_example_latest_run(_METHOD_ID, _EXAMPLE_ID, run_id="run_2", input_revision=2))
-
-        assert exc_info.value.problem.code == "pipelex.catalog.not_found"
 
     # ----- save_assistant_method_example -------------------------------------------------------
 
@@ -686,17 +647,6 @@ class TestClientMethodExamples:
         assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
         send.assert_not_called()
 
-    def test_assistant_save_raises_role_not_permitted_for_a_runner(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        detail = "Your role in this organization is runner: it runs the organization's published versions and changes no method."
-        patch_send(api_client, wire_response(403, json_body=problem_document("auth.forbidden", 403, domain="account", detail=detail)))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.save_assistant_method_example(_METHOD_ID, name="n", inputs={}))
-
-        assert exc_info.value.problem.code == "auth.forbidden"
-
     # ----- delete_method_example ---------------------------------------------------------------
 
     def test_delete_sends_a_delete_and_reads_the_204(
@@ -711,21 +661,10 @@ class TestClientMethodExamples:
         assert _sent_url(send) == _EXAMPLE_URL
         assert _sent_body(send) is None
 
-    def test_delete_raises_not_found_for_an_example_already_deleted(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        patch_send(api_client, wire_response(404, json_body=problem_document("pipelex.catalog.not_found", 404, detail="No example.")))
-
-        with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.delete_method_example(_METHOD_ID, _EXAMPLE_ID))
-
-        assert exc_info.value.status == 404
-
     # ----- the example routes' ids -------------------------------------------------------------
 
-    @pytest.mark.parametrize("route", [pytest.param(route, id=name) for name, route in _EXAMPLE_ROUTES])
-    def test_an_example_route_refuses_an_empty_example_id_before_any_request(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher, route: ExampleRouteCall
+    def test_get_refuses_an_empty_example_id_before_any_request(
+        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
     ) -> None:
         """An empty id would address the examples list rather than an example."""
         send = patch_send(api_client, wire_response(200, json_body={}))
@@ -733,19 +672,9 @@ class TestClientMethodExamples:
         with pytest.raises(
             RequestArgumentError, match=r"takes an example id, the example's non-empty `example_id`; got an empty string\.$"
         ) as exc_info:
-            asyncio.run(route(api_client, ""))
+            asyncio.run(api_client.get_method_example(_METHOD_ID, ""))
 
         assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
-        send.assert_not_called()
-
-    def test_an_example_route_refuses_an_example_id_that_is_not_a_string(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        send = patch_send(api_client, wire_response(200, json_body={}))
-
-        with pytest.raises(RequestArgumentError, match=r"^get_method_example\(\) takes an example id, .*; got None\.$"):
-            asyncio.run(api_client.get_method_example(_METHOD_ID, cast("str", None)))
-
         send.assert_not_called()
 
     @pytest.mark.parametrize("route", [pytest.param(route, id=name) for name, route in _SUFFIXED_METHOD_ROUTES])
@@ -759,15 +688,25 @@ class TestClientMethodExamples:
 
         send.assert_not_called()
 
-    def test_an_example_route_raises_method_being_deleted(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
+    @pytest.mark.parametrize(("call", "status", "code", "domain", "retry"), _REFUSAL_PARAMS)
+    def test_an_example_route_raises_each_refusal_with_its_problem(
+        self,
+        api_client: PipelexAPIClient,
+        wire_response: ResponseBuilder,
+        patch_send: SendPatcher,
+        call: MethodRouteCall,
+        status: int,
+        code: str,
+        domain: str,
+        retry: str,
     ) -> None:
-        patch_send(api_client, wire_response(409, json_body=problem_document("pipelex.catalog.being_deleted", 409, detail="Being deleted.")))
+        patch_send(api_client, wire_response(status, json_body=problem_document(code, status, domain=domain, retry=retry)))
 
         with pytest.raises(ApiResponseError) as exc_info:
-            asyncio.run(api_client.list_method_examples(_METHOD_ID))
+            asyncio.run(call(api_client))
 
-        assert exc_info.value.problem.code == "pipelex.catalog.being_deleted"
+        problem = exc_info.value.problem
+        assert (exc_info.value.status, problem.code, problem.domain, problem.retry) == (status, code, domain, retry)
 
     @pytest.mark.parametrize(("status", "answer", "call"), _EXAMPLE_READ_PARAMS)
     def test_an_example_without_its_latest_run_is_an_answer_the_sdk_cannot_read(

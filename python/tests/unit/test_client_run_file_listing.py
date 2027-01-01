@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from pipelex_sdk.errors import ApiResponseError, RequestArgumentError
+from pipelex_sdk.errors import ApiResponseError
 from pipelex_sdk.product_models import FileRole, RunFileMark, RunFilesState
 from tests.unit.conftest import BASE_URL, problem_document
 from tests.unit.test_data import FileBodies
@@ -63,18 +63,6 @@ class TestClientRunFileListing:
 
         assert page.state == RunFilesState.LISTING
         assert page.inputs[0].file is None
-
-    def test_list_refuses_an_empty_run_id_before_any_request(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        send = patch_send(api_client, wire_response(200, json_body=FileBodies.RUN_FILES_PAGE))
-
-        with pytest.raises(
-            RequestArgumentError, match=r"^list_run_files\(\) takes a run id, the run's non-empty `pipeline_run_id`; got an empty string\.$"
-        ):
-            asyncio.run(api_client.list_run_files(""))
-
-        send.assert_not_called()
 
     @pytest.mark.parametrize(
         "body",
