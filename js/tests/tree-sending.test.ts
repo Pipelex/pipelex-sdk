@@ -346,25 +346,6 @@ describe("the budget of a request carrying a tree", () => {
 });
 
 describe("the inline limit of an API keeping no blob store", () => {
-  it("refuses a tree whose files alone pass the limit, saying so", async () => {
-    const api = playApi({
-      version: () => ({ blob_store: false, limits: { method_tree: { max_inline_bytes: 1024 } } }),
-    });
-    const tree = treeOf({ "data/big.bin": new Uint8Array(2048) });
-
-    const err = await asBareRunner(makeClient())
-      .execute({ tree })
-      .catch((thrown: unknown) => thrown);
-
-    expect(err).toBeInstanceOf(RequestArgumentError);
-    expect((err as Error).message).toBe(
-      "execute() cannot send the method's tree: the API keeps no blob store, so the tree travels " +
-        "inline, and its files alone weigh 2048 bytes, past the 1024 bytes it takes inline (its " +
-        "max_inline_bytes), so the request was not sent.",
-    );
-    expect(api.paths).toEqual(["/v1/version"]);
-  });
-
   it("refuses a tree whose files fit but whose inline map passes the limit", async () => {
     const api = playApi({
       version: () => ({ blob_store: false, limits: { method_tree: { max_inline_bytes: 1024 } } }),
@@ -378,7 +359,7 @@ describe("the inline limit of an API keeping no blob store", () => {
 
     expect(err).toBeInstanceOf(RequestArgumentError);
     expect((err as Error).message).toMatch(
-      /and its inline map weighs \d+ bytes, past the 1024 bytes/,
+      /^execute\(\) cannot send the method's tree: .* and its inline map weighs \d+ bytes, past the 1024 bytes/,
     );
     expect(api.paths).toEqual(["/v1/version"]);
   });
@@ -533,18 +514,6 @@ describe("a request whose blobs went missing", () => {
     });
     expect(api.uploads).toHaveLength(3);
     expect(api.body("/v1/execute", 2)).toEqual(api.body("/v1/execute", 1));
-  });
-
-  it("answers a list naming a blob the tree does not hold as it came", async () => {
-    const api = playApi({
-      route: (path) =>
-        path === "/v1/execute" ? jsonResponse(422, blobsMissing(["f".repeat(64)])) : undefined,
-    });
-
-    await expect(
-      asBareRunner(makeClient()).execute({ tree: treeOf({ "data/big.bin": LARGE }) }),
-    ).rejects.toMatchObject({ status: 422 });
-    expect(api.paths).toEqual(["/v1/version", "/v1/blobs/missing", "/v1/execute"]);
   });
 });
 

@@ -296,8 +296,10 @@ describe("a run given its method as a map in memory", () => {
       .catch((thrown: unknown) => thrown);
 
     expect(err).toBeInstanceOf(RequestArgumentError);
-    expect((err as Error).message).toMatch(
-      /^start\(\) cannot send the method's tree: the API keeps no blob store, so the tree travels inline, and its files alone weigh \d+ bytes, past the 1024 bytes it takes inline \(its max_inline_bytes\), so the request was not sent\.$/,
+    expect((err as Error).message).toBe(
+      "start() cannot send the method's tree: the API keeps no blob store, so the tree travels " +
+        `inline, and its files alone weigh ${LARGE.length + Buffer.byteLength(MAIN)} bytes, past ` +
+        "the 1024 bytes it takes inline (its max_inline_bytes), so the request was not sent.",
     );
     expect(api.paths).toEqual(["/v1/version"]);
   });

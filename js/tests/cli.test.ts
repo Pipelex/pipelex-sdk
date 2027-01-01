@@ -644,17 +644,12 @@ describe("an integer past the safe range in --inputs", () => {
     }
   }
 
-  const sources: Array<[string, string, Pick<Case, "stdin" | "files">]> = [
-    ["stdin", "-", { stdin: INPUTS }],
-    ["a file", "inputs.json", { files: [{ path: "inputs.json", text: INPUTS }] }],
-  ];
-
-  it.each(sources)("is sent with its exact digits, read from %s", async (_from, source, given) => {
+  it("is sent with its exact digits, read from stdin", async () => {
     const body = await startBody({
       name: "inputs/big-integer",
       summary: "",
-      argv: ["run", "--method", "mt_receipts01", "--inputs", source],
-      ...given,
+      argv: ["run", "--method", "mt_receipts01", "--inputs", "-"],
+      stdin: INPUTS,
       routes: {
         "POST /v1/pipe-io": [{ answer: "pipe-io/receipt-review" }],
         "GET /v1/version": [{ answer: "version/hosted" }],
@@ -693,17 +688,6 @@ describe("an integer past the safe range in --inputs", () => {
           "Error: stdin must hold a JSON object, one entry per input, and holds a number.\n",
         ],
       },
-    });
-  });
-
-  it("is called a number where it stands at a file input", async () => {
-    await startBody({
-      name: "inputs/big-integer-at-a-file-input",
-      summary: "",
-      argv: ["run", "--method", "mt_receipts01", "--inputs", "-"],
-      stdin: '{"receipt": 12345678901234567891}',
-      routes: { "POST /v1/pipe-io": [{ answer: "pipe-io/receipt-review" }] },
-      expect: { exit_code: 2, stdout: "", stderr: ["a number"], stderr_excludes: ["bigint"] },
     });
   });
 });

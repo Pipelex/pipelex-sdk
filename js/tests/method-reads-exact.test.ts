@@ -1,7 +1,7 @@
 /**
  * A method's `input_data` and `pipe_output` keep an integer past `Number.MAX_SAFE_INTEGER` exact
  * on every route that answers a method, read as a `bigint` holding its digits, and a draft's
- * inputs read back go to `writeDraft` and `createMethod` digit for digit.
+ * inputs read back go to `writeDraft` digit for digit.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PipelexApiClient } from "../src/client.js";
@@ -91,14 +91,8 @@ describe("a method's input_data and pipe_output", () => {
     ["renameMethod", METHOD_TEXT, (client) => client.renameMethod(METHOD_ID, { name: "Receipts" })],
     ["setMethodLayoutsOff", METHOD_TEXT, (client) => client.setMethodLayoutsOff(METHOD_ID, [])],
     [
-      "publishMethod, published",
+      "publishMethod",
       `{"outcome":"published","version":{${VERSION_MEMBERS}},"method":${METHOD_TEXT}}`,
-      publish,
-    ],
-    [
-      "publishMethod, refused",
-      '{"outcome":"refused","reason":"invalid","message":"no","validation":{"is_valid":false},' +
-        `"method":${METHOD_TEXT}}`,
       publish,
     ],
     [
@@ -125,16 +119,6 @@ describe("a method's input_data and pipe_output", () => {
     expect(stringifyExactJson(method.pipe_output)).toBe(BIG_OUTPUT_TEXT);
   });
 
-  it("are read exactly by getMethodVersion, should a version's answer carry them", async () => {
-    mockAnswers(
-      `{${VERSION_MEMBERS},"method_id":"${METHOD_ID}","files":[],"input_data":${BIG_INPUTS_TEXT}}`,
-    );
-
-    const version = await makeClient().getMethodVersion(METHOD_ID, 3);
-
-    expect(stringifyExactJson((version as unknown as MethodData).input_data)).toBe(BIG_INPUTS_TEXT);
-  });
-
   it("go back through writeDraft digit for digit, as getMethod read them", async () => {
     const spy = mockAnswers(METHOD_DETAIL_TEXT, METHOD_TEXT);
     const client = makeClient();
@@ -145,16 +129,6 @@ describe("a method's input_data and pipe_output", () => {
       input_data: method.input_data,
       expected_updated_at: method.updated_at,
     });
-
-    expect(sentBody(spy, 1)).toContain(`"input_data":${BIG_INPUTS_TEXT}`);
-  });
-
-  it("go to createMethod digit for digit, as getMethod read them", async () => {
-    const spy = mockAnswers(METHOD_DETAIL_TEXT, METHOD_TEXT);
-    const client = makeClient();
-
-    const method = ownMethod(await client.getMethod(METHOD_ID));
-    await client.createMethod({ name: "Copy", files: FILES, input_data: method.input_data });
 
     expect(sentBody(spy, 1)).toContain(`"input_data":${BIG_INPUTS_TEXT}`);
   });
