@@ -1925,7 +1925,9 @@ describe("runAddMethod", () => {
       .join("\n");
     await writeFile(registryPath, stripped, "utf-8");
 
-    expect(await runAddMethod([TEXT_STATS_REF], deps())).toBe(1);
+    await expect(planAddMethod({ method: TEXT_STATS_REF, dryRun: false }, deps())).rejects.toThrow(
+      TABS_ANCHOR,
+    );
 
     expect(await written()).toEqual(["src/methods.ts"]);
     expect(await readFile(registryPath, "utf-8")).toBe(stripped);

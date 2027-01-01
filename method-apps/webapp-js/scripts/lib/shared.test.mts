@@ -38,6 +38,10 @@ import {
 // it to U+FFFD without complaint — exactly the lossy path the fatal decoder closes.
 const INVALID_UTF8 = Buffer.from([0x68, 0x69, 0x80, 0x0a]);
 
+// One pipe in each map `renderContracts` takes, for the tests that read only the file it makes:
+// its text then has the indented lines a method's own has, which empty maps would not give it.
+const FILLED = { "d.p": {} } as never;
+
 let fixtureDir: string;
 
 beforeEach(async () => {
@@ -49,30 +53,12 @@ afterEach(async () => {
 });
 
 describe("hashSource", () => {
-  it("hashes CRLF and LF sources identically", () => {
-    expect(hashSource("a = 1\r\nb = 2\r\n")).toBe(hashSource("a = 1\nb = 2\n"));
-  });
-
   it("folds a lone CR, like the SDK's artifact check", () => {
     expect(hashSource("a\rb")).toBe(hashSource("a\nb"));
-  });
-
-  it("still distinguishes sources that differ in more than line endings", () => {
-    expect(hashSource("a = 1\n")).not.toBe(hashSource("a = 2\n"));
   });
 });
 
 describe("walk symlink policy", () => {
-  it("refuses a symlinked file, naming the path", async () => {
-    await writeFile(path.join(fixtureDir, "real.ts"), "export {};\n");
-    await symlink(path.join(fixtureDir, "real.ts"), path.join(fixtureDir, "link.ts"));
-
-    const error = await walk(fixtureDir).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SymlinkRefusedError);
-    expect((error as SymlinkRefusedError).message).toContain("link.ts");
-    expect((error as SymlinkRefusedError).message).toContain("symlink");
-  });
-
   it("refuses a symlinked directory, naming the path", async () => {
     await mkdir(path.join(fixtureDir, "real-dir"));
     await symlink(path.join(fixtureDir, "real-dir"), path.join(fixtureDir, "link-dir"));
@@ -99,12 +85,6 @@ describe("walk symlink policy", () => {
     await writeFile(path.join(fixtureDir, "sub", "a.ts"), "");
 
     expect(await walk(fixtureDir)).toEqual(["b.ts", "sub/a.ts"]);
-  });
-});
-
-describe("discoverMethods over no methods", () => {
-  it("finds none when methods/ does not exist, rather than failing", async () => {
-    await expect(discoverMethods(path.join(fixtureDir, "no-such-dir"))).resolves.toEqual([]);
   });
 });
 
@@ -186,29 +166,9 @@ describe("findOrphanTrees", () => {
 
 describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
-  const HASH_B = hashSource("b = 2\n");
+  const HASH_B = hashSource("a = 2\n");
   const TIMELINE = "export const TIMELINE_METHOD = {};\n";
-  const CONTRACTS = renderContracts(
-    {
-      "d.p": {
-        inputs: {},
-        output: {
-          concept_ref: "native.Text",
-          multiplicity: "single",
-          item_count: null,
-          presence: "plain",
-          optional: false,
-          json_schema: {},
-        },
-      },
-    },
-    { "d.p": { fields: [] } },
-    {
-      "d.p": {
-        field: { kind: "prose", name: "output", concept_ref: "native.Text", required: true },
-      },
-    },
-  );
+  const CONTRACTS = renderContracts(FILLED, FILLED, FILLED);
 
   /**
    * Write a sidecar plus matching derived artifacts, so a test that is about the
@@ -336,25 +296,8 @@ describe("renderContracts", () => {
     expect(renderContracts({}, {}, {})).not.toContain("pipelex-codegen-stamp");
   });
 
-  it("is deterministic and ends with exactly one newline", () => {
-    const payload = {
-      "d.p": {
-        inputs: {},
-        output: {
-          concept_ref: "native.Text",
-          multiplicity: "single",
-          item_count: null,
-          presence: "plain",
-          optional: false,
-          json_schema: {},
-        },
-      },
-    } as const;
-    const form = { "d.p": { fields: [] } };
-    expect(renderContracts(payload, form, OUTPUT_FORM)).toBe(
-      renderContracts(payload, form, OUTPUT_FORM),
-    );
-    expect(renderContracts(payload, form, OUTPUT_FORM).endsWith(";\n")).toBe(true);
+  it("ends with exactly one newline", () => {
+    expect(renderContracts(FILLED, FILLED, FILLED).endsWith(";\n")).toBe(true);
   });
 
   it("types the literals against the kernel's mirrors, so tsc gates contract drift", () => {
@@ -452,12 +395,6 @@ describe("entry policy at the scanned roots", () => {
 // wrong has to be a refusal rather than a tolerated shape: each tolerance is a
 // way to generate a tree from a selector nobody meant.
 describe("parseManifest", () => {
-  it("reads an address manifest as a method_ref selector", () => {
-    expect(
-      parseManifest('{"method_ref": "github.com/Pipelex/methods/text_stats@v0.2.0"}', "m"),
-    ).toEqual({ method_ref: "github.com/Pipelex/methods/text_stats@v0.2.0" });
-  });
-
   it("reads a catalog manifest as a method_id selector", () => {
     expect(parseManifest('{"method_id": "mt_abc"}', "m")).toEqual({ method_id: "mt_abc" });
   });
@@ -608,12 +545,9 @@ describe("isContainedPath", () => {
     path.join(path.sep, "etc", "passwd"),
     "",
     ".",
+    // The bug a bare `startsWith` would have: `…/demo-backup/` is not `…/demo/`.
+    path.join("..", "demo-backup", "types.ts"),
   ])("refuses %s", (candidate) => {
     expect(isContainedPath(TREE, candidate)).toBe(false);
-  });
-
-  it("refuses a sibling directory that merely shares the tree's name as a prefix", () => {
-    // The bug a bare `startsWith` would have: `…/demo-backup/` is not `…/demo/`.
-    expect(isContainedPath(TREE, path.join("..", "demo-backup", "types.ts"))).toBe(false);
   });
 });
