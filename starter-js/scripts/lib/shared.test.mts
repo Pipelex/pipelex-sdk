@@ -323,6 +323,7 @@ describe("renderContracts", () => {
     const rendered = renderContracts({}, { "d.p": { fields: [] } }, OUTPUT_FORM);
     expect(rendered).toContain("export const OUTPUT_FORM = ");
     expect(rendered).toContain('"kind": "prose"');
+    expect(rendered.indexOf("INPUT_FORM")).toBeLessThan(rendered.indexOf("OUTPUT_FORM"));
   });
 });
 
