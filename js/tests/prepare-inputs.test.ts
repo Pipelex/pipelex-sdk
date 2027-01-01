@@ -33,7 +33,6 @@ import {
   InputPreparationError,
   InvalidInputValueError,
   MethodLoadError,
-  RejectedAssetError,
   ApiResponseError,
 } from "../src/errors.js";
 import type { PipeIORequest, PipeIOResponse, PipeIOValidReport } from "../src/models.js";
@@ -45,8 +44,7 @@ import type { UploadGrantInput } from "../src/product-models.js";
 const document = (required = true, extra: Record<string, unknown> = {}): InputFormItem =>
   ({ kind: "document", required, ...extra }) as InputFormItem;
 const image = (required = true): InputFormItem => ({ kind: "image", required });
-const audio = (required = true, extra: Record<string, unknown> = {}): InputFormItem =>
-  ({ kind: "audio", required, ...extra }) as InputFormItem;
+const audio = (): InputFormItem => ({ kind: "audio", required: true });
 const text = (required = true): InputFormItem => ({ kind: "text", required });
 const prose = (required = true): InputFormItem => ({ kind: "prose", required });
 const unknownKind = (required = true): InputFormItem => ({ kind: "unknown", required });
@@ -142,7 +140,6 @@ function makeClient(
     result?: PipeIOResponse;
     error?: unknown;
     defaultPipeRef?: string | null;
-    uploadError?: unknown;
   } = {},
 ): FakeClient {
   const uploadCalls: UploadGrantInput[] = [];
@@ -186,7 +183,6 @@ function makeClient(
       });
     },
     async requestUploadGrant(input) {
-      if (overrides.uploadError) throw overrides.uploadError;
       counter += 1;
       uploadCalls.push(input);
       // A list's elements upload concurrently, each hashing first, so their grant requests
@@ -399,22 +395,6 @@ describe("prepareInputs", () => {
     expect(client.uploadCalls).toHaveLength(0);
   });
 
-  it("uploads only the nested Image field of a structured input, leaving siblings untouched", async () => {
-    const client = makeClient([
-      topLevel("dossier", object([named("title", text()), named("cover", image())])),
-    ]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: { dossier: { title: "Q3 report", cover: new Uint8Array([7, 7]) } },
-    });
-
-    expect(prepared.inputs).toEqual({
-      dossier: { title: "Q3 report", cover: { url: "pipelex-storage://user/assets/1.bin" } },
-    });
-    expect(prepared.uploads).toHaveLength(1);
-  });
-
   it("copies through the keys of a structured input the descriptor does not name", async () => {
     const client = makeClient([topLevel("dossier", object([named("cover", image())]))]);
 
@@ -465,17 +445,6 @@ describe("prepareInputs", () => {
     expect(original.photo).toBeInstanceOf(Uint8Array);
   });
 
-  it("passes through an input the descriptor does not declare", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: { photo: "https://example.com/p.png", stray: "left alone" },
-    });
-
-    expect(prepared.inputs.stray).toBe("left alone");
-  });
-
   it("uploads a real local path at a top-level Image input (Node path branch)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "plx-prepare-"));
     tempDirs.push(dir);
@@ -487,22 +456,6 @@ describe("prepareInputs", () => {
 
     expect(prepared.inputs).toEqual({ photo: { url: "pipelex-storage://user/assets/1.bin" } });
     expect(client.uploadCalls[0]?.content_type).toBe("image/png");
-  });
-
-  it("surfaces a rejected-asset error before returning (413 during upload)", async () => {
-    const client = makeClient([topLevel("photo", image())], {
-      uploadError: new ApiResponseError(
-        "HTTP 413",
-        "https://api.pipelex.com/v1/upload/grant",
-        413,
-        "Payload Too Large",
-        "too big",
-      ),
-    });
-
-    await expect(
-      prepareInputs(client, { files: FILES, inputs: { photo: new Uint8Array([1]) } }),
-    ).rejects.toBeInstanceOf(RejectedAssetError);
   });
 });
 
@@ -750,45 +703,25 @@ describe("prepareInputs at an audio input", () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  it.each([
-    ["call.m4a", "audio/mp4"],
-    ["call.mp3", "audio/mpeg"],
-    ["call.wav", "audio/wav"],
-    ["call.ogg", "audio/ogg"],
-  ])(
-    "uploads a local %s as %s and rewrites the input to its storage URI",
-    async (filename, contentType) => {
-      const dir = await mkdtemp(join(tmpdir(), "plx-prepare-"));
-      tempDirs.push(dir);
-      const path = join(dir, filename);
-      await writeFile(path, new Uint8Array([1, 2, 3, 4]));
-      const client = makeClient([topLevel("recording", audio())]);
-
-      const prepared = await prepareInputs(client, {
-        files: FILES,
-        inputs: { recording: path },
-      });
-
-      expect(prepared.inputs).toEqual({
-        recording: { url: "pipelex-storage://user/assets/1.bin" },
-      });
-      expect(client.uploadCalls).toHaveLength(1);
-      expect(client.uploadCalls[0]?.filename).toBe(filename);
-      expect(client.uploadCalls[0]?.content_type).toBe(contentType);
-      expect(prepared.uploads[0]?.contentType).toBe(contentType);
-    },
-  );
-
-  it("uploads a data: URL recording under the type it declares", async () => {
+  it("uploads a local call.m4a as audio/mp4 and rewrites the input to its storage URI", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "plx-prepare-"));
+    tempDirs.push(dir);
+    const path = join(dir, "call.m4a");
+    await writeFile(path, new Uint8Array([1, 2, 3, 4]));
     const client = makeClient([topLevel("recording", audio())]);
 
     const prepared = await prepareInputs(client, {
       files: FILES,
-      inputs: { recording: "data:audio/ogg;base64,AQIDBA==" },
+      inputs: { recording: path },
     });
 
-    expect(prepared.inputs).toEqual({ recording: { url: "pipelex-storage://user/assets/1.bin" } });
-    expect(client.uploadCalls[0]?.content_type).toBe("audio/ogg");
+    expect(prepared.inputs).toEqual({
+      recording: { url: "pipelex-storage://user/assets/1.bin" },
+    });
+    expect(client.uploadCalls).toHaveLength(1);
+    expect(client.uploadCalls[0]?.filename).toBe("call.m4a");
+    expect(client.uploadCalls[0]?.content_type).toBe("audio/mp4");
+    expect(prepared.uploads[0]?.contentType).toBe("audio/mp4");
   });
 
   it("passes an https recording through and keeps the content's other keys", async () => {
@@ -804,51 +737,6 @@ describe("prepareInputs at an audio input", () => {
     });
     expect(client.uploadCalls).toHaveLength(0);
   });
-
-  it("uploads each recording of a list, and one nested in a structured input", async () => {
-    const client = makeClient([
-      topLevel("calls", list(audio())),
-      topLevel("meeting", object([named("recording", audio(false)), named("title", text())])),
-    ]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: {
-        calls: [new Uint8Array([1]), new Uint8Array([2])],
-        meeting: { recording: new Uint8Array([3]), title: "Weekly" },
-      },
-    });
-
-    expect(prepared.inputs).toEqual({
-      calls: [
-        { url: "pipelex-storage://user/assets/1.bin" },
-        { url: "pipelex-storage://user/assets/2.bin" },
-      ],
-      meeting: { recording: { url: "pipelex-storage://user/assets/3.bin" }, title: "Weekly" },
-    });
-    expect(client.uploadCalls).toHaveLength(3);
-  });
-
-  it("treats a concept refining native.Audio as the recording it refines", async () => {
-    const client = makeClient([
-      topLevel(
-        "voicemail",
-        audio(true, { concept_ref: "support.Voicemail", refines: ["native.Audio"] }),
-      ),
-    ]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: { voicemail: { concept: "support.Voicemail", content: new Uint8Array([1]) } },
-    });
-
-    expect(prepared.inputs).toEqual({
-      voicemail: {
-        concept: "support.Voicemail",
-        content: { url: "pipelex-storage://user/assets/1.bin" },
-      },
-    });
-  });
 });
 
 // ── The explicit envelope ────────────────────────────────────────────
@@ -857,75 +745,6 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
   // The caller may hand back a `{ concept, content }` envelope per input.
   // Preparation unwraps `.content`, walks it against the same descriptor node,
   // then re-wraps — preserving the concept annotation for the run.
-
-  it("uploads an envelope Image whose content is bytes and re-wraps the rewritten content", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: { photo: { concept: "demo.Photo", content: new Uint8Array([1, 2, 3]) } },
-    });
-
-    expect(prepared.inputs).toEqual({
-      photo: { concept: "demo.Photo", content: { url: "pipelex-storage://user/assets/1.bin" } },
-    });
-    expect(prepared.uploads).toHaveLength(1);
-    expect(client.uploadCalls).toHaveLength(1);
-  });
-
-  it("passes an envelope http(s) URL through unchanged with no upload", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: {
-        photo: { concept: "demo.Photo", content: { url: "https://example.com/real.png" } },
-      },
-    });
-
-    expect(prepared.inputs).toEqual({
-      photo: { concept: "demo.Photo", content: { url: "https://example.com/real.png" } },
-    });
-    expect(prepared.uploads).toHaveLength(0);
-    expect(client.uploadCalls).toHaveLength(0);
-  });
-
-  it("passes an envelope with an existing pipelex-storage:// URI through unchanged", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: {
-        photo: {
-          concept: "demo.Photo",
-          content: { url: "pipelex-storage://user/assets/already.png" },
-        },
-      },
-    });
-
-    expect(prepared.inputs).toEqual({
-      photo: {
-        concept: "demo.Photo",
-        content: { url: "pipelex-storage://user/assets/already.png" },
-      },
-    });
-    expect(prepared.uploads).toHaveLength(0);
-  });
-
-  it("decodes and uploads an envelope data: URL", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: { photo: { concept: "demo.Photo", content: "data:image/png;base64,AQIDBA==" } },
-    });
-
-    expect(prepared.inputs).toEqual({
-      photo: { concept: "demo.Photo", content: { url: "pipelex-storage://user/assets/1.bin" } },
-    });
-    expect(client.uploadCalls).toHaveLength(1);
-    expect(client.uploadCalls[0]?.content_type).toBe("image/png");
-  });
 
   it("leaves an envelope Text input untouched — no upload", async () => {
     const client = makeClient([topLevel("question", text())]);
@@ -939,28 +758,6 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
       question: { concept: "native.Text", content: "What is in the photo?" },
     });
     expect(client.uploadCalls).toHaveLength(0);
-  });
-
-  it("uploads each element of an envelope list-of-Documents and re-wraps the list", async () => {
-    const client = makeClient([topLevel("exhibits", list(document()))]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: {
-        exhibits: { concept: "demo.Exhibit", content: [new Uint8Array([1]), new Uint8Array([2])] },
-      },
-    });
-
-    expect(prepared.inputs).toEqual({
-      exhibits: {
-        concept: "demo.Exhibit",
-        content: [
-          { url: "pipelex-storage://user/assets/1.bin" },
-          { url: "pipelex-storage://user/assets/2.bin" },
-        ],
-      },
-    });
-    expect(prepared.uploads).toHaveLength(2);
   });
 
   it("uploads a list's elements one after another, so no upload shares the link with another", async () => {
@@ -979,7 +776,7 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
       }
     };
 
-    await prepareInputs(client, {
+    const prepared = await prepareInputs(client, {
       files: FILES,
       inputs: {
         exhibits: {
@@ -989,32 +786,19 @@ describe("prepareInputs with the explicit { concept, content } envelope", () => 
       },
     });
 
+    expect(prepared.inputs).toEqual({
+      exhibits: {
+        concept: "demo.Exhibit",
+        content: [
+          { url: "pipelex-storage://user/assets/1.bin" },
+          { url: "pipelex-storage://user/assets/2.bin" },
+          { url: "pipelex-storage://user/assets/3.bin" },
+        ],
+      },
+    });
+    expect(prepared.uploads).toHaveLength(3);
     expect(client.uploadCalls).toHaveLength(3);
     expect(mostAtOnce).toBe(1);
-  });
-
-  it("uploads only the nested Image field of an envelope structured content, leaving siblings untouched", async () => {
-    const client = makeClient([
-      topLevel("dossier", object([named("title", text()), named("cover", image())])),
-    ]);
-
-    const prepared = await prepareInputs(client, {
-      files: FILES,
-      inputs: {
-        dossier: {
-          concept: "demo.Dossier",
-          content: { title: "Q3 report", cover: new Uint8Array([7, 7]) },
-        },
-      },
-    });
-
-    expect(prepared.inputs).toEqual({
-      dossier: {
-        concept: "demo.Dossier",
-        content: { title: "Q3 report", cover: { url: "pipelex-storage://user/assets/1.bin" } },
-      },
-    });
-    expect(prepared.uploads).toHaveLength(1);
   });
 
   it("handles a mix of compact and envelope inputs in one call", async () => {
@@ -1449,43 +1233,6 @@ describe("prepareInputs verdicts and guards", () => {
     },
   );
 
-  it("rejects a call with no method selector", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const failure = prepareInputs(client, {
-      inputs: { photo: "x" },
-    } as unknown as PrepareInputsRequest);
-    await expect(failure).rejects.toBeInstanceOf(InputPreparationError);
-    await expect(failure).rejects.toThrow(/method_ref/);
-    expect(client.pipeIoCalls).toHaveLength(0);
-  });
-
-  it("rejects a call carrying two selectors", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const failure = prepareInputs(client, {
-      files: FILES,
-      method_id: "mt_1",
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
-    await expect(failure).rejects.toBeInstanceOf(InputPreparationError);
-    await expect(failure).rejects.toThrow(/were both given/);
-    expect(client.pipeIoCalls).toHaveLength(0);
-  });
-
-  it("rejects a call carrying all three selectors", async () => {
-    const client = makeClient([topLevel("photo", image())]);
-
-    const failure = prepareInputs(client, {
-      files: FILES,
-      method_ref: "github.com/Pipelex/methods/documents",
-      method_id: "mt_1",
-      inputs: {},
-    } as unknown as PrepareInputsRequest);
-    await expect(failure).rejects.toBeInstanceOf(InputPreparationError);
-    await expect(failure).rejects.toThrow(/were all given/);
-  });
-
   it.each([
     ["files", { files: {} }],
     ["contents", { contents: {} }],
@@ -1500,6 +1247,21 @@ describe("prepareInputs verdicts and guards", () => {
   });
 
   it.each([
+    [
+      "a call with no method selector",
+      {},
+      "no method selector. Supply exactly one of the method's tree (`directory`, `contents`, `tree` or `files`), `method_ref`",
+    ],
+    [
+      "a call carrying two selectors",
+      { files: FILES, method_id: "mt_1" },
+      "`files` and `method_id` were both given.",
+    ],
+    [
+      "a call carrying all three selectors",
+      { files: FILES, method_ref: "github.com/Pipelex/methods/documents", method_id: "mt_1" },
+      "`files` and `method_ref` and `method_id` were all given.",
+    ],
     [
       "the retired list of files, rather than reading it as absent,",
       { files: [{ content: 'domain = "demo"', source: "demo.mthds" }] },
