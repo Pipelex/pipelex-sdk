@@ -159,7 +159,7 @@ describe("findOrphanTrees", () => {
 
 describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
-  const HASH_B = hashSource("b = 2\n");
+  const HASH_B = hashSource("a = 2\n");
   const TIMELINE = "export const TIMELINE_METHOD = {};\n";
   const CONTRACTS = renderContracts({}, {}, {});
 
@@ -281,6 +281,13 @@ describe("renderContracts", () => {
       field: { kind: "prose" as const, name: "output", concept_ref: "native.Text", required: true },
     },
   };
+
+  it("does not open with a codegen stamp, so the tree cleanup leaves it alone", () => {
+    // `runCodegenCheck` calls a *stamped* file the lock does not track an orphan,
+    // and `writeTree` deletes orphans. An unstamped `.ts` is the supported shape
+    // for a consumer-owned file beside the lock — this is what keeps it alive.
+    expect(renderContracts({}, {}, {})).not.toContain("pipelex-codegen-stamp");
+  });
 
   it("ends with exactly one newline", () => {
     expect(renderContracts({}, {}, {}).endsWith(";\n")).toBe(true);
