@@ -359,7 +359,7 @@ describe("the inline limit of an API keeping no blob store", () => {
 
     expect(err).toBeInstanceOf(RequestArgumentError);
     expect((err as Error).message).toMatch(
-      /^execute\(\) cannot send the method's tree: .* and its inline map weighs \d+ bytes, past the 1024 bytes/,
+      /^execute\(\) cannot send the method's tree: .* and its inline map weighs \d+ bytes, past the 1024 bytes it takes inline \(its max_inline_bytes\), so the request was not sent\.$/,
     );
     expect(api.paths).toEqual(["/v1/version"]);
   });
