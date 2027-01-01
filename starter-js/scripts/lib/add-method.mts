@@ -142,7 +142,7 @@ export type MethodArg =
  * `./cv` and `../cv` start with a dot of their own, and so is anything ending
  * in `.mthds`, which no address does.
  */
-export function looksLikePath(value: string): boolean {
+function looksLikePath(value: string): boolean {
   if (value.endsWith(".mthds")) return true;
   if (/^(\/|~(\/|$)|\.{1,2}(\/|$))/.test(value)) return true;
   if (/^[A-Za-z]:[\\/]/.test(value) || value.includes("\\")) return true;
@@ -499,7 +499,7 @@ export function spelledWords(prose: string): Map<string, string> {
  * A flat `toLowerCase()` put "Run cv screening" on the button of a demo whose
  * method writes "CVs".
  */
-export function inSentence(label: string): string {
+function inSentence(label: string): string {
   return label.replace(/[A-Za-z][A-Za-z0-9]*/g, (word) =>
     /[A-Z]/.test(word.slice(1)) ? word : word.toLowerCase(),
   );
