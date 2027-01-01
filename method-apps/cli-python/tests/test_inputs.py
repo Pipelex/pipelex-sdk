@@ -206,7 +206,7 @@ class TestReadOption:
 
     @pytest.mark.parametrize("name", ["count", "amount"])
     def test_an_integer_too_long_to_read_is_refused(self, name: str):
-        with pytest.raises(InputUsageError, match="takes a number of at most .* digits; this one has 5000"):
+        with pytest.raises(InputUsageError, match=rf"--{name} takes a number of at most .* digits; this one has 5000"):
             read_option(_options()[name], "-" + "9" * 5000, ValueReader())
 
     def test_a_list_of_booleans_takes_true_or_false(self):

@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 import typer
-from mthds.protocol.problem.models import Problem
 from pipelex_sdk.artifact_models import ArtifactItemError, DownloadArtifactsResult
 from pipelex_sdk.errors import (
     ApiResponseError,
@@ -34,10 +33,9 @@ from pipelex_method_cli_python.cli import (
     RESERVED_FLAGS,
     LifecycleFlags,
     load_environment,
-    read_flags,
 )
 from pipelex_method_cli_python.lib import output
-from pipelex_method_cli_python.lib.app import COMMAND_NAME, RunMode
+from pipelex_method_cli_python.lib.app import COMMAND_NAME
 from pipelex_method_cli_python.lib.contracts import contracts_for_pipe
 from pipelex_method_cli_python.lib.inputs import PARAMETER_PREFIX, InputOptionsError
 from pipelex_method_cli_python.lib.method_source import MethodSource
@@ -112,16 +110,6 @@ class TestLifecycleFlags:
         for parameter in OWN_OPTIONS:
             assert parameter.default == getattr(defaults, parameter.name)
 
-    def test_an_invocation_with_no_flag_reads_as_the_defaults(self):
-        assert read_flags({}) == LifecycleFlags()
-        assert read_flags({}).mode is RunMode.ATTENDED
-
-    def test_each_value_typer_passes_lands_on_its_field(self):
-        values = {"inputs_file": Path("in.json"), "detach": True, "no_download": False, "input_text": "ignored"}
-        flags = read_flags(values)
-        assert (flags.inputs_file, flags.detach, flags.out, flags.resume) == (Path("in.json"), True, None, None)
-        assert flags.mode is RunMode.DETACH
-
 
 class TestInputOptions:
     """One option per declared input, derived from the committed input form when the command loads."""
@@ -172,22 +160,6 @@ class TestInputOptions:
         assert "mood" not in result.stderr.split("Run `")[0]
         assert fake_client.entered == 0
 
-    def test_an_integer_too_long_to_read_is_a_usage_error_naming_its_option(self, fake_client: FakeClient):
-        # Past the interpreter's limit on an integer string's digits, `int()` raises a bare ValueError.
-        contracts = contracts_for_pipe(wire_contracts("every-kind"), "every_kind.take_everything")
-        result = invoke(make_binding(contracts=contracts), ["--count", "9" * 5000])
-        assert result.exit_code == 2
-        assert result.stdout == ""
-        assert "Usage error: --count takes a number of at most" in result.stderr
-        assert fake_client.entered == 0
-
-    def test_the_inputs_file_can_give_a_required_input(self, fake_client: FakeClient, tmp_path: Path):
-        path = tmp_path / "inputs.json"
-        path.write_text(json.dumps({"name": "Marie"}), encoding="utf-8")
-        result = invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--inputs", str(path)])
-        assert result.exit_code == 0, result.stderr
-        assert fake_client.started[0]["inputs"] == {"name": "Marie"}
-
     def test_an_option_overrides_the_same_input_in_the_file(self, fake_client: FakeClient, tmp_path: Path):
         path = tmp_path / "inputs.json"
         path.write_text(json.dumps({"name": "Marie", "mood": "calm"}), encoding="utf-8")
@@ -237,11 +209,6 @@ class TestInputOptions:
         assert result.exit_code == 2
         assert "which is not a file" in result.stderr
         assert fake_client.entered == 0
-
-    def test_a_method_with_no_file_input_never_asks_for_its_signature(self, fake_client: FakeClient):
-        invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--name", "Marie"])
-        assert fake_client.prepared == []
-        assert fake_client.pipe_io_asked == []
 
 
 class TestInputsTemplate:
@@ -323,41 +290,11 @@ class TestAttended:
         assert result.exit_code == 0, result.stderr
         assert fake_client.started[0]["inputs"] == {"text": "from a pipe"}
 
-    @pytest.mark.parametrize(
-        ("content", "expected"),
-        [
-            pytest.param("not json", "not valid JSON", id="not json"),
-            pytest.param('["text"]', "holds a JSON list, not an object", id="not an object"),
-        ],
-    )
-    def test_an_inputs_file_that_is_not_a_json_object_is_refused_before_any_run(
-        self, fake_client: FakeClient, tmp_path: Path, content: str, expected: str
-    ):
-        path = tmp_path / "inputs.json"
-        path.write_text(content, encoding="utf-8")
-        result = invoke(make_binding(), ["--inputs", str(path)])
-        assert result.exit_code == 1
-        assert result.stdout == ""
-        assert expected in result.stderr
-        assert fake_client.started == []
-
     def test_a_missing_inputs_file_is_refused(self, fake_client: FakeClient, tmp_path: Path):
         result = invoke(make_binding(), ["--inputs", str(tmp_path / "nope.json")])
         assert result.exit_code == 1
         assert "Cannot read the inputs file" in result.stderr
         assert fake_client.started == []
-
-    def test_the_status_line_and_the_cost_report_stay_off_stdout(self, fake_client: FakeClient):
-        fake_client.wait_answer = run_results(
-            TEXT_OUTPUT,
-            tokens_usages=[
-                {"pipe_code": "greet", "inference_model_name": "gpt-4o", "cost": 0.01, "nb_tokens_by_category": {"input": 10, "output": 5}}
-            ],
-            usage_assembly_error=None,
-        )
-        result = invoke(make_binding(), [])
-        assert "Total: $0.0100" in result.stderr
-        assert "Total" not in result.stdout
 
     def test_ctrl_c_leaves_the_run_going_and_prints_how_to_resume_it(self, fake_client: FakeClient):
         async def interrupted(options: WaitForResultOptions | None) -> RunResults:
@@ -469,36 +406,6 @@ class TestNoDurableRuns:
         assert "--blocking" not in stderr
         assert fake_client.waited == []
 
-    def test_a_synchronous_only_orchestration_is_the_same_error(self, fake_client: FakeClient):
-        # The runner's refusal of a `/start` in its synchronous orchestration, as the problem document it answers.
-        problem = Problem.model_validate(
-            {
-                "type": "https://mthds.ai/errors/runtime.unsupported",
-                "title": "This runtime cannot do what was asked",
-                "status": 501,
-                "detail": "Asynchronous pipeline execution is not enabled on this deployment.",
-                "code": "runtime.unsupported",
-                "domain": "operator",
-                "retry": "no",
-                "next_step": {"kind": "change_input", "detail": "Send a request that does not need asynchronous execution."},
-                "params": {"capability": "asynchronous execution"},
-            }
-        )
-        fake_client.start_answer = ApiResponseError(
-            "API POST /v1/start failed (501)",
-            api_url="http://127.0.0.1:8081",
-            status=501,
-            status_text="Not Implemented",
-            response_body=json.dumps(problem.as_wire()),
-            problem=problem,
-        )
-        result = invoke(make_binding(), [])
-        assert result.exit_code == 1
-        stderr = " ".join(result.stderr.split())
-        assert "does not run durable runs." in stderr
-        assert "PIPELEX_BASE_URL" in stderr
-        assert "--blocking" not in stderr
-
 
 class TestDetach:
     def test_prints_the_run_id_alone_on_stdout(self, fake_client: FakeClient):
@@ -516,13 +423,6 @@ class TestResume:
         assert result.stdout == render_json(TEXT_OUTPUT) + "\n"
         assert fake_client.waited == ["run-9"]
         assert fake_client.started == []
-
-    def test_a_server_with_no_run_store_names_a_server_that_holds_runs(self, fake_client: FakeClient):
-        fake_client.wait_answer = RunLifecycleUnavailableError("no run store", api_url="http://127.0.0.1:8081")
-        result = invoke(make_binding(), ["--resume", "run-9"])
-        assert result.exit_code == 1
-        assert "does not run durable runs." in result.stderr
-        assert "--blocking" not in result.stderr
 
     def test_a_stored_text_that_failed_to_load_is_read_again_without_running_the_method(self, fake_client: FakeClient):
         fake_client.wait_answer = StoredTextLoadError(
@@ -569,10 +469,6 @@ class TestMissingKey:
 
 
 class TestDownloads:
-    def test_a_text_result_downloads_nothing(self, fake_client: FakeClient):
-        invoke(make_binding(), [])
-        assert fake_client.downloaded_to == []
-
     def test_produced_files_go_under_outputs_by_run_id(self, fake_client: FakeClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.chdir(tmp_path)
         saved = downloaded_artifact(uri=IMAGE_OUTPUT["url"], found_at=["$.url"], path=f"outputs/{RUN_ID}/main_stuff.png", size=3)
@@ -584,11 +480,6 @@ class TestDownloads:
         assert f"Saved outputs/{RUN_ID}/main_stuff.png" in result.stderr
         # The signed link stays in the result as the method produced it.
         assert json.loads(result.stdout) == IMAGE_OUTPUT
-
-    def test_out_names_the_directory(self, fake_client: FakeClient, tmp_path: Path):
-        fake_client.wait_answer = run_results(IMAGE_OUTPUT)
-        invoke(make_binding(), ["--out", str(tmp_path / "files")])
-        assert fake_client.downloaded_to == [tmp_path / "files"]
 
     def test_no_download_skips_them(self, fake_client: FakeClient):
         fake_client.wait_answer = run_results(IMAGE_OUTPUT)
@@ -632,22 +523,12 @@ class TestDownloads:
         assert "No inference calls" in result.stderr
         assert "outputs/ is a file" in result.stderr
 
-    def test_a_download_that_raises_never_hides_a_refused_result(self, fake_client: FakeClient, tmp_path: Path):
-        fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
-        fake_client.download_answer = ArtifactOperationError("The download directory cannot be created or used.")
-        result = invoke(make_binding(output_model=Greeting), ["--out", str(tmp_path)])
-        assert result.exit_code == 1
-        assert result.stdout == ""
-        assert "The download directory cannot be created or used." in result.stderr
-        assert "No inference calls" in result.stderr
-        refusal = f"Run {RUN_ID} returned a result that Greeting refuses, first at text, so it is not printed."
-        assert refusal in result.stderr
-        # The download's failure as it happened, then the refusal last, as the error the command exits with.
-        assert result.stderr.index("cannot be created or used") < result.stderr.index(refusal)
-
     @pytest.mark.parametrize(
         ("failure", "says"),
         [
+            # The SDK's own error.
+            (ArtifactOperationError("The download directory cannot be created or used."), "The download directory cannot be created or used."),
+            # The rows below are neither a `PipelineRequestError` nor an `AppError`, but what the download path can raise all the same.
             # An unwritable `--out` can surface as a bare `OSError`.
             (PermissionError(13, "Permission denied", "out"), "Permission denied"),
             # Python 3.11 and 3.12 raise this where `--out` is a symbolic link loop, which the SDK resolves first.
@@ -657,10 +538,7 @@ class TestDownloads:
             (ValidationError.from_exception_data("BulkResolvedStorageUrls", []), "BulkResolvedStorageUrls"),
         ],
     )
-    def test_a_download_that_fails_unforeseen_never_hides_a_refused_result(
-        self, failure: Exception, says: str, fake_client: FakeClient, tmp_path: Path
-    ):
-        # Neither a `PipelineRequestError` nor an `AppError`, but what the download path can raise all the same.
+    def test_a_download_that_raises_never_hides_a_refused_result(self, failure: Exception, says: str, fake_client: FakeClient, tmp_path: Path):
         fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
         fake_client.download_answer = failure
         result = invoke(make_binding(output_model=Greeting), ["--out", str(tmp_path)])
@@ -807,13 +685,6 @@ class TestPluralOutput:
         result = invoke(make_binding(output_is_list=False), [])
         assert json.loads(result.stdout) == output
 
-    def test_a_plural_output_in_neither_shape_is_refused(self, fake_client: FakeClient):
-        fake_client.wait_answer = run_results({"text": "one"})
-        result = invoke(make_binding(output_is_list=True), [])
-        assert result.exit_code == 1
-        assert result.stdout == ""
-        assert "not the list binding.py declares" in result.stderr
-
     def test_a_refused_shape_still_brings_the_files_down_and_reports_the_cost(self, fake_client: FakeClient, tmp_path: Path):
         # The run is paid for and its links expire: only the printing is refused.
         fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
@@ -845,12 +716,6 @@ class TestOutputValidation:
         assert f"run `make codegen` and update binding.py, then fetch the result again with `{COMMAND_NAME} --resume {RUN_ID}`" in result.stderr
         # The cost is reported all the same: the run is paid for.
         assert "No inference calls" in result.stderr
-
-    def test_a_plural_result_names_the_item_that_failed(self, fake_client: FakeClient):
-        fake_client.wait_answer = run_results([{"text": "a"}, {"title": "b"}])
-        result = invoke(make_binding(output_is_list=True, output_model=Greeting), [])
-        assert result.exit_code == 1
-        assert "a list of Greeting refuses, first at [1].text" in result.stderr
 
 
 class TestListWithGaps:

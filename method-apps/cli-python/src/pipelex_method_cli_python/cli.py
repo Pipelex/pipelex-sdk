@@ -161,8 +161,8 @@ RESERVED_FLAGS = OWN_FLAGS | {"--help"}
 
 
 def read_flags(values: dict[str, Any]) -> LifecycleFlags:
-    """Read the own options out of the values Typer passed the command, a missing one at its default."""
-    return LifecycleFlags(**{spec.name: values.get(spec.name, spec.default) for spec in fields(LifecycleFlags)})
+    """Read the own options out of the values Typer passed the command."""
+    return LifecycleFlags(**{spec.name: values[spec.name] for spec in fields(LifecycleFlags)})
 
 
 def combination_refusal(flags: LifecycleFlags) -> str | None:

@@ -45,7 +45,7 @@ class TestUsage:
         assert "gpt-4o" in output
         assert "claude" in output
         assert "100→50" in output  # the joined `input` total, then `output`: never a sum of categories
-        assert "$0.0300" in output  # 0.01 + 0.02
+        assert "Total: $0.0300" in output  # 0.01 + 0.02
 
     def test_marks_a_partial_total_when_priced_and_unrated_calls_are_mixed(self):
         results = _results(
