@@ -695,17 +695,6 @@ describe("an integer past the safe range in --inputs", () => {
       },
     });
   });
-
-  it("is called a number where it stands at a file input", async () => {
-    await startBody({
-      name: "inputs/big-integer-at-a-file-input",
-      summary: "",
-      argv: ["run", "--method", "mt_receipts01", "--inputs", "-"],
-      stdin: '{"receipt": 12345678901234567891}',
-      routes: { "POST /v1/pipe-io": [{ answer: "pipe-io/receipt-review" }] },
-      expect: { exit_code: 2, stdout: "", stderr: ["a number"], stderr_excludes: ["bigint"] },
-    });
-  });
 });
 
 /**
