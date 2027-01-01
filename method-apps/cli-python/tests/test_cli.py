@@ -112,12 +112,8 @@ class TestLifecycleFlags:
         for parameter in OWN_OPTIONS:
             assert parameter.default == getattr(defaults, parameter.name)
 
-    def test_an_invocation_with_no_flag_reads_as_the_defaults(self):
-        assert read_flags({}) == LifecycleFlags()
-        assert read_flags({}).mode is RunMode.ATTENDED
-
     def test_each_value_typer_passes_lands_on_its_field(self):
-        values = {"inputs_file": Path("in.json"), "detach": True, "no_download": False, "input_text": "ignored"}
+        values = {**vars(LifecycleFlags()), "inputs_file": Path("in.json"), "detach": True, "input_text": "ignored"}
         flags = read_flags(values)
         assert (flags.inputs_file, flags.detach, flags.out, flags.resume) == (Path("in.json"), True, None, None)
         assert flags.mode is RunMode.DETACH
@@ -147,6 +143,9 @@ class TestInputOptions:
         result = invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--name", "Marie"])
         assert result.exit_code == 0, result.stderr
         assert fake_client.started[0]["inputs"] == {"name": {"concept": "native.Text", "content": {"text": "Marie"}}}
+        # No input is a file, so the API is never asked for the method's signature.
+        assert fake_client.prepared == []
+        assert fake_client.pipe_io_asked == []
 
     def test_an_at_path_reads_the_value_from_a_file(self, fake_client: FakeClient, tmp_path: Path):
         (tmp_path / "name.txt").write_text("Marie\n", encoding="utf-8")
@@ -238,11 +237,6 @@ class TestInputOptions:
         assert "which is not a file" in result.stderr
         assert fake_client.entered == 0
 
-    def test_a_method_with_no_file_input_never_asks_for_its_signature(self, fake_client: FakeClient):
-        invoke(make_binding(contracts=greet_contracts(**text_inputs("name"))), ["--name", "Marie"])
-        assert fake_client.prepared == []
-        assert fake_client.pipe_io_asked == []
-
 
 class TestInputsTemplate:
     def test_prints_the_template_alone_and_runs_nothing(self, fake_client: FakeClient):
@@ -290,6 +284,7 @@ class TestAttended:
         assert json.loads(result.stdout) == TEXT_OUTPUT
         assert f"Run started: {RUN_ID}" in result.stderr
         assert fake_client.waited == [RUN_ID]
+        assert fake_client.downloaded_to == []
         assert fake_client.entered == fake_client.closed == 1
 
     def test_the_run_names_the_pipe_and_sends_the_bundle(self, fake_client: FakeClient):
@@ -569,10 +564,6 @@ class TestMissingKey:
 
 
 class TestDownloads:
-    def test_a_text_result_downloads_nothing(self, fake_client: FakeClient):
-        invoke(make_binding(), [])
-        assert fake_client.downloaded_to == []
-
     def test_produced_files_go_under_outputs_by_run_id(self, fake_client: FakeClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.chdir(tmp_path)
         saved = downloaded_artifact(uri=IMAGE_OUTPUT["url"], found_at=["$.url"], path=f"outputs/{RUN_ID}/main_stuff.png", size=3)
@@ -584,11 +575,6 @@ class TestDownloads:
         assert f"Saved outputs/{RUN_ID}/main_stuff.png" in result.stderr
         # The signed link stays in the result as the method produced it.
         assert json.loads(result.stdout) == IMAGE_OUTPUT
-
-    def test_out_names_the_directory(self, fake_client: FakeClient, tmp_path: Path):
-        fake_client.wait_answer = run_results(IMAGE_OUTPUT)
-        invoke(make_binding(), ["--out", str(tmp_path / "files")])
-        assert fake_client.downloaded_to == [tmp_path / "files"]
 
     def test_no_download_skips_them(self, fake_client: FakeClient):
         fake_client.wait_answer = run_results(IMAGE_OUTPUT)
@@ -632,22 +618,12 @@ class TestDownloads:
         assert "No inference calls" in result.stderr
         assert "outputs/ is a file" in result.stderr
 
-    def test_a_download_that_raises_never_hides_a_refused_result(self, fake_client: FakeClient, tmp_path: Path):
-        fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
-        fake_client.download_answer = ArtifactOperationError("The download directory cannot be created or used.")
-        result = invoke(make_binding(output_model=Greeting), ["--out", str(tmp_path)])
-        assert result.exit_code == 1
-        assert result.stdout == ""
-        assert "The download directory cannot be created or used." in result.stderr
-        assert "No inference calls" in result.stderr
-        refusal = f"Run {RUN_ID} returned a result that Greeting refuses, first at text, so it is not printed."
-        assert refusal in result.stderr
-        # The download's failure as it happened, then the refusal last, as the error the command exits with.
-        assert result.stderr.index("cannot be created or used") < result.stderr.index(refusal)
-
     @pytest.mark.parametrize(
         ("failure", "says"),
         [
+            # The SDK's own error.
+            (ArtifactOperationError("The download directory cannot be created or used."), "The download directory cannot be created or used."),
+            # The rows below are neither a `PipelineRequestError` nor an `AppError`, but what the download path can raise all the same.
             # An unwritable `--out` can surface as a bare `OSError`.
             (PermissionError(13, "Permission denied", "out"), "Permission denied"),
             # Python 3.11 and 3.12 raise this where `--out` is a symbolic link loop, which the SDK resolves first.
@@ -657,10 +633,7 @@ class TestDownloads:
             (ValidationError.from_exception_data("BulkResolvedStorageUrls", []), "BulkResolvedStorageUrls"),
         ],
     )
-    def test_a_download_that_fails_unforeseen_never_hides_a_refused_result(
-        self, failure: Exception, says: str, fake_client: FakeClient, tmp_path: Path
-    ):
-        # Neither a `PipelineRequestError` nor an `AppError`, but what the download path can raise all the same.
+    def test_a_download_that_raises_never_hides_a_refused_result(self, failure: Exception, says: str, fake_client: FakeClient, tmp_path: Path):
         fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
         fake_client.download_answer = failure
         result = invoke(make_binding(output_model=Greeting), ["--out", str(tmp_path)])
@@ -766,9 +739,9 @@ class TestDownloads:
         monkeypatch.setattr(output.typer, "echo", closed_stdout)
         monkeypatch.setattr(output, "silence_stdout", lambda: silenced.append(True))
         fake_client.wait_answer = run_results(IMAGE_OUTPUT, tokens_usages=[], usage_assembly_error=None)
-        result = invoke(make_binding(), ["--out", str(tmp_path)])
+        result = invoke(make_binding(), ["--out", str(tmp_path / "files")])
         assert result.exit_code == 0, result.stderr
-        assert fake_client.downloaded_to == [tmp_path]
+        assert fake_client.downloaded_to == [tmp_path / "files"]
         assert "No inference calls" in result.stderr
         assert silenced == [True]
 
