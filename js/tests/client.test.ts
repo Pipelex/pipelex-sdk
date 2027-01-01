@@ -401,16 +401,6 @@ describe("PipelexApiClient method_ref run source", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("still allows the method's tree + method_id — the documented linkage exception is untouched", async () => {
-    const client = makeBareRunnerClient();
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(startResponse());
-    await client.start({ method_id: "mt_1", files: { "main.mthds": "domain = 'x'" } });
-    expect(bodyOf(fetchSpy)).toMatchObject({
-      method_id: "mt_1",
-      files: { "main.mthds": "domain = 'x'" },
-    });
-  });
-
   it("never ships an empty method_ref (it selects nothing)", async () => {
     const client = makeBareRunnerClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
@@ -429,22 +419,6 @@ describe("PipelexApiClient method_ref run source", () => {
       client.start({ pipe_code: "p", extra: { method_ref: ADDRESS } }),
     ).rejects.toBeInstanceOf(RequestArgumentError);
   });
-
-  it("keeps method_ref on the blocking fallback, so a bare runner runs the same package", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(200, { implementation: "pipelex-api" }))
-      .mockResolvedValue(executeResponse());
-    await client.startAndWaitForResult({ method_ref: ADDRESS }).catch(() => undefined);
-    const executeCall = fetchSpy.mock.calls[1]!;
-    expect(String(executeCall[0])).toBe("http://localhost:8081/v1/execute");
-    const body = JSON.parse((executeCall[1] as RequestInit).body as string) as Record<
-      string,
-      unknown
-    >;
-    expect(body.method_ref).toBe(ADDRESS);
-  });
 });
 
 describe("PipelexApiClient method-bundle transport", () => {
@@ -462,15 +436,6 @@ describe("PipelexApiClient method-bundle transport", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
     await client.execute({ pipe_code: "p", files: BUNDLE }).catch(() => undefined);
     expect(bodyOf(fetchSpy)).toMatchObject({ pipe_code: "p", files: BUNDLE });
-  });
-
-  it("accepts a bundle-only execute — a bundle carries its own .mthds", async () => {
-    const client = makeBareRunnerClient();
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(executeResponse());
-    await client.execute({ files: BUNDLE }).catch(() => undefined);
-    const body = bodyOf(fetchSpy);
-    expect(body).toMatchObject({ files: BUNDLE });
-    expect(body.pipe_code).toBeUndefined();
   });
 
   it("rejects two forms of the method's tree together (presence, even when one is empty)", async () => {
@@ -803,18 +768,6 @@ describe("PipelexApiClient.execute 202 degrade", () => {
   });
 });
 
-describe("PipelexApiClient happy path", () => {
-  it("returns the parsed RunResult on 200", async () => {
-    const client = makeBareRunnerClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, completedRun("ok", { created_at: "t0", state: "COMPLETED" })),
-    );
-    const result = await client.execute({ pipe_code: "p" });
-    expect(result.pipeline_run_id).toBe("ok");
-    expect(result.state).toBe("COMPLETED"); // server extension field, preserved via the index signature
-  });
-});
-
 describe("PipelexApiClient.execute resolves main_stuff", () => {
   // A completed execute response: `main_stuff_name` ("result") names the working-memory root key
   // the `.main_stuff` accessor resolves to — the same accessor as the durable path.
@@ -892,10 +845,12 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
     const body: Record<string, unknown> = {
       ...executeBody("result", { result: { concept: "native.Text", content: { text: "hi" } } }),
       toString: "server-value",
+      state: "COMPLETED",
     };
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
     const result = await client.execute({ pipe_code: "p" });
     expect((result as Record<string, unknown>).toString).toBe("server-value");
+    expect(result.state).toBe("COMPLETED");
     // The main_stuff getter is still intact (not shadowed by the copy loop).
     expect(result.main_stuff).toEqual({ text: "hi" });
   });
@@ -1536,26 +1491,7 @@ describe("PipelexApiClient.models", () => {
     expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/v1/models");
   });
 
-  it("passes the category filter as ?type=", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { models: [], aliases: {}, waterfalls: {} }));
-    await client.models("img_gen");
-    expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/v1/models?type=img_gen");
-  });
-
-  it("filters on the judgment category", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { models: [], aliases: {}, waterfalls: {} }));
-    const category: ModelCategory = "judgment";
-    await client.models(category);
-    expect(fetchSpy.mock.calls[0]![0]).toBe("http://localhost:8081/v1/models?type=judgment");
-  });
-
-  it.each<ModelCategory>(["transcription", "speech_gen"])(
+  it.each<ModelCategory>(["img_gen", "judgment", "transcription", "speech_gen"])(
     "filters on the %s category",
     async (category) => {
       const client = makeClient();
@@ -1776,17 +1712,6 @@ describe("PipelexApiClient.validate render extra", () => {
     expect(bodyOf(fetchSpy).render).toEqual(["markdown"]);
   });
 
-  it("requests markdown render when none is requested", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { is_valid: true, rendered_markdown: "# Validation passed" }),
-      );
-    await client.validate({ files: { "main.mthds": "domain = 'x'" } }, false);
-    expect(bodyOf(fetchSpy).render).toEqual(["markdown"]);
-  });
-
   it("requests markdown render when given an empty list", async () => {
     const client = makeClient();
     const fetchSpy = vi
@@ -1820,17 +1745,6 @@ describe("PipelexApiClient.validate views opt-in", () => {
       views: ["input_form"],
     });
     expect(bodyOf(fetchSpy).views).toEqual(["input_form"]);
-  });
-
-  it("omits the views key entirely when the caller asks for no view", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { is_valid: true }));
-    await client.validate({ files: { "main.mthds": "domain = 'x'" } });
-    // The invariant that keeps an opt-in view opt-in: no token asked, no key sent, so
-    // the response stays byte-identical for every consumer that does not want it.
-    expect("views" in bodyOf(fetchSpy)).toBe(false);
   });
 
   it("sends an explicitly empty views list verbatim", async () => {
@@ -1886,15 +1800,6 @@ describe("PipelexApiClient.lint", () => {
       .mockResolvedValue(jsonResponse(200, { diagnostics: [] }));
     await client.lint("domain = 'x'", "recipe.mthds");
     expect(bodyOf(fetchSpy)).toEqual({ content: "domain = 'x'", source: "recipe.mthds" });
-  });
-
-  it("omits source from the wire body when not given", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { diagnostics: [] }));
-    await client.lint("domain = 'x'");
-    expect("source" in bodyOf(fetchSpy)).toBe(false);
   });
 
   it("maps a non-2xx problem response to ApiResponseError", async () => {

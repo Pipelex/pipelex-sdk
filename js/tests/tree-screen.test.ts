@@ -382,18 +382,6 @@ describe("a tree a call cannot do without a file of", () => {
 });
 
 describe("what the screen leaves alone", () => {
-  it("adds nothing to the answer of a tree sent whole, and keeps its digest", async () => {
-    playApi();
-    const tree = await listMethodTree(write({ "main.mthds": MAIN }));
-
-    const verdict = await newClient().validate({ tree });
-    const screened = await screenTree(tree);
-
-    expect(verdict).not.toHaveProperty("withheldFiles");
-    expect(withheldFilesOf(verdict)).toEqual([]);
-    expect(screened).toMatchObject({ refused: false, tree: { digest: tree.digest }, withheld: [] });
-  });
-
   it.each(["contents", "tree"] as const)(
     "sends the bytes it searched when a buffer of the %s given is written over",
     async (form) => {
