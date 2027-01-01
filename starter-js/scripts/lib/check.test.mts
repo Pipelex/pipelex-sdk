@@ -124,6 +124,7 @@ describe("checkMethod", () => {
     await tree({ [LOCK_FILENAME]: "lock_version = 1\n", "types.ts": INVALID_UTF8 });
 
     expect(await checkMethod(METHOD, generatedRoot)).toBe(EXIT_DRIFT);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("types.ts"));
   });
 
   it("produces no verdict for a symlinked tree", async () => {
