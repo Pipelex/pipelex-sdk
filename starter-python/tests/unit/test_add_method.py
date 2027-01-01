@@ -348,15 +348,22 @@ class TestAddMethod:
         )
 
     @pytest.mark.parametrize(
-        ("multiplicity", "optional_items", "main_stuff"),
+        ("multiplicity", "optional_items", "main_stuff", "manifest"),
         [
-            (IOMultiplicity.SINGLE, False, {"day": "2026-09-13"}),
-            (IOMultiplicity.VARIABLE, False, [{"day": "2026-09-13"}]),
-            (IOMultiplicity.VARIABLE, True, [{"day": "2026-09-13"}, GAP]),
+            (IOMultiplicity.SINGLE, False, {"day": "2026-09-13"}, MethodSelector(method_id="mt_abc123")),
+            (IOMultiplicity.SINGLE, False, {"day": "2026-09-13"}, MethodSelector(method_ref="github.com/Pipelex/methods/text_stats@v0.3.0")),
+            (IOMultiplicity.VARIABLE, False, [{"day": "2026-09-13"}], MethodSelector(method_id="mt_abc123")),
+            (IOMultiplicity.VARIABLE, True, [{"day": "2026-09-13"}, GAP], MethodSelector(method_id="mt_abc123")),
         ],
     )
     def test_a_result_with_a_date_field_prints_as_json(
-        self, tmp_path: Path, mocker: MockerFixture, multiplicity: IOMultiplicity, optional_items: bool, main_stuff: Any
+        self,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        multiplicity: IOMultiplicity,
+        optional_items: bool,
+        main_stuff: Any,
+        manifest: MethodSelector,
     ):
         """A generated model reads a wire date as a `datetime.date`, which `print_json` cannot encode unless the dump is in JSON mode.
 
@@ -371,7 +378,7 @@ class TestAddMethod:
         module = load_merged_mode_file(plan=plan, directory=tmp_path)
         method_dir = tmp_path / "methods" / SLUG
         method_dir.mkdir(parents=True)
-        write_manifest(method_dir / "method.json", MethodSelector(method_id="mt_abc123"))
+        write_manifest(method_dir / "method.json", manifest)
         output, progress = io.StringIO(), io.StringIO()
         mocker.patch.object(module, "METHODS_DIR", tmp_path / "methods")
         results = RunResults(pipeline_run_id="run-1", main_stuff=main_stuff, tokens_usages=None, usage_assembly_error=None)
@@ -388,7 +395,11 @@ class TestAddMethod:
         assert json.loads(output.getvalue()) == main_stuff
         assert ("missing 1 of its 2 items" in progress.getvalue()) is optional_items
         # The qualified pipe: a bare code is ambiguous exactly when two domains declare it, which the pipe rule refused to guess at.
-        start_and_wait.assert_awaited_once_with(pipe_code=PIPE_REF, method_id="mt_abc123", method_ref=None, inputs={"text": "hello"})
+        start_and_wait.assert_awaited_once_with(
+            pipe_code=PIPE_REF, method_id=manifest.method_id, method_ref=manifest.method_ref, inputs={"text": "hello"}
+        )
+        # Not even in the help text, where the address would go stale at the first upgrade.
+        assert ADDRESS not in add_method.build_command_source(plan)
 
     def test_a_single_output_narrows_into_the_generated_model(self):
         plan = build_plan()
