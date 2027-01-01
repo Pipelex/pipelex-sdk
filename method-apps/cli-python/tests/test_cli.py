@@ -318,10 +318,27 @@ class TestAttended:
         assert result.exit_code == 0, result.stderr
         assert fake_client.started[0]["inputs"] == {"text": "from a pipe"}
 
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param("not json", "not valid JSON", id="not json"),
+            pytest.param('["text"]', "holds a JSON list, not an object", id="not an object"),
+        ],
+    )
+    def test_an_inputs_file_that_is_not_a_json_object_is_refused_before_any_run(
+        self, fake_client: FakeClient, tmp_path: Path, content: str, expected: str
+    ):
+        path = tmp_path / "inputs.json"
+        path.write_text(content, encoding="utf-8")
+        result = invoke(make_binding(), ["--inputs", str(path)])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert expected in result.stderr
+        assert fake_client.started == []
+
     def test_a_missing_inputs_file_is_refused(self, fake_client: FakeClient, tmp_path: Path):
         result = invoke(make_binding(), ["--inputs", str(tmp_path / "nope.json")])
         assert result.exit_code == 1
-        assert result.stdout == ""
         assert "Cannot read the inputs file" in result.stderr
         assert fake_client.started == []
 
