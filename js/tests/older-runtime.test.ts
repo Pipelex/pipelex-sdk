@@ -49,12 +49,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("an older output contract", () => {
   it.each([
-    [false, "plain"],
-    [true, "optional"],
-  ])("with `optional: %s` gets the presence %s, placed as today", (optional, presence) => {
-    const converted = convertOlderContracts(contracts({ optional }));
-    expect(JSON.stringify(converted)).toBe(JSON.stringify(contracts({ presence, optional })));
-  });
+    [false, "plain", {}],
+    [true, "optional", {}],
+    [true, "optional", { surprise: 1 }],
+  ])(
+    "with `optional: %s` gets the presence %s, placed as today, beside %j",
+    (optional, presence, others) => {
+      const converted = convertOlderContracts(contracts({ optional, ...others }));
+      expect(JSON.stringify(converted)).toBe(
+        JSON.stringify(contracts({ presence, optional, ...others })),
+      );
+    },
+  );
 
   it("is converted by validate", async () => {
     const client = clientAnswering({ is_valid: true, pipe_io_contracts: OLDER });
@@ -122,9 +128,9 @@ describe("an older output contract", () => {
   });
 
   it("is not modified in place", () => {
-    const received = structuredClone(OLDER);
+    const received = contracts({ optional: true });
     convertOlderContracts(received);
-    expect(received).toEqual(OLDER);
+    expect(received).toEqual(contracts({ optional: true }));
   });
 
   it.each([
@@ -136,12 +142,6 @@ describe("an older output contract", () => {
     ["belongs to a contract that is no object", { [PIPE_REF]: "greet" }],
   ])("is left as received when it %s", (_, received) => {
     expect(convertOlderContracts(received)).toEqual(received);
-  });
-
-  it("keeps a member neither form defines", () => {
-    expect(convertOlderContracts(contracts({ optional: true, surprise: 1 }))).toEqual(
-      contracts({ presence: "optional", optional: true, surprise: 1 }),
-    );
   });
 
   it.each([[null], [[]], ["contracts"]])("leaves %j, no map of contracts, as received", (value) => {
@@ -160,6 +160,14 @@ const OLDER_ABSENCE = {
 const OLDER_ABSENCE_MISSING_A_KEY = Object.fromEntries(
   Object.entries(OLDER_ABSENCE).filter(([key]) => key !== "upstream"),
 );
+/** The record of a failure the method accepted. */
+const FAILED = {
+  _absent: true,
+  variable_name: "greeting",
+  kind: "failed",
+  reason: "Refused.",
+  problem: { code: "model.content_refused" },
+};
 
 describe("readAbsence", () => {
   it("reads an older document in the present form", () => {
@@ -196,22 +204,12 @@ describe("readAbsence", () => {
     expect(absenceReason(absence!)).toBe("The caller left out the note.");
   });
 
-  it("reads a failure the method accepted as it is", () => {
-    const failed = {
-      _absent: true,
-      variable_name: "greeting",
-      kind: "failed",
-      reason: "Refused.",
-      problem: { code: "model.content_refused" },
-    };
-    expect(readAbsence(failed)).toBe(failed);
-    expect(absenceReason(readAbsence(failed)!)).toBe("Refused.");
-  });
-
-  it("lets the marker alone decide for the present form", () => {
-    const bare = { _absent: true, kind: "a kind of later" };
-    expect(readAbsence(bare)).toBe(bare);
-    expect(absenceReason(readAbsence(bare)!)).toBeNull();
+  it.each([
+    ["a failure the method accepted", FAILED, "Refused."],
+    ["an absence that has little but its marker", { _absent: true, kind: "a kind of later" }, null],
+  ])("reads %s as it is", (_, document, reason) => {
+    expect(readAbsence(document)).toBe(document);
+    expect(absenceReason(readAbsence(document)!)).toBe(reason);
   });
 
   it.each([
@@ -234,13 +232,6 @@ describe("readAbsence", () => {
 });
 
 describe("the main output of a blocking run", () => {
-  const FAILED = {
-    _absent: true,
-    variable_name: "greeting",
-    kind: "failed",
-    reason: "Refused.",
-    problem: { code: "model.content_refused" },
-  };
   // An older working memory records the absence without the marker.
   const OLDER_RECORD = Object.fromEntries(
     Object.entries(OLDER_ABSENCE).filter(([key]) => key !== "absent"),
