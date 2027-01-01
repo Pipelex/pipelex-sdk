@@ -133,7 +133,7 @@ describe("explainSelectorFailure", () => {
       { method_ref: "github.com/Pipelex/methods/nope" },
     );
 
-    expect(line).toContain("method_ref github.com/Pipelex/methods/nope");
+    expect(line).toContain("could not resolve method_ref github.com/Pipelex/methods/nope.\n");
     expect(line).toContain(
       "No method is found at 'github.com/Pipelex/methods/nope'. (method.not_found)",
     );
