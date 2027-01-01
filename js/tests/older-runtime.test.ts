@@ -265,6 +265,7 @@ describe("the main output of a blocking run", () => {
   it.each([
     ["another name alone", { note: FAILED }],
     ["a record of another shape", { greeting: { reason: "no absence at all" } }],
+    ["no map", [FAILED]],
   ])("is still missing when the absences hold %s", (_, absences) => {
     const result = blockingResult({ root: {}, aliases: {}, absences });
     expect(() => result.main_stuff).toThrow(MissingMainStuffError);

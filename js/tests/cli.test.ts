@@ -644,12 +644,17 @@ describe("an integer past the safe range in --inputs", () => {
     }
   }
 
-  it("is sent with its exact digits, read from stdin", async () => {
+  const sources: Array<[string, string, Pick<Case, "stdin" | "files">]> = [
+    ["stdin", "-", { stdin: INPUTS }],
+    ["a file", "inputs.json", { files: [{ path: "inputs.json", text: INPUTS }] }],
+  ];
+
+  it.each(sources)("is sent with its exact digits, read from %s", async (_from, source, given) => {
     const body = await startBody({
       name: "inputs/big-integer",
       summary: "",
-      argv: ["run", "--method", "mt_receipts01", "--inputs", "-"],
-      stdin: INPUTS,
+      argv: ["run", "--method", "mt_receipts01", "--inputs", source],
+      ...given,
       routes: {
         "POST /v1/pipe-io": [{ answer: "pipe-io/receipt-review" }],
         "GET /v1/version": [{ answer: "version/hosted" }],

@@ -845,10 +845,12 @@ describe("PipelexApiClient.execute resolves main_stuff", () => {
     const body: Record<string, unknown> = {
       ...executeBody("result", { result: { concept: "native.Text", content: { text: "hi" } } }),
       toString: "server-value",
+      state: "COMPLETED",
     };
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, body));
     const result = await client.execute({ pipe_code: "p" });
     expect((result as Record<string, unknown>).toString).toBe("server-value");
+    expect(result.state).toBe("COMPLETED");
     // The main_stuff getter is still intact (not shadowed by the copy loop).
     expect(result.main_stuff).toEqual({ text: "hi" });
   });
@@ -986,6 +988,16 @@ describe("PipelexApiClient.validate", () => {
       allow_signatures: true,
       render: ["markdown"],
     });
+  });
+
+  it("defaults allow_signatures to false", async () => {
+    const client = makeClient();
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { is_valid: true }));
+    await client.validate({ files: { "main.mthds": "domain = 'x'" } });
+    const body = JSON.parse((fetchSpy.mock.calls[0]![1] as RequestInit).body as string);
+    expect(body.allow_signatures).toBe(false);
   });
 
   it("returns the typed PipelexValidationReport fields on a valid 200", async () => {
@@ -1258,6 +1270,19 @@ describe("PipelexApiClient.validate method selectors", () => {
       allow_signatures: false,
       render: ["markdown"],
     });
+  });
+
+  it("keeps render and views riding beside a selector", async () => {
+    const client = makeClient();
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { is_valid: true }));
+
+    await client.validate({ method_ref: ADDRESS }, false, { views: ["input_form"] });
+
+    const body = JSON.parse((fetchSpy.mock.calls[0]![1] as RequestInit).body as string);
+    expect(body.render).toEqual(["markdown"]);
+    expect(body.views).toEqual(["input_form"]);
   });
 
   it("rejects a both-selectors object — the tooling XOR is strict, before any fetch", async () => {

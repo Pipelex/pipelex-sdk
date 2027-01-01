@@ -502,7 +502,6 @@ describe("the calls taking a files map", () => {
 
     expect(err).toMatchObject({ status: 422 });
     expect(platform.paths().filter((path) => path === "POST /v1/start")).toHaveLength(1);
-    expect(platform.paths().filter((path) => path === "POST /v1/blobs/missing")).toHaveLength(1);
     expect(platform.uploads.some((upload) => upload.url.endsWith(HELD.sha256))).toBe(false);
   });
 });

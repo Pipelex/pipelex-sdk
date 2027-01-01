@@ -515,6 +515,18 @@ describe("a request whose blobs went missing", () => {
     expect(api.uploads).toHaveLength(3);
     expect(api.body("/v1/execute", 2)).toEqual(api.body("/v1/execute", 1));
   });
+
+  it("answers a list naming a blob the tree does not hold as it came", async () => {
+    const api = playApi({
+      route: (path) =>
+        path === "/v1/execute" ? jsonResponse(422, blobsMissing(["f".repeat(64)])) : undefined,
+    });
+
+    await expect(
+      asBareRunner(makeClient()).execute({ tree: treeOf({ "data/big.bin": LARGE }) }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(api.paths).toEqual(["/v1/version", "/v1/blobs/missing", "/v1/execute"]);
+  });
 });
 
 describe("a tree or a directory that is not one", () => {

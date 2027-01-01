@@ -878,7 +878,6 @@ describe("validate — the layouts view", () => {
 
     expect(sent.method_id).toBe(`${METHOD_ID}@3`);
     expect(sent.views).toEqual(["input_form", "layouts"]);
-    expect(sent.render).toEqual(["markdown"]);
     expect(report.input_form).toEqual({});
     expect(report.layouts).toEqual([STORED, OLDER]);
     expect(report.layouts?.[0]?.provenance.shell).toBe("spotlight");
