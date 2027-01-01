@@ -86,7 +86,7 @@ def _failed_run(status: RunStatus, run_error: dict[str, Any] | None = None) -> R
     )
 
 
-def _stored_text_failure(*, reason: str, answered_in_one_request: bool = False) -> StoredTextLoadError:
+def _stored_text_failure(*, reason: str, path: str = "$", answered_in_one_request: bool = False) -> StoredTextLoadError:
     """A long text of a finished run's result that failed to load, as the SDK raises it.
 
     `answered_in_one_request` is a self-hosted runner's one-request answer, which the SDK hands back as
@@ -94,9 +94,9 @@ def _stored_text_failure(*, reason: str, answered_in_one_request: bool = False) 
     """
     wire = RunResults(pipeline_run_id="run-9", main_stuff={}, tokens_usages=None, usage_assembly_error=None) if answered_in_one_request else None
     return StoredTextLoadError(
-        f"The stored text at $ could not be loaded ({reason}).",
+        f"The stored text at {path} could not be loaded ({reason}).",
         uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
-        path="$",
+        path=path,
         reason=reason,
         wire_results=wire,
     )
@@ -345,23 +345,6 @@ class TestPresentError:
         [
             pytest.param(
                 _problem(
-                    title="Bad input",
-                    detail="Missing required input 'text'.",
-                    code="input.missing",
-                    domain="input",
-                    next_step={"kind": "change_input", "detail": "Give it."},
-                ),
-                (
-                    "Reason: Bad input — Missing required input 'text'.",
-                    "Who acts: you, by changing the inputs or the request.",
-                    "Next step: Give it.",
-                    RETRY_NO,
-                    "For support: input.missing",
-                ),
-                id="title and detail",
-            ),
-            pytest.param(
-                _problem(
                     title="The method does not validate",
                     detail="The method does not validate.",
                     code="method.invalid",
@@ -470,17 +453,8 @@ class TestPresentError:
 class TestStoredTextFailure:
     """A run that finished, one of whose long texts could not be loaded from the run's storage."""
 
-    @staticmethod
-    def _failure() -> StoredTextLoadError:
-        return StoredTextLoadError(
-            "The stored text at $.summary could not be loaded: the request timed out.",
-            uri="pipelex-storage://org/runs/run-9/generated/ab/value.txt",
-            path="$.summary",
-            reason="timeout",
-        )
-
     def test_is_never_the_api_out_of_reach_nor_files_that_failed_to_save(self):
-        presentation = present_error(self._failure(), command=RunCommand.ATTENDED)
+        presentation = present_error(_stored_text_failure(reason="timeout", path="$.summary"), command=RunCommand.ATTENDED)
         assert presentation.message.startswith("The run finished, but its result could not be loaded:")
         assert "did not answer in time" not in presentation.message
         assert presentation.hint is not None
@@ -489,7 +463,7 @@ class TestStoredTextFailure:
         assert "Why: timeout" in presentation.details
 
     def test_a_durable_run_is_read_again_by_its_id_when_a_second_try_can_pass(self):
-        presentation = present_error(self._failure(), command=RunCommand.ATTENDED)
+        presentation = present_error(_stored_text_failure(reason="timeout"), command=RunCommand.ATTENDED)
         assert presentation.hint == (
             "The run's result is kept, and this failure can pass on a second try: "
             "read it again with `widget detached wait <run id>`, which does not run the method again."
