@@ -166,7 +166,11 @@ describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
   const HASH_B = hashSource("a = 2\n");
   const TIMELINE = "export const TIMELINE_METHOD = {};\n";
-  const CONTRACTS = renderContracts({}, {}, {});
+  const CONTRACTS = renderContracts(
+    TEXT_STATS_CONTRACTS,
+    TEXT_STATS_INPUT_FORM,
+    TEXT_STATS_OUTPUT_FORM,
+  );
 
   /**
    * Write a sidecar plus matching derived artifacts, so a test that is about the
