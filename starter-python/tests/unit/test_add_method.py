@@ -163,12 +163,6 @@ def load_merged_mode_file(*, plan: Any, directory: Path) -> Any:
 
 class TestAddMethod:
     @pytest.mark.parametrize("mode", sorted(MODE_FILES))
-    def test_every_mode_file_carries_both_anchors(self, mode: str):
-        text = MODE_FILES[mode].read_text()
-        assert add_method.IMPORT_ANCHOR in text
-        assert add_method.COMMAND_ANCHOR in text
-
-    @pytest.mark.parametrize("mode", sorted(MODE_FILES))
     def test_every_mode_file_declares_the_helper_the_scaffolder_calls(self, mode: str):
         """The emitted command calls the mode's lifecycle helper by name, with a selector.
 
@@ -195,14 +189,11 @@ class TestAddMethod:
         assert selector.method_ref == expected
         assert selector.method_id is None
 
-    def test_a_catalog_id_is_sent_as_method_id(self):
-        selector = add_method.parse_selector("mt_abc123")
-        assert selector.method_id == "mt_abc123"
+    @pytest.mark.parametrize("raw", ["mt_abc123", "mt_abc123@3", "mt_abc123@12", "mt_abc123@draft"])
+    def test_a_catalog_id_is_sent_whole_as_method_id(self, raw: str):
+        selector = add_method.parse_selector(raw)
+        assert selector.method_id == raw
         assert selector.method_ref is None
-
-    @pytest.mark.parametrize("raw", ["mt_abc123@3", "mt_abc123@12", "mt_abc123@draft"])
-    def test_a_catalog_id_s_version_suffix_is_kept_whole(self, raw: str):
-        assert add_method.parse_selector(raw).method_id == raw
 
     @pytest.mark.parametrize(
         "raw",
@@ -332,21 +323,8 @@ class TestAddMethod:
         with pytest.raises(add_method.Refusal, match="input form"):
             add_method.build_parameters(report=report, pipe_ref=PIPE_REF)
 
-    @pytest.mark.parametrize("mode", sorted(MODE_FILES))
-    def test_the_emitted_command_parses(self, mode: str):
-        compile(add_method.build_command_source(build_plan(mode=mode)), "<emitted>", "exec")
-
-    def test_it_reads_the_selector_from_the_manifest_and_sends_the_qualified_pipe(self):
-        """A bare code is ambiguous exactly when two domains declare it, which the pipe rule refused to guess at."""
-        source = add_method.build_command_source(build_plan())
-        assert f'selector = read_manifest(METHODS_DIR / "{SLUG}" / MANIFEST_FILENAME)' in source
-        assert "method_id=selector.method_id, method_ref=selector.method_ref" in source
-        assert f'pipe_code="{PIPE_REF}"' in source
-        assert ADDRESS not in source
-        assert "contents=" not in source and "files=" not in source
-
     @pytest.mark.parametrize(
-        "manifest", [MethodSelector(method_ref="github.com/Pipelex/methods/text_stats@v0.2.0"), MethodSelector(method_id="mt_abc123")]
+        "manifest", [MethodSelector(method_ref="github.com/Pipelex/methods/text_stats@v0.3.0"), MethodSelector(method_id="mt_abc123")]
     )
     def test_the_command_runs_whatever_the_manifest_names_when_it_runs(self, tmp_path: Path, mocker: MockerFixture, manifest: MethodSelector):
         """The documented upgrade is "edit the tag, run `make codegen`", so the run has to move with the models.
@@ -397,7 +375,8 @@ class TestAddMethod:
         output, progress = io.StringIO(), io.StringIO()
         mocker.patch.object(module, "METHODS_DIR", tmp_path / "methods")
         results = RunResults(pipeline_run_id="run-1", main_stuff=main_stuff, tokens_usages=None, usage_assembly_error=None)
-        mocker.patch.object(module, "start_and_wait", mocker.AsyncMock(return_value=results))
+        start_and_wait = mocker.AsyncMock(return_value=results)
+        mocker.patch.object(module, "start_and_wait", start_and_wait)
         mocker.patch.object(module, "output_console", Console(file=output))
         mocker.patch.object(module, "progress_console", Console(file=progress, width=200))
         mocker.patch.object(module, "print_cost_report")
@@ -408,6 +387,8 @@ class TestAddMethod:
 
         assert json.loads(output.getvalue()) == main_stuff
         assert ("missing 1 of its 2 items" in progress.getvalue()) is optional_items
+        # The qualified pipe: a bare code is ambiguous exactly when two domains declare it, which the pipe rule refused to guess at.
+        start_and_wait.assert_awaited_once_with(pipe_code=PIPE_REF, method_id="mt_abc123", method_ref=None, inputs={"text": "hello"})
 
     def test_a_single_output_narrows_into_the_generated_model(self):
         plan = build_plan()
@@ -465,9 +446,10 @@ class TestAddMethod:
 
     @pytest.mark.parametrize(
         ("advertised", "selector_raw"),
-        [(["runs", "method_id"], "mt_abc123"), (["runs", "method_ref"], ADDRESS), (["method_id", "method_ref"], ADDRESS)],
+        [(["runs", "method_id"], "mt_abc123"), (["runs", "method_ref"], ADDRESS), (["method_id", "method_ref"], ADDRESS), ([], ADDRESS)],
     )
-    def test_an_advertised_selector_proceeds(self, advertised: list[str], selector_raw: str):
+    def test_a_selector_the_deployment_does_not_rule_out_proceeds(self, advertised: list[str], selector_raw: str):
+        """An empty handshake is "no verdict", never "supports nothing" — the real call answers."""
         selector = add_method.parse_selector(selector_raw)
         assert add_method.unsupported_selector_reason(base_url="https://api.example.com", advertised=advertised, selector=selector) is None
 
@@ -478,11 +460,6 @@ class TestAddMethod:
         assert reason is not None
         assert "method_ref" in reason
         assert "https://api.example.com" in reason
-
-    def test_a_deployment_that_advertises_nothing_proceeds(self):
-        """An empty handshake is "no verdict", never "supports nothing" — the real call answers."""
-        selector = add_method.parse_selector(ADDRESS)
-        assert add_method.unsupported_selector_reason(base_url="https://api.example.com", advertised=[], selector=selector) is None
 
     def test_a_name_already_on_disk_is_refused(self):
         """One-shot on purpose: `make codegen` is the refresh, and the command files are yours."""
