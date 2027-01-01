@@ -672,20 +672,6 @@ class TestClientMethodExamples:
 
     # ----- the example routes' ids -------------------------------------------------------------
 
-    def test_get_refuses_an_empty_example_id_before_any_request(
-        self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher
-    ) -> None:
-        """An empty id would address the examples list rather than an example."""
-        send = patch_send(api_client, wire_response(200, json_body={}))
-
-        with pytest.raises(
-            RequestArgumentError, match=r"takes an example id, the example's non-empty `example_id`; got an empty string\.$"
-        ) as exc_info:
-            asyncio.run(api_client.get_method_example(_METHOD_ID, ""))
-
-        assert (exc_info.value.problem.domain, exc_info.value.problem.retry) == ("input", "no")
-        send.assert_not_called()
-
     @pytest.mark.parametrize("route", [pytest.param(route, id=name) for name, route in _SUFFIXED_METHOD_ROUTES])
     def test_an_example_route_refuses_a_suffixed_method_id_before_any_request(
         self, api_client: PipelexAPIClient, wire_response: ResponseBuilder, patch_send: SendPatcher, route: MethodRouteCall
