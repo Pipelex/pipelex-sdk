@@ -123,6 +123,23 @@ describe("readTextFile fatal decoding", () => {
     await writeFile(filePath, "café ✓\n");
     expect(await readTextFile(filePath)).toBe("café ✓\n");
   });
+
+  it("surfaces from readGeneratedTree instead of a lossy verdict", async () => {
+    // A tree whose lock decodes cleanly but whose artifact does not: the old
+    // lossy read would hash the substituted text and could report `current`.
+    await writeFile(path.join(fixtureDir, "codegen.lock"), "lock\n");
+    await writeFile(path.join(fixtureDir, "types.ts"), INVALID_UTF8);
+
+    const error = await readGeneratedTree(fixtureDir).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NonUtf8FileError);
+    expect((error as NonUtf8FileError).message).toContain("types.ts");
+  });
+
+  it("readGeneratedTree still maps a missing tree to no-tree", async () => {
+    expect(await readGeneratedTree(path.join(fixtureDir, "absent"))).toEqual({
+      status: "no-tree",
+    });
+  });
 });
 
 describe("findOrphanTrees", () => {
@@ -136,11 +153,16 @@ describe("findOrphanTrees", () => {
     expect(scan.orphans).toEqual(["orphan-tree"]);
     expect(scan.caseMismatches).toEqual([{ actual: "Cased-Method", expected: "cased-method" }]);
   });
+
+  it("returns empty for a missing generated root", async () => {
+    const scan = await findOrphanTrees(path.join(fixtureDir, "absent"), new Set(["x"]));
+    expect(scan).toEqual({ orphans: [], caseMismatches: [] });
+  });
 });
 
 describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
-  const HASH_B = hashSource("b = 2\n");
+  const HASH_B = hashSource("a = 2\n");
   const TIMELINE = "export const TIMELINE_METHOD = {};\n";
   const CONTRACTS = renderContracts({}, {}, {});
 
@@ -263,8 +285,16 @@ describe("renderContracts", () => {
     },
   };
 
+  it("does not open with a codegen stamp, so the tree cleanup leaves it alone", () => {
+    // `runCodegenCheck` calls a *stamped* file the lock does not track an orphan,
+    // and `writeTree` deletes orphans. An unstamped `.ts` is the supported shape
+    // for a consumer-owned file beside the lock — this is what keeps it alive.
+    expect(renderContracts({}, {}, {})).not.toContain("pipelex-codegen-stamp");
+  });
+
   it("ends with exactly one newline", () => {
-    expect(renderContracts({}, {}, {}).endsWith(";\n")).toBe(true);
+    const filled = { "d.p": {} } as never;
+    expect(renderContracts(filled, filled, filled).endsWith(";\n")).toBe(true);
   });
 
   it("types the literals against the kernel's mirrors, so tsc gates contract drift", () => {
