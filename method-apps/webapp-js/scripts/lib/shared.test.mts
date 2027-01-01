@@ -38,6 +38,10 @@ import {
 // it to U+FFFD without complaint — exactly the lossy path the fatal decoder closes.
 const INVALID_UTF8 = Buffer.from([0x68, 0x69, 0x80, 0x0a]);
 
+// One pipe in each map `renderContracts` takes, for the tests that read only the file it makes:
+// its text then has the indented lines a method's own has, which empty maps would not give it.
+const FILLED = { "d.p": {} } as never;
+
 let fixtureDir: string;
 
 beforeEach(async () => {
@@ -164,7 +168,7 @@ describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
   const HASH_B = hashSource("a = 2\n");
   const TIMELINE = "export const TIMELINE_METHOD = {};\n";
-  const CONTRACTS = renderContracts({}, {}, {});
+  const CONTRACTS = renderContracts(FILLED, FILLED, FILLED);
 
   /**
    * Write a sidecar plus matching derived artifacts, so a test that is about the
@@ -293,8 +297,7 @@ describe("renderContracts", () => {
   });
 
   it("ends with exactly one newline", () => {
-    const filled = { "d.p": {} } as never;
-    expect(renderContracts(filled, filled, filled).endsWith(";\n")).toBe(true);
+    expect(renderContracts(FILLED, FILLED, FILLED).endsWith(";\n")).toBe(true);
   });
 
   it("types the literals against the kernel's mirrors, so tsc gates contract drift", () => {
