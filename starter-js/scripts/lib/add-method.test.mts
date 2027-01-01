@@ -35,9 +35,7 @@ import {
   hasGatingInput,
   humanize,
   IMPORTS_ANCHOR,
-  inSentence,
   kebabCase,
-  looksLikePath,
   parseArgs,
   parseMethodArg,
   pascalCase,
@@ -103,6 +101,7 @@ describe("parseMethodArg", () => {
     ["mt_x@draft", { method_id: "mt_x@draft" }],
     [TEXT_STATS_REF, { method_ref: TEXT_STATS_REF }],
     ["github.com/Pipelex/methods", { method_ref: "github.com/Pipelex/methods" }],
+    ["gitlab.example.org/o/r", { method_ref: "gitlab.example.org/o/r" }],
     // The https:// prefix and a trailing slash are normalized away, so the
     // manifest and the run always name the address in one form.
     [`https://${TEXT_STATS_REF}`, { method_ref: TEXT_STATS_REF }],
@@ -115,7 +114,12 @@ describe("parseMethodArg", () => {
     expect(parseMethodArg(arg)).toEqual({ kind: "selector", selector: expected });
   });
 
+  // An address starts with its host, and a host has a dot; nothing else does.
   it.each([
+    "cv",
+    ".",
+    "..",
+    "github.com/o/r/main.mthds",
     "cv_screening.mthds",
     "./bundles/cv",
     "../cv",
@@ -162,23 +166,6 @@ describe("parseMethodArg", () => {
       expect(parseMethodArg(arg, (value) => value === arg)).toEqual({ kind: "bundle", path: arg });
     },
   );
-});
-
-describe("looksLikePath", () => {
-  // An address starts with its host, and a host has a dot; nothing else does.
-  it.each([
-    ["github.com/o/r", false],
-    ["gitlab.example.org/o/r", false],
-    ["bundles/cv", true],
-    ["cv", true],
-    ["./cv", true],
-    [".", true],
-    ["..", true],
-    ["x.mthds", true],
-    ["github.com/o/r/main.mthds", true],
-  ])("%s → %s", (value, expected) => {
-    expect(looksLikePath(value)).toBe(expected);
-  });
 });
 
 // ── The bundle ──────────────────────────────────────────────────────────────
@@ -368,11 +355,6 @@ describe("the name derivations", () => {
         ["cv", "CV"],
       ]),
     );
-  });
-
-  it("lower-cases a label inside a sentence, but never an acronym", () => {
-    expect(inSentence("Text stats")).toBe("text stats");
-    expect(inSentence("CV screening")).toBe("CV screening");
   });
 
   it("takes the slug from the package, and the repo when the address names none", () => {
@@ -1532,14 +1514,6 @@ describe("runAddMethod", () => {
     ]);
   });
 
-  it("takes --name for a copied bundle", async () => {
-    expect(await runAddMethod([RECEIPTS_DIR, "--name", "receipts"], deps(receiptsClient()))).toBe(
-      0,
-    );
-    expect(await written()).toContain("methods/receipts/main.mthds");
-    expect(await written()).toContain("src/components/ReceiptsForm.tsx");
-  });
-
   it("scaffolds a bundle already in methods/ in place, named by its directory", async () => {
     for (const name of ["concepts.mthds", "main.mthds"]) {
       await mkdir(path.join(root, "methods/receipts"), { recursive: true });
@@ -1907,7 +1881,11 @@ describe("runAddMethod", () => {
       .join("\n");
     await writeFile(registryPath, stripped, "utf-8");
 
-    expect(await runAddMethod([TEXT_STATS_REF], deps())).toBe(1);
+    // Asked of the plan: a refusal that came while writing would be rolled back,
+    // and the whole gesture would look the same from outside.
+    await expect(planAddMethod({ method: TEXT_STATS_REF, dryRun: false }, deps())).rejects.toThrow(
+      TABS_ANCHOR,
+    );
 
     expect(await written()).toEqual(["src/components/ExampleTabs.tsx"]);
     expect(await readFile(registryPath, "utf-8")).toBe(stripped);

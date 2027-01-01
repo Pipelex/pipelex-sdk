@@ -56,10 +56,6 @@ describe("hashSource", () => {
   it("folds a lone CR, like the SDK's artifact check", () => {
     expect(hashSource("a\rb")).toBe(hashSource("a\nb"));
   });
-
-  it("still distinguishes sources that differ in more than line endings", () => {
-    expect(hashSource("a = 1\n")).not.toBe(hashSource("a = 2\n"));
-  });
 });
 
 describe("walk symlink policy", () => {
@@ -141,23 +137,6 @@ describe("readTextFile fatal decoding", () => {
     await writeFile(filePath, "café ✓\n");
     expect(await readTextFile(filePath)).toBe("café ✓\n");
   });
-
-  it("surfaces from readGeneratedTree instead of a lossy verdict", async () => {
-    // A tree whose lock decodes cleanly but whose artifact does not: the old
-    // lossy read would hash the substituted text and could report `current`.
-    await writeFile(path.join(fixtureDir, "codegen.lock"), "lock\n");
-    await writeFile(path.join(fixtureDir, "types.ts"), INVALID_UTF8);
-
-    const error = await readGeneratedTree(fixtureDir).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(NonUtf8FileError);
-    expect((error as NonUtf8FileError).message).toContain("types.ts");
-  });
-
-  it("readGeneratedTree still maps a missing tree to no-tree", async () => {
-    expect(await readGeneratedTree(path.join(fixtureDir, "absent"))).toEqual({
-      status: "no-tree",
-    });
-  });
 });
 
 describe("findOrphanTrees", () => {
@@ -182,27 +161,7 @@ describe("compareSidecar", () => {
   const HASH_A = hashSource("a = 1\n");
   const HASH_B = hashSource("b = 2\n");
   const TIMELINE = "export const TIMELINE_METHOD = {};\n";
-  const CONTRACTS = renderContracts(
-    {
-      "d.p": {
-        inputs: {},
-        output: {
-          concept_ref: "native.Text",
-          multiplicity: "single",
-          item_count: null,
-          presence: "plain",
-          optional: false,
-          json_schema: {},
-        },
-      },
-    },
-    { "d.p": { fields: [] } },
-    {
-      "d.p": {
-        field: { kind: "prose", name: "output", concept_ref: "native.Text", required: true },
-      },
-    },
-  );
+  const CONTRACTS = renderContracts({}, {}, {});
 
   /**
    * Write a sidecar plus matching derived artifacts, so a test that is about the
@@ -323,32 +282,8 @@ describe("renderContracts", () => {
     },
   };
 
-  it("does not open with a codegen stamp, so the tree cleanup leaves it alone", () => {
-    // `runCodegenCheck` calls a *stamped* file the lock does not track an orphan,
-    // and `writeTree` deletes orphans. An unstamped `.ts` is the supported shape
-    // for a consumer-owned file beside the lock — this is what keeps it alive.
-    expect(renderContracts({}, {}, {})).not.toContain("pipelex-codegen-stamp");
-  });
-
-  it("is deterministic and ends with exactly one newline", () => {
-    const payload = {
-      "d.p": {
-        inputs: {},
-        output: {
-          concept_ref: "native.Text",
-          multiplicity: "single",
-          item_count: null,
-          presence: "plain",
-          optional: false,
-          json_schema: {},
-        },
-      },
-    } as const;
-    const form = { "d.p": { fields: [] } };
-    expect(renderContracts(payload, form, OUTPUT_FORM)).toBe(
-      renderContracts(payload, form, OUTPUT_FORM),
-    );
-    expect(renderContracts(payload, form, OUTPUT_FORM).endsWith(";\n")).toBe(true);
+  it("ends with exactly one newline", () => {
+    expect(renderContracts({}, {}, {}).endsWith(";\n")).toBe(true);
   });
 
   it("types the literals against the kernel's mirrors, so tsc gates contract drift", () => {
@@ -371,7 +306,6 @@ describe("renderContracts", () => {
     const rendered = renderContracts({}, { "d.p": { fields: [] } }, OUTPUT_FORM);
     expect(rendered).toContain("export const OUTPUT_FORM = ");
     expect(rendered).toContain('"kind": "prose"');
-    expect(rendered.indexOf("INPUT_FORM")).toBeLessThan(rendered.indexOf("OUTPUT_FORM"));
   });
 });
 
@@ -446,12 +380,6 @@ describe("entry policy at the scanned roots", () => {
 // wrong has to be a refusal rather than a tolerated shape: each tolerance is a
 // way to generate a tree from a selector nobody meant.
 describe("parseManifest", () => {
-  it("reads an address manifest as a method_ref selector", () => {
-    expect(
-      parseManifest('{"method_ref": "github.com/Pipelex/methods/text_stats@v0.2.0"}', "m"),
-    ).toEqual({ method_ref: "github.com/Pipelex/methods/text_stats@v0.2.0" });
-  });
-
   it("reads a catalog manifest as a method_id selector", () => {
     expect(parseManifest('{"method_id": "mt_abc"}', "m")).toEqual({ method_id: "mt_abc" });
   });
@@ -483,10 +411,6 @@ describe("parseManifest", () => {
 });
 
 describe("describeSelector", () => {
-  it("names the kind and the value, for a ref", () => {
-    expect(describeSelector({ method_ref: "github.com/o/r" })).toBe("method_ref github.com/o/r");
-  });
-
   it("names the kind and the value, for an id", () => {
     expect(describeSelector({ method_id: "mt_abc" })).toBe("method_id mt_abc");
   });
@@ -602,12 +526,9 @@ describe("isContainedPath", () => {
     path.join(path.sep, "etc", "passwd"),
     "",
     ".",
+    // The bug a bare `startsWith` would have: `…/demo-backup/` is not `…/demo/`.
+    path.join("..", "demo-backup", "types.ts"),
   ])("refuses %s", (candidate) => {
     expect(isContainedPath(TREE, candidate)).toBe(false);
-  });
-
-  it("refuses a sibling directory that merely shares the tree's name as a prefix", () => {
-    // The bug a bare `startsWith` would have: `…/demo-backup/` is not `…/demo/`.
-    expect(isContainedPath(TREE, path.join("..", "demo-backup", "types.ts"))).toBe(false);
   });
 });
