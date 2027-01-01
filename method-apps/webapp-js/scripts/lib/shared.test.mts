@@ -369,6 +369,16 @@ describe("entry policy at the scanned roots", () => {
     expect((error as SymlinkRefusedError).message).toContain("link-m");
   });
 
+  it("discoverMethods skips a plain file at the methods root", async () => {
+    await writeFile(path.join(fixtureDir, ".DS_Store"), "junk");
+    await mkdir(path.join(fixtureDir, "m"));
+    await writeFile(path.join(fixtureDir, "m", "main.mthds"), "a = 1\n");
+
+    const methods = await discoverMethods(fixtureDir);
+    expect(methods.map((m) => m.name)).toEqual(["m"]);
+    expect(Object.keys(methods[0].sourceHashes)).toEqual(["methods/m/main.mthds"]);
+  });
+
   it("findOrphanTrees refuses a symlinked entry under the generated root", async () => {
     await mkdir(path.join(fixtureDir, "real-tree"));
     await symlink(path.join(fixtureDir, "real-tree"), path.join(fixtureDir, "link-tree"));
