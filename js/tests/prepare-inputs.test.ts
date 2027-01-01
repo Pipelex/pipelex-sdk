@@ -560,6 +560,7 @@ describe("prepareInputs names the input holding a value that cannot be a file", 
 
   it.each([
     ["a number", 42],
+    ["a number", 12345678901234567891n],
     ["a boolean", true],
     ["null", null],
     ["undefined", undefined],
