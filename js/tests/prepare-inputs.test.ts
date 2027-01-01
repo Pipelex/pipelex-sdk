@@ -399,6 +399,22 @@ describe("prepareInputs", () => {
     expect(client.uploadCalls).toHaveLength(0);
   });
 
+  it("uploads only the nested Image field of a structured input, leaving siblings untouched", async () => {
+    const client = makeClient([
+      topLevel("dossier", object([named("title", text()), named("cover", image())])),
+    ]);
+
+    const prepared = await prepareInputs(client, {
+      files: FILES,
+      inputs: { dossier: { title: "Q3 report", cover: new Uint8Array([7, 7]) } },
+    });
+
+    expect(prepared.inputs).toEqual({
+      dossier: { title: "Q3 report", cover: { url: "pipelex-storage://user/assets/1.bin" } },
+    });
+    expect(prepared.uploads).toHaveLength(1);
+  });
+
   it("copies through the keys of a structured input the descriptor does not name", async () => {
     const client = makeClient([topLevel("dossier", object([named("cover", image())]))]);
 
