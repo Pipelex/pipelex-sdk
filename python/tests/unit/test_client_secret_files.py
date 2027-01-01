@@ -173,6 +173,9 @@ def _tree_dir(root: Path, contents: dict[str, bytes]) -> Path:
 
 _CALLS: list[tuple[str, str, Callable[[PipelexAPIClient, Path], Coroutine[Any, Any, Any]]]] = [
     ("validate", "/v1/validate", lambda client, tree: client.validate(tree=tree)),
+    ("validate_listed_tree", "/v1/validate", lambda client, tree: client.validate(tree=list_method_tree(tree))),
+    # Given in reverse, so that the files left out are named in the tree's order only if the SDK puts them in it.
+    ("validate_contents", "/v1/validate", lambda client, _tree: client.validate(contents=dict(reversed(_METHOD.items())))),
     ("execute", "/v1/execute", lambda client, tree: as_bare_runner(client).execute(tree=tree)),
     ("start", "/v1/start", lambda client, tree: client.start(tree=tree)),
     ("start_and_wait", "/v1/execute", lambda client, tree: client.start_and_wait(tree=tree)),
@@ -195,7 +198,9 @@ class TestClientSecretFiles:
         mocker: MockerFixture,
         tmp_path: Path,
     ) -> None:
-        """Every call taking a method's tree leaves the files that look like secrets out of it."""
+        """Every call taking a method's tree leaves the files that look like secrets out of it, and a tree the caller listed
+        and the files' bytes are screened as a path is.
+        """
         api = _Api({"/v1/start": (404, {"detail": "Not Found"})} if call == "start_and_wait" else None)
         client = _client(api, mocker)
 
@@ -204,21 +209,6 @@ class TestClientSecretFiles:
         assert api.files_sent(path) == _SENT
         api.assert_no_secret_sent()
         assert answer.withheld_files == _WITHHELD
-
-    @pytest.mark.parametrize("form", ["listed_tree", "contents"])
-    def test_each_form_is_screened(self, form: str, mocker: MockerFixture, tmp_path: Path) -> None:
-        """A tree the caller listed, and the files' bytes, are held to the guard as a path is."""
-        api = _Api()
-        client = _client(api, mocker)
-        report: Any
-        if form == "contents":
-            report = asyncio.run(client.validate(contents=_METHOD))
-        else:
-            report = asyncio.run(client.validate(tree=list_method_tree(_tree_dir(tmp_path, _METHOD))))
-
-        assert api.files_sent("/v1/validate") == _SENT
-        api.assert_no_secret_sent()
-        assert report.withheld_files == _WITHHELD
 
     @pytest.mark.parametrize("form", ["tree", "contents"])
     def test_a_tree_sent_by_hash_uploads_and_digests_only_the_files_kept(self, form: str, mocker: MockerFixture, tmp_path: Path) -> None:
@@ -330,14 +320,6 @@ class TestClientSecretFiles:
         assert "withheld_files" not in report.model_dump()
         assert screen_tree(tree, call="validate", unsent="the request was not sent") == (tree, ())
 
-    def test_the_names_follow_the_tree_whatever_the_order_given(self, mocker: MockerFixture) -> None:
-        """`contents` are named in the tree's order, as a listed tree's files and `@pipelex/sdk`'s are."""
-        contents = dict(reversed(_METHOD.items()))
-
-        report = asyncio.run(_client(_Api(), mocker).validate(contents=contents))
-
-        assert report.withheld_files == _WITHHELD
-
     def test_contents_changed_while_they_are_searched_are_sent_as_searched(self, mocker: MockerFixture) -> None:
         """The caller's mapping is read once, so a value it replaces meanwhile is neither searched nor sent."""
 
@@ -386,7 +368,7 @@ class TestClientSecretFiles:
         """What is searched is what the listing named, so a file changed since is refused as before."""
         method_dir = _tree_dir(tmp_path, {"main.mthds": _MAIN})
         tree = list_method_tree(method_dir)
-        (method_dir / "main.mthds").write_bytes(_MAIN + b"# changed\n")
+        (method_dir / "main.mthds").write_bytes(b"# " + _ANTHROPIC_KEY)
 
         with pytest.raises(TreeSourceError, match="changed after the tree was listed"):
             asyncio.run(_client(_Api(), mocker).validate(tree=tree))
