@@ -33,6 +33,11 @@ import {
   SymlinkRefusedError,
   walk,
 } from "./shared.mts";
+import {
+  TEXT_STATS_CONTRACTS,
+  TEXT_STATS_INPUT_FORM,
+  TEXT_STATS_OUTPUT_FORM,
+} from "./fixtures/add-method-fixtures.mts";
 
 // Invalid UTF-8: a lone continuation byte. `readFile(p, "utf-8")` would decode
 // it to U+FFFD without complaint — exactly the lossy path the fatal decoder closes.
@@ -290,7 +295,12 @@ describe("renderContracts", () => {
   });
 
   it("ends with exactly one newline", () => {
-    expect(renderContracts({}, {}, {}).endsWith(";\n")).toBe(true);
+    const rendered = renderContracts(
+      TEXT_STATS_CONTRACTS,
+      TEXT_STATS_INPUT_FORM,
+      TEXT_STATS_OUTPUT_FORM,
+    );
+    expect(rendered.endsWith(";\n")).toBe(true);
   });
 
   it("types the literals against the kernel's mirrors, so tsc gates contract drift", () => {
